@@ -445,6 +445,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(manageMediaHints: value));
   }
 
+  /// Persist Theme editor hints stub preference (panel toggle; no chrome yet).
+  Future<void> setThemeEditorHints(bool value) async {
+    await _commit((state) => state.copyWith(themeEditorHints: value));
+  }
+
   /// Persist Layout selection stub (`standard` / `carousel` / `xmb`).
   /// Preference only — does not change the real Home layout engine.
   Future<void> setLayoutSelection(String value) async {

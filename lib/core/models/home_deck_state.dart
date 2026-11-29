@@ -88,6 +88,7 @@ class HomeDeckState {
     this.hideEmptyPlatforms = true,
     this.dynamicBorders = false,
     this.manageMediaHints = false,
+    this.themeEditorHints = false,
     this.layoutSelection = 'standard',
   });
 
@@ -125,6 +126,10 @@ class HomeDeckState {
   /// Panel toggle only — no scrapers, network calls, or artwork replace.
   final bool manageMediaHints;
 
+  /// Stub preference for Theme editor panel hints (default off).
+  /// Panel toggle only — no light/dark chrome or theme packs yet.
+  final bool themeEditorHints;
+
   /// Stub preference for Layout selection panel (`standard` / `carousel` /
   /// `xmb`). Preference only — does not change the real Home layout engine.
   final String layoutSelection;
@@ -158,6 +163,7 @@ class HomeDeckState {
     bool? hideEmptyPlatforms,
     bool? dynamicBorders,
     bool? manageMediaHints,
+    bool? themeEditorHints,
     String? layoutSelection,
   }) {
     return HomeDeckState(
@@ -173,6 +179,7 @@ class HomeDeckState {
       hideEmptyPlatforms: hideEmptyPlatforms ?? this.hideEmptyPlatforms,
       dynamicBorders: dynamicBorders ?? this.dynamicBorders,
       manageMediaHints: manageMediaHints ?? this.manageMediaHints,
+      themeEditorHints: themeEditorHints ?? this.themeEditorHints,
       layoutSelection: layoutSelection ?? this.layoutSelection,
     );
   }
@@ -192,6 +199,7 @@ class HomeDeckState {
     'hideEmptyPlatforms': hideEmptyPlatforms,
     'dynamicBorders': dynamicBorders,
     'manageMediaHints': manageMediaHints,
+    'themeEditorHints': themeEditorHints,
     'layoutSelection': layoutSelection,
   };
 
@@ -269,6 +277,8 @@ class HomeDeckState {
       dynamicBorders: json['dynamicBorders'] as bool? ?? false,
       // Missing key → Manage Media hints stub off.
       manageMediaHints: json['manageMediaHints'] as bool? ?? false,
+      // Missing key → Theme editor hints stub off.
+      themeEditorHints: json['themeEditorHints'] as bool? ?? false,
       // Missing key → Layout selection stub defaults to standard.
       layoutSelection: _layoutSelection(json['layoutSelection']),
     );
@@ -288,6 +298,7 @@ class HomeDeckState {
         other.hideEmptyPlatforms == hideEmptyPlatforms &&
         other.dynamicBorders == dynamicBorders &&
         other.manageMediaHints == manageMediaHints &&
+        other.themeEditorHints == themeEditorHints &&
         other.layoutSelection == layoutSelection &&
         _appsEqual(other.apps, apps);
   }
@@ -305,6 +316,7 @@ class HomeDeckState {
     hideEmptyPlatforms,
     dynamicBorders,
     manageMediaHints,
+    themeEditorHints,
     layoutSelection,
     Object.hashAll(apps),
   );

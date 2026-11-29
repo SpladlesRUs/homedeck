@@ -77,6 +77,7 @@ void main() {
       hideEmptyPlatforms: false,
       dynamicBorders: true,
       manageMediaHints: true,
+      themeEditorHints: true,
       layoutSelection: 'carousel',
     );
 
@@ -108,6 +109,15 @@ void main() {
       'layout': {'orderedIds': <Object?>[]},
     });
     expect(decoded.manageMediaHints, isFalse);
+  });
+
+  test('themeEditorHints defaults OFF when JSON omits the key', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+    });
+    expect(decoded.themeEditorHints, isFalse);
   });
 
   test('layoutSelection defaults to standard when JSON omits the key', () {
