@@ -2043,6 +2043,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _folderTitle = title;
       _dockForced = false;
       _chipsFocused = false;
+      _moveMode = false;
       if (section != null && section.apps.isNotEmpty) {
         _focusedId = section.apps.first.id;
       }
@@ -2120,7 +2121,40 @@ class _HomeScreenState extends State<HomeScreen> {
       _nudgeHomeTile(direction, metrics);
       return;
     }
+    if (_moveMode && _tab == HomeTab.allApps && !_insideFolder) {
+      _nudgeLibraryFolder(direction, metrics);
+      return;
+    }
     _moveSelection(direction, metrics);
+  }
+
+  void _nudgeLibraryFolder(
+    TraversalDirection direction,
+    HomeDeckMetrics metrics,
+  ) {
+    final sections = _library.librarySections(_libraryMode);
+    final titles = [for (final section in sections) section.title];
+    final focused = _focusedId;
+    if (focused == null || !isFolderFocusId(focused)) {
+      return;
+    }
+    final from = titles.indexWhere((title) => folderFocusId(title) == focused);
+    if (from < 0) {
+      return;
+    }
+    final cols = metrics.libraryFolderColumns;
+    final to = switch (direction) {
+      TraversalDirection.left => from - 1,
+      TraversalDirection.right => from + 1,
+      TraversalDirection.up => from - cols,
+      TraversalDirection.down => from + cols,
+    };
+    if (to < 0 || to >= titles.length) {
+      return;
+    }
+    final movingTitle = titles[from];
+    unawaited(_library.swapLibraryFolders(_libraryMode, from, to));
+    _focusId(folderFocusId(movingTitle));
   }
 
   void _nudgeHomeTile(TraversalDirection direction, HomeDeckMetrics metrics) {
@@ -2668,6 +2702,27 @@ class _HomeScreenState extends State<HomeScreen> {
                                 _moveMode = true;
                               });
                             },
+                      onReorderConsoles:
+                          _tab != HomeTab.allApps || _insideFolder
+                              ? null
+                              : () {
+                                  setState(() {
+                                    _menuOpen = false;
+                                    _moveMode = true;
+                                    _chipsFocused = false;
+                                  });
+                                  if (_focusedId == null ||
+                                      !isFolderFocusId(_focusedId!)) {
+                                    final sections = _library.librarySections(
+                                      _libraryMode,
+                                    );
+                                    if (sections.isNotEmpty) {
+                                      _focusId(
+                                        folderFocusId(sections.first.title),
+                                      );
+                                    }
+                                  }
+                                },
                       onRefreshHome: _tab != HomeTab.home
                           ? null
                           : () {
@@ -3013,6 +3068,7 @@ class _HomeScreenState extends State<HomeScreen> {
           focusedId: _focusedId,
           hoveredId: _hoveredId,
           chipsFocused: _chipsFocused,
+          moveMode: _moveMode && !_insideFolder,
           openFolderTitle: _folderTitle,
           onOpenFolder: _openFolder,
           onCloseFolder: _closeFolder,

@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/home_screen.dart';
@@ -702,6 +703,104 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(find.byKey(const Key('settings-music-enabled')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Library root + menu Reorder consoles; Home and inside-folder omit',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester, seedDemo: true);
+      await pumpHomeDeck(tester, harness);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.byKey(const Key('menu-reorder')), findsOneWidget);
+      expect(find.text('Reorder home'), findsOneWidget);
+      expect(find.byKey(const Key('menu-reorder-consoles')), findsNothing);
+      expect(find.text('Reorder consoles'), findsNothing);
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-reorder-consoles')), findsOneWidget);
+      expect(find.text('Reorder consoles'), findsOneWidget);
+      expect(find.byKey(const Key('menu-reorder')), findsNothing);
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('folder-native')));
+      await tester.pump();
+      expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.byKey(const Key('menu-reorder-consoles')), findsNothing);
+      expect(find.text('Reorder consoles'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Library Reorder consoles enters move mode and arrow swaps folders',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester, seedDemo: true);
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      final before = [
+        for (final section
+            in harness.controller.librarySections(LibraryGroupMode.console))
+          section.title,
+      ];
+      expect(before.length, greaterThanOrEqualTo(2));
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('menu-reorder-consoles')), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-reorder-consoles')),
+      );
+      await tester.tap(find.byKey(const Key('menu-reorder-consoles')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('move-mode-hint')), findsOneWidget);
+
+      harness.gamepad.emit(GamepadButton.dpadRight);
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+
+      final after = [
+        for (final section
+            in harness.controller.librarySections(LibraryGroupMode.console))
+          section.title,
+      ];
+      expect(after.length, before.length);
+      expect(after[0], before[1]);
+      expect(after[1], before[0]);
+      expect(harness.controller.state.consoleFolderOrder, after);
+
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+      expect(find.byKey(const Key('move-mode-hint')), findsNothing);
     },
   );
 

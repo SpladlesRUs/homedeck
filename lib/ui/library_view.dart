@@ -35,6 +35,7 @@ class LibraryView extends StatelessWidget {
     this.onOpenFolder,
     this.onCloseFolder,
     this.chipsFocused = false,
+    this.moveMode = false,
   });
 
   final LibraryController controller;
@@ -43,6 +44,7 @@ class LibraryView extends StatelessWidget {
   final String? focusedId;
   final String? hoveredId;
   final bool chipsFocused;
+  final bool moveMode;
   final String? openFolderTitle;
   final ValueChanged<String> onFocus;
   final ValueChanged<String?> onHover;
@@ -81,6 +83,19 @@ class LibraryView extends StatelessWidget {
     }
     return Column(
       children: [
+        if (moveMode)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Move mode  ·  D-pad  ·  A to drop',
+              key: const Key('move-mode-hint'),
+              style: TextStyle(
+                color: HomeDeckColors.cyan,
+                fontWeight: FontWeight.w700,
+                fontSize: 13 * metrics.scale,
+              ),
+            ),
+          ),
         Padding(
           padding: EdgeInsets.fromLTRB(
             20 * metrics.scale,
@@ -96,9 +111,15 @@ class LibraryView extends StatelessWidget {
             metrics: metrics,
             focusedId: focusedId,
             hoveredId: hoveredId,
+            moveMode: moveMode,
             onFocus: onFocus,
             onHover: onHover,
-            onOpen: (title) => onOpenFolder?.call(title),
+            onOpen: (title) {
+              if (moveMode) {
+                return;
+              }
+              onOpenFolder?.call(title);
+            },
             onAdd: onAdd,
             focusNodeFor: focusNodeFor,
           ),
@@ -159,12 +180,14 @@ class _FolderGrid extends StatelessWidget {
     required this.onOpen,
     required this.onAdd,
     required this.focusNodeFor,
+    this.moveMode = false,
   });
 
   final List<LibrarySection> sections;
   final HomeDeckMetrics metrics;
   final String? focusedId;
   final String? hoveredId;
+  final bool moveMode;
   final ValueChanged<String> onFocus;
   final ValueChanged<String?> onHover;
   final ValueChanged<String> onOpen;
@@ -248,6 +271,7 @@ class _FolderGrid extends StatelessWidget {
       count: section.apps.length,
       metrics: metrics,
       focused: focusedId == id,
+      moveMode: moveMode,
       focusNode: focusNodeFor(id),
       onFocus: () => onFocus(id),
       onHover: (hover) => onHover(hover ? id : null),

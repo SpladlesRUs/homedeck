@@ -83,6 +83,8 @@ class HomeDeckState {
     this.window = const WindowPrefs(),
     this.audio = const AudioPrefs(),
     this.romRoot,
+    this.consoleFolderOrder = const [],
+    this.storeFolderOrder = const [],
   });
 
   static const currentVersion = 1;
@@ -97,6 +99,14 @@ class HomeDeckState {
   /// Absolute Windows folder scanned by ROM discovery (Settings picker).
   /// Overridden at scan time by `HOMEDECK_ROM_ROOT` when that env is set.
   final String? romRoot;
+
+  /// Custom Library folder order when grouping by console (titles).
+  /// Empty → default console/Native order from [groupLibrary].
+  final List<String> consoleFolderOrder;
+
+  /// Custom Library folder order when grouping by storefront (titles).
+  /// Empty → default store/Emulated order from [groupLibrary].
+  final List<String> storeFolderOrder;
 
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
@@ -122,6 +132,8 @@ class HomeDeckState {
     AudioPrefs? audio,
     String? romRoot,
     bool clearRomRoot = false,
+    List<String>? consoleFolderOrder,
+    List<String>? storeFolderOrder,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -131,6 +143,8 @@ class HomeDeckState {
       window: window ?? this.window,
       audio: audio ?? this.audio,
       romRoot: clearRomRoot ? null : (romRoot ?? this.romRoot),
+      consoleFolderOrder: consoleFolderOrder ?? this.consoleFolderOrder,
+      storeFolderOrder: storeFolderOrder ?? this.storeFolderOrder,
     );
   }
 
@@ -142,6 +156,9 @@ class HomeDeckState {
     'window': window.toJson(),
     'audio': audio.toJson(),
     if (romRoot != null) 'romRoot': romRoot,
+    if (consoleFolderOrder.isNotEmpty)
+      'consoleFolderOrder': consoleFolderOrder,
+    if (storeFolderOrder.isNotEmpty) 'storeFolderOrder': storeFolderOrder,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -210,6 +227,8 @@ class HomeDeckState {
       romRoot: rawRomRoot is String && rawRomRoot.trim().isNotEmpty
           ? rawRomRoot.trim()
           : null,
+      consoleFolderOrder: _stringList(json['consoleFolderOrder']),
+      storeFolderOrder: _stringList(json['storeFolderOrder']),
     );
   }
 
@@ -222,6 +241,8 @@ class HomeDeckState {
         other.window == window &&
         other.audio == audio &&
         other.romRoot == romRoot &&
+        _stringListEqual(other.consoleFolderOrder, consoleFolderOrder) &&
+        _stringListEqual(other.storeFolderOrder, storeFolderOrder) &&
         _appsEqual(other.apps, apps);
   }
 
@@ -233,8 +254,31 @@ class HomeDeckState {
     window,
     audio,
     romRoot,
+    Object.hashAll(consoleFolderOrder),
+    Object.hashAll(storeFolderOrder),
     Object.hashAll(apps),
   );
+}
+
+List<String> _stringList(Object? raw) {
+  if (raw is! List) {
+    return const [];
+  }
+  return List<String>.unmodifiable([
+    for (final entry in raw) '$entry',
+  ]);
+}
+
+bool _stringListEqual(List<String> a, List<String> b) {
+  if (a.length != b.length) {
+    return false;
+  }
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool _appsEqual(List<AppRecord> a, List<AppRecord> b) {
