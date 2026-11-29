@@ -41,6 +41,7 @@ import 'package:homedeck/ui/glass_blur_panel.dart';
 import 'package:homedeck/ui/layout_selection_panel.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/theme_editor_panel.dart';
+import 'package:homedeck/ui/font_selection_panel.dart';
 import 'package:homedeck/ui/widgets_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -127,6 +128,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _manageMediaOpen = false;
   bool _themeEditorOpen = false;
   bool _layoutSelectionOpen = false;
+  bool _fontSelectionOpen = false;
   bool _glassBlurOpen = false;
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
@@ -423,6 +425,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _fontSelectionOpen ||
         _glassBlurOpen ||
         _failure != null) {
       return;
@@ -447,6 +450,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _fontSelectionOpen ||
         _glassBlurOpen ||
         _failure != null) {
       return;
@@ -471,6 +475,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _fontSelectionOpen ||
         _glassBlurOpen ||
         _failure != null) {
       return;
@@ -495,6 +500,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _fontSelectionOpen ||
         _glassBlurOpen ||
         _failure != null) {
       return;
@@ -519,6 +525,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _fontSelectionOpen ||
         _glassBlurOpen ||
         _failure != null) {
       return;
@@ -543,6 +550,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _fontSelectionOpen ||
         _glassBlurOpen ||
         _failure != null) {
       return;
@@ -567,6 +575,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _fontSelectionOpen ||
         _glassBlurOpen ||
         _failure != null) {
       return;
@@ -591,6 +600,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _fontSelectionOpen ||
         _glassBlurOpen ||
         _failure != null) {
       return;
@@ -615,6 +625,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _fontSelectionOpen ||
         _glassBlurOpen ||
         _failure != null) {
       return;
@@ -639,6 +650,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _fontSelectionOpen ||
         _glassBlurOpen ||
         _failure != null) {
       return;
@@ -807,6 +819,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _fontSelectionOpen ||
         _glassBlurOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
@@ -1275,6 +1288,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _manageMediaOpen ||
       _themeEditorOpen ||
       _layoutSelectionOpen ||
+      _fontSelectionOpen ||
       _glassBlurOpen ||
       _pendingRemoveId != null;
 
@@ -1959,6 +1973,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_layoutSelectionOpen) {
       return;
     }
+    if (_fontSelectionOpen) {
+      return;
+    }
     if (_glassBlurOpen) {
       return;
     }
@@ -2075,6 +2092,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _layoutSelectionOpen = false);
       return;
     }
+    if (_fontSelectionOpen) {
+      _click(UiClick.back);
+      setState(() => _fontSelectionOpen = false);
+      return;
+    }
     if (_glassBlurOpen) {
       _click(UiClick.back);
       setState(() => _glassBlurOpen = false);
@@ -2157,6 +2179,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_layoutSelectionOpen) {
       return 'Layout selection';
+    }
+    if (_fontSelectionOpen) {
+      return 'Font selection';
     }
     if (_glassBlurOpen) {
       return 'Glass blur';
@@ -3046,6 +3071,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _themeEditorOpen = true;
                                 });
                               },
+                        // Home + Library +: iiSU Font selection — open stub panel.
+                        onFontSelection:
+                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _fontSelectionOpen = true;
+                                });
+                              },
                         onWifi: () {
                           setState(() => _menuOpen = false);
                           unawaited(
@@ -3232,6 +3267,16 @@ class _HomeScreenState extends State<HomeScreen> {
                         selected: _library.state.layoutSelection,
                         onSelect: (value) {
                           unawaited(_library.setLayoutSelection(value));
+                        },
+                      ),
+                    if (_fontSelectionOpen)
+                      FontSelectionPanel(
+                        scale: metrics.scale,
+                        onClose: () =>
+                            setState(() => _fontSelectionOpen = false),
+                        selected: _library.state.fontSelection,
+                        onSelect: (value) {
+                          unawaited(_library.setFontSelection(value));
                         },
                       ),
                     if (_glassBlurOpen)

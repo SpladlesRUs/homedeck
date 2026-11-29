@@ -817,6 +817,81 @@ void main() {
   );
 
   testWidgets(
+    'Home + Library Font selection opens panel',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+      expect(harness.controller.state.fontSelection, 'system');
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+      expect(find.byKey(const Key('menu-font-selection')), findsOneWidget);
+      expect(find.text('Font selection'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-font-selection')),
+      );
+      await tester.tap(find.byKey(const Key('menu-font-selection')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('font-selection-panel')), findsOneWidget);
+      expect(find.byKey(const Key('font-selection-help')), findsOneWidget);
+      expect(find.byKey(const Key('font-selection-system')), findsOneWidget);
+      expect(find.byKey(const Key('font-selection-cal-sans')), findsOneWidget);
+      expect(find.byKey(const Key('font-selection-rounded')), findsOneWidget);
+      expect(find.byKey(const Key('font-selection-close')), findsOneWidget);
+      expect(find.text('System'), findsOneWidget);
+      expect(find.text('Cal Sans'), findsOneWidget);
+      expect(find.text('Rounded'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('font-selection-cal-sans')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.fontSelection, 'cal-sans');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('font-selection-panel')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-font-selection')), findsOneWidget);
+      expect(find.text('Font selection'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-font-selection')),
+      );
+      await tester.tap(find.byKey(const Key('menu-font-selection')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('font-selection-panel')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('font-selection-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('font-selection-panel')), findsNothing);
+
+      await tester.runAsync(() async {
+        await harness.controller.load();
+      });
+      expect(harness.controller.state.fontSelection, 'cal-sans');
+    },
+  );
+
+  testWidgets(
     'Library + menu Dynamic Borders opens panel; Home omits',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);

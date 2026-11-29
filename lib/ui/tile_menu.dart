@@ -40,6 +40,7 @@ class TileMenu extends StatelessWidget {
     this.onManageMedia,
     this.onThemeEditor,
     this.onLayoutSelection,
+    this.onFontSelection,
     this.onGlassBlur,
     this.onRefreshHome,
     this.onNewPage,
@@ -107,6 +108,9 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onThemeEditor;
   /// Home + Library: close menu and open the Layout selection panel.
   final VoidCallback? onLayoutSelection;
+
+  /// Home + Library: close menu and open the Font selection panel.
+  final VoidCallback? onFontSelection;
   /// Home + Library: close menu and open the Glass blur panel.
   final VoidCallback? onGlassBlur;
   /// Home-only: jump to page 0 and clear move-mode (iiSU Customize Home).
@@ -339,6 +343,12 @@ class TileMenu extends StatelessWidget {
                               key: const Key('menu-layout-selection'),
                               label: 'Layout selection',
                               onTap: onLayoutSelection!,
+                            ),
+                          if (onFontSelection != null)
+                            _row(
+                              key: const Key('menu-font-selection'),
+                              label: 'Font selection',
+                              onTap: onFontSelection!,
                             ),
                           if (onGlassBlur != null)
                             _row(
