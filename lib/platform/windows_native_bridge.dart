@@ -51,10 +51,12 @@ import 'package:flutter/services.dart';
 /// SendKeys `c` never selected Achievements). Bare Esc posts
 /// `WM_HOMEDECK_DISMISS` → [onDismissOverlay] (same as
 /// DismissOverlayIntent — idle-hide drops Shortcuts focus so Ally
-/// SendKeys Escape never closed overlays). The same hook handles F11
-/// chrome and Enter→focused path; Dart mirrors the target via
-/// [setFocusedLaunch] and handles a native [onLaunchFocused] fallback when
-/// the mirrored path is empty.
+/// SendKeys Escape never closed overlays). Bare arrow keys post
+/// `WM_HOMEDECK_NUDGE` → [onNudge] (same as `_onDirection` / move-mode
+/// folder swap — Ally @1c87412 HardwareKeyboard-only left storeFolderOrder
+/// empty). The same hook handles F11 chrome and Enter→focused path; Dart
+/// mirrors the target via [setFocusedLaunch] and handles a native
+/// [onLaunchFocused] fallback when the mirrored path is empty.
 class WindowsNativeBridge {
   WindowsNativeBridge._();
 
@@ -150,6 +152,11 @@ class WindowsNativeBridge {
   /// Runner WH_KEYBOARD_LL bare Esc / `WM_HOMEDECK_DISMISS` asks Dart to
   /// dismiss the open overlay (same as DismissOverlayIntent / `_dismiss`).
   static Future<void> Function()? onDismissOverlay;
+
+  /// Runner WH_KEYBOARD_LL bare arrow / `WM_HOMEDECK_NUDGE` asks Dart to
+  /// nudge focus or swap in move mode (`_onDirection`). Argument is
+  /// `"left"` / `"right"` / `"up"` / `"down"`.
+  static Future<void> Function(String direction)? onNudge;
 
   /// Runner WH_KEYBOARD_LL Enter while remove-armed / `WM_HOMEDECK_CONFIRM`
   /// asks Dart `_handleConfirm` (Library remove) without ShellExecute.
@@ -335,6 +342,15 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'nudge') {
+        final raw = call.arguments;
+        final direction = raw is String ? raw : '';
+        final handler = onNudge;
+        if (handler != null && direction.isNotEmpty) {
+          await handler(direction);
+        }
+        return;
+      }
       if (call.method == 'confirmFocused') {
         final handler = onConfirmFocused;
         if (handler != null) {
@@ -412,10 +428,7 @@ class WindowsNativeBridge {
     try {
       final result = await _channel.invokeMethod<bool>(
         'launch',
-        <String, Object?>{
-          'path': path,
-          'arguments': arguments,
-        },
+        <String, Object?>{'path': path, 'arguments': arguments},
       );
       return result ?? false;
     } on MissingPluginException {
@@ -435,13 +448,10 @@ class WindowsNativeBridge {
     }
     _ensureListening();
     try {
-      await _channel.invokeMethod<void>(
-        'setFocusedLaunch',
-        <String, Object?>{
-          'path': path ?? '',
-          'arguments': arguments,
-        },
-      );
+      await _channel.invokeMethod<void>('setFocusedLaunch', <String, Object?>{
+        'path': path ?? '',
+        'arguments': arguments,
+      });
     } on MissingPluginException {
       // Tests / non-runner.
     } on PlatformException {
@@ -457,10 +467,9 @@ class WindowsNativeBridge {
     }
     _ensureListening();
     try {
-      await _channel.invokeMethod<void>(
-        'setRemoveArmed',
-        <String, Object?>{'armed': armed},
-      );
+      await _channel.invokeMethod<void>('setRemoveArmed', <String, Object?>{
+        'armed': armed,
+      });
     } on MissingPluginException {
       // Tests / non-runner.
     } on PlatformException {
@@ -495,10 +504,9 @@ class WindowsNativeBridge {
     }
     _ensureListening();
     try {
-      await _channel.invokeMethod<void>(
-        'setRestoreOnExit',
-        <String, Object?>{'enabled': enabled},
-      );
+      await _channel.invokeMethod<void>('setRestoreOnExit', <String, Object?>{
+        'enabled': enabled,
+      });
     } on MissingPluginException {
       // Tests / non-runner.
     } on PlatformException {
@@ -579,10 +587,7 @@ class WindowsNativeBridge {
     try {
       final result = await _channel.invokeMethod<bool>(
         'writeFile',
-        <String, Object?>{
-          'path': trimmed,
-          'bytes': bytes,
-        },
+        <String, Object?>{'path': trimmed, 'bytes': bytes},
       );
       return result ?? false;
     } on MissingPluginException {

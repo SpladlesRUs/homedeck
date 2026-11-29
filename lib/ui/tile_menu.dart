@@ -367,19 +367,29 @@ class TileMenu extends StatelessWidget {
     bool danger = false,
     bool checked = false,
   }) {
-    return ListTile(
+    // Ally UIA: expose AutomationId (identifier) + Name + Invoke. ListTile
+    // Key alone is not a reliable Windows AutomationId.
+    final String? id = key is ValueKey<String> ? key.value : null;
+    return Semantics(
       key: key,
-      title: Text(
-        label,
-        style: TextStyle(
-          color: danger ? HomeDeckColors.danger : Colors.white,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      trailing: checked
-          ? const Icon(Icons.check, color: HomeDeckColors.cyan)
-          : null,
+      identifier: id,
+      button: true,
+      label: label,
       onTap: onTap,
+      excludeSemantics: true,
+      child: ListTile(
+        title: Text(
+          label,
+          style: TextStyle(
+            color: danger ? HomeDeckColors.danger : Colors.white,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        trailing: checked
+            ? const Icon(Icons.check, color: HomeDeckColors.cyan)
+            : null,
+        onTap: onTap,
+      ),
     );
   }
 }

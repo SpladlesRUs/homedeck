@@ -135,6 +135,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     win32_.HandleDismissKey();
     return 0;
   }
+  if (message == WM_HOMEDECK_NUDGE) {
+    win32_.HandleNudgeKey(wparam);
+    return 0;
+  }
   if (message == WM_HOMEDECK_CONFIRM) {
     win32_.HandleConfirmKey();
     return 0;
