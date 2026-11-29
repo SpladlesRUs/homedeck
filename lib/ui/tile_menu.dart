@@ -21,6 +21,7 @@ class TileMenu extends StatelessWidget {
     this.onManageLibrary,
     this.onWifi,
     this.onBluetooth,
+    this.onRescanAll,
     this.onScanSteam,
     this.onScanStartMenu,
     this.onScanRoms,
@@ -61,6 +62,8 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onWifi;
   /// Close menu and open Windows Settings Bluetooth (`ms-settings:bluetooth`).
   final VoidCallback? onBluetooth;
+  /// Library-only: run every storefront rescan in sequence (best-effort).
+  final VoidCallback? onRescanAll;
   /// Library-only: same import path as Settings / harness **S**.
   final VoidCallback? onScanSteam;
   /// Library-only: same import path as Settings / harness **P**.
@@ -217,6 +220,12 @@ class TileMenu extends StatelessWidget {
                           // Library rescans after tile actions so Add to Home /
                           // Details stay on-screen when many storefront rows
                           // force the menu to scroll.
+                          if (onRescanAll != null)
+                            _row(
+                              key: const Key('menu-rescan-all'),
+                              label: 'Rescan all',
+                              onTap: onRescanAll!,
+                            ),
                           if (onScanSteam != null)
                             _row(
                               key: const Key('menu-scan-steam'),

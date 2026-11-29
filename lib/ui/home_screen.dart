@@ -1095,6 +1095,32 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Sequential best-effort: Steam → Start Menu → ROM → Epic → GOG →
+  /// Ubisoft → EA → Battle.net → Xbox (same helpers as individual Rescan rows).
+  Future<void> _rescanAllLibraries() async {
+    final scans = <Future<void> Function()>[
+      _scanSteamLibrary,
+      _scanStartMenu,
+      _scanRomFolder,
+      _scanEpicLibrary,
+      _scanGogLibrary,
+      _scanUbisoftLibrary,
+      _scanEaLibrary,
+      _scanBattlenetLibrary,
+      _scanXboxLibrary,
+    ];
+    for (final scan in scans) {
+      if (!mounted) {
+        return;
+      }
+      try {
+        await scan();
+      } catch (_) {
+        // One store failing must not abort the rest of the batch.
+      }
+    }
+  }
+
   void _onLibrary() {
     if (mounted) {
       setState(() {});
@@ -2672,6 +2698,12 @@ class _HomeScreenState extends State<HomeScreen> {
                               },
                         // Library + menu: Steam / Start Menu / ROM + storefront
                         // rescans (same import paths as Settings / harness).
+                        onRescanAll: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() => _menuOpen = false);
+                                unawaited(_rescanAllLibraries());
+                              },
                         onScanSteam: _tab != HomeTab.allApps
                             ? null
                             : () {

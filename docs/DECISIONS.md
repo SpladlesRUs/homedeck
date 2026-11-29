@@ -867,6 +867,31 @@ focus so the first VK_RIGHT still swaps.
    Widgets/Now playing, Refresh Home, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
 
+### Ally M39 Rescan all menu row
+
+iiSU Customize Platforms lists **Scrape all consoles**; HomeDeck already
+has per-store Rescan rows but no one-shot all. Library `+` gains
+**Rescan all** (`menu-rescan-all`). Home menu must not show this row.
+No new discoverers/scrapers. No new WH_KEYBOARD_LL keys.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onRescanAll` → label **Rescan all**, key `menu-rescan-all`. Wire
+Library-only (`_tab == HomeTab.allApps`): close menu, `unawaited`
+sequential `_scanSteamLibrary` → `_scanStartMenu` → `_scanRomFolder`
+→ `_scanEpicLibrary` → `_scanGogLibrary` → `_scanUbisoftLibrary` →
+`_scanEaLibrary` → `_scanBattlenetLibrary` → `_scanXboxLibrary`
+(same helpers as individual Rescan rows / harness s/p/r/e/g/u/o/n/w).
+Best-effort: one store failure must not abort the batch. Rely on
+existing per-store scan busy/message feedback. Do not touch
+`modifierHeld` / `homedeck_win32.cpp`.
+
+1. Library OEM_PLUS → **Rescan all** / `menu-rescan-all` → menu closes;
+   scans kick off (no crash); individual Rescan rows still present.
+2. Home menu: no Rescan all.
+3. Spot-check Reorder consoles, Customize Platforms, Manage Library,
+   Wi-Fi/Bluetooth, Widgets/Now playing, Refresh Home, Recents/D,
+   F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
+
 
 Keyboard:
 
