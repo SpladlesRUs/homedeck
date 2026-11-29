@@ -90,6 +90,7 @@ class HomeDeckState {
     this.manageMediaHints = false,
     this.themeEditorHints = false,
     this.layoutSelection = 'standard',
+    this.fontSelection = 'system',
   });
 
   static const currentVersion = 1;
@@ -134,6 +135,10 @@ class HomeDeckState {
   /// `xmb`). Preference only — does not change the real Home layout engine.
   final String layoutSelection;
 
+  /// Stub preference for Font selection panel (`system` / `cal-sans` /
+  /// `rounded`). Preference only — does not change real app typography.
+  final String fontSelection;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -165,6 +170,7 @@ class HomeDeckState {
     bool? manageMediaHints,
     bool? themeEditorHints,
     String? layoutSelection,
+    String? fontSelection,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -181,6 +187,7 @@ class HomeDeckState {
       manageMediaHints: manageMediaHints ?? this.manageMediaHints,
       themeEditorHints: themeEditorHints ?? this.themeEditorHints,
       layoutSelection: layoutSelection ?? this.layoutSelection,
+      fontSelection: fontSelection ?? this.fontSelection,
     );
   }
 
@@ -201,6 +208,7 @@ class HomeDeckState {
     'manageMediaHints': manageMediaHints,
     'themeEditorHints': themeEditorHints,
     'layoutSelection': layoutSelection,
+    'fontSelection': fontSelection,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -281,6 +289,8 @@ class HomeDeckState {
       themeEditorHints: json['themeEditorHints'] as bool? ?? false,
       // Missing key → Layout selection stub defaults to standard.
       layoutSelection: _layoutSelection(json['layoutSelection']),
+      // Missing key → Font selection stub defaults to system.
+      fontSelection: _fontSelection(json['fontSelection']),
     );
   }
 
@@ -300,6 +310,7 @@ class HomeDeckState {
         other.manageMediaHints == manageMediaHints &&
         other.themeEditorHints == themeEditorHints &&
         other.layoutSelection == layoutSelection &&
+        other.fontSelection == fontSelection &&
         _appsEqual(other.apps, apps);
   }
 
@@ -318,6 +329,7 @@ class HomeDeckState {
     manageMediaHints,
     themeEditorHints,
     layoutSelection,
+    fontSelection,
     Object.hashAll(apps),
   );
 }
@@ -341,6 +353,19 @@ String _layoutSelection(Object? raw) {
     case 'standard':
     default:
       return 'standard';
+  }
+}
+
+/// Allowed Font selection stub values; anything else → `system`.
+String _fontSelection(Object? raw) {
+  final value = raw is String ? raw.trim().toLowerCase() : '';
+  switch (value) {
+    case 'cal-sans':
+    case 'rounded':
+      return value;
+    case 'system':
+    default:
+      return 'system';
   }
 }
 
