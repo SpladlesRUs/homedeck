@@ -804,6 +804,23 @@ Settings / `onSettings`). Home menu does not show this row. Do not touch
 3. Spot-check Wi-Fi/Bluetooth, Widgets/Now playing, Refresh Home, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
 
+### Ally M37 Customize Platforms menu title
+
+iiSU Library + menu is titled **Customize Platforms**; HomeDeck still used
+the focused tile/folder `_selectedTitle` on Library. Home stays
+**Customize Home**. No new menu rows. No new WH_KEYBOARD_LL keys.
+
+**Title path (no new keys):** `home_screen` TileMenu `title:` — Home →
+`Customize Home`; Library (`HomeTab.allApps`, root or inside a folder) →
+`Customize Platforms`; other tabs keep existing `_selectedTitle` (or omit
+menu). Do not touch `ModifierHeld` / `homedeck_win32.cpp`.
+
+1. Library OEM_PLUS → menu title **Customize Platforms**; Manage Library
+   still present.
+2. Home OEM_PLUS → still **Customize Home** (not Customize Platforms).
+3. Spot-check Manage Library, Wi-Fi/Bluetooth, Widgets/Now playing, Refresh
+   Home, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
+
 
 Keyboard:
 

@@ -2570,7 +2570,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       scale: metrics.scale,
                       title: _tab == HomeTab.home
                           ? 'Customize Home'
-                          : _selectedTitle,
+                          : _tab == HomeTab.allApps
+                              ? 'Customize Platforms'
+                              : _selectedTitle,
                       app: focused,
                       onHome: _tab == HomeTab.home,
                       pinned: focused != null && _library.isOnHome(focused.id),
