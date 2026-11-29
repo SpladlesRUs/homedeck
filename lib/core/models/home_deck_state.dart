@@ -86,6 +86,7 @@ class HomeDeckState {
     this.consoleFolderOrder = const [],
     this.storeFolderOrder = const [],
     this.hideEmptyPlatforms = true,
+    this.dynamicBorders = false,
   });
 
   static const currentVersion = 1;
@@ -114,6 +115,10 @@ class HomeDeckState {
   /// [storeFolderOrder] remain visible.
   final bool hideEmptyPlatforms;
 
+  /// Stub preference for Library Dynamic Borders chrome (default off).
+  /// Panel toggle only — no artwork framing or theme packs yet.
+  final bool dynamicBorders;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -141,6 +146,7 @@ class HomeDeckState {
     List<String>? consoleFolderOrder,
     List<String>? storeFolderOrder,
     bool? hideEmptyPlatforms,
+    bool? dynamicBorders,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -153,6 +159,7 @@ class HomeDeckState {
       consoleFolderOrder: consoleFolderOrder ?? this.consoleFolderOrder,
       storeFolderOrder: storeFolderOrder ?? this.storeFolderOrder,
       hideEmptyPlatforms: hideEmptyPlatforms ?? this.hideEmptyPlatforms,
+      dynamicBorders: dynamicBorders ?? this.dynamicBorders,
     );
   }
 
@@ -169,6 +176,7 @@ class HomeDeckState {
     if (storeFolderOrder.isNotEmpty) 'storeFolderOrder': storeFolderOrder,
     // Persist even when true so Ally / reload can assert the default key.
     'hideEmptyPlatforms': hideEmptyPlatforms,
+    'dynamicBorders': dynamicBorders,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -241,6 +249,8 @@ class HomeDeckState {
       storeFolderOrder: _stringList(json['storeFolderOrder']),
       // Missing key → keep today's non-empty-only Library root.
       hideEmptyPlatforms: json['hideEmptyPlatforms'] as bool? ?? true,
+      // Missing key → Dynamic Borders stub off.
+      dynamicBorders: json['dynamicBorders'] as bool? ?? false,
     );
   }
 
@@ -256,6 +266,7 @@ class HomeDeckState {
         _stringListEqual(other.consoleFolderOrder, consoleFolderOrder) &&
         _stringListEqual(other.storeFolderOrder, storeFolderOrder) &&
         other.hideEmptyPlatforms == hideEmptyPlatforms &&
+        other.dynamicBorders == dynamicBorders &&
         _appsEqual(other.apps, apps);
   }
 
@@ -270,6 +281,7 @@ class HomeDeckState {
     Object.hashAll(consoleFolderOrder),
     Object.hashAll(storeFolderOrder),
     hideEmptyPlatforms,
+    dynamicBorders,
     Object.hashAll(apps),
   );
 }

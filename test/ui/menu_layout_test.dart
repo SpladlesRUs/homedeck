@@ -752,6 +752,65 @@ void main() {
   );
 
   testWidgets(
+    'Library + menu Dynamic Borders opens panel; Home omits',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+      expect(harness.controller.state.dynamicBorders, isFalse);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.byKey(const Key('menu-dynamic-borders')), findsNothing);
+      expect(find.text('Dynamic Borders'), findsNothing);
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-dynamic-borders')), findsOneWidget);
+      expect(find.text('Dynamic Borders'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-dynamic-borders')),
+      );
+      await tester.tap(find.byKey(const Key('menu-dynamic-borders')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('dynamic-borders-panel')), findsOneWidget);
+      expect(find.byKey(const Key('dynamic-borders-help')), findsOneWidget);
+      expect(find.byKey(const Key('dynamic-borders-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('dynamic-borders-close')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('dynamic-borders-toggle')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.dynamicBorders, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('dynamic-borders-panel')), findsNothing);
+
+      await tester.runAsync(() async {
+        await harness.controller.load();
+      });
+      expect(harness.controller.state.dynamicBorders, isTrue);
+    },
+  );
+
+  testWidgets(
     'Library + menu Hide empty platforms; Home omits; toggle filters + persists',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
