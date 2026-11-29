@@ -47,6 +47,33 @@ List<LibrarySection> groupLibrary(
   ];
 }
 
+/// Reorders [sections] by [customOrder] titles. Unknown titles are skipped;
+/// sections missing from [customOrder] append in their original order.
+List<LibrarySection> applyFolderOrder(
+  List<LibrarySection> sections,
+  List<String> customOrder,
+) {
+  if (customOrder.isEmpty || sections.isEmpty) {
+    return sections;
+  }
+  final byTitle = {for (final section in sections) section.title: section};
+  final result = <LibrarySection>[];
+  final used = <String>{};
+  for (final title in customOrder) {
+    final section = byTitle[title];
+    if (section != null) {
+      result.add(section);
+      used.add(title);
+    }
+  }
+  for (final section in sections) {
+    if (!used.contains(section.title)) {
+      result.add(section);
+    }
+  }
+  return result;
+}
+
 String slugForGroupTitle(String title) {
   for (final console in ConsoleSystem.values) {
     if (console.label == title) {

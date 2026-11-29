@@ -821,6 +821,30 @@ menu). Do not touch `ModifierHeld` / `homedeck_win32.cpp`.
 3. Spot-check Manage Library, Wi-Fi/Bluetooth, Widgets/Now playing, Refresh
    Home, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
 
+### Ally M38 Reorder consoles menu row
+
+iiSU Customize Platforms (Library + menu) lists **Reorder consoles**;
+HomeDeck Library + had Manage Library + title but no folder reorder.
+Home menu must not show Reorder consoles. Inside a Library folder, omit
+the row. Do not invent scrapers or Add Console.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onReorderConsoles` → label **Reorder consoles**, key
+`menu-reorder-consoles`. Wire only when Library root
+(`_tab == HomeTab.allApps && !_insideFolder`): close menu, set
+`_moveMode` (same feel as Home Reorder home). D-pad / arrows swap
+adjacent platform folder tiles via `LibraryController.swapLibraryFolders`;
+persist `consoleFolderOrder` / `storeFolderOrder` in `library.json`.
+Esc / B / overlay dismiss / A exits move mode. Do not touch
+`ModifierHeld` / `homedeck_win32.cpp`.
+
+1. Library root OEM_PLUS → **Reorder consoles** / `menu-reorder-consoles`
+   → move mode; arrow swap two folders; Esc exits.
+2. Home menu: no Reorder consoles; Reorder home still present.
+3. Spot-check Customize Platforms title, Manage Library, Wi-Fi/Bluetooth,
+   Widgets/Now playing, Refresh Home, Recents/D,
+   F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
+
 
 Keyboard:
 

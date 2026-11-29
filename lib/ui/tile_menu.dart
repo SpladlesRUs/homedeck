@@ -31,6 +31,7 @@ class TileMenu extends StatelessWidget {
     this.onScanBattlenet,
     this.onScanXbox,
     this.onReorder,
+    this.onReorderConsoles,
     this.onRefreshHome,
     this.onNewPage,
     this.onAddToHome,
@@ -79,6 +80,8 @@ class TileMenu extends StatelessWidget {
   /// Library-only: same import path as Settings / harness **W**.
   final VoidCallback? onScanXbox;
   final VoidCallback? onReorder;
+  /// Library root only: close menu and enter folder move mode.
+  final VoidCallback? onReorderConsoles;
   /// Home-only: jump to page 0 and clear move-mode (iiSU Customize Home).
   final VoidCallback? onRefreshHome;
   final VoidCallback? onNewPage;
@@ -162,6 +165,12 @@ class TileMenu extends StatelessWidget {
                               key: const Key('menu-reorder'),
                               label: 'Reorder home',
                               onTap: onReorder!,
+                            ),
+                          if (onReorderConsoles != null)
+                            _row(
+                              key: const Key('menu-reorder-consoles'),
+                              label: 'Reorder consoles',
+                              onTap: onReorderConsoles!,
                             ),
                           if (onRefreshHome != null)
                             _row(

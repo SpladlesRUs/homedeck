@@ -21,6 +21,7 @@ class FolderTile extends StatelessWidget {
     required this.onFocus,
     required this.onHover,
     required this.onOpen,
+    this.moveMode = false,
   });
 
   final String title;
@@ -28,6 +29,7 @@ class FolderTile extends StatelessWidget {
   final int count;
   final HomeDeckMetrics metrics;
   final bool focused;
+  final bool moveMode;
   final FocusNode focusNode;
   final VoidCallback onFocus;
   final ValueChanged<bool> onHover;
@@ -64,7 +66,7 @@ class FolderTile extends StatelessWidget {
                     padding: EdgeInsets.all(10 * metrics.scale),
                     child: TileFace(
                       metrics: metrics,
-                      focused: focused,
+                      focused: focused || (moveMode && focused),
                       hovered: false,
                       child: Stack(
                         fit: StackFit.expand,
@@ -92,6 +94,14 @@ class FolderTile extends StatelessWidget {
                                   fontWeight: FontWeight.w800,
                                   fontSize: 32 * metrics.scale,
                                 ),
+                              ),
+                            ),
+                          if (moveMode && focused)
+                            Center(
+                              child: Icon(
+                                Icons.open_with_rounded,
+                                color: HomeDeckColors.cyan,
+                                size: 28 * metrics.scale,
                               ),
                             ),
                         ],

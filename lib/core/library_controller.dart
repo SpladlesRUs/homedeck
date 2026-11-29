@@ -70,8 +70,13 @@ class LibraryController extends ChangeNotifier {
 
   bool isOnHome(String id) => _state.home.contains(id);
 
-  List<LibrarySection> librarySections(LibraryGroupMode mode) =>
-      groupLibrary(apps, mode: mode);
+  List<LibrarySection> librarySections(LibraryGroupMode mode) {
+    final grouped = groupLibrary(apps, mode: mode);
+    final order = mode == LibraryGroupMode.console
+        ? _state.consoleFolderOrder
+        : _state.storeFolderOrder;
+    return applyFolderOrder(grouped, order);
+  }
 
   Future<void> load() async {
     await _icons.ensureReady();
@@ -430,6 +435,33 @@ class LibraryController extends ChangeNotifier {
     await _commit(
       (state) => state.copyWith(home: state.home.swapping(from, to)),
     );
+  }
+
+  /// Swap two Library folder sections and persist the custom title order.
+  Future<void> swapLibraryFolders(
+    LibraryGroupMode mode,
+    int from,
+    int to,
+  ) async {
+    final sections = librarySections(mode);
+    if (from < 0 ||
+        to < 0 ||
+        from >= sections.length ||
+        to >= sections.length ||
+        from == to) {
+      return;
+    }
+    final titles = [for (final section in sections) section.title];
+    final stored = titles[from];
+    titles[from] = titles[to];
+    titles[to] = stored;
+    final ordered = List<String>.unmodifiable(titles);
+    await _commit((state) {
+      if (mode == LibraryGroupMode.console) {
+        return state.copyWith(consoleFolderOrder: ordered);
+      }
+      return state.copyWith(storeFolderOrder: ordered);
+    });
   }
 
   Future<void> toggleFavorite(String id) async {

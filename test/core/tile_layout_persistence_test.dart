@@ -8,6 +8,7 @@ import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/launch_target.dart';
+import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/core/models/home_deck_state.dart';
 import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/tile_layout.dart';
@@ -243,6 +244,41 @@ void main() {
     expect(reloaded.apps, hasLength(3));
     expect(reloaded.isOnHome(reloaded.apps[2].id), isFalse);
     expect(AppPaths(harness.directory).libraryJsonFile().existsSync(), isTrue);
+  });
+
+  test('library folder order swaps and persists across reload', () async {
+    final harness = await createHarness(seedDemo: true);
+    final before = [
+      for (final section
+          in harness.controller.librarySections(LibraryGroupMode.console))
+        section.title,
+    ];
+    expect(before.length, greaterThanOrEqualTo(2));
+    await harness.controller.swapLibraryFolders(LibraryGroupMode.console, 0, 1);
+    final swapped = [
+      for (final section
+          in harness.controller.librarySections(LibraryGroupMode.console))
+        section.title,
+    ];
+    expect(swapped[0], before[1]);
+    expect(swapped[1], before[0]);
+    expect(harness.controller.state.consoleFolderOrder, swapped);
+
+    final reloaded = LibraryController(
+      adapter: FakePlatformAdapter(),
+      preferences: PreferencesRepository(harness.paths),
+      icons: IconCache(harness.paths),
+    );
+    await reloaded.load();
+    expect(reloaded.state.consoleFolderOrder, swapped);
+    expect(
+      [
+        for (final section
+            in reloaded.librarySections(LibraryGroupMode.console))
+          section.title,
+      ],
+      swapped,
+    );
   });
 
   test('HomeLayout pins, unpins, and swaps without compacting gaps', () {
