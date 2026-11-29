@@ -89,6 +89,7 @@ class HomeDeckState {
     this.dynamicBorders = false,
     this.manageMediaHints = false,
     this.themeEditorHints = false,
+    this.fontSelection = 'system',
   });
 
   static const currentVersion = 1;
@@ -129,6 +130,10 @@ class HomeDeckState {
   /// Panel toggle only — no light/dark chrome or theme packs yet.
   final bool themeEditorHints;
 
+  /// Stub preference for Font selection panel (`system` / `cal-sans` /
+  /// `rounded`). Preference only — does not change real app typography.
+  final String fontSelection;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -159,6 +164,7 @@ class HomeDeckState {
     bool? dynamicBorders,
     bool? manageMediaHints,
     bool? themeEditorHints,
+    String? fontSelection,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -174,6 +180,7 @@ class HomeDeckState {
       dynamicBorders: dynamicBorders ?? this.dynamicBorders,
       manageMediaHints: manageMediaHints ?? this.manageMediaHints,
       themeEditorHints: themeEditorHints ?? this.themeEditorHints,
+      fontSelection: fontSelection ?? this.fontSelection,
     );
   }
 
@@ -193,6 +200,7 @@ class HomeDeckState {
     'dynamicBorders': dynamicBorders,
     'manageMediaHints': manageMediaHints,
     'themeEditorHints': themeEditorHints,
+    'fontSelection': fontSelection,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -271,6 +279,8 @@ class HomeDeckState {
       manageMediaHints: json['manageMediaHints'] as bool? ?? false,
       // Missing key → Theme editor hints stub off.
       themeEditorHints: json['themeEditorHints'] as bool? ?? false,
+      // Missing key → Font selection stub defaults to system.
+      fontSelection: _fontSelection(json['fontSelection']),
     );
   }
 
@@ -289,6 +299,7 @@ class HomeDeckState {
         other.dynamicBorders == dynamicBorders &&
         other.manageMediaHints == manageMediaHints &&
         other.themeEditorHints == themeEditorHints &&
+        other.fontSelection == fontSelection &&
         _appsEqual(other.apps, apps);
   }
 
@@ -306,6 +317,7 @@ class HomeDeckState {
     dynamicBorders,
     manageMediaHints,
     themeEditorHints,
+    fontSelection,
     Object.hashAll(apps),
   );
 }
@@ -317,6 +329,19 @@ List<String> _stringList(Object? raw) {
   return List<String>.unmodifiable([
     for (final entry in raw) '$entry',
   ]);
+}
+
+/// Allowed Font selection stub values; anything else → `system`.
+String _fontSelection(Object? raw) {
+  final value = raw is String ? raw.trim().toLowerCase() : '';
+  switch (value) {
+    case 'cal-sans':
+    case 'rounded':
+      return value;
+    case 'system':
+    default:
+      return 'system';
+  }
 }
 
 bool _stringListEqual(List<String> a, List<String> b) {

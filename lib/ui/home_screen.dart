@@ -39,6 +39,7 @@ import 'package:homedeck/ui/tile_menu.dart';
 import 'package:homedeck/ui/dynamic_borders_panel.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/theme_editor_panel.dart';
+import 'package:homedeck/ui/font_selection_panel.dart';
 import 'package:homedeck/ui/widgets_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -124,6 +125,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _dynamicBordersOpen = false;
   bool _manageMediaOpen = false;
   bool _themeEditorOpen = false;
+  bool _fontSelectionOpen = false;
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
@@ -418,6 +420,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _fontSelectionOpen ||
         _failure != null) {
       return;
     }
@@ -440,6 +443,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _fontSelectionOpen ||
         _failure != null) {
       return;
     }
@@ -462,6 +466,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _fontSelectionOpen ||
         _failure != null) {
       return;
     }
@@ -484,6 +489,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _fontSelectionOpen ||
         _failure != null) {
       return;
     }
@@ -506,6 +512,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _fontSelectionOpen ||
         _failure != null) {
       return;
     }
@@ -528,6 +535,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _fontSelectionOpen ||
         _failure != null) {
       return;
     }
@@ -550,6 +558,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _fontSelectionOpen ||
         _failure != null) {
       return;
     }
@@ -572,6 +581,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _fontSelectionOpen ||
         _failure != null) {
       return;
     }
@@ -594,6 +604,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _fontSelectionOpen ||
         _failure != null) {
       return;
     }
@@ -616,6 +627,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _fontSelectionOpen ||
         _failure != null) {
       return;
     }
@@ -782,6 +794,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _fontSelectionOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
       // Native already armed Delete; disarm so Enter can launch again.
@@ -1248,6 +1261,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _dynamicBordersOpen ||
       _manageMediaOpen ||
       _themeEditorOpen ||
+      _fontSelectionOpen ||
       _pendingRemoveId != null;
 
   bool get _insideFolder => _tab == HomeTab.allApps && _folderTitle != null;
@@ -1928,6 +1942,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_themeEditorOpen) {
       return;
     }
+    if (_fontSelectionOpen) {
+      return;
+    }
     if (_menuOpen) {
       setState(() => _menuOpen = false);
       return;
@@ -2036,6 +2053,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _themeEditorOpen = false);
       return;
     }
+    if (_fontSelectionOpen) {
+      _click(UiClick.back);
+      setState(() => _fontSelectionOpen = false);
+      return;
+    }
     if (_menuOpen) {
       _click(UiClick.back);
       setState(() => _menuOpen = false);
@@ -2110,6 +2132,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_themeEditorOpen) {
       return 'Theme editor';
+    }
+    if (_fontSelectionOpen) {
+      return 'Font selection';
     }
     if (_notificationsOpen) {
       return 'Notifications';
@@ -2976,6 +3001,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _themeEditorOpen = true;
                                 });
                               },
+                        // Home + Library +: iiSU Font selection — open stub panel.
+                        onFontSelection:
+                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _fontSelectionOpen = true;
+                                });
+                              },
                         onWifi: () {
                           setState(() => _menuOpen = false);
                           unawaited(
@@ -3152,6 +3187,16 @@ class _HomeScreenState extends State<HomeScreen> {
                               !_library.state.themeEditorHints,
                             ),
                           );
+                        },
+                      ),
+                    if (_fontSelectionOpen)
+                      FontSelectionPanel(
+                        scale: metrics.scale,
+                        onClose: () =>
+                            setState(() => _fontSelectionOpen = false),
+                        selected: _library.state.fontSelection,
+                        onSelect: (value) {
+                          unawaited(_library.setFontSelection(value));
                         },
                       ),
                     if (_settingsOpen)

@@ -1058,6 +1058,38 @@ dismiss via the M28 path. Do not touch `modifierHeld` /
    playing, Refresh Home, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11,
    `s`…`a`.
 
+### Ally M46 Font selection menu row
+
+iiSU Appearance lists Font after Theme Style / Home Layout; HomeDeck
+has Theme editor but no Font selection row. Home and Library `+`
+menus gain **Font selection** (`menu-font-selection`). No new
+WH_KEYBOARD_LL keys. Do not invent custom font loading or asset packs.
+Selecting a row does not change real app typography.
+
+**Preference:** Optional stub `fontSelection` on `HomeDeckState` /
+`library.json` (default `system`). Selecting System / Cal Sans /
+Rounded persists `system` / `cal-sans` / `rounded`; unknown values
+normalize to `system`.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onFontSelection` → label **Font selection**, key
+`menu-font-selection`. Place after Theme editor (near Settings).
+Wire Home + Library (`_tab == HomeTab.home || _tab == HomeTab.allApps`):
+close menu, open `_fontSelectionOpen` Widgets-style panel. Panel
+keys: `font-selection-panel`, `font-selection-help`,
+`font-selection-system`, `font-selection-cal-sans`,
+`font-selection-rounded`, `font-selection-close`. Esc / B / Close
+dismiss via the M28 path. Do not touch `modifierHeld` /
+`homedeck_win32.cpp`.
+
+1. Home OEM_PLUS → **Font selection** / `menu-font-selection` →
+   panel; Esc/Close.
+2. Library OEM_PLUS → same.
+3. Spot-check Layout selection (if on tip), Theme editor, Manage
+   Media, Dynamic Borders, Hide empty, Add Console, Rescan all,
+   Reorder, Customize, Manage Library, Wi-Fi/BT, Widgets/NP, Refresh,
+   Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
+
 
 Keyboard:
 

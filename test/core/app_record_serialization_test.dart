@@ -78,6 +78,7 @@ void main() {
       dynamicBorders: true,
       manageMediaHints: true,
       themeEditorHints: true,
+      fontSelection: 'cal-sans',
     );
 
     expect(HomeDeckState.fromJson(state.toJson()), state);
@@ -117,6 +118,25 @@ void main() {
       'layout': {'orderedIds': <Object?>[]},
     });
     expect(decoded.themeEditorHints, isFalse);
+  });
+
+  test('fontSelection defaults to system when JSON omits the key', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+    });
+    expect(decoded.fontSelection, 'system');
+  });
+
+  test('fontSelection unknown values normalize to system', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+      'fontSelection': 'unknown-font',
+    });
+    expect(decoded.fontSelection, 'system');
   });
 
   test('WindowPrefs.fullscreenOnLaunch defaults ON when JSON omits the key', () {

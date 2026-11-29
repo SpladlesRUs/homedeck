@@ -450,6 +450,17 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(themeEditorHints: value));
   }
 
+  /// Persist Font selection stub (`system` / `cal-sans` / `rounded`).
+  /// Preference only — does not change real app typography.
+  Future<void> setFontSelection(String value) async {
+    final normalized = switch (value.trim().toLowerCase()) {
+      'cal-sans' => 'cal-sans',
+      'rounded' => 'rounded',
+      _ => 'system',
+    };
+    await _commit((state) => state.copyWith(fontSelection: normalized));
+  }
+
   Future<void> reorder(int from, int to) async {
     await _commit(
       (state) => state.copyWith(layout: state.layout.reordering(from, to)),

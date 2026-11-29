@@ -39,6 +39,7 @@ class TileMenu extends StatelessWidget {
     this.onDynamicBorders,
     this.onManageMedia,
     this.onThemeEditor,
+    this.onFontSelection,
     this.onRefreshHome,
     this.onNewPage,
     this.onAddToHome,
@@ -103,6 +104,9 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onManageMedia;
   /// Home + Library: close menu and open the Theme editor panel.
   final VoidCallback? onThemeEditor;
+
+  /// Home + Library: close menu and open the Font selection panel.
+  final VoidCallback? onFontSelection;
   /// Home-only: jump to page 0 and clear move-mode (iiSU Customize Home).
   final VoidCallback? onRefreshHome;
   final VoidCallback? onNewPage;
@@ -327,6 +331,12 @@ class TileMenu extends StatelessWidget {
                               key: const Key('menu-theme-editor'),
                               label: 'Theme editor',
                               onTap: onThemeEditor!,
+                            ),
+                          if (onFontSelection != null)
+                            _row(
+                              key: const Key('menu-font-selection'),
+                              label: 'Font selection',
+                              onTap: onFontSelection!,
                             ),
                           if (onDynamicBorders != null)
                             _row(
