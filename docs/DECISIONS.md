@@ -830,9 +830,9 @@ the row. Do not invent scrapers or Add Console.
 
 **Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
 `onReorderConsoles` → label **Reorder consoles**, key
-`menu-reorder-consoles`. Wire only when Library root
-(`_tab == HomeTab.allApps && !_insideFolder`): close menu, set
-`_moveMode` (same feel as Home Reorder home). D-pad / arrows swap
+`menu-reorder-consoles`. Wire when Library (`_tab == HomeTab.allApps`),
+including inside a folder: close menu, clear `_folderTitle` if needed,
+set `_moveMode` (same feel as Home Reorder home). D-pad / arrows swap
 adjacent platform folder tiles via `LibraryController.swapLibraryFolders`;
 persist `consoleFolderOrder` / `storeFolderOrder` in `library.json`.
 Esc / B / overlay dismiss / A exits move mode. Do not touch
@@ -854,17 +854,25 @@ sections ≥ 2.
 land on the Flutter view child and never reach Flutter (same class as
 Esc / OEM_PLUS). Fix2: WH_KEYBOARD_LL bare VK_LEFT/UP/RIGHT/DOWN posts
 `WM_HOMEDECK_NUDGE` → MethodChannel `nudge` → `_onDirection` (consume;
-do not touch `ModifierHeld`). Also always refocus first folder on
+do not touch `modifierHeld`). Also always refocus first folder on
 entering Reorder consoles; `_nudgeLibraryFolder` heals non-folder
 focus so the first VK_RIGHT still swaps.
 
-1. Library root OEM_PLUS → **Reorder consoles** / `menu-reorder-consoles`
-   → move mode; **keyboard arrows** (Ally SendKeys VK_*) swap two
-   folders; `storeFolderOrder` or `consoleFolderOrder` non-empty and
-   changed; Esc exits.
+**Ally @f6714bf re-FAIL:** `reorder_consoles_row` — Reorder consoles
+missing on Library Customize Platforms. Cause: row was wired only when
+`!_insideFolder`, but Ally often has a folder open (title still
+Customize Platforms) so the row was null; move_mode/arrow_swap/esc_exit
+skipped. Fix3: wire on all Library; invoking clears `_folderTitle` and
+enters move mode. Also expose TileMenu row `Semantics.identifier` for
+UIA AutomationId. Merge M40 Add Console; no new WH_KEYBOARD_LL keys.
+
+1. Library OEM_PLUS (root or inside folder) → **Reorder consoles** /
+   `menu-reorder-consoles` → move mode at Library root; **keyboard
+   arrows** (Ally SendKeys VK_*) swap two folders; `storeFolderOrder`
+   or `consoleFolderOrder` non-empty and changed; Esc exits.
 2. Home menu: no Reorder consoles; Reorder home still present.
-3. Spot-check Customize Platforms title, Manage Library, Wi-Fi/Bluetooth,
-   Widgets/Now playing, Refresh Home, Recents/D,
+3. Spot-check Customize Platforms title, Add Console, Manage Library,
+   Wi-Fi/Bluetooth, Widgets/Now playing, Refresh Home, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
 
 ### Ally M39 Rescan all menu row
@@ -891,6 +899,28 @@ existing per-store scan busy/message feedback. Do not touch
 3. Spot-check Reorder consoles, Customize Platforms, Manage Library,
    Wi-Fi/Bluetooth, Widgets/Now playing, Refresh Home, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
+
+### Ally M40 Add Console menu row
+
+iiSU Customize Platforms lists **Add Console**; HomeDeck Library + still
+only had generic Add game. Library `+` gains **Add Console**
+(`menu-add-console`). Home menu must not show this row. Do not invent
+new console types, scrapers, or folder creators. No new WH_KEYBOARD_LL
+keys.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onAddConsole` → label **Add Console**, key `menu-add-console`. Wire
+Library-only (`_tab == HomeTab.allApps`): close menu and open the
+existing Add game sheet (same `_addOpen = true` path as Add game /
+`onAddGame`). Place near top of Library actions (before rescans). Do
+not touch `modifierHeld` / `homedeck_win32.cpp`.
+
+1. Library OEM_PLUS → **Add Console** / `menu-add-console` → Add sheet
+   opens; Esc/Close dismisses.
+2. Home menu: no Add Console; Add game still present.
+3. Spot-check Rescan all, Reorder consoles, Customize Platforms, Manage
+   Library, Wi-Fi/Bluetooth, Widgets/Now playing, Refresh Home,
+   Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
 
 
 Keyboard:

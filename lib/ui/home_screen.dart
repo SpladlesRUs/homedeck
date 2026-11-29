@@ -2676,6 +2676,16 @@ class _HomeScreenState extends State<HomeScreen> {
                           });
                           _syncNativeFocusedLaunch();
                         },
+                        // Library +: iiSU Add Console → same Add sheet as Add game.
+                        onAddConsole: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _addOpen = true;
+                                });
+                                _syncNativeFocusedLaunch();
+                              },
                         onSearch: () {
                           setState(() {
                             _menuOpen = false;
@@ -2766,8 +2776,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _moveMode = true;
                                 });
                               },
-                        onReorderConsoles:
-                            _tab != HomeTab.allApps || _insideFolder
+                        // Library (root or inside folder): Ally often opens +
+                        // while a folder is still open — title stays Customize
+                        // Platforms but root-only wiring hid Reorder consoles.
+                        onReorderConsoles: _tab != HomeTab.allApps
                             ? null
                             : () {
                                 // Ally often has storefront folders but a
@@ -2794,6 +2806,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _menuOpen = false;
                                   _moveMode = true;
                                   _chipsFocused = false;
+                                  // Exit folder so folder tiles are visible
+                                  // for swap (Ally may open + inside folder).
+                                  _folderTitle = null;
+                                  _dockForced = false;
+                                  _dockIdleHidden = false;
                                   if (preferStore) {
                                     _libraryMode = LibraryGroupMode.store;
                                   }

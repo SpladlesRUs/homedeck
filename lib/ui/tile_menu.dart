@@ -21,6 +21,7 @@ class TileMenu extends StatelessWidget {
     this.onManageLibrary,
     this.onWifi,
     this.onBluetooth,
+    this.onAddConsole,
     this.onRescanAll,
     this.onScanSteam,
     this.onScanStartMenu,
@@ -62,6 +63,8 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onWifi;
   /// Close menu and open Windows Settings Bluetooth (`ms-settings:bluetooth`).
   final VoidCallback? onBluetooth;
+  /// Library-only: close menu and open the Add game sheet (iiSU Add Console).
+  final VoidCallback? onAddConsole;
   /// Library-only: run every storefront rescan in sequence (best-effort).
   final VoidCallback? onRescanAll;
   /// Library-only: same import path as Settings / harness **S**.
@@ -145,6 +148,12 @@ class TileMenu extends StatelessWidget {
                             label: 'Add game',
                             onTap: onAddGame,
                           ),
+                          if (onAddConsole != null)
+                            _row(
+                              key: const Key('menu-add-console'),
+                              label: 'Add Console',
+                              onTap: onAddConsole!,
+                            ),
                           if (onWidgets != null)
                             _row(
                               key: const Key('menu-widgets'),
@@ -335,16 +344,26 @@ class TileMenu extends StatelessWidget {
     required VoidCallback onTap,
     bool danger = false,
   }) {
-    return ListTile(
+    // Ally UIA: expose AutomationId (identifier) + Name + Invoke. ListTile
+    // Key alone is not a reliable Windows AutomationId.
+    final String? id = key is ValueKey<String> ? key.value : null;
+    return Semantics(
       key: key,
-      title: Text(
-        label,
-        style: TextStyle(
-          color: danger ? HomeDeckColors.danger : Colors.white,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
+      identifier: id,
+      button: true,
+      label: label,
       onTap: onTap,
+      excludeSemantics: true,
+      child: ListTile(
+        title: Text(
+          label,
+          style: TextStyle(
+            color: danger ? HomeDeckColors.danger : Colors.white,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        onTap: onTap,
+      ),
     );
   }
 }
