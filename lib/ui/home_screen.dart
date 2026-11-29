@@ -36,6 +36,7 @@ import 'package:homedeck/ui/now_playing_tile.dart';
 import 'package:homedeck/ui/search_sheet.dart';
 import 'package:homedeck/ui/settings_stub.dart';
 import 'package:homedeck/ui/tile_menu.dart';
+import 'package:homedeck/ui/dynamic_borders_panel.dart';
 import 'package:homedeck/ui/widgets_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -118,6 +119,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _friendsOpen = false;
   bool _recentsOpen = false;
   bool _widgetsOpen = false;
+  bool _dynamicBordersOpen = false;
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
@@ -404,6 +406,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
+        _dynamicBordersOpen ||
         _failure != null) {
       return;
     }
@@ -423,6 +426,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
+        _dynamicBordersOpen ||
         _failure != null) {
       return;
     }
@@ -442,6 +446,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
+        _dynamicBordersOpen ||
         _failure != null) {
       return;
     }
@@ -461,6 +466,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
+        _dynamicBordersOpen ||
         _failure != null) {
       return;
     }
@@ -480,6 +486,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
+        _dynamicBordersOpen ||
         _failure != null) {
       return;
     }
@@ -499,6 +506,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
+        _dynamicBordersOpen ||
         _failure != null) {
       return;
     }
@@ -518,6 +526,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
+        _dynamicBordersOpen ||
         _failure != null) {
       return;
     }
@@ -537,6 +546,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
+        _dynamicBordersOpen ||
         _failure != null) {
       return;
     }
@@ -556,6 +566,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
+        _dynamicBordersOpen ||
         _failure != null) {
       return;
     }
@@ -575,6 +586,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
+        _dynamicBordersOpen ||
         _failure != null) {
       return;
     }
@@ -674,6 +686,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
+        _dynamicBordersOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
       // Native already armed Delete; disarm so Enter can launch again.
@@ -1153,6 +1166,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _friendsOpen ||
       _recentsOpen ||
       _widgetsOpen ||
+      _dynamicBordersOpen ||
       _pendingRemoveId != null;
 
   bool get _insideFolder => _tab == HomeTab.allApps && _folderTitle != null;
@@ -1811,6 +1825,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_widgetsOpen) {
       return;
     }
+    if (_dynamicBordersOpen) {
+      return;
+    }
     if (_menuOpen) {
       setState(() => _menuOpen = false);
       return;
@@ -1904,6 +1921,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _widgetsOpen = false);
       return;
     }
+    if (_dynamicBordersOpen) {
+      _click(UiClick.back);
+      setState(() => _dynamicBordersOpen = false);
+      return;
+    }
     if (_menuOpen) {
       _click(UiClick.back);
       setState(() => _menuOpen = false);
@@ -1969,6 +1991,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_widgetsOpen) {
       return 'Widgets';
+    }
+    if (_dynamicBordersOpen) {
+      return 'Dynamic Borders';
     }
     if (_notificationsOpen) {
       return 'Notifications';
@@ -2777,6 +2802,15 @@ class _HomeScreenState extends State<HomeScreen> {
                               );
                             },
                       hideEmptyPlatforms: _library.state.hideEmptyPlatforms,
+                      // Library +: iiSU Dynamic Borders — open stub panel.
+                      onDynamicBorders: _tab != HomeTab.allApps
+                          ? null
+                          : () {
+                              setState(() {
+                                _menuOpen = false;
+                                _dynamicBordersOpen = true;
+                              });
+                            },
                       onRefreshHome: _tab != HomeTab.home
                           ? null
                           : () {
@@ -2942,6 +2976,20 @@ class _HomeScreenState extends State<HomeScreen> {
                         setState(() => _widgetsOpen = false);
                         _goToPage(0);
                         _focusId(nowPlayingId);
+                      },
+                    ),
+                  if (_dynamicBordersOpen)
+                    DynamicBordersPanel(
+                      scale: metrics.scale,
+                      onClose: () =>
+                          setState(() => _dynamicBordersOpen = false),
+                      enabled: _library.state.dynamicBorders,
+                      onToggle: () {
+                        unawaited(
+                          _library.setDynamicBorders(
+                            !_library.state.dynamicBorders,
+                          ),
+                        );
                       },
                     ),
                   if (_settingsOpen)

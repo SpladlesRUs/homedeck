@@ -929,6 +929,36 @@ Reorder consoles / Manage Library. Wire Library-only
    Refresh Home, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, and
    `s`…`a`.
 
+### Ally M42 Dynamic Borders menu row
+
+iiSU Customize Platforms lists **Dynamic Borders** after Manage Library;
+HomeDeck Library + had Hide empty / Manage Library but no borders row.
+Library `+` gains **Dynamic Borders** (`menu-dynamic-borders`). Home
+menu must not show this row. No new WH_KEYBOARD_LL keys. Do not invent
+full iiSU artwork framing, gradients, or third-party theme packs.
+
+**Preference:** Optional stub `dynamicBorders` on `HomeDeckState` /
+`library.json` (default `false`). Panel toggle persists the bool; no
+chrome/artwork wiring yet.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onDynamicBorders` → label **Dynamic Borders**, key
+`menu-dynamic-borders`. Place near Hide empty platforms / Manage
+Library. Wire Library-only (`_tab == HomeTab.allApps`): close menu,
+open `_dynamicBordersOpen` Widgets-style panel. Panel keys:
+`dynamic-borders-panel`, `dynamic-borders-help`,
+`dynamic-borders-toggle`, `dynamic-borders-close`. Esc / B / Close
+dismiss via the M28 path. Do not touch `modifierHeld` /
+`homedeck_win32.cpp`.
+
+1. Library OEM_PLUS → **Dynamic Borders** / `menu-dynamic-borders` →
+   panel opens; Esc/Close dismisses.
+2. Home menu: no Dynamic Borders row.
+3. Spot-check Hide empty platforms, Add Console, Rescan all, Reorder
+   consoles, Customize Platforms, Manage Library, Wi-Fi/Bluetooth,
+   Widgets/Now playing, Refresh Home, Recents/D,
+   F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, and `s`…`a`.
+
 
 Keyboard:
 
