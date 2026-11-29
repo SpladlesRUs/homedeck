@@ -997,6 +997,36 @@ dismiss via the M28 path. Do not touch `modifierHeld` /
    Widgets/Now playing, Refresh Home, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, and `s`…`a`.
 
+### Ally M43 Manage Media menu row
+
+iiSU Customize Platforms lists **Manage Media** after Dynamic Borders;
+HomeDeck Library + had Dynamic Borders / Manage Library but no media
+row. Library `+` gains **Manage Media** (`menu-manage-media`). Home
+menu must not show this row. No new WH_KEYBOARD_LL keys. Do not scrape,
+call the network, or store third-party API keys. No artwork replace.
+
+**Preference:** Optional stub `manageMediaHints` on `HomeDeckState` /
+`library.json` (default `false`). Panel toggle persists the bool; no
+hint chrome on tiles yet.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onManageMedia` → label **Manage Media**, key `menu-manage-media`.
+Place after Dynamic Borders (near Manage Library). Wire Library-only
+(`_tab == HomeTab.allApps`): close menu, open `_manageMediaOpen`
+Widgets-style panel. Panel keys: `manage-media-panel`,
+`manage-media-help`, `manage-media-toggle`, `manage-media-close`.
+Help copy covers artwork sources, missing art, and replace. Esc / B /
+Close dismiss via the M28 path. Do not touch `modifierHeld` /
+`homedeck_win32.cpp`.
+
+1. Library OEM_PLUS → **Manage Media** / `menu-manage-media` → panel
+   opens; Esc/Close dismisses.
+2. Home menu: no Manage Media row.
+3. Spot-check Dynamic Borders, Hide empty platforms, Add Console,
+   Rescan all, Reorder consoles, Customize Platforms, Manage Library,
+   Wi-Fi/Bluetooth, Widgets/Now playing, Refresh Home, Recents/D,
+   F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, and `s`…`a`.
+
 
 Keyboard:
 
