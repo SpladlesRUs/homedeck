@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/models/game_source.dart';
+import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/home_screen.dart';
@@ -746,6 +747,101 @@ void main() {
       // Callback fired (menu closed); do not pumpAndSettle — scans are
       // unawaited best-effort imports that may keep frames busy.
       await tester.pump(const Duration(milliseconds: 50));
+    },
+  );
+
+  testWidgets(
+    'Library + menu Hide empty platforms; Home omits; toggle filters + persists',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester, seedDemo: true);
+      // Track an empty Saturn folder (demo has no Saturn games).
+      await tester.runAsync(() async {
+        final titles = [
+          for (final section in harness.controller.librarySections(
+            LibraryGroupMode.console,
+          ))
+            section.title,
+          'Saturn',
+        ];
+        await PreferencesRepository(harness.paths).save(
+          harness.controller.state.copyWith(
+            consoleFolderOrder: List<String>.unmodifiable(titles),
+            hideEmptyPlatforms: true,
+          ),
+        );
+        await harness.controller.load();
+      });
+      await pumpHomeDeck(tester, harness);
+      expect(harness.controller.state.hideEmptyPlatforms, isTrue);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.byKey(const Key('menu-hide-empty-platforms')), findsNothing);
+      expect(find.text('Hide empty platforms'), findsNothing);
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      expect(find.byKey(const Key('folder-saturn')), findsNothing);
+      expect(
+        harness.controller
+            .librarySections(LibraryGroupMode.console)
+            .any((s) => s.title == 'Saturn'),
+        isFalse,
+      );
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-hide-empty-platforms')), findsOneWidget);
+      expect(find.text('Hide empty platforms'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-hide-empty-platforms')),
+      );
+      await tester.tap(find.byKey(const Key('menu-hide-empty-platforms')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.hideEmptyPlatforms, isFalse);
+      expect(find.byKey(const Key('folder-saturn')), findsOneWidget);
+      expect(
+        harness.controller
+            .librarySections(LibraryGroupMode.console)
+            .any((s) => s.title == 'Saturn' && s.apps.isEmpty),
+        isTrue,
+      );
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-hide-empty-platforms')),
+      );
+      await tester.tap(find.byKey(const Key('menu-hide-empty-platforms')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.hideEmptyPlatforms, isTrue);
+      expect(find.byKey(const Key('folder-saturn')), findsNothing);
+
+      await tester.runAsync(() async {
+        await harness.controller.load();
+      });
+      expect(harness.controller.state.hideEmptyPlatforms, isTrue);
+      expect(harness.controller.state.consoleFolderOrder, contains('Saturn'));
     },
   );
 

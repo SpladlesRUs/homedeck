@@ -930,6 +930,43 @@ not touch `modifierHeld` / `homedeck_win32.cpp`.
    Library, Wi-Fi/Bluetooth, Widgets/Now playing, Refresh Home,
    Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
 
+### Ally M41 Hide empty platforms menu row
+
+iiSU Customize Consoles has **Hide Empty Consoles**; HomeDeck Library
+had no toggle for empty store/console folders. Library `+` gains
+**Hide empty platforms** (`menu-hide-empty-platforms`). Home menu must
+not show this row. No new WH_KEYBOARD_LL keys.
+
+**Preference:** Persist `hideEmptyPlatforms` on `HomeDeckState` /
+`library.json`. **Default `true`** so today's non-empty-only Library
+root stays the default (override of an earlier draft that said false).
+When on, omit store/console root folders with zero games. When off,
+only reveal empty folders that already appear in `consoleFolderOrder` /
+`storeFolderOrder` (tracked after reorder or after the last game leaves
+a folder) — do **not** emit every `ConsoleSystem` / store enum label.
+Removing the last game in a folder appends its title to the matching
+order list so toggle-off can restore it. Empty folders reappear when
+the toggle is off or when they gain games. Fixed 5×3 folder grid stays
+sane (no 21-folder flood).
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onHideEmptyPlatforms` + `hideEmptyPlatforms` checkmark → label
+**Hide empty platforms**, key `menu-hide-empty-platforms`. Place near
+Reorder consoles / Manage Library. Wire Library-only
+(`_tab == HomeTab.allApps`): close menu, toggle
+`LibraryController.setHideEmptyPlatforms`. Do not touch
+`modifierHeld` / `homedeck_win32.cpp`.
+
+1. Library OEM_PLUS → **Hide empty platforms** /
+   `menu-hide-empty-platforms` → empty folders disappear (or stay
+   absent); toggle again restores tracked empties; preference survives
+   restart if easy to check.
+2. Home menu: no Hide empty platforms row.
+3. Spot-check Add Console, Rescan all, Reorder consoles, Customize
+   Platforms, Manage Library, Wi-Fi/Bluetooth, Widgets/Now playing,
+   Refresh Home, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, and
+   `s`…`a`.
+
 
 Keyboard:
 
