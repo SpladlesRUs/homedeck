@@ -461,6 +461,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(layoutSelection: normalized));
   }
 
+  /// Persist Glass blur stub preference (panel toggle; no blur chrome yet).
+  Future<void> setGlassBlur(bool value) async {
+    await _commit((state) => state.copyWith(glassBlur: value));
+  }
+
   Future<void> reorder(int from, int to) async {
     await _commit(
       (state) => state.copyWith(layout: state.layout.reordering(from, to)),

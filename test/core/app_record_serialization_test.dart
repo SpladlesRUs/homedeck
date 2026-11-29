@@ -79,6 +79,7 @@ void main() {
       manageMediaHints: true,
       themeEditorHints: true,
       layoutSelection: 'carousel',
+      glassBlur: false,
     );
 
     expect(HomeDeckState.fromJson(state.toJson()), state);
@@ -127,6 +128,15 @@ void main() {
       'layout': {'orderedIds': <Object?>[]},
     });
     expect(decoded.layoutSelection, 'standard');
+  });
+
+  test('glassBlur defaults ON when JSON omits the key', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+    });
+    expect(decoded.glassBlur, isTrue);
   });
 
   test('layoutSelection unknown values normalize to standard', () {

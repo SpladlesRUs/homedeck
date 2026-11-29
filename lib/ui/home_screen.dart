@@ -37,6 +37,7 @@ import 'package:homedeck/ui/search_sheet.dart';
 import 'package:homedeck/ui/settings_stub.dart';
 import 'package:homedeck/ui/tile_menu.dart';
 import 'package:homedeck/ui/dynamic_borders_panel.dart';
+import 'package:homedeck/ui/glass_blur_panel.dart';
 import 'package:homedeck/ui/layout_selection_panel.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/theme_editor_panel.dart';
@@ -126,6 +127,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _manageMediaOpen = false;
   bool _themeEditorOpen = false;
   bool _layoutSelectionOpen = false;
+  bool _glassBlurOpen = false;
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
@@ -421,6 +423,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _glassBlurOpen ||
         _failure != null) {
       return;
     }
@@ -444,6 +447,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _glassBlurOpen ||
         _failure != null) {
       return;
     }
@@ -467,6 +471,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _glassBlurOpen ||
         _failure != null) {
       return;
     }
@@ -490,6 +495,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _glassBlurOpen ||
         _failure != null) {
       return;
     }
@@ -513,6 +519,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _glassBlurOpen ||
         _failure != null) {
       return;
     }
@@ -536,6 +543,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _glassBlurOpen ||
         _failure != null) {
       return;
     }
@@ -559,6 +567,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _glassBlurOpen ||
         _failure != null) {
       return;
     }
@@ -582,6 +591,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _glassBlurOpen ||
         _failure != null) {
       return;
     }
@@ -605,6 +615,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _glassBlurOpen ||
         _failure != null) {
       return;
     }
@@ -628,6 +639,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _glassBlurOpen ||
         _failure != null) {
       return;
     }
@@ -795,6 +807,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _manageMediaOpen ||
         _themeEditorOpen ||
         _layoutSelectionOpen ||
+        _glassBlurOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
       // Native already armed Delete; disarm so Enter can launch again.
@@ -1262,6 +1275,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _manageMediaOpen ||
       _themeEditorOpen ||
       _layoutSelectionOpen ||
+      _glassBlurOpen ||
       _pendingRemoveId != null;
 
   bool get _insideFolder => _tab == HomeTab.allApps && _folderTitle != null;
@@ -1945,6 +1959,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_layoutSelectionOpen) {
       return;
     }
+    if (_glassBlurOpen) {
+      return;
+    }
     if (_menuOpen) {
       setState(() => _menuOpen = false);
       return;
@@ -2058,6 +2075,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _layoutSelectionOpen = false);
       return;
     }
+    if (_glassBlurOpen) {
+      _click(UiClick.back);
+      setState(() => _glassBlurOpen = false);
+      return;
+    }
     if (_menuOpen) {
       _click(UiClick.back);
       setState(() => _menuOpen = false);
@@ -2135,6 +2157,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_layoutSelectionOpen) {
       return 'Layout selection';
+    }
+    if (_glassBlurOpen) {
+      return 'Glass blur';
     }
     if (_notificationsOpen) {
       return 'Notifications';
@@ -2970,6 +2995,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _layoutSelectionOpen = true;
                                 });
                               },
+                        // Home + Library +: iiSU Glass blur — open stub panel.
+                        onGlassBlur:
+                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _glassBlurOpen = true;
+                                });
+                              },
                         onRefreshHome: _tab != HomeTab.home
                             ? null
                             : () {
@@ -3197,6 +3232,20 @@ class _HomeScreenState extends State<HomeScreen> {
                         selected: _library.state.layoutSelection,
                         onSelect: (value) {
                           unawaited(_library.setLayoutSelection(value));
+                        },
+                      ),
+                    if (_glassBlurOpen)
+                      GlassBlurPanel(
+                        scale: metrics.scale,
+                        onClose: () =>
+                            setState(() => _glassBlurOpen = false),
+                        enabled: _library.state.glassBlur,
+                        onToggle: () {
+                          unawaited(
+                            _library.setGlassBlur(
+                              !_library.state.glassBlur,
+                            ),
+                          );
                         },
                       ),
                     if (_settingsOpen)

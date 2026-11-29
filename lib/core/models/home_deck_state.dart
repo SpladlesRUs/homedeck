@@ -90,6 +90,7 @@ class HomeDeckState {
     this.manageMediaHints = false,
     this.themeEditorHints = false,
     this.layoutSelection = 'standard',
+    this.glassBlur = true,
   });
 
   static const currentVersion = 1;
@@ -134,6 +135,10 @@ class HomeDeckState {
   /// `xmb`). Preference only — does not change the real Home layout engine.
   final String layoutSelection;
 
+  /// Stub preference for Glass blur panel (default on).
+  /// Panel toggle only — no backdrop blur or Skia shaders yet.
+  final bool glassBlur;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -165,6 +170,7 @@ class HomeDeckState {
     bool? manageMediaHints,
     bool? themeEditorHints,
     String? layoutSelection,
+    bool? glassBlur,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -181,6 +187,7 @@ class HomeDeckState {
       manageMediaHints: manageMediaHints ?? this.manageMediaHints,
       themeEditorHints: themeEditorHints ?? this.themeEditorHints,
       layoutSelection: layoutSelection ?? this.layoutSelection,
+      glassBlur: glassBlur ?? this.glassBlur,
     );
   }
 
@@ -201,6 +208,8 @@ class HomeDeckState {
     'manageMediaHints': manageMediaHints,
     'themeEditorHints': themeEditorHints,
     'layoutSelection': layoutSelection,
+    // Persist even when true so Ally / reload can assert the default key.
+    'glassBlur': glassBlur,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -281,6 +290,8 @@ class HomeDeckState {
       themeEditorHints: json['themeEditorHints'] as bool? ?? false,
       // Missing key → Layout selection stub defaults to standard.
       layoutSelection: _layoutSelection(json['layoutSelection']),
+      // Missing key → Glass blur stub on (iiSU Appearance default).
+      glassBlur: json['glassBlur'] as bool? ?? true,
     );
   }
 
@@ -300,6 +311,7 @@ class HomeDeckState {
         other.manageMediaHints == manageMediaHints &&
         other.themeEditorHints == themeEditorHints &&
         other.layoutSelection == layoutSelection &&
+        other.glassBlur == glassBlur &&
         _appsEqual(other.apps, apps);
   }
 
@@ -318,6 +330,7 @@ class HomeDeckState {
     manageMediaHints,
     themeEditorHints,
     layoutSelection,
+    glassBlur,
     Object.hashAll(apps),
   );
 }
