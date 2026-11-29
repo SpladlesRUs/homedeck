@@ -87,6 +87,7 @@ class HomeDeckState {
     this.storeFolderOrder = const [],
     this.hideEmptyPlatforms = true,
     this.dynamicBorders = false,
+    this.manageMediaHints = false,
     this.themeEditorHints = false,
   });
 
@@ -120,6 +121,10 @@ class HomeDeckState {
   /// Panel toggle only — no artwork framing or theme packs yet.
   final bool dynamicBorders;
 
+  /// Stub preference for Library Manage Media hints (default off).
+  /// Panel toggle only — no scrapers, network calls, or artwork replace.
+  final bool manageMediaHints;
+
   /// Stub preference for Theme editor panel hints (default off).
   /// Panel toggle only — no light/dark chrome or theme packs yet.
   final bool themeEditorHints;
@@ -152,6 +157,7 @@ class HomeDeckState {
     List<String>? storeFolderOrder,
     bool? hideEmptyPlatforms,
     bool? dynamicBorders,
+    bool? manageMediaHints,
     bool? themeEditorHints,
   }) {
     return HomeDeckState(
@@ -166,6 +172,7 @@ class HomeDeckState {
       storeFolderOrder: storeFolderOrder ?? this.storeFolderOrder,
       hideEmptyPlatforms: hideEmptyPlatforms ?? this.hideEmptyPlatforms,
       dynamicBorders: dynamicBorders ?? this.dynamicBorders,
+      manageMediaHints: manageMediaHints ?? this.manageMediaHints,
       themeEditorHints: themeEditorHints ?? this.themeEditorHints,
     );
   }
@@ -184,6 +191,7 @@ class HomeDeckState {
     // Persist even when true so Ally / reload can assert the default key.
     'hideEmptyPlatforms': hideEmptyPlatforms,
     'dynamicBorders': dynamicBorders,
+    'manageMediaHints': manageMediaHints,
     'themeEditorHints': themeEditorHints,
   };
 
@@ -259,6 +267,8 @@ class HomeDeckState {
       hideEmptyPlatforms: json['hideEmptyPlatforms'] as bool? ?? true,
       // Missing key → Dynamic Borders stub off.
       dynamicBorders: json['dynamicBorders'] as bool? ?? false,
+      // Missing key → Manage Media hints stub off.
+      manageMediaHints: json['manageMediaHints'] as bool? ?? false,
       // Missing key → Theme editor hints stub off.
       themeEditorHints: json['themeEditorHints'] as bool? ?? false,
     );
@@ -277,6 +287,7 @@ class HomeDeckState {
         _stringListEqual(other.storeFolderOrder, storeFolderOrder) &&
         other.hideEmptyPlatforms == hideEmptyPlatforms &&
         other.dynamicBorders == dynamicBorders &&
+        other.manageMediaHints == manageMediaHints &&
         other.themeEditorHints == themeEditorHints &&
         _appsEqual(other.apps, apps);
   }
@@ -293,6 +304,7 @@ class HomeDeckState {
     Object.hashAll(storeFolderOrder),
     hideEmptyPlatforms,
     dynamicBorders,
+    manageMediaHints,
     themeEditorHints,
     Object.hashAll(apps),
   );

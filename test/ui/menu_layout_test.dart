@@ -876,6 +876,76 @@ void main() {
   );
 
   testWidgets(
+    'Library + menu Manage Media opens panel; Home omits',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+      expect(harness.controller.state.manageMediaHints, isFalse);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.byKey(const Key('menu-manage-media')), findsNothing);
+      expect(find.text('Manage Media'), findsNothing);
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-manage-media')), findsOneWidget);
+      expect(find.text('Manage Media'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('menu-manage-media')));
+      await tester.tap(find.byKey(const Key('menu-manage-media')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('manage-media-panel')), findsOneWidget);
+      expect(find.byKey(const Key('manage-media-help')), findsOneWidget);
+      expect(find.byKey(const Key('manage-media-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('manage-media-close')), findsOneWidget);
+      expect(find.textContaining('Missing art'), findsOneWidget);
+      expect(find.textContaining('Replace'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('manage-media-toggle')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.manageMediaHints, isTrue);
+
+      await tester.tap(find.byKey(const Key('manage-media-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('manage-media-panel')), findsNothing);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('menu-manage-media')));
+      await tester.tap(find.byKey(const Key('menu-manage-media')));
+      await tester.pump();
+      expect(find.byKey(const Key('manage-media-panel')), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('manage-media-panel')), findsNothing);
+
+      await tester.runAsync(() async {
+        await harness.controller.load();
+      });
+      expect(harness.controller.state.manageMediaHints, isTrue);
+    },
+  );
+
+  testWidgets(
     'Library + menu Hide empty platforms; Home omits; toggle filters + persists',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
