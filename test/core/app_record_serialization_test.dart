@@ -76,6 +76,7 @@ void main() {
       consoleFolderOrder: const ['SNES', 'Saturn'],
       hideEmptyPlatforms: false,
       dynamicBorders: true,
+      manageMediaHints: true,
     );
 
     expect(HomeDeckState.fromJson(state.toJson()), state);
@@ -97,6 +98,15 @@ void main() {
       'layout': {'orderedIds': <Object?>[]},
     });
     expect(decoded.dynamicBorders, isFalse);
+  });
+
+  test('manageMediaHints defaults OFF when JSON omits the key', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+    });
+    expect(decoded.manageMediaHints, isFalse);
   });
 
   test('WindowPrefs.fullscreenOnLaunch defaults ON when JSON omits the key', () {

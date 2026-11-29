@@ -87,6 +87,7 @@ class HomeDeckState {
     this.storeFolderOrder = const [],
     this.hideEmptyPlatforms = true,
     this.dynamicBorders = false,
+    this.manageMediaHints = false,
   });
 
   static const currentVersion = 1;
@@ -119,6 +120,10 @@ class HomeDeckState {
   /// Panel toggle only — no artwork framing or theme packs yet.
   final bool dynamicBorders;
 
+  /// Stub preference for Library Manage Media hints (default off).
+  /// Panel toggle only — no scrapers, network calls, or artwork replace.
+  final bool manageMediaHints;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -147,6 +152,7 @@ class HomeDeckState {
     List<String>? storeFolderOrder,
     bool? hideEmptyPlatforms,
     bool? dynamicBorders,
+    bool? manageMediaHints,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -160,6 +166,7 @@ class HomeDeckState {
       storeFolderOrder: storeFolderOrder ?? this.storeFolderOrder,
       hideEmptyPlatforms: hideEmptyPlatforms ?? this.hideEmptyPlatforms,
       dynamicBorders: dynamicBorders ?? this.dynamicBorders,
+      manageMediaHints: manageMediaHints ?? this.manageMediaHints,
     );
   }
 
@@ -177,6 +184,7 @@ class HomeDeckState {
     // Persist even when true so Ally / reload can assert the default key.
     'hideEmptyPlatforms': hideEmptyPlatforms,
     'dynamicBorders': dynamicBorders,
+    'manageMediaHints': manageMediaHints,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -251,6 +259,8 @@ class HomeDeckState {
       hideEmptyPlatforms: json['hideEmptyPlatforms'] as bool? ?? true,
       // Missing key → Dynamic Borders stub off.
       dynamicBorders: json['dynamicBorders'] as bool? ?? false,
+      // Missing key → Manage Media hints stub off.
+      manageMediaHints: json['manageMediaHints'] as bool? ?? false,
     );
   }
 
@@ -267,6 +277,7 @@ class HomeDeckState {
         _stringListEqual(other.storeFolderOrder, storeFolderOrder) &&
         other.hideEmptyPlatforms == hideEmptyPlatforms &&
         other.dynamicBorders == dynamicBorders &&
+        other.manageMediaHints == manageMediaHints &&
         _appsEqual(other.apps, apps);
   }
 
@@ -282,6 +293,7 @@ class HomeDeckState {
     Object.hashAll(storeFolderOrder),
     hideEmptyPlatforms,
     dynamicBorders,
+    manageMediaHints,
     Object.hashAll(apps),
   );
 }

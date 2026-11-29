@@ -440,6 +440,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(dynamicBorders: value));
   }
 
+  /// Persist Manage Media hints stub (panel toggle; no scrape or replace).
+  Future<void> setManageMediaHints(bool value) async {
+    await _commit((state) => state.copyWith(manageMediaHints: value));
+  }
+
   Future<void> reorder(int from, int to) async {
     await _commit(
       (state) => state.copyWith(layout: state.layout.reordering(from, to)),
