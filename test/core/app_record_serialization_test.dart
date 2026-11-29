@@ -80,6 +80,7 @@ void main() {
       themeEditorHints: true,
       layoutSelection: 'carousel',
       fontSelection: 'cal-sans',
+      selectionGradient: true,
     );
 
     expect(HomeDeckState.fromJson(state.toJson()), state);
@@ -157,6 +158,15 @@ void main() {
       'fontSelection': 'unknown-font',
     });
     expect(decoded.fontSelection, 'system');
+  });
+
+  test('selectionGradient defaults OFF when JSON omits the key', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+    });
+    expect(decoded.selectionGradient, isFalse);
   });
 
   test('WindowPrefs.fullscreenOnLaunch defaults ON when JSON omits the key', () {

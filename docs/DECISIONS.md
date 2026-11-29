@@ -1120,6 +1120,38 @@ dismiss via the M28 path. Do not touch `modifierHeld` /
    Reorder, Customize, Manage Library, Wi-Fi/BT, Widgets/NP, Refresh,
    Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
 
+### Ally M48 Selection gradient menu row
+
+iiSU Appearance lists Custom selection gradient after Theme Style /
+Font / Glass blur; HomeDeck has those stubs but no Selection gradient
+row. Home and Library `+` menus gain **Selection gradient**
+(`menu-selection-gradient`). No new WH_KEYBOARD_LL keys. Do not invent
+real cyan-to-purple focus rings, shaders, or theme packs.
+
+**Preference:** Optional stub `selectionGradient` on `HomeDeckState` /
+`library.json` (default `false`). Panel on/off toggle persists the
+bool; no focus-ring or shader wiring yet.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onSelectionGradient` → label **Selection gradient**, key
+`menu-selection-gradient`. Place after Font selection (near Theme
+editor / Layout selection / Settings). Wire Home + Library
+(`_tab == HomeTab.home || _tab == HomeTab.allApps`): close menu, open
+`_selectionGradientOpen` Widgets-style panel. Panel keys:
+`selection-gradient-panel`, `selection-gradient-help`,
+`selection-gradient-toggle`, `selection-gradient-close`. Esc / B /
+Close dismiss via the M28 path. Do not touch `modifierHeld` /
+`homedeck_win32.cpp`.
+
+1. Home OEM_PLUS → **Selection gradient** / `menu-selection-gradient`
+   → panel; Esc/Close.
+2. Library OEM_PLUS → same.
+3. Spot-check Glass blur (if on tip), Font selection, Layout
+   selection, Theme editor, Manage Media, Dynamic Borders, Hide
+   empty, Add Console, Rescan all, Reorder, Customize, Manage
+   Library, Wi-Fi/BT, Widgets/NP, Refresh, Recents/D,
+   F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
+
 
 Keyboard:
 

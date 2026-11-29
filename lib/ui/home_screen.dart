@@ -41,6 +41,7 @@ import 'package:homedeck/ui/layout_selection_panel.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/theme_editor_panel.dart';
 import 'package:homedeck/ui/font_selection_panel.dart';
+import 'package:homedeck/ui/selection_gradient_panel.dart';
 import 'package:homedeck/ui/widgets_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -128,6 +129,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _themeEditorOpen = false;
   bool _layoutSelectionOpen = false;
   bool _fontSelectionOpen = false;
+  bool _selectionGradientOpen = false;
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
@@ -424,6 +426,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _themeEditorOpen ||
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
+        _selectionGradientOpen ||
         _failure != null) {
       return;
     }
@@ -448,6 +451,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _themeEditorOpen ||
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
+        _selectionGradientOpen ||
         _failure != null) {
       return;
     }
@@ -472,6 +476,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _themeEditorOpen ||
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
+        _selectionGradientOpen ||
         _failure != null) {
       return;
     }
@@ -496,6 +501,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _themeEditorOpen ||
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
+        _selectionGradientOpen ||
         _failure != null) {
       return;
     }
@@ -520,6 +526,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _themeEditorOpen ||
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
+        _selectionGradientOpen ||
         _failure != null) {
       return;
     }
@@ -544,6 +551,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _themeEditorOpen ||
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
+        _selectionGradientOpen ||
         _failure != null) {
       return;
     }
@@ -568,6 +576,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _themeEditorOpen ||
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
+        _selectionGradientOpen ||
         _failure != null) {
       return;
     }
@@ -592,6 +601,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _themeEditorOpen ||
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
+        _selectionGradientOpen ||
         _failure != null) {
       return;
     }
@@ -616,6 +626,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _themeEditorOpen ||
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
+        _selectionGradientOpen ||
         _failure != null) {
       return;
     }
@@ -640,6 +651,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _themeEditorOpen ||
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
+        _selectionGradientOpen ||
         _failure != null) {
       return;
     }
@@ -808,6 +820,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _themeEditorOpen ||
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
+        _selectionGradientOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
       // Native already armed Delete; disarm so Enter can launch again.
@@ -1276,6 +1289,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _themeEditorOpen ||
       _layoutSelectionOpen ||
       _fontSelectionOpen ||
+      _selectionGradientOpen ||
       _pendingRemoveId != null;
 
   bool get _insideFolder => _tab == HomeTab.allApps && _folderTitle != null;
@@ -1962,6 +1976,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_fontSelectionOpen) {
       return;
     }
+    if (_selectionGradientOpen) {
+      return;
+    }
     if (_menuOpen) {
       setState(() => _menuOpen = false);
       return;
@@ -2080,6 +2097,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _fontSelectionOpen = false);
       return;
     }
+    if (_selectionGradientOpen) {
+      _click(UiClick.back);
+      setState(() => _selectionGradientOpen = false);
+      return;
+    }
     if (_menuOpen) {
       _click(UiClick.back);
       setState(() => _menuOpen = false);
@@ -2160,6 +2182,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_fontSelectionOpen) {
       return 'Font selection';
+    }
+    if (_selectionGradientOpen) {
+      return 'Selection gradient';
     }
     if (_notificationsOpen) {
       return 'Notifications';
@@ -3046,6 +3071,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _fontSelectionOpen = true;
                                 });
                               },
+                        // Home + Library +: iiSU Selection gradient — open stub panel.
+                        onSelectionGradient:
+                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _selectionGradientOpen = true;
+                                });
+                              },
                         onWifi: () {
                           setState(() => _menuOpen = false);
                           unawaited(
@@ -3242,6 +3277,20 @@ class _HomeScreenState extends State<HomeScreen> {
                         selected: _library.state.fontSelection,
                         onSelect: (value) {
                           unawaited(_library.setFontSelection(value));
+                        },
+                      ),
+                    if (_selectionGradientOpen)
+                      SelectionGradientPanel(
+                        scale: metrics.scale,
+                        onClose: () =>
+                            setState(() => _selectionGradientOpen = false),
+                        enabled: _library.state.selectionGradient,
+                        onToggle: () {
+                          unawaited(
+                            _library.setSelectionGradient(
+                              !_library.state.selectionGradient,
+                            ),
+                          );
                         },
                       ),
                     if (_settingsOpen)

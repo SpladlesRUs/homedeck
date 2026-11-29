@@ -91,6 +91,7 @@ class HomeDeckState {
     this.themeEditorHints = false,
     this.layoutSelection = 'standard',
     this.fontSelection = 'system',
+    this.selectionGradient = false,
   });
 
   static const currentVersion = 1;
@@ -139,6 +140,10 @@ class HomeDeckState {
   /// `rounded`). Preference only — does not change real app typography.
   final String fontSelection;
 
+  /// Stub preference for Selection gradient panel (default off).
+  /// Panel toggle only — no focus-ring shaders or theme packs yet.
+  final bool selectionGradient;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -171,6 +176,7 @@ class HomeDeckState {
     bool? themeEditorHints,
     String? layoutSelection,
     String? fontSelection,
+    bool? selectionGradient,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -188,6 +194,7 @@ class HomeDeckState {
       themeEditorHints: themeEditorHints ?? this.themeEditorHints,
       layoutSelection: layoutSelection ?? this.layoutSelection,
       fontSelection: fontSelection ?? this.fontSelection,
+      selectionGradient: selectionGradient ?? this.selectionGradient,
     );
   }
 
@@ -209,6 +216,7 @@ class HomeDeckState {
     'themeEditorHints': themeEditorHints,
     'layoutSelection': layoutSelection,
     'fontSelection': fontSelection,
+    'selectionGradient': selectionGradient,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -291,6 +299,8 @@ class HomeDeckState {
       layoutSelection: _layoutSelection(json['layoutSelection']),
       // Missing key → Font selection stub defaults to system.
       fontSelection: _fontSelection(json['fontSelection']),
+      // Missing key → Selection gradient stub off.
+      selectionGradient: json['selectionGradient'] as bool? ?? false,
     );
   }
 
@@ -311,6 +321,7 @@ class HomeDeckState {
         other.themeEditorHints == themeEditorHints &&
         other.layoutSelection == layoutSelection &&
         other.fontSelection == fontSelection &&
+        other.selectionGradient == selectionGradient &&
         _appsEqual(other.apps, apps);
   }
 
@@ -330,6 +341,7 @@ class HomeDeckState {
     themeEditorHints,
     layoutSelection,
     fontSelection,
+    selectionGradient,
     Object.hashAll(apps),
   );
 }

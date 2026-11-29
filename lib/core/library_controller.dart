@@ -472,6 +472,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(fontSelection: normalized));
   }
 
+  /// Persist Selection gradient stub preference (panel toggle; no shaders).
+  Future<void> setSelectionGradient(bool value) async {
+    await _commit((state) => state.copyWith(selectionGradient: value));
+  }
+
   Future<void> reorder(int from, int to) async {
     await _commit(
       (state) => state.copyWith(layout: state.layout.reordering(from, to)),

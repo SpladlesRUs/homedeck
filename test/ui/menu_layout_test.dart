@@ -892,6 +892,80 @@ void main() {
   );
 
   testWidgets(
+    'Home + Library Selection gradient opens panel',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+      expect(harness.controller.state.selectionGradient, isFalse);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+      expect(find.byKey(const Key('menu-selection-gradient')), findsOneWidget);
+      expect(find.text('Selection gradient'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-selection-gradient')),
+      );
+      await tester.tap(find.byKey(const Key('menu-selection-gradient')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('selection-gradient-panel')), findsOneWidget);
+      expect(find.byKey(const Key('selection-gradient-help')), findsOneWidget);
+      expect(
+        find.byKey(const Key('selection-gradient-toggle')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('selection-gradient-close')), findsOneWidget);
+      expect(find.text('Custom selection gradient'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('selection-gradient-toggle')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.selectionGradient, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('selection-gradient-panel')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-selection-gradient')), findsOneWidget);
+      expect(find.text('Selection gradient'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-selection-gradient')),
+      );
+      await tester.tap(find.byKey(const Key('menu-selection-gradient')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('selection-gradient-panel')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('selection-gradient-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('selection-gradient-panel')), findsNothing);
+
+      await tester.runAsync(() async {
+        await harness.controller.load();
+      });
+      expect(harness.controller.state.selectionGradient, isTrue);
+    },
+  );
+
+  testWidgets(
     'Library + menu Dynamic Borders opens panel; Home omits',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
