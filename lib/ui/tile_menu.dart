@@ -34,6 +34,8 @@ class TileMenu extends StatelessWidget {
     this.onScanXbox,
     this.onReorder,
     this.onReorderConsoles,
+    this.onHideEmptyPlatforms,
+    this.hideEmptyPlatforms = true,
     this.onRefreshHome,
     this.onNewPage,
     this.onAddToHome,
@@ -88,6 +90,10 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onReorder;
   /// Library root only: close menu and enter folder move mode.
   final VoidCallback? onReorderConsoles;
+  /// Library-only: toggle persisted hide-empty-platforms preference.
+  final VoidCallback? onHideEmptyPlatforms;
+  /// Current hide-empty-platforms preference (checkmark when true).
+  final bool hideEmptyPlatforms;
   /// Home-only: jump to page 0 and clear move-mode (iiSU Customize Home).
   final VoidCallback? onRefreshHome;
   final VoidCallback? onNewPage;
@@ -183,6 +189,13 @@ class TileMenu extends StatelessWidget {
                               key: const Key('menu-reorder-consoles'),
                               label: 'Reorder consoles',
                               onTap: onReorderConsoles!,
+                            ),
+                          if (onHideEmptyPlatforms != null)
+                            _row(
+                              key: const Key('menu-hide-empty-platforms'),
+                              label: 'Hide empty platforms',
+                              onTap: onHideEmptyPlatforms!,
+                              checked: hideEmptyPlatforms,
                             ),
                           if (onRefreshHome != null)
                             _row(
@@ -343,6 +356,7 @@ class TileMenu extends StatelessWidget {
     required String label,
     required VoidCallback onTap,
     bool danger = false,
+    bool checked = false,
   }) {
     return ListTile(
       key: key,
@@ -353,6 +367,9 @@ class TileMenu extends StatelessWidget {
           fontWeight: FontWeight.w700,
         ),
       ),
+      trailing: checked
+          ? const Icon(Icons.check, color: HomeDeckColors.cyan)
+          : null,
       onTap: onTap,
     );
   }

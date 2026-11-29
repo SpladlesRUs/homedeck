@@ -85,6 +85,7 @@ class HomeDeckState {
     this.romRoot,
     this.consoleFolderOrder = const [],
     this.storeFolderOrder = const [],
+    this.hideEmptyPlatforms = true,
   });
 
   static const currentVersion = 1;
@@ -107,6 +108,11 @@ class HomeDeckState {
   /// Custom Library folder order when grouping by storefront (titles).
   /// Empty → default store/Emulated order from [groupLibrary].
   final List<String> storeFolderOrder;
+
+  /// When true (default), Library root omits store/console folders with zero
+  /// games. When false, empty folders that appear in [consoleFolderOrder] /
+  /// [storeFolderOrder] remain visible.
+  final bool hideEmptyPlatforms;
 
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
@@ -134,6 +140,7 @@ class HomeDeckState {
     bool clearRomRoot = false,
     List<String>? consoleFolderOrder,
     List<String>? storeFolderOrder,
+    bool? hideEmptyPlatforms,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -145,6 +152,7 @@ class HomeDeckState {
       romRoot: clearRomRoot ? null : (romRoot ?? this.romRoot),
       consoleFolderOrder: consoleFolderOrder ?? this.consoleFolderOrder,
       storeFolderOrder: storeFolderOrder ?? this.storeFolderOrder,
+      hideEmptyPlatforms: hideEmptyPlatforms ?? this.hideEmptyPlatforms,
     );
   }
 
@@ -159,6 +167,8 @@ class HomeDeckState {
     if (consoleFolderOrder.isNotEmpty)
       'consoleFolderOrder': consoleFolderOrder,
     if (storeFolderOrder.isNotEmpty) 'storeFolderOrder': storeFolderOrder,
+    // Persist even when true so Ally / reload can assert the default key.
+    'hideEmptyPlatforms': hideEmptyPlatforms,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -229,6 +239,8 @@ class HomeDeckState {
           : null,
       consoleFolderOrder: _stringList(json['consoleFolderOrder']),
       storeFolderOrder: _stringList(json['storeFolderOrder']),
+      // Missing key → keep today's non-empty-only Library root.
+      hideEmptyPlatforms: json['hideEmptyPlatforms'] as bool? ?? true,
     );
   }
 
@@ -243,6 +255,7 @@ class HomeDeckState {
         other.romRoot == romRoot &&
         _stringListEqual(other.consoleFolderOrder, consoleFolderOrder) &&
         _stringListEqual(other.storeFolderOrder, storeFolderOrder) &&
+        other.hideEmptyPlatforms == hideEmptyPlatforms &&
         _appsEqual(other.apps, apps);
   }
 
@@ -256,6 +269,7 @@ class HomeDeckState {
     romRoot,
     Object.hashAll(consoleFolderOrder),
     Object.hashAll(storeFolderOrder),
+    hideEmptyPlatforms,
     Object.hashAll(apps),
   );
 }

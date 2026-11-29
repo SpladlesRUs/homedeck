@@ -49,11 +49,19 @@ List<LibrarySection> groupLibrary(
 
 /// Reorders [sections] by [customOrder] titles. Unknown titles are skipped;
 /// sections missing from [customOrder] append in their original order.
+///
+/// When [includeEmptyFromOrder] is true, known platform titles that appear in
+/// [customOrder] but have no games become empty [LibrarySection]s (iiSU Hide
+/// Empty Consoles off). Does not invent every enum label — only tracked order.
 List<LibrarySection> applyFolderOrder(
   List<LibrarySection> sections,
-  List<String> customOrder,
-) {
-  if (customOrder.isEmpty || sections.isEmpty) {
+  List<String> customOrder, {
+  bool includeEmptyFromOrder = false,
+}) {
+  if (customOrder.isEmpty) {
+    return sections;
+  }
+  if (sections.isEmpty && !includeEmptyFromOrder) {
     return sections;
   }
   final byTitle = {for (final section in sections) section.title: section};
@@ -64,6 +72,9 @@ List<LibrarySection> applyFolderOrder(
     if (section != null) {
       result.add(section);
       used.add(title);
+    } else if (includeEmptyFromOrder && isKnownGroupTitle(title)) {
+      result.add(LibrarySection(title: title, apps: const []));
+      used.add(title);
     }
   }
   for (final section in sections) {
@@ -72,6 +83,21 @@ List<LibrarySection> applyFolderOrder(
     }
   }
   return result;
+}
+
+/// True for console/store labels [groupLibrary] can emit (plus Native/Emulated).
+bool isKnownGroupTitle(String title) {
+  for (final console in ConsoleSystem.values) {
+    if (console.label == title) {
+      return true;
+    }
+  }
+  for (final store in Storefront.values) {
+    if (store.label == title) {
+      return true;
+    }
+  }
+  return title == 'Native' || title == 'Emulated';
 }
 
 String slugForGroupTitle(String title) {
