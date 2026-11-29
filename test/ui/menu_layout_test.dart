@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/gamepad.dart';
@@ -864,6 +866,10 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('menu-reorder-consoles')));
       await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
       expect(find.byKey(const Key('tile-menu')), findsNothing);
       expect(find.byKey(const Key('move-mode-hint')), findsOneWidget);
 
@@ -941,6 +947,10 @@ void main() {
         find.byKey(const Key('menu-reorder-consoles')),
       );
       await tester.tap(find.byKey(const Key('menu-reorder-consoles')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
       await tester.pump();
       expect(find.byKey(const Key('move-mode-hint')), findsOneWidget);
       // By-app chip selected after auto-switch.
@@ -1020,6 +1030,10 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('menu-reorder-consoles')));
       await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
       expect(find.byKey(const Key('move-mode-hint')), findsOneWidget);
 
       // Ally SendKeys VK_RIGHT path: MethodChannel `nudge` from
@@ -1047,6 +1061,94 @@ void main() {
         harness.controller.state.storeFolderOrder.length,
         greaterThanOrEqualTo(2),
       );
+    },
+  );
+
+  testWidgets(
+    'Reorder consoles seeds ≥2 By-app folders when thin library would no-op',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await tester.runAsync(() async {
+        await harness.controller.addRecord(
+          displayName: 'Only Steam',
+          target: windowsTarget(
+            p.join(harness.directory.path, 'Only Steam.exe'),
+          ),
+          store: Storefront.steam,
+          pinToHome: false,
+        );
+      });
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      expect(
+        harness.controller.librarySections(LibraryGroupMode.console).length,
+        1,
+      );
+      expect(
+        harness.controller.librarySections(LibraryGroupMode.store).length,
+        1,
+      );
+
+      // Drive ensure on the real async zone (same work `_beginReorderConsoles`
+      // does before preferStore). Fake-async cannot finish IconCache awaits
+      // kicked from an unawaited menu tap.
+      await tester.runAsync(() async {
+        expect(
+          await harness.controller.ensureSwappableStoreFolders(),
+          greaterThanOrEqualTo(1),
+        );
+      });
+      await tester.pump();
+      expect(
+        harness.controller.librarySections(LibraryGroupMode.store).length,
+        greaterThanOrEqualTo(2),
+      );
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-reorder-consoles')),
+      );
+      await tester.tap(find.byKey(const Key('menu-reorder-consoles')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(find.byKey(const Key('move-mode-hint')), findsOneWidget);
+      expect(find.text('By app'), findsWidgets);
+
+      final storeBefore = [
+        for (final section in harness.controller.librarySections(
+          LibraryGroupMode.store,
+        ))
+          section.title,
+      ];
+      final nudge = WindowsNativeBridge.onNudge;
+      expect(nudge, isNotNull);
+      await nudge!('right');
+      await tester.pump();
+
+      final storeAfter = [
+        for (final section in harness.controller.librarySections(
+          LibraryGroupMode.store,
+        ))
+          section.title,
+      ];
+      expect(storeAfter[0], storeBefore[1]);
+      expect(storeAfter[1], storeBefore[0]);
+      expect(harness.controller.state.storeFolderOrder, storeAfter);
+      expect(harness.controller.state.storeFolderOrder, isNotEmpty);
+      // Durable on disk for Ally libFinger.
+      final raw = File(harness.paths.libraryFile).readAsStringSync();
+      expect(raw, contains('storeFolderOrder'));
     },
   );
 

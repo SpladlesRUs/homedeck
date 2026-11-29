@@ -684,7 +684,50 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    // Folder swap flushes library.json synchronously inside `_commit`;
+    // still await the Future so the MethodChannel settles after in-memory
+    // order update (Ally path).
+    if (_moveMode && _tab == HomeTab.allApps && !_insideFolder) {
+      await _nudgeLibraryFolder(dir, metrics);
+      return;
+    }
     _onDirection(dir, metrics);
+  }
+
+  /// Library OEM_PLUS → Reorder consoles: seed ≥2 By-app folders when thin,
+  /// prefer store mode, clear any open folder, enter move mode, focus first
+  /// folder tile so the first Ally VK_RIGHT can swap + persist.
+  Future<void> _beginReorderConsoles() async {
+    await _library.ensureSwappableStoreFolders();
+    if (!mounted) {
+      return;
+    }
+    // Ally often has storefront folders but a single Native console
+    // section — swap no-ops. Prefer By-app when console has fewer than 2
+    // swappable folders (after seed, store should be ≥ 2).
+    final preferStore =
+        _library.librarySections(LibraryGroupMode.console).length < 2 &&
+        _library.librarySections(LibraryGroupMode.store).length >= 2;
+    final mode = preferStore ? LibraryGroupMode.store : _libraryMode;
+    setState(() {
+      _menuOpen = false;
+      _moveMode = true;
+      _chipsFocused = false;
+      // Exit folder so folder tiles are visible for swap (Ally may open
+      // + inside folder).
+      _folderTitle = null;
+      _dockForced = false;
+      _dockIdleHidden = false;
+      if (preferStore) {
+        _libraryMode = LibraryGroupMode.store;
+      }
+    });
+    // Always land on a folder tile so the first Ally VK_RIGHT can swap
+    // (UIA menu leave focus can stick on Add / prior tile).
+    final sections = _library.librarySections(mode);
+    if (sections.isNotEmpty) {
+      _focusId(folderFocusId(sections.first.title));
+    }
   }
 
   /// Runner WH_KEYBOARD_LL bare Delete/Backspace / WM_HOMEDECK_REMOVE — same
@@ -2171,16 +2214,16 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_moveMode && _tab == HomeTab.allApps && !_insideFolder) {
-      _nudgeLibraryFolder(direction, metrics);
+      unawaited(_nudgeLibraryFolder(direction, metrics));
       return;
     }
     _moveSelection(direction, metrics);
   }
 
-  void _nudgeLibraryFolder(
+  Future<void> _nudgeLibraryFolder(
     TraversalDirection direction,
     HomeDeckMetrics metrics,
-  ) {
+  ) async {
     final sections = _library.librarySections(_libraryMode);
     final titles = [for (final section in sections) section.title];
     if (titles.length < 2) {
@@ -2208,7 +2251,10 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final movingTitle = titles[from];
-    unawaited(_library.swapLibraryFolders(_libraryMode, from, to));
+    await _library.swapLibraryFolders(_libraryMode, from, to);
+    if (!mounted) {
+      return;
+    }
     _focusId(folderFocusId(movingTitle));
   }
 
@@ -2782,46 +2828,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onReorderConsoles: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                // Ally often has storefront folders but a
-                                // single Native console section — swap
-                                // no-ops. Prefer By-app when console has
-                                // fewer than 2 swappable folders.
-                                final preferStore =
-                                    _library
-                                            .librarySections(
-                                              LibraryGroupMode.console,
-                                            )
-                                            .length <
-                                        2 &&
-                                    _library
-                                            .librarySections(
-                                              LibraryGroupMode.store,
-                                            )
-                                            .length >=
-                                        2;
-                                final mode = preferStore
-                                    ? LibraryGroupMode.store
-                                    : _libraryMode;
-                                setState(() {
-                                  _menuOpen = false;
-                                  _moveMode = true;
-                                  _chipsFocused = false;
-                                  // Exit folder so folder tiles are visible
-                                  // for swap (Ally may open + inside folder).
-                                  _folderTitle = null;
-                                  _dockForced = false;
-                                  _dockIdleHidden = false;
-                                  if (preferStore) {
-                                    _libraryMode = LibraryGroupMode.store;
-                                  }
-                                });
-                                // Always land on a folder tile so the first
-                                // Ally VK_RIGHT can swap (UIA menu leave
-                                // focus can stick on Add / prior tile).
-                                final sections = _library.librarySections(mode);
-                                if (sections.isNotEmpty) {
-                                  _focusId(folderFocusId(sections.first.title));
-                                }
+                                unawaited(_beginReorderConsoles());
                               },
                         onRefreshHome: _tab != HomeTab.home
                             ? null

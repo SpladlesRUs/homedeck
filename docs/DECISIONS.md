@@ -866,6 +866,14 @@ skipped. Fix3: wire on all Library; invoking clears `_folderTitle` and
 enters move mode. Also expose TileMenu row `Semantics.identifier` for
 UIA AutomationId. Merge M40 Add Console; no new WH_KEYBOARD_LL keys.
 
+**Ally @8873c5e / libFinger:** row restore alone still left both folder
+orders empty after VK_RIGHT×4 when the library had &lt;2 By-app folders
+(swap no-op; nudge reached Dart). Fix4: entering Reorder consoles calls
+`ensureSwappableStoreFolders` (Steam/Epic/Xbox URI placeholders until
+By-app ≥2), then preferStore + LL nudge; `_commit` flushes
+`library.json` via `saveSync` so Ally libFinger sees `storeFolderOrder`
+immediately after VK_RIGHT. Do not touch `modifierHeld`.
+
 1. Library OEM_PLUS (root or inside folder) → **Reorder consoles** /
    `menu-reorder-consoles` → move mode at Library root; **keyboard
    arrows** (Ally SendKeys VK_*) swap two folders; `storeFolderOrder`
