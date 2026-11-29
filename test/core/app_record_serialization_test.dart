@@ -77,6 +77,7 @@ void main() {
       hideEmptyPlatforms: false,
       dynamicBorders: true,
       manageMediaHints: true,
+      themeEditorHints: true,
     );
 
     expect(HomeDeckState.fromJson(state.toJson()), state);
@@ -107,6 +108,15 @@ void main() {
       'layout': {'orderedIds': <Object?>[]},
     });
     expect(decoded.manageMediaHints, isFalse);
+  });
+
+  test('themeEditorHints defaults OFF when JSON omits the key', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+    });
+    expect(decoded.themeEditorHints, isFalse);
   });
 
   test('WindowPrefs.fullscreenOnLaunch defaults ON when JSON omits the key', () {

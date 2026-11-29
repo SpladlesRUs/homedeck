@@ -445,6 +445,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(manageMediaHints: value));
   }
 
+  /// Persist Theme editor hints stub preference (panel toggle; no chrome yet).
+  Future<void> setThemeEditorHints(bool value) async {
+    await _commit((state) => state.copyWith(themeEditorHints: value));
+  }
+
   Future<void> reorder(int from, int to) async {
     await _commit(
       (state) => state.copyWith(layout: state.layout.reordering(from, to)),

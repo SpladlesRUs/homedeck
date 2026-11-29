@@ -751,6 +751,72 @@ void main() {
   );
 
   testWidgets(
+    'Home + Library Theme editor opens panel',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+      expect(harness.controller.state.themeEditorHints, isFalse);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+      expect(find.byKey(const Key('menu-theme-editor')), findsOneWidget);
+      expect(find.text('Theme editor'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('menu-theme-editor')));
+      await tester.tap(find.byKey(const Key('menu-theme-editor')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('theme-editor-panel')), findsOneWidget);
+      expect(find.byKey(const Key('theme-editor-help')), findsOneWidget);
+      expect(find.byKey(const Key('theme-editor-hints-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('theme-editor-close')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('theme-editor-hints-toggle')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.themeEditorHints, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('theme-editor-panel')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-theme-editor')), findsOneWidget);
+      expect(find.text('Theme editor'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('menu-theme-editor')));
+      await tester.tap(find.byKey(const Key('menu-theme-editor')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('theme-editor-panel')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('theme-editor-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('theme-editor-panel')), findsNothing);
+
+      await tester.runAsync(() async {
+        await harness.controller.load();
+      });
+      expect(harness.controller.state.themeEditorHints, isTrue);
+    },
+  );
+
+  testWidgets(
     'Library + menu Dynamic Borders opens panel; Home omits',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);

@@ -88,6 +88,7 @@ class HomeDeckState {
     this.hideEmptyPlatforms = true,
     this.dynamicBorders = false,
     this.manageMediaHints = false,
+    this.themeEditorHints = false,
   });
 
   static const currentVersion = 1;
@@ -124,6 +125,10 @@ class HomeDeckState {
   /// Panel toggle only — no scrapers, network calls, or artwork replace.
   final bool manageMediaHints;
 
+  /// Stub preference for Theme editor panel hints (default off).
+  /// Panel toggle only — no light/dark chrome or theme packs yet.
+  final bool themeEditorHints;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -153,6 +158,7 @@ class HomeDeckState {
     bool? hideEmptyPlatforms,
     bool? dynamicBorders,
     bool? manageMediaHints,
+    bool? themeEditorHints,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -167,6 +173,7 @@ class HomeDeckState {
       hideEmptyPlatforms: hideEmptyPlatforms ?? this.hideEmptyPlatforms,
       dynamicBorders: dynamicBorders ?? this.dynamicBorders,
       manageMediaHints: manageMediaHints ?? this.manageMediaHints,
+      themeEditorHints: themeEditorHints ?? this.themeEditorHints,
     );
   }
 
@@ -185,6 +192,7 @@ class HomeDeckState {
     'hideEmptyPlatforms': hideEmptyPlatforms,
     'dynamicBorders': dynamicBorders,
     'manageMediaHints': manageMediaHints,
+    'themeEditorHints': themeEditorHints,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -261,6 +269,8 @@ class HomeDeckState {
       dynamicBorders: json['dynamicBorders'] as bool? ?? false,
       // Missing key → Manage Media hints stub off.
       manageMediaHints: json['manageMediaHints'] as bool? ?? false,
+      // Missing key → Theme editor hints stub off.
+      themeEditorHints: json['themeEditorHints'] as bool? ?? false,
     );
   }
 
@@ -278,6 +288,7 @@ class HomeDeckState {
         other.hideEmptyPlatforms == hideEmptyPlatforms &&
         other.dynamicBorders == dynamicBorders &&
         other.manageMediaHints == manageMediaHints &&
+        other.themeEditorHints == themeEditorHints &&
         _appsEqual(other.apps, apps);
   }
 
@@ -294,6 +305,7 @@ class HomeDeckState {
     hideEmptyPlatforms,
     dynamicBorders,
     manageMediaHints,
+    themeEditorHints,
     Object.hashAll(apps),
   );
 }
