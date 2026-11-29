@@ -504,6 +504,72 @@ class LibraryController extends ChangeNotifier {
     });
   }
 
+  /// Ally M38: thin libraries often have one Native console folder and a
+  /// single By-app storefront — `swapLibraryFolders` no-ops and leaves
+  /// `storeFolderOrder` / `consoleFolderOrder` empty after VK_RIGHT. Seed
+  /// missing Steam/Epic URI placeholders (not pinned to Home) until By-app
+  /// has ≥2 folders so Reorder consoles can persist a swap.
+  Future<int> ensureSwappableStoreFolders() async {
+    var sections = librarySections(LibraryGroupMode.store);
+    if (sections.length >= 2) {
+      return 0;
+    }
+    const seeds = <({Storefront store, String uri, String name})>[
+      (
+        store: Storefront.steam,
+        uri: 'steam://rungameid/homedeck-reorder-seed-steam',
+        name: 'HomeDeck Reorder Seed (Steam)',
+      ),
+      (
+        store: Storefront.epic,
+        uri: 'com.epicgames.launcher://apps/homedeck-reorder-seed',
+        name: 'HomeDeck Reorder Seed (Epic)',
+      ),
+      (
+        store: Storefront.xbox,
+        uri: 'msxbox://game/?id=homedeck-reorder-seed',
+        name: 'HomeDeck Reorder Seed (Xbox)',
+      ),
+    ];
+    final presentTitles = {for (final section in sections) section.title};
+    var added = 0;
+    for (final seed in seeds) {
+      sections = librarySections(LibraryGroupMode.store);
+      if (sections.length >= 2) {
+        break;
+      }
+      presentTitles.addAll({for (final section in sections) section.title});
+      if (presentTitles.contains(seed.store.label)) {
+        continue;
+      }
+      final uri = seed.uri.toLowerCase();
+      final already = apps.any((app) {
+        for (final target in app.targets.values) {
+          if (target.value.trim().toLowerCase() == uri) {
+            return true;
+          }
+        }
+        return false;
+      });
+      if (already) {
+        continue;
+      }
+      await addRecord(
+        displayName: seed.name,
+        target: LaunchTarget(
+          platform: AppPlatform.windows,
+          kind: LaunchTargetKind.windowsUri,
+          value: seed.uri,
+        ),
+        store: seed.store,
+        pinToHome: false,
+      );
+      presentTitles.add(seed.store.label);
+      added++;
+    }
+    return added;
+  }
+
   /// When the last game leaves a platform folder, keep its title in the
   /// matching order list so Hide empty platforms off can restore it.
   HomeDeckState _retainEmptyFolderTitles(HomeDeckState state, AppRecord removed) {
@@ -586,16 +652,29 @@ class LibraryController extends ChangeNotifier {
 
   Future<void> _commit(HomeDeckState Function(HomeDeckState state) update) {
     // Publish in-memory immediately so one `tester.pump()` sees pins/unpins.
-    // Queue a disk write of the *live* `_state` (not this commit's snapshot):
-    // Ally @9800850 still saw apps=[] at close because a queued window/audio
-    // prefs write held an empty snapshot captured before add and landed last.
+    // Flush library.json synchronously so Ally M38 VK_RIGHT → libFinger sees
+    // storeFolderOrder without waiting on a microtask write chain (also keeps
+    // fake-async widget tests from hanging on await swap/ensure).
+    // Icon backfill stays on the chain: Ally @9800850 still saw apps=[] at
+    // close when a queued window/audio prefs write held an empty snapshot.
     final prior = _state;
     final next = update(_state);
     final generation = ++_commitGeneration;
     _state = next;
     notifyListeners();
+    try {
+      _preferences.saveSync(_state);
+    } catch (error) {
+      if (generation == _commitGeneration) {
+        _state = prior;
+        notifyListeners();
+      }
+      return Future<void>.error(error);
+    }
     final done = _writeChain.catchError((_) {}).then((_) async {
       try {
+        // Re-save live state after prior chain work so overlapping commits
+        // cannot leave a stale snapshot on disk.
         await _preferences.save(_state);
         // Ally b630dc3: ready marker on disk but no per-tile PNG after add.
         for (final app in _state.apps) {
@@ -618,7 +697,8 @@ class LibraryController extends ChangeNotifier {
       }
     });
     _writeChain = done.catchError((_) {});
-    return done;
+    // Callers (swap / ensure / Ally nudge) may proceed; disk already flushed.
+    return Future<void>.value();
   }
 
   Future<LaunchOutcome> launch(String id) async {

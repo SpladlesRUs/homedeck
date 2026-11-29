@@ -51,7 +51,16 @@ class PreferencesRepository {
   /// After writing we re-read and refuse success when the on-disk apps
   /// count does not match [state] — empty-file-only is treated as a
   /// product bug, not harness timing.
+  ///
+  /// Sync so M38 Ally VK_RIGHT → libFinger sees `storeFolderOrder` without
+  /// waiting on a Dart microtask write chain.
   Future<void> save(HomeDeckState state) async {
+    saveSync(state);
+  }
+
+  /// Same durable write as [save], synchronous for Ally SendKeys races and
+  /// fake-async widget tests that cannot await a chained Future.
+  void saveSync(HomeDeckState state) {
     final file = paths.libraryJsonFile();
     final dir = file.parent;
     dir.createSync(recursive: true);

@@ -281,6 +281,28 @@ void main() {
     );
   });
 
+  test('ensureSwappableStoreFolders seeds a second By-app folder', () async {
+    final harness = await createHarness();
+    await harness.controller.addRecord(
+      displayName: 'Only Steam',
+      target: windowsTarget(p.join(harness.directory.path, 'Only Steam.exe')),
+      store: Storefront.steam,
+      pinToHome: false,
+    );
+    expect(
+      harness.controller.librarySections(LibraryGroupMode.store).length,
+      1,
+    );
+    final added = await harness.controller.ensureSwappableStoreFolders();
+    expect(added, greaterThanOrEqualTo(1));
+    expect(
+      harness.controller.librarySections(LibraryGroupMode.store).length,
+      greaterThanOrEqualTo(2),
+    );
+    // Idempotent once By-app already has ≥2 folders.
+    expect(await harness.controller.ensureSwappableStoreFolders(), 0);
+  });
+
   test('HomeLayout pins, unpins, and swaps without compacting gaps', () {
     var home = const HomeLayout()
         .pinning('a', at: 0)

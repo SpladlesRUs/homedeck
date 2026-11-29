@@ -170,6 +170,15 @@
 #define WM_HOMEDECK_DISMISS (WM_APP + 0x1B)  // VK_ESCAPE
 #endif
 
+// Posted by the WH_KEYBOARD_LL hook when Ally SendKeys arrow keys (or a real
+// arrow) should nudge focus / reorder. wParam is VK_LEFT / VK_UP / VK_RIGHT /
+// VK_DOWN. Uses 0x24 (below VK_LEFT 0x25); free of letter/OEM/Esc/Delete
+// offsets above. Ally @1c87412: HardwareKeyboard-only arrows still left
+// storeFolderOrder empty — SendKeys never reached Flutter after idle-hide.
+#ifndef WM_HOMEDECK_NUDGE
+#define WM_HOMEDECK_NUDGE (WM_APP + 0x24)
+#endif
+
 // Native Win32 helpers for Ally: launch, F11 chrome, Enter→focused path,
 // PE/.lnk icon extraction, classic GetOpenFileName for Phase2 FindWindow,
 // bare S → Steam library scan, bare P → Start Menu Programs scan, bare R →
@@ -180,8 +189,8 @@
 // Library remove, bare VK_OEM_PLUS / VK_ADD → open TileMenu, bare
 // VK_OEM_MINUS → open Details menu, bare Y → open Global Search,
 // bare T → open Notifications, bare F → open Friends, bare D →
-// open Recents, bare C → select Achievements, and bare Esc →
-// dismiss overlay.
+// open Recents, bare C → select Achievements, bare Esc →
+// dismiss overlay, and bare arrow keys → nudge (move mode / focus).
 //
 // Ally SendKeys land on the Flutter view child — Flutter Shortcuts often never
 // see `a`, so pickOpenFile never ran and the harness logged "Open dialog not
@@ -221,7 +230,10 @@
 // Achievements). Bare Esc posts WM_HOMEDECK_DISMISS → Dart `dismissOverlay`
 // (same as DismissOverlayIntent / `_dismiss`; idle-hide drops Shortcuts focus
 // so Ally SendKeys Escape never closed Friends / Notifications / Recents /
-// Search / Menu / Details). The same hook handles F11 chrome and
+// Search / Menu / Details). Bare arrow keys post WM_HOMEDECK_NUDGE
+// (wParam = VK_LEFT/UP/RIGHT/DOWN) → Dart `nudge` (same as `_onDirection` /
+// move-mode folder swap; Ally @1c87412 HardwareKeyboard-only left
+// storeFolderOrder empty). The same hook handles F11 chrome and
 // Enter→mirrored path (with a Dart launchFocused fallback when the mirror is
 // empty).
 class HomedeckWin32 {
@@ -364,6 +376,10 @@ class HomedeckWin32 {
   // UI-thread handler for WM_HOMEDECK_DISMISS: ask Dart to dismiss the open
   // overlay (same as DismissOverlayIntent / `_dismiss`).
   void HandleDismissKey();
+
+  // UI-thread handler for WM_HOMEDECK_NUDGE: ask Dart to nudge focus /
+  // reorder in the given direction (wParam = VK_LEFT/UP/RIGHT/DOWN).
+  void HandleNudgeKey(WPARAM vk);
 
   // UI-thread handler for WM_HOMEDECK_CONFIRM: ask Dart `_handleConfirm`
   // (Library remove Enter) without ShellExecute.

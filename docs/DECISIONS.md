@@ -830,19 +830,57 @@ the row. Do not invent scrapers or Add Console.
 
 **Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
 `onReorderConsoles` → label **Reorder consoles**, key
-`menu-reorder-consoles`. Wire only when Library root
-(`_tab == HomeTab.allApps && !_insideFolder`): close menu, set
-`_moveMode` (same feel as Home Reorder home). D-pad / arrows swap
+`menu-reorder-consoles`. Wire when Library (`_tab == HomeTab.allApps`),
+including inside a folder: close menu, clear `_folderTitle` if needed,
+set `_moveMode` (same feel as Home Reorder home). D-pad / arrows swap
 adjacent platform folder tiles via `LibraryController.swapLibraryFolders`;
 persist `consoleFolderOrder` / `storeFolderOrder` in `library.json`.
 Esc / B / overlay dismiss / A exits move mode. Do not touch
-`ModifierHeld` / `homedeck_win32.cpp`.
+`modifierHeld` / `homedeck_win32.cpp`.
 
-1. Library root OEM_PLUS → **Reorder consoles** / `menu-reorder-consoles`
-   → move mode; arrow swap two folders; Esc exits.
+**Ally @e64d572 fail-fix:** Reorder entered / Esc exited, but VK_RIGHT
+left both folder-order lists empty. Causes: (1) arrows only via
+Shortcuts — idle-hide can drop focus so SendKeys never nudge; also
+HardwareKeyboard+Shortcuts double-invoked when both fired. Fix: arrows
+handled only in `_onHardwareKey` (Dart-only, same path as PageUp/
+Delete; removed from Shortcuts). (2) Ally libraries often have one
+Native console folder while Steam/Epic/Xbox appear under By-app —
+swap no-ops; fix: entering Reorder consoles auto-switches to
+`LibraryGroupMode.store` when console sections < 2 and store
+sections ≥ 2.
+
+**Ally @1c87412 re-FAIL:** Dart-only HardwareKeyboard still left
+`storeFolderOrder` / `consoleFolderOrder` empty — Ally SendKeys arrows
+land on the Flutter view child and never reach Flutter (same class as
+Esc / OEM_PLUS). Fix2: WH_KEYBOARD_LL bare VK_LEFT/UP/RIGHT/DOWN posts
+`WM_HOMEDECK_NUDGE` → MethodChannel `nudge` → `_onDirection` (consume;
+do not touch `modifierHeld`). Also always refocus first folder on
+entering Reorder consoles; `_nudgeLibraryFolder` heals non-folder
+focus so the first VK_RIGHT still swaps.
+
+**Ally @f6714bf re-FAIL:** `reorder_consoles_row` — Reorder consoles
+missing on Library Customize Platforms. Cause: row was wired only when
+`!_insideFolder`, but Ally often has a folder open (title still
+Customize Platforms) so the row was null; move_mode/arrow_swap/esc_exit
+skipped. Fix3: wire on all Library; invoking clears `_folderTitle` and
+enters move mode. Also expose TileMenu row `Semantics.identifier` for
+UIA AutomationId. Merge M40 Add Console; no new WH_KEYBOARD_LL keys.
+
+**Ally @8873c5e / libFinger:** row restore alone still left both folder
+orders empty after VK_RIGHT×4 when the library had &lt;2 By-app folders
+(swap no-op; nudge reached Dart). Fix4: entering Reorder consoles calls
+`ensureSwappableStoreFolders` (Steam/Epic/Xbox URI placeholders until
+By-app ≥2), then preferStore + LL nudge; `_commit` flushes
+`library.json` via `saveSync` so Ally libFinger sees `storeFolderOrder`
+immediately after VK_RIGHT. Do not touch `modifierHeld`.
+
+1. Library OEM_PLUS (root or inside folder) → **Reorder consoles** /
+   `menu-reorder-consoles` → move mode at Library root; **keyboard
+   arrows** (Ally SendKeys VK_*) swap two folders; `storeFolderOrder`
+   or `consoleFolderOrder` non-empty and changed; Esc exits.
 2. Home menu: no Reorder consoles; Reorder home still present.
-3. Spot-check Customize Platforms title, Manage Library, Wi-Fi/Bluetooth,
-   Widgets/Now playing, Refresh Home, Recents/D,
+3. Spot-check Customize Platforms title, Add Console, Manage Library,
+   Wi-Fi/Bluetooth, Widgets/Now playing, Refresh Home, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
 
 ### Ally M39 Rescan all menu row
