@@ -876,6 +876,81 @@ void main() {
   );
 
   testWidgets(
+    'Home + Library Layout selection opens panel',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+      expect(harness.controller.state.layoutSelection, 'standard');
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+      expect(find.byKey(const Key('menu-layout-selection')), findsOneWidget);
+      expect(find.text('Layout selection'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-layout-selection')),
+      );
+      await tester.tap(find.byKey(const Key('menu-layout-selection')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('layout-selection-panel')), findsOneWidget);
+      expect(find.byKey(const Key('layout-selection-help')), findsOneWidget);
+      expect(find.byKey(const Key('layout-selection-standard')), findsOneWidget);
+      expect(find.byKey(const Key('layout-selection-carousel')), findsOneWidget);
+      expect(find.byKey(const Key('layout-selection-xmb')), findsOneWidget);
+      expect(find.byKey(const Key('layout-selection-close')), findsOneWidget);
+      expect(find.text('Standard'), findsOneWidget);
+      expect(find.text('Carousel'), findsOneWidget);
+      expect(find.text('XMB'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('layout-selection-carousel')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.layoutSelection, 'carousel');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('layout-selection-panel')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-layout-selection')), findsOneWidget);
+      expect(find.text('Layout selection'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-layout-selection')),
+      );
+      await tester.tap(find.byKey(const Key('menu-layout-selection')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('layout-selection-panel')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('layout-selection-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('layout-selection-panel')), findsNothing);
+
+      await tester.runAsync(() async {
+        await harness.controller.load();
+      });
+      expect(harness.controller.state.layoutSelection, 'carousel');
+    },
+  );
+
+  testWidgets(
     'Library + menu Manage Media opens panel; Home omits',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
