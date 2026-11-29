@@ -88,6 +88,7 @@ class HomeDeckState {
     this.hideEmptyPlatforms = true,
     this.dynamicBorders = false,
     this.manageMediaHints = false,
+    this.layoutSelection = 'standard',
   });
 
   static const currentVersion = 1;
@@ -124,6 +125,10 @@ class HomeDeckState {
   /// Panel toggle only — no scrapers, network calls, or artwork replace.
   final bool manageMediaHints;
 
+  /// Stub preference for Layout selection panel (`standard` / `carousel` /
+  /// `xmb`). Preference only — does not change the real Home layout engine.
+  final String layoutSelection;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -153,6 +158,7 @@ class HomeDeckState {
     bool? hideEmptyPlatforms,
     bool? dynamicBorders,
     bool? manageMediaHints,
+    String? layoutSelection,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -167,6 +173,7 @@ class HomeDeckState {
       hideEmptyPlatforms: hideEmptyPlatforms ?? this.hideEmptyPlatforms,
       dynamicBorders: dynamicBorders ?? this.dynamicBorders,
       manageMediaHints: manageMediaHints ?? this.manageMediaHints,
+      layoutSelection: layoutSelection ?? this.layoutSelection,
     );
   }
 
@@ -185,6 +192,7 @@ class HomeDeckState {
     'hideEmptyPlatforms': hideEmptyPlatforms,
     'dynamicBorders': dynamicBorders,
     'manageMediaHints': manageMediaHints,
+    'layoutSelection': layoutSelection,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -261,6 +269,8 @@ class HomeDeckState {
       dynamicBorders: json['dynamicBorders'] as bool? ?? false,
       // Missing key → Manage Media hints stub off.
       manageMediaHints: json['manageMediaHints'] as bool? ?? false,
+      // Missing key → Layout selection stub defaults to standard.
+      layoutSelection: _layoutSelection(json['layoutSelection']),
     );
   }
 
@@ -278,6 +288,7 @@ class HomeDeckState {
         other.hideEmptyPlatforms == hideEmptyPlatforms &&
         other.dynamicBorders == dynamicBorders &&
         other.manageMediaHints == manageMediaHints &&
+        other.layoutSelection == layoutSelection &&
         _appsEqual(other.apps, apps);
   }
 
@@ -294,6 +305,7 @@ class HomeDeckState {
     hideEmptyPlatforms,
     dynamicBorders,
     manageMediaHints,
+    layoutSelection,
     Object.hashAll(apps),
   );
 }
@@ -305,6 +317,19 @@ List<String> _stringList(Object? raw) {
   return List<String>.unmodifiable([
     for (final entry in raw) '$entry',
   ]);
+}
+
+/// Allowed Layout selection stub values; anything else → `standard`.
+String _layoutSelection(Object? raw) {
+  final value = raw is String ? raw.trim().toLowerCase() : '';
+  switch (value) {
+    case 'carousel':
+    case 'xmb':
+      return value;
+    case 'standard':
+    default:
+      return 'standard';
+  }
 }
 
 bool _stringListEqual(List<String> a, List<String> b) {

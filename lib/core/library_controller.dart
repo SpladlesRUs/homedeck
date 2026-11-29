@@ -445,6 +445,17 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(manageMediaHints: value));
   }
 
+  /// Persist Layout selection stub (`standard` / `carousel` / `xmb`).
+  /// Preference only — does not change the real Home layout engine.
+  Future<void> setLayoutSelection(String value) async {
+    final normalized = switch (value.trim().toLowerCase()) {
+      'carousel' => 'carousel',
+      'xmb' => 'xmb',
+      _ => 'standard',
+    };
+    await _commit((state) => state.copyWith(layoutSelection: normalized));
+  }
+
   Future<void> reorder(int from, int to) async {
     await _commit(
       (state) => state.copyWith(layout: state.layout.reordering(from, to)),

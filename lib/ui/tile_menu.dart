@@ -38,6 +38,7 @@ class TileMenu extends StatelessWidget {
     this.hideEmptyPlatforms = true,
     this.onDynamicBorders,
     this.onManageMedia,
+    this.onLayoutSelection,
     this.onRefreshHome,
     this.onNewPage,
     this.onAddToHome,
@@ -100,6 +101,8 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onDynamicBorders;
   /// Library-only: close menu and open the Manage Media panel.
   final VoidCallback? onManageMedia;
+  /// Home + Library: close menu and open the Layout selection panel.
+  final VoidCallback? onLayoutSelection;
   /// Home-only: jump to page 0 and clear move-mode (iiSU Customize Home).
   final VoidCallback? onRefreshHome;
   final VoidCallback? onNewPage;
@@ -318,6 +321,12 @@ class TileMenu extends StatelessWidget {
                               key: const Key('menu-manage-library'),
                               label: 'Manage Library',
                               onTap: onManageLibrary!,
+                            ),
+                          if (onLayoutSelection != null)
+                            _row(
+                              key: const Key('menu-layout-selection'),
+                              label: 'Layout selection',
+                              onTap: onLayoutSelection!,
                             ),
                           if (onDynamicBorders != null)
                             _row(
