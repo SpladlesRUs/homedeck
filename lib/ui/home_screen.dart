@@ -37,6 +37,7 @@ import 'package:homedeck/ui/search_sheet.dart';
 import 'package:homedeck/ui/settings_stub.dart';
 import 'package:homedeck/ui/tile_menu.dart';
 import 'package:homedeck/ui/dynamic_borders_panel.dart';
+import 'package:homedeck/ui/theme_editor_panel.dart';
 import 'package:homedeck/ui/widgets_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -120,6 +121,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _recentsOpen = false;
   bool _widgetsOpen = false;
   bool _dynamicBordersOpen = false;
+  bool _themeEditorOpen = false;
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
@@ -412,6 +414,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _widgetsOpen ||
         _dynamicBordersOpen ||
+        _themeEditorOpen ||
         _failure != null) {
       return;
     }
@@ -432,6 +435,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _widgetsOpen ||
         _dynamicBordersOpen ||
+        _themeEditorOpen ||
         _failure != null) {
       return;
     }
@@ -452,6 +456,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _widgetsOpen ||
         _dynamicBordersOpen ||
+        _themeEditorOpen ||
         _failure != null) {
       return;
     }
@@ -472,6 +477,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _widgetsOpen ||
         _dynamicBordersOpen ||
+        _themeEditorOpen ||
         _failure != null) {
       return;
     }
@@ -492,6 +498,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _widgetsOpen ||
         _dynamicBordersOpen ||
+        _themeEditorOpen ||
         _failure != null) {
       return;
     }
@@ -512,6 +519,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _widgetsOpen ||
         _dynamicBordersOpen ||
+        _themeEditorOpen ||
         _failure != null) {
       return;
     }
@@ -532,6 +540,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _widgetsOpen ||
         _dynamicBordersOpen ||
+        _themeEditorOpen ||
         _failure != null) {
       return;
     }
@@ -552,6 +561,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _widgetsOpen ||
         _dynamicBordersOpen ||
+        _themeEditorOpen ||
         _failure != null) {
       return;
     }
@@ -572,6 +582,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _widgetsOpen ||
         _dynamicBordersOpen ||
+        _themeEditorOpen ||
         _failure != null) {
       return;
     }
@@ -592,6 +603,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _widgetsOpen ||
         _dynamicBordersOpen ||
+        _themeEditorOpen ||
         _failure != null) {
       return;
     }
@@ -756,6 +768,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _widgetsOpen ||
         _dynamicBordersOpen ||
+        _themeEditorOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
       // Native already armed Delete; disarm so Enter can launch again.
@@ -1220,6 +1233,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _recentsOpen ||
       _widgetsOpen ||
       _dynamicBordersOpen ||
+      _themeEditorOpen ||
       _pendingRemoveId != null;
 
   bool get _insideFolder => _tab == HomeTab.allApps && _folderTitle != null;
@@ -1894,6 +1908,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_dynamicBordersOpen) {
       return;
     }
+    if (_themeEditorOpen) {
+      return;
+    }
     if (_menuOpen) {
       setState(() => _menuOpen = false);
       return;
@@ -1992,6 +2009,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _dynamicBordersOpen = false);
       return;
     }
+    if (_themeEditorOpen) {
+      _click(UiClick.back);
+      setState(() => _themeEditorOpen = false);
+      return;
+    }
     if (_menuOpen) {
       _click(UiClick.back);
       setState(() => _menuOpen = false);
@@ -2060,6 +2082,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_dynamicBordersOpen) {
       return 'Dynamic Borders';
+    }
+    if (_themeEditorOpen) {
+      return 'Theme editor';
     }
     if (_notificationsOpen) {
       return 'Notifications';
@@ -2907,6 +2932,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _settingsOpen = true;
                                 });
                               },
+                        // Home + Library +: iiSU Theme editor — open stub panel.
+                        onThemeEditor:
+                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _themeEditorOpen = true;
+                                });
+                              },
                         onWifi: () {
                           setState(() => _menuOpen = false);
                           unawaited(
@@ -3054,6 +3089,20 @@ class _HomeScreenState extends State<HomeScreen> {
                           unawaited(
                             _library.setDynamicBorders(
                               !_library.state.dynamicBorders,
+                            ),
+                          );
+                        },
+                      ),
+                    if (_themeEditorOpen)
+                      ThemeEditorPanel(
+                        scale: metrics.scale,
+                        onClose: () =>
+                            setState(() => _themeEditorOpen = false),
+                        hintsEnabled: _library.state.themeEditorHints,
+                        onToggleHints: () {
+                          unawaited(
+                            _library.setThemeEditorHints(
+                              !_library.state.themeEditorHints,
                             ),
                           );
                         },

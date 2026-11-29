@@ -997,6 +997,37 @@ dismiss via the M28 path. Do not touch `modifierHeld` /
    Widgets/Now playing, Refresh Home, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, and `s`…`a`.
 
+### Ally M44 Theme editor menu row
+
+iiSU Theme editor is the clear next Customize chrome after Manage Media;
+HomeDeck has Settings but no Theme editor row/panel. Home and Library
+`+` menus gain **Theme editor** (`menu-theme-editor`). No new
+WH_KEYBOARD_LL keys. Do not invent full theme packs, trademarked Wii
+themes, or asset downloads.
+
+**Preference:** Optional stub `themeEditorHints` on `HomeDeckState` /
+`library.json` (default `false`). Panel toggle persists the bool; no
+light/dark chrome or appearance wiring yet.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onThemeEditor` → label **Theme editor**, key `menu-theme-editor`.
+Place near Settings / Manage Library. Wire Home + Library
+(`_tab == HomeTab.home || _tab == HomeTab.allApps`): close menu, open
+`_themeEditorOpen` Widgets-style panel. Panel keys:
+`theme-editor-panel`, `theme-editor-help`,
+`theme-editor-hints-toggle`, `theme-editor-close`. Esc / B / Close
+dismiss via the M28 path. Do not touch `modifierHeld` /
+`homedeck_win32.cpp`.
+
+1. Home OEM_PLUS → **Theme editor** / `menu-theme-editor` → panel;
+   Esc/Close.
+2. Library OEM_PLUS → same row/panel.
+3. Spot-check Manage Media (if on main), Dynamic Borders, Hide empty,
+   Add Console, Rescan all, Reorder consoles, Customize
+   Platforms/Home, Manage Library, Wi-Fi/Bluetooth, Widgets/Now
+   playing, Refresh Home, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`.
+
 
 Keyboard:
 
