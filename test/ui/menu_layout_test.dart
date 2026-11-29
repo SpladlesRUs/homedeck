@@ -323,67 +323,67 @@ void main() {
   testWidgets(
     'Library + menu shows Steam/Start/ROM + storefront scan rows; Home does not',
     (tester) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    final harness = await createHarnessForWidgets(tester);
-    await pumpHomeDeck(tester, harness);
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
 
-    harness.gamepad.emit(GamepadButton.start);
-    await tester.pump();
-    expect(find.byKey(const Key('tile-menu')), findsOneWidget);
-    expect(find.text('Customize Home'), findsOneWidget);
-    expect(find.byKey(const Key('menu-reorder')), findsOneWidget);
-    expect(find.byKey(const Key('menu-refresh-home')), findsOneWidget);
-    expect(find.text('Refresh Home'), findsOneWidget);
-    expect(find.byKey(const Key('menu-widgets')), findsOneWidget);
-    expect(find.text('Widgets'), findsOneWidget);
-    expect(find.byKey(const Key('menu-new-page')), findsOneWidget);
-    expect(find.byKey(const Key('menu-scan-steam')), findsNothing);
-    expect(find.byKey(const Key('menu-scan-start-menu')), findsNothing);
-    expect(find.byKey(const Key('menu-scan-roms')), findsNothing);
-    expect(find.byKey(const Key('menu-scan-epic')), findsNothing);
-    expect(find.byKey(const Key('menu-scan-gog')), findsNothing);
-    expect(find.byKey(const Key('menu-scan-ubisoft')), findsNothing);
-    expect(find.byKey(const Key('menu-scan-ea')), findsNothing);
-    expect(find.byKey(const Key('menu-scan-battlenet')), findsNothing);
-    expect(find.byKey(const Key('menu-scan-xbox')), findsNothing);
-    harness.gamepad.emit(GamepadButton.b);
-    await tester.pump();
-    expect(find.byKey(const Key('tile-menu')), findsNothing);
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+      expect(find.byKey(const Key('menu-reorder')), findsOneWidget);
+      expect(find.byKey(const Key('menu-refresh-home')), findsOneWidget);
+      expect(find.text('Refresh Home'), findsOneWidget);
+      expect(find.byKey(const Key('menu-widgets')), findsOneWidget);
+      expect(find.text('Widgets'), findsOneWidget);
+      expect(find.byKey(const Key('menu-new-page')), findsOneWidget);
+      expect(find.byKey(const Key('menu-scan-steam')), findsNothing);
+      expect(find.byKey(const Key('menu-scan-start-menu')), findsNothing);
+      expect(find.byKey(const Key('menu-scan-roms')), findsNothing);
+      expect(find.byKey(const Key('menu-scan-epic')), findsNothing);
+      expect(find.byKey(const Key('menu-scan-gog')), findsNothing);
+      expect(find.byKey(const Key('menu-scan-ubisoft')), findsNothing);
+      expect(find.byKey(const Key('menu-scan-ea')), findsNothing);
+      expect(find.byKey(const Key('menu-scan-battlenet')), findsNothing);
+      expect(find.byKey(const Key('menu-scan-xbox')), findsNothing);
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('tab-allApps')));
-    await tester.pump();
-    harness.gamepad.emit(GamepadButton.start);
-    await tester.pump();
-    expect(find.byKey(const Key('tile-menu')), findsOneWidget);
-    expect(find.text('Customize Home'), findsNothing);
-    expect(find.text('Customize Platforms'), findsOneWidget);
-    expect(find.byKey(const Key('menu-reorder')), findsNothing);
-    expect(find.byKey(const Key('menu-refresh-home')), findsNothing);
-    expect(find.byKey(const Key('menu-widgets')), findsNothing);
-    expect(find.byKey(const Key('menu-new-page')), findsNothing);
-    expect(find.byKey(const Key('menu-scan-steam')), findsOneWidget);
-    expect(find.byKey(const Key('menu-scan-start-menu')), findsOneWidget);
-    expect(find.byKey(const Key('menu-scan-roms')), findsOneWidget);
-    expect(find.byKey(const Key('menu-scan-epic')), findsOneWidget);
-    expect(find.byKey(const Key('menu-scan-gog')), findsOneWidget);
-    expect(find.byKey(const Key('menu-scan-ubisoft')), findsOneWidget);
-    expect(find.byKey(const Key('menu-scan-ea')), findsOneWidget);
-    expect(find.byKey(const Key('menu-scan-battlenet')), findsOneWidget);
-    expect(find.byKey(const Key('menu-scan-xbox')), findsOneWidget);
-    expect(find.text('Rescan Steam'), findsOneWidget);
-    expect(find.text('Rescan Start Menu'), findsOneWidget);
-    expect(find.text('Rescan ROM folder'), findsOneWidget);
-    expect(find.text('Rescan Epic Games'), findsOneWidget);
-    expect(find.text('Rescan GOG'), findsOneWidget);
-    expect(find.text('Rescan Ubisoft Connect'), findsOneWidget);
-    expect(find.text('Rescan EA App'), findsOneWidget);
-    expect(find.text('Rescan Battle.net'), findsOneWidget);
-    expect(find.text('Rescan Xbox / Microsoft Store'), findsOneWidget);
-  },
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsNothing);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-reorder')), findsNothing);
+      expect(find.byKey(const Key('menu-refresh-home')), findsNothing);
+      expect(find.byKey(const Key('menu-widgets')), findsNothing);
+      expect(find.byKey(const Key('menu-new-page')), findsNothing);
+      expect(find.byKey(const Key('menu-scan-steam')), findsOneWidget);
+      expect(find.byKey(const Key('menu-scan-start-menu')), findsOneWidget);
+      expect(find.byKey(const Key('menu-scan-roms')), findsOneWidget);
+      expect(find.byKey(const Key('menu-scan-epic')), findsOneWidget);
+      expect(find.byKey(const Key('menu-scan-gog')), findsOneWidget);
+      expect(find.byKey(const Key('menu-scan-ubisoft')), findsOneWidget);
+      expect(find.byKey(const Key('menu-scan-ea')), findsOneWidget);
+      expect(find.byKey(const Key('menu-scan-battlenet')), findsOneWidget);
+      expect(find.byKey(const Key('menu-scan-xbox')), findsOneWidget);
+      expect(find.text('Rescan Steam'), findsOneWidget);
+      expect(find.text('Rescan Start Menu'), findsOneWidget);
+      expect(find.text('Rescan ROM folder'), findsOneWidget);
+      expect(find.text('Rescan Epic Games'), findsOneWidget);
+      expect(find.text('Rescan GOG'), findsOneWidget);
+      expect(find.text('Rescan Ubisoft Connect'), findsOneWidget);
+      expect(find.text('Rescan EA App'), findsOneWidget);
+      expect(find.text('Rescan Battle.net'), findsOneWidget);
+      expect(find.text('Rescan Xbox / Microsoft Store'), findsOneWidget);
+    },
   );
 
   testWidgets('menu-open-hit Semantics opens TileMenu (Ally UIA path)', (
@@ -424,48 +424,47 @@ void main() {
     expect(find.text('Customize Home'), findsOneWidget);
   });
 
-  testWidgets(
-    'Home + menu Refresh Home jumps to page 0 and clears move mode',
-    (tester) async {
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('Home + menu Refresh Home jumps to page 0 and clears move mode', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      final harness = await createHarnessForWidgets(tester, seedDemo: true);
-      await pumpHomeDeck(tester, harness);
+    final harness = await createHarnessForWidgets(tester, seedDemo: true);
+    await pumpHomeDeck(tester, harness);
 
-      expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('page-dot-1')));
-      await tester.pump();
-      expect(find.byKey(const Key('now-playing-tile')), findsNothing);
+    expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('page-dot-1')));
+    await tester.pump();
+    expect(find.byKey(const Key('now-playing-tile')), findsNothing);
 
-      harness.gamepad.emit(GamepadButton.start);
-      await tester.pump();
-      expect(find.byKey(const Key('menu-refresh-home')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('menu-reorder')));
-      await tester.pump();
-      expect(find.byKey(const Key('move-mode-hint')), findsOneWidget);
-      expect(find.byKey(const Key('now-playing-tile')), findsNothing);
+    harness.gamepad.emit(GamepadButton.start);
+    await tester.pump();
+    expect(find.byKey(const Key('menu-refresh-home')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('menu-reorder')));
+    await tester.pump();
+    expect(find.byKey(const Key('move-mode-hint')), findsOneWidget);
+    expect(find.byKey(const Key('now-playing-tile')), findsNothing);
 
-      harness.gamepad.emit(GamepadButton.start);
-      await tester.pump();
-      expect(find.byKey(const Key('menu-refresh-home')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('menu-refresh-home')));
-      await tester.pump();
+    harness.gamepad.emit(GamepadButton.start);
+    await tester.pump();
+    expect(find.byKey(const Key('menu-refresh-home')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('menu-refresh-home')));
+    await tester.pump();
 
-      expect(find.byKey(const Key('tile-menu')), findsNothing);
-      expect(find.byKey(const Key('move-mode-hint')), findsNothing);
-      expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('title-pill')),
-          matching: find.byKey(const ValueKey('page-dot-0')),
-        ),
-        findsOneWidget,
-      );
-    },
-  );
+    expect(find.byKey(const Key('tile-menu')), findsNothing);
+    expect(find.byKey(const Key('move-mode-hint')), findsNothing);
+    expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('title-pill')),
+        matching: find.byKey(const ValueKey('page-dot-0')),
+      ),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('Library + menu has no Refresh Home row', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
@@ -521,49 +520,48 @@ void main() {
     expect(find.byKey(const Key('widgets-panel')), findsNothing);
   });
 
-  testWidgets(
-    'Widgets Now playing focuses featured tile on page 0',
-    (tester) async {
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('Widgets Now playing focuses featured tile on page 0', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      final harness = await createHarnessForWidgets(tester, seedDemo: true);
-      await pumpHomeDeck(tester, harness);
+    final harness = await createHarnessForWidgets(tester, seedDemo: true);
+    await pumpHomeDeck(tester, harness);
 
-      expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('page-dot-1')));
-      await tester.pump();
-      expect(find.byKey(const Key('now-playing-tile')), findsNothing);
+    expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('page-dot-1')));
+    await tester.pump();
+    expect(find.byKey(const Key('now-playing-tile')), findsNothing);
 
-      harness.gamepad.emit(GamepadButton.start);
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('menu-widgets')));
-      await tester.pump();
-      expect(find.byKey(const Key('widgets-panel')), findsOneWidget);
-      expect(find.byKey(const Key('widgets-now-playing')), findsOneWidget);
-      expect(find.byKey(const Key('widgets-empty')), findsNothing);
+    harness.gamepad.emit(GamepadButton.start);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('menu-widgets')));
+    await tester.pump();
+    expect(find.byKey(const Key('widgets-panel')), findsOneWidget);
+    expect(find.byKey(const Key('widgets-now-playing')), findsOneWidget);
+    expect(find.byKey(const Key('widgets-empty')), findsNothing);
 
-      await tester.tap(find.byKey(const Key('widgets-now-playing')));
-      await tester.pump();
-      expect(find.byKey(const Key('widgets-panel')), findsNothing);
-      expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
-      expect(
-        tester
-            .widget<NowPlayingTile>(find.byKey(const Key('now-playing-tile')))
-            .focused,
-        isTrue,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('title-pill')),
-          matching: find.byKey(const ValueKey('page-dot-0')),
-        ),
-        findsOneWidget,
-      );
-    },
-  );
+    await tester.tap(find.byKey(const Key('widgets-now-playing')));
+    await tester.pump();
+    expect(find.byKey(const Key('widgets-panel')), findsNothing);
+    expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
+    expect(
+      tester
+          .widget<NowPlayingTile>(find.byKey(const Key('now-playing-tile')))
+          .focused,
+      isTrue,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('title-pill')),
+        matching: find.byKey(const ValueKey('page-dot-0')),
+      ),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('Library + menu has no Widgets row', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
@@ -667,44 +665,43 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Library + menu Manage Library opens Settings; Home has no row',
-    (tester) async {
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('Library + menu Manage Library opens Settings; Home has no row', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      final harness = await createHarnessForWidgets(tester);
-      await pumpHomeDeck(tester, harness);
+    final harness = await createHarnessForWidgets(tester);
+    await pumpHomeDeck(tester, harness);
 
-      harness.gamepad.emit(GamepadButton.start);
-      await tester.pump();
-      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
-      expect(find.byKey(const Key('menu-manage-library')), findsNothing);
-      expect(find.text('Manage Library'), findsNothing);
-      harness.gamepad.emit(GamepadButton.b);
-      await tester.pump();
+    harness.gamepad.emit(GamepadButton.start);
+    await tester.pump();
+    expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+    expect(find.byKey(const Key('menu-manage-library')), findsNothing);
+    expect(find.text('Manage Library'), findsNothing);
+    harness.gamepad.emit(GamepadButton.b);
+    await tester.pump();
 
-      await tester.tap(find.byKey(const Key('tab-allApps')));
-      await tester.pump();
-      harness.gamepad.emit(GamepadButton.start);
-      await tester.pump();
-      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
-      expect(find.byKey(const Key('menu-manage-library')), findsOneWidget);
-      expect(find.text('Manage Library'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tab-allApps')));
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.start);
+    await tester.pump();
+    expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+    expect(find.byKey(const Key('menu-manage-library')), findsOneWidget);
+    expect(find.text('Manage Library'), findsOneWidget);
 
-      await tester.ensureVisible(find.byKey(const Key('menu-manage-library')));
-      await tester.tap(find.byKey(const Key('menu-manage-library')));
-      await tester.pump();
-      expect(find.byKey(const Key('tile-menu')), findsNothing);
-      expect(find.byKey(const Key('settings-music-enabled')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('menu-manage-library')));
+    await tester.tap(find.byKey(const Key('menu-manage-library')));
+    await tester.pump();
+    expect(find.byKey(const Key('tile-menu')), findsNothing);
+    expect(find.byKey(const Key('settings-music-enabled')), findsOneWidget);
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump();
-      expect(find.byKey(const Key('settings-music-enabled')), findsNothing);
-    },
-  );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byKey(const Key('settings-music-enabled')), findsNothing);
+  });
 
   testWidgets(
     'Library root + menu Reorder consoles; Home and inside-folder omit',
@@ -764,8 +761,9 @@ void main() {
       await tester.tap(find.byKey(const Key('tab-allApps')));
       await tester.pump();
       final before = [
-        for (final section
-            in harness.controller.librarySections(LibraryGroupMode.console))
+        for (final section in harness.controller.librarySections(
+          LibraryGroupMode.console,
+        ))
           section.title,
       ];
       expect(before.length, greaterThanOrEqualTo(2));
@@ -789,8 +787,9 @@ void main() {
       await tester.pump();
 
       final after = [
-        for (final section
-            in harness.controller.librarySections(LibraryGroupMode.console))
+        for (final section in harness.controller.librarySections(
+          LibraryGroupMode.console,
+        ))
           section.title,
       ];
       expect(after.length, before.length);
@@ -841,8 +840,9 @@ void main() {
         1,
       );
       final storeBefore = [
-        for (final section
-            in harness.controller.librarySections(LibraryGroupMode.store))
+        for (final section in harness.controller.librarySections(
+          LibraryGroupMode.store,
+        ))
           section.title,
       ];
       expect(storeBefore.length, greaterThanOrEqualTo(2));
@@ -865,8 +865,9 @@ void main() {
       await tester.pump();
 
       final storeAfter = [
-        for (final section
-            in harness.controller.librarySections(LibraryGroupMode.store))
+        for (final section in harness.controller.librarySections(
+          LibraryGroupMode.store,
+        ))
           section.title,
       ];
       expect(storeAfter[0], storeBefore[1]);
@@ -874,6 +875,90 @@ void main() {
       expect(harness.controller.state.storeFolderOrder, storeAfter);
       expect(harness.controller.state.storeFolderOrder, isNotEmpty);
       expect(harness.controller.state.consoleFolderOrder, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Ally WH_KEYBOARD_LL nudge path swaps folders and persists storeFolderOrder',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await tester.runAsync(() async {
+        await harness.controller.addRecord(
+          displayName: 'Steam Game',
+          target: windowsTarget(
+            p.join(harness.directory.path, 'Steam Game.exe'),
+          ),
+          store: Storefront.steam,
+          pinToHome: false,
+        );
+        await harness.controller.addRecord(
+          displayName: 'Epic Game',
+          target: windowsTarget(
+            p.join(harness.directory.path, 'Epic Game.exe'),
+          ),
+          store: Storefront.epic,
+          pinToHome: false,
+        );
+        await harness.controller.addRecord(
+          displayName: 'Xbox Game',
+          target: windowsTarget(
+            p.join(harness.directory.path, 'Xbox Game.exe'),
+          ),
+          store: Storefront.xbox,
+          pinToHome: false,
+        );
+      });
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      final storeBefore = [
+        for (final section in harness.controller.librarySections(
+          LibraryGroupMode.store,
+        ))
+          section.title,
+      ];
+      expect(storeBefore.length, greaterThanOrEqualTo(2));
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-reorder-consoles')),
+      );
+      await tester.tap(find.byKey(const Key('menu-reorder-consoles')));
+      await tester.pump();
+      expect(find.byKey(const Key('move-mode-hint')), findsOneWidget);
+
+      // Ally SendKeys VK_RIGHT path: MethodChannel `nudge` from
+      // WH_KEYBOARD_LL / WM_HOMEDECK_NUDGE — not gamepad, not only
+      // HardwareKeyboard (which Ally never reached @1c87412).
+      final nudge = WindowsNativeBridge.onNudge;
+      expect(nudge, isNotNull);
+      await nudge!('right');
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+
+      final storeAfter = [
+        for (final section in harness.controller.librarySections(
+          LibraryGroupMode.store,
+        ))
+          section.title,
+      ];
+      expect(storeAfter[0], storeBefore[1]);
+      expect(storeAfter[1], storeBefore[0]);
+      expect(harness.controller.state.storeFolderOrder, storeAfter);
+      expect(harness.controller.state.storeFolderOrder, isNotEmpty);
+      expect(
+        harness.controller.state.storeFolderOrder.length,
+        greaterThanOrEqualTo(2),
+      );
     },
   );
 
@@ -917,10 +1002,7 @@ void main() {
       await tester.tap(find.byKey(const Key('menu-bluetooth')));
       await tester.pump();
       expect(find.byKey(const Key('tile-menu')), findsNothing);
-      expect(launched, [
-        'ms-settings:network-wifi',
-        'ms-settings:bluetooth',
-      ]);
+      expect(launched, ['ms-settings:network-wifi', 'ms-settings:bluetooth']);
 
       launched.clear();
       await tester.tap(find.byKey(const Key('tab-allApps')));
@@ -943,10 +1025,7 @@ void main() {
       await tester.tap(find.byKey(const Key('menu-bluetooth')));
       await tester.pump();
       expect(find.byKey(const Key('tile-menu')), findsNothing);
-      expect(launched, [
-        'ms-settings:network-wifi',
-        'ms-settings:bluetooth',
-      ]);
+      expect(launched, ['ms-settings:network-wifi', 'ms-settings:bluetooth']);
     },
   );
 
@@ -1204,10 +1283,7 @@ void main() {
     });
     await tester.pump();
     expect(harness.adapter.launchCount, greaterThan(0));
-    expect(
-      harness.adapter.launched.last.value,
-      contains('Shelf only.exe'),
-    );
+    expect(harness.adapter.launched.last.value, contains('Shelf only.exe'));
   });
 
   testWidgets('Home Move mode rearranges tiles and keeps empty slots', (
@@ -1309,9 +1385,7 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('global-search')), findsOneWidget);
     expect(
-      find.text(
-        'Press A to open   Press X to navigate   Press B to close',
-      ),
+      find.text('Press A to open   Press X to navigate   Press B to close'),
       findsOneWidget,
     );
     await tester.enterText(find.byKey(const Key('search-field')), 'Star');
@@ -1463,38 +1537,37 @@ void main() {
     expect(find.byKey(const Key('notifications-panel')), findsNothing);
   });
 
-  testWidgets(
-    'friends-open-hit Semantics opens Friends (Ally UIA path)',
-    (tester) async {
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('friends-open-hit Semantics opens Friends (Ally UIA path)', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      final harness = await createHarnessForWidgets(tester);
-      await pumpHomeDeck(tester, harness);
+    final harness = await createHarnessForWidgets(tester);
+    await pumpHomeDeck(tester, harness);
 
-      expect(find.byKey(const Key('friends-open-hit')), findsOneWidget);
-      expect(find.byKey(const Key('friends-panel')), findsNothing);
+    expect(find.byKey(const Key('friends-open-hit')), findsOneWidget);
+    expect(find.byKey(const Key('friends-panel')), findsNothing);
 
-      final semantics = tester.ensureSemantics();
-      try {
-        tester.semantics.tap(find.semantics.byLabel('Open friends'));
-        await tester.pump();
-        expect(find.byKey(const Key('friends-panel')), findsOneWidget);
-        expect(find.text('Friends'), findsWidgets);
-        expect(find.text('No friends online'), findsOneWidget);
-        expect(find.text('0 pinned'), findsOneWidget);
-        expect(find.byKey(const Key('friends-close')), findsOneWidget);
-      } finally {
-        semantics.dispose();
-      }
-
-      harness.gamepad.emit(GamepadButton.b);
+    final semantics = tester.ensureSemantics();
+    try {
+      tester.semantics.tap(find.semantics.byLabel('Open friends'));
       await tester.pump();
-      expect(find.byKey(const Key('friends-panel')), findsNothing);
-    },
-  );
+      expect(find.byKey(const Key('friends-panel')), findsOneWidget);
+      expect(find.text('Friends'), findsWidgets);
+      expect(find.text('No friends online'), findsOneWidget);
+      expect(find.text('0 pinned'), findsOneWidget);
+      expect(find.byKey(const Key('friends-close')), findsOneWidget);
+    } finally {
+      semantics.dispose();
+    }
+
+    harness.gamepad.emit(GamepadButton.b);
+    await tester.pump();
+    expect(find.byKey(const Key('friends-panel')), findsNothing);
+  });
 
   testWidgets('native openFriends callback opens Friends', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
@@ -2114,34 +2187,35 @@ void main() {
     expect(find.byType(TabDock), findsOneWidget);
   });
 
-  testWidgets('Library root dock idle-hides; bottom hit reveals without tab change', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'Library root dock idle-hides; bottom hit reveals without tab change',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    final priorDelay = HomeScreen.dockIdleHideDelay;
-    HomeScreen.dockIdleHideDelay = const Duration(milliseconds: 800);
-    addTearDown(() => HomeScreen.dockIdleHideDelay = priorDelay);
+      final priorDelay = HomeScreen.dockIdleHideDelay;
+      HomeScreen.dockIdleHideDelay = const Duration(milliseconds: 800);
+      addTearDown(() => HomeScreen.dockIdleHideDelay = priorDelay);
 
-    final harness = await createHarnessForWidgets(tester, seedDemo: true);
-    await pumpHomeDeck(tester, harness);
+      final harness = await createHarnessForWidgets(tester, seedDemo: true);
+      await pumpHomeDeck(tester, harness);
 
-    await tester.tap(find.byKey(const Key('tab-allApps')));
-    await tester.pump();
-    expect(find.byKey(const Key('dock-allApps')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      expect(find.byKey(const Key('dock-allApps')), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 850));
-    expect(find.byType(TabDock), findsNothing);
+      await tester.pump(const Duration(milliseconds: 850));
+      expect(find.byType(TabDock), findsNothing);
 
-    await tester.tap(find.byKey(const Key('dock-reveal-hit')));
-    await tester.pump();
-    expect(find.byType(TabDock), findsOneWidget);
-    expect(find.byKey(const Key('dock-allApps')), findsOneWidget);
-    expect(find.byKey(const Key('library-folders')), findsOneWidget);
-  });
+      await tester.tap(find.byKey(const Key('dock-reveal-hit')));
+      await tester.pump();
+      expect(find.byType(TabDock), findsOneWidget);
+      expect(find.byKey(const Key('dock-allApps')), findsOneWidget);
+      expect(find.byKey(const Key('library-folders')), findsOneWidget);
+    },
+  );
 
   testWidgets('Inside Library folder bottom hit force-shows dock', (
     tester,
@@ -2169,37 +2243,38 @@ void main() {
     expect(find.byKey(const Key('dock-allApps')), findsOneWidget);
   });
 
-  testWidgets('Inside Library folder PageDown force-shows dock without leaving', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'Inside Library folder PageDown force-shows dock without leaving',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    final harness = await createHarnessForWidgets(tester, seedDemo: true);
-    await pumpHomeDeck(tester, harness);
+      final harness = await createHarnessForWidgets(tester, seedDemo: true);
+      await pumpHomeDeck(tester, harness);
 
-    await tester.tap(find.byKey(const Key('tab-allApps')));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('folder-snes')));
-    await tester.pump();
-    expect(find.byKey(const Key('folder-interior')), findsOneWidget);
-    expect(find.byType(TabDock), findsNothing);
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('folder-snes')));
+      await tester.pump();
+      expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+      expect(find.byType(TabDock), findsNothing);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
-    await tester.pump();
-    // First PageDown remounts TabDock while staying in the folder.
-    expect(find.byType(TabDock), findsOneWidget);
-    expect(find.byKey(const Key('folder-interior')), findsOneWidget);
-    expect(find.byKey(const Key('dock-allApps')), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pump();
+      // First PageDown remounts TabDock while staying in the folder.
+      expect(find.byType(TabDock), findsOneWidget);
+      expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+      expect(find.byKey(const Key('dock-allApps')), findsOneWidget);
 
-    // Second PageDown exits folder and advances the tab.
-    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
-    await tester.pump();
-    expect(find.byType(TabDock), findsOneWidget);
-    expect(find.byKey(const Key('folder-interior')), findsNothing);
-  });
+      // Second PageDown exits folder and advances the tab.
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pump();
+      expect(find.byType(TabDock), findsOneWidget);
+      expect(find.byKey(const Key('folder-interior')), findsNothing);
+    },
+  );
 
   testWidgets('Delete still unpins Home tile after dock idle-hides', (
     tester,

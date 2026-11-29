@@ -1067,6 +1067,24 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
           return 1;
         }
       }
+      // Ally M38 fix2 @1c87412: HardwareKeyboard-only arrows still left
+      // storeFolderOrder / consoleFolderOrder empty after Reorder consoles.
+      // Ally SendKeys {LEFT}/{RIGHT}/… land on the Flutter view child and
+      // never reach Dart — same class of failure as Esc / OEM_PLUS. Bare
+      // VK_LEFT/UP/RIGHT/DOWN → nudge (same as `_onDirection` / move mode).
+      // Consume so Flutter cannot double-nudge when focus is still alive.
+      // Do not touch ModifierHeld.
+      if ((info->vkCode == VK_LEFT || info->vkCode == VK_UP ||
+           info->vkCode == VK_RIGHT || info->vkCode == VK_DOWN) &&
+          !ModifierHeld()) {
+        HWND hwnd = instance_->window_ != nullptr
+                        ? instance_->window_->GetHandle()
+                        : nullptr;
+        if (hwnd != nullptr) {
+          PostMessageW(hwnd, WM_HOMEDECK_NUDGE, info->vkCode, 0);
+          return 1;
+        }
+      }
     }
   }
   return CallNextHookEx(nullptr, n_code, w_param, l_param);
@@ -1432,6 +1450,36 @@ void HomedeckWin32::HandleDismissKey() {
   OutputDebugStringW(
       L"homedeck: HandleDismissKey → Dart dismissOverlay\n");
   channel_->InvokeMethod("dismissOverlay", nullptr);
+}
+
+void HomedeckWin32::HandleNudgeKey(WPARAM vk) {
+  if (picking_file_) {
+    return;
+  }
+  if (channel_ == nullptr) {
+    return;
+  }
+  const char* direction = nullptr;
+  switch (vk) {
+    case VK_LEFT:
+      direction = "left";
+      break;
+    case VK_UP:
+      direction = "up";
+      break;
+    case VK_RIGHT:
+      direction = "right";
+      break;
+    case VK_DOWN:
+      direction = "down";
+      break;
+    default:
+      return;
+  }
+  OutputDebugStringW(L"homedeck: HandleNudgeKey → Dart nudge\n");
+  channel_->InvokeMethod(
+      "nudge",
+      std::make_unique<flutter::EncodableValue>(direction));
 }
 
 void HomedeckWin32::HandleConfirmKey() {

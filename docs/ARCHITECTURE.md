@@ -149,7 +149,9 @@ OpenSearchIntent; dock Search / `search-open-hit`), bare **T** →
 `openNotifications` (same as OpenNotificationsIntent; StatusCluster
 bell / `notifications-open-hit`), bare **F** → `openFriends` (same
 as OpenFriendsIntent; ProfileCluster / `friends-open-hit`), and bare
-**D** → `openRecents` (same as OpenRecentsIntent; Recents / app drawer).
+**D** → `openRecents` (same as OpenRecentsIntent; Recents / app drawer),
+and bare **arrow keys** → `nudge` (same as `_onDirection` / move-mode
+folder swap; Ally SendKeys never reached HardwareKeyboard alone).
 `IconCache` writes PNG tiles under `icons/` in that same tree.
 Menu music is ten bundled `.m4a` tracks (`assets/audio/music/`). Playback
 starts at a random index, then walks the playlist in order and wraps.

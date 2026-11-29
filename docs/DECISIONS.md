@@ -849,9 +849,19 @@ swap no-ops; fix: entering Reorder consoles auto-switches to
 `LibraryGroupMode.store` when console sections < 2 and store
 sections ≥ 2.
 
+**Ally @1c87412 re-FAIL:** Dart-only HardwareKeyboard still left
+`storeFolderOrder` / `consoleFolderOrder` empty — Ally SendKeys arrows
+land on the Flutter view child and never reach Flutter (same class as
+Esc / OEM_PLUS). Fix2: WH_KEYBOARD_LL bare VK_LEFT/UP/RIGHT/DOWN posts
+`WM_HOMEDECK_NUDGE` → MethodChannel `nudge` → `_onDirection` (consume;
+do not touch `ModifierHeld`). Also always refocus first folder on
+entering Reorder consoles; `_nudgeLibraryFolder` heals non-folder
+focus so the first VK_RIGHT still swaps.
+
 1. Library root OEM_PLUS → **Reorder consoles** / `menu-reorder-consoles`
-   → move mode; **keyboard arrows** swap two folders; `storeFolderOrder`
-   or `consoleFolderOrder` non-empty; Esc exits.
+   → move mode; **keyboard arrows** (Ally SendKeys VK_*) swap two
+   folders; `storeFolderOrder` or `consoleFolderOrder` non-empty and
+   changed; Esc exits.
 2. Home menu: no Reorder consoles; Reorder home still present.
 3. Spot-check Customize Platforms title, Manage Library, Wi-Fi/Bluetooth,
    Widgets/Now playing, Refresh Home, Recents/D,

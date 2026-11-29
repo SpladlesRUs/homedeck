@@ -121,6 +121,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
+
   /// Bumped on every force-show / tab shift so a stale idle timer cannot
   /// hide the dock during an in-progress reveal or PageDown/LB cycle.
   int _dockShowEpoch = 0;
@@ -151,6 +152,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _window.addListener(_onWindowMode);
     widget.music?.addListener(_onLibrary);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
+    // Wire Ally nudge on every host so Mac CI can drive the same MethodChannel
+    // callback path WH_KEYBOARD_LL uses on Windows (SendKeys never reach
+    // HardwareKeyboard after idle-hide).
+    WindowsNativeBridge.onNudge = _nudgeFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
       WindowsNativeBridge.onLaunchFocused = _launchFocusedFromNative;
@@ -213,6 +218,9 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _cancelDockIdleTimer();
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
+    if (identical(WindowsNativeBridge.onNudge, _nudgeFromNative)) {
+      WindowsNativeBridge.onNudge = null;
+    }
     if (Platform.isWindows) {
       if (identical(
         WindowsNativeBridge.onLaunchFocused,
@@ -283,10 +291,7 @@ class _HomeScreenState extends State<HomeScreen> {
       )) {
         WindowsNativeBridge.onOpenDetails = null;
       }
-      if (identical(
-        WindowsNativeBridge.onOpenSearch,
-        _openSearchFromNative,
-      )) {
+      if (identical(WindowsNativeBridge.onOpenSearch, _openSearchFromNative)) {
         WindowsNativeBridge.onOpenSearch = null;
       }
       if (identical(
@@ -661,6 +666,27 @@ class _HomeScreenState extends State<HomeScreen> {
     _dismiss();
   }
 
+  /// Runner WH_KEYBOARD_LL bare arrows / WM_HOMEDECK_NUDGE — same as
+  /// `_onDirection` (move-mode folder / home nudge or focus move). Ally
+  /// SendKeys {RIGHT} never reached HardwareKeyboard @1c87412.
+  Future<void> _nudgeFromNative(String direction) async {
+    if (!mounted) {
+      return;
+    }
+    final TraversalDirection? dir = switch (direction) {
+      'left' => TraversalDirection.left,
+      'right' => TraversalDirection.right,
+      'up' => TraversalDirection.up,
+      'down' => TraversalDirection.down,
+      _ => null,
+    };
+    if (dir == null) {
+      return;
+    }
+    final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    _onDirection(dir, metrics);
+  }
+
   /// Runner WH_KEYBOARD_LL bare Delete/Backspace / WM_HOMEDECK_REMOVE — same
   /// as RemoveFocusedIntent / `_requestRemove` (Ally without menu UIA).
   Future<void> _removeFocusedFromNative() async {
@@ -750,8 +776,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _steamScanBusy = false;
         if (added == 0) {
-          _steamScanMessage =
-              'No new Steam games found. Install Steam or add games, then scan again.';
+          _steamScanMessage = 'No new Steam games found. Install Steam or add games, then scan again.';
         } else if (added == 1) {
           _steamScanMessage =
               'Added 1 Steam game to Library. Open Library → By app → Steam.';
@@ -789,8 +814,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _startMenuScanBusy = false;
         if (added == 0) {
-          _startMenuScanMessage =
-              'No new Start Menu apps found. Check Programs shortcuts, then scan again.';
+          _startMenuScanMessage = 'No new Start Menu apps found. Check Programs shortcuts, then scan again.';
         } else if (added == 1) {
           _startMenuScanMessage =
               'Added 1 Start Menu app to Library. Open Library → By app.';
@@ -811,9 +835,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _pickRomRoot() async {
-    final path = await getDirectoryPath(
-      confirmButtonText: 'Use ROM folder',
-    );
+    final path = await getDirectoryPath(confirmButtonText: 'Use ROM folder');
     if (path == null || path.trim().isEmpty || !mounted) {
       return;
     }
@@ -842,11 +864,9 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _romScanBusy = false;
         if (added == 0) {
-          _romScanMessage =
-              'No new ROMs found. Set a ROM folder (or HOMEDECK_ROM_ROOT), then scan again.';
+          _romScanMessage = 'No new ROMs found. Set a ROM folder (or HOMEDECK_ROM_ROOT), then scan again.';
         } else if (added == 1) {
-          _romScanMessage =
-              'Added 1 ROM to Library. Open Library → By console / Emulated. If launch fails, set an emulator via HOMEDECK_EMULATOR or Manual Add.';
+          _romScanMessage = 'Added 1 ROM to Library. Open Library → By console / Emulated. If launch fails, set an emulator via HOMEDECK_EMULATOR or Manual Add.';
         } else {
           _romScanMessage =
               'Added $added ROMs to Library. Open Library → By console / Emulated. If launch fails, set an emulator via HOMEDECK_EMULATOR or Manual Add.';
@@ -879,8 +899,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _epicScanBusy = false;
         if (added == 0) {
-          _epicScanMessage =
-              'No new Epic Games titles found. Install Epic Games Launcher games (or set HOMEDECK_EPIC_ROOT), then scan again.';
+          _epicScanMessage = 'No new Epic Games titles found. Install Epic Games Launcher games (or set HOMEDECK_EPIC_ROOT), then scan again.';
         } else if (added == 1) {
           _epicScanMessage =
               'Added 1 Epic title to Library. Open Library → By app → Epic.';
@@ -916,8 +935,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _gogScanBusy = false;
         if (added == 0) {
-          _gogScanMessage =
-              'No new GOG titles found. Install GOG Galaxy games (or set HOMEDECK_GOG_ROOT), then scan again.';
+          _gogScanMessage = 'No new GOG titles found. Install GOG Galaxy games (or set HOMEDECK_GOG_ROOT), then scan again.';
         } else if (added == 1) {
           _gogScanMessage =
               'Added 1 GOG title to Library. Open Library → By app → GOG.';
@@ -953,11 +971,9 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _ubisoftScanBusy = false;
         if (added == 0) {
-          _ubisoftScanMessage =
-              'No new Ubisoft titles found. Install Ubisoft Connect games (or set HOMEDECK_UBISOFT_ROOT), then scan again.';
+          _ubisoftScanMessage = 'No new Ubisoft titles found. Install Ubisoft Connect games (or set HOMEDECK_UBISOFT_ROOT), then scan again.';
         } else if (added == 1) {
-          _ubisoftScanMessage =
-              'Added 1 Ubisoft title to Library. Open Library → By app → Ubisoft Connect.';
+          _ubisoftScanMessage = 'Added 1 Ubisoft title to Library. Open Library → By app → Ubisoft Connect.';
         } else {
           _ubisoftScanMessage =
               'Added $added Ubisoft titles to Library. Open Library → By app → Ubisoft Connect.';
@@ -990,11 +1006,9 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _eaScanBusy = false;
         if (added == 0) {
-          _eaScanMessage =
-              'No new EA titles found. Install EA App / Origin games (or set HOMEDECK_EA_ROOT), then scan again.';
+          _eaScanMessage = 'No new EA titles found. Install EA App / Origin games (or set HOMEDECK_EA_ROOT), then scan again.';
         } else if (added == 1) {
-          _eaScanMessage =
-              'Added 1 EA title to Library. Open Library → By app → Origin / EA app.';
+          _eaScanMessage = 'Added 1 EA title to Library. Open Library → By app → Origin / EA app.';
         } else {
           _eaScanMessage =
               'Added $added EA titles to Library. Open Library → By app → Origin / EA app.';
@@ -1027,11 +1041,9 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _battlenetScanBusy = false;
         if (added == 0) {
-          _battlenetScanMessage =
-              'No new Battle.net titles found. Install Battle.net games (or set HOMEDECK_BATTLENET_ROOT), then scan again.';
+          _battlenetScanMessage = 'No new Battle.net titles found. Install Battle.net games (or set HOMEDECK_BATTLENET_ROOT), then scan again.';
         } else if (added == 1) {
-          _battlenetScanMessage =
-              'Added 1 Battle.net title to Library. Open Library → By app → Battle.net.';
+          _battlenetScanMessage = 'Added 1 Battle.net title to Library. Open Library → By app → Battle.net.';
         } else {
           _battlenetScanMessage =
               'Added $added Battle.net titles to Library. Open Library → By app → Battle.net.';
@@ -1064,11 +1076,9 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _xboxScanBusy = false;
         if (added == 0) {
-          _xboxScanMessage =
-              'No new Xbox / Microsoft Store titles found. Install Xbox / Game Pass PC games (or set HOMEDECK_XBOX_ROOT), then scan again.';
+          _xboxScanMessage = 'No new Xbox / Microsoft Store titles found. Install Xbox / Game Pass PC games (or set HOMEDECK_XBOX_ROOT), then scan again.';
         } else if (added == 1) {
-          _xboxScanMessage =
-              'Added 1 Xbox title to Library. Open Library → By app → Xbox / Microsoft Store.';
+          _xboxScanMessage = 'Added 1 Xbox title to Library. Open Library → By app → Xbox / Microsoft Store.';
         } else {
           _xboxScanMessage =
               'Added $added Xbox titles to Library. Open Library → By app → Xbox / Microsoft Store.';
@@ -1132,8 +1142,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool get _insideFolder => _tab == HomeTab.allApps && _folderTitle != null;
 
   /// Root tabs: visible until idle-hidden. Inside folders: `_dockForced` only.
-  bool get _dockVisible =>
-      _insideFolder ? _dockForced : !_dockIdleHidden;
+  bool get _dockVisible => _insideFolder ? _dockForced : !_dockIdleHidden;
 
   void _cancelDockIdleTimer() {
     _dockIdleTimer?.cancel();
@@ -1236,18 +1245,15 @@ class _HomeScreenState extends State<HomeScreen> {
     const SingleActivator(LogicalKeyboardKey.keyA): const AddAppIntent(),
     const SingleActivator(LogicalKeyboardKey.keyS):
         const ScanSteamLibraryIntent(),
-    const SingleActivator(LogicalKeyboardKey.keyP):
-        const ScanStartMenuIntent(),
-    const SingleActivator(LogicalKeyboardKey.keyR):
-        const ScanRomFolderIntent(),
+    const SingleActivator(LogicalKeyboardKey.keyP): const ScanStartMenuIntent(),
+    const SingleActivator(LogicalKeyboardKey.keyR): const ScanRomFolderIntent(),
     const SingleActivator(LogicalKeyboardKey.keyE):
         const ScanEpicLibraryIntent(),
     const SingleActivator(LogicalKeyboardKey.keyG):
         const ScanGogLibraryIntent(),
     const SingleActivator(LogicalKeyboardKey.keyU):
         const ScanUbisoftLibraryIntent(),
-    const SingleActivator(LogicalKeyboardKey.keyO):
-        const ScanEaLibraryIntent(),
+    const SingleActivator(LogicalKeyboardKey.keyO): const ScanEaLibraryIntent(),
     const SingleActivator(LogicalKeyboardKey.keyN):
         const ScanBattlenetLibraryIntent(),
     const SingleActivator(LogicalKeyboardKey.keyW):
@@ -2151,9 +2157,15 @@ class _HomeScreenState extends State<HomeScreen> {
   ) {
     final sections = _library.librarySections(_libraryMode);
     final titles = [for (final section in sections) section.title];
-    final focused = _focusedId;
-    if (focused == null || !isFolderFocusId(focused)) {
+    if (titles.length < 2) {
       return;
+    }
+    // Ally UIA menu invoke can leave focus on Add / chips; heal so the
+    // first VK_RIGHT still swaps and persists storeFolderOrder.
+    var focused = _focusedId;
+    if (focused == null || !isFolderFocusId(focused)) {
+      focused = folderFocusId(titles.first);
+      _focusId(focused);
     }
     final from = titles.indexWhere((title) => folderFocusId(title) == focused);
     if (from < 0) {
@@ -2504,584 +2516,588 @@ class _HomeScreenState extends State<HomeScreen> {
                 behavior: HitTestBehavior.translucent,
                 onPointerDown: (_) => _bumpDockActivity(),
                 child: Stack(
-                children: [
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 280),
-                    child: ArtBackdrop(
-                      key: ValueKey(
-                        _tab == HomeTab.allApps
-                            ? 'library-home'
-                            : (_focusedId ?? 'none'),
-                      ),
-                      color: _tab == HomeTab.allApps
-                          ? backdropColorFor(nowPlayingId)
-                          : backdropColorFor(_focusedId ?? 'home'),
-                      imageFile: _tab == HomeTab.allApps ? null : artFile,
-                    ),
-                  ),
-                  Column(
-                    children: [
-                      HomeTopBar(
-                        metrics: metrics,
-                        title: _selectedTitle,
-                        now: _now,
-                        batteryPercent: _status.batteryPercent,
-                        fullscreen: _window.isFullscreen,
-                        // Home: page dots in the centered pill (iiSU WiiSU).
-                        // Library / folders / other tabs keep the text title.
-                        pageCount: _tab == HomeTab.home ? pages : null,
-                        page: _tab == HomeTab.home ? page : null,
-                        onSelectPage: _tab == HomeTab.home ? _goToPage : null,
-                        onNotifications: _openNotifications,
-                        onFriends: _openFriends,
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal:
-                                _tab == HomeTab.home || _tab == HomeTab.allApps
-                                ? (_insideFolder ? 0 : 12 * metrics.scale)
-                                : 36 * metrics.scale,
-                            vertical: 4 * metrics.scale,
-                          ),
-                          child: _tab == HomeTab.home || _tab == HomeTab.allApps
-                              ? _tabBody(metrics, page, pages)
-                              : GlassPanel(
-                                  child: _tabBody(metrics, page, pages),
-                                ),
+                  children: [
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 280),
+                      child: ArtBackdrop(
+                        key: ValueKey(
+                          _tab == HomeTab.allApps
+                              ? 'library-home'
+                              : (_focusedId ?? 'none'),
                         ),
+                        color: _tab == HomeTab.allApps
+                            ? backdropColorFor(nowPlayingId)
+                            : backdropColorFor(_focusedId ?? 'home'),
+                        imageFile: _tab == HomeTab.allApps ? null : artFile,
                       ),
-                      AnimatedSize(
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        child: _dockVisible
-                            ? Padding(
-                                padding: EdgeInsets.only(
-                                  top: 8 * metrics.scale,
-                                  bottom: 52 * metrics.scale,
-                                ),
-                                child: DockEntrance(
-                                  key: const ValueKey('dock-entrance'),
-                                  child: TabDock(
-                                    metrics: metrics,
-                                    active: _tab,
-                                    onSelect: (tab) {
-                                      _dockShowEpoch++;
-                                      setState(() {
-                                        _tab = tab;
-                                        _folderTitle = null;
-                                        _dockForced = true;
-                                        _dockIdleHidden = false;
-                                      });
-                                      _scheduleDockIdleHide();
-                                      _focusFirstForTab();
-                                    },
-                                    onSearch: _openSearch,
+                    ),
+                    Column(
+                      children: [
+                        HomeTopBar(
+                          metrics: metrics,
+                          title: _selectedTitle,
+                          now: _now,
+                          batteryPercent: _status.batteryPercent,
+                          fullscreen: _window.isFullscreen,
+                          // Home: page dots in the centered pill (iiSU WiiSU).
+                          // Library / folders / other tabs keep the text title.
+                          pageCount: _tab == HomeTab.home ? pages : null,
+                          page: _tab == HomeTab.home ? page : null,
+                          onSelectPage: _tab == HomeTab.home ? _goToPage : null,
+                          onNotifications: _openNotifications,
+                          onFriends: _openFriends,
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal:
+                                  _tab == HomeTab.home ||
+                                      _tab == HomeTab.allApps
+                                  ? (_insideFolder ? 0 : 12 * metrics.scale)
+                                  : 36 * metrics.scale,
+                              vertical: 4 * metrics.scale,
+                            ),
+                            child:
+                                _tab == HomeTab.home || _tab == HomeTab.allApps
+                                ? _tabBody(metrics, page, pages)
+                                : GlassPanel(
+                                    child: _tabBody(metrics, page, pages),
                                   ),
-                                ),
-                              )
-                            : Semantics(
-                                key: const Key('dock-reveal-hit'),
-                                button: true,
-                                label: 'Show tabs',
-                                // Ally UIA Invoke needs Semantics.onTap;
-                                // GestureDetector alone is not enough.
-                                onTap: () =>
-                                    _revealDock(forceInsideFolder: true),
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
+                          ),
+                        ),
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          child: _dockVisible
+                              ? Padding(
+                                  padding: EdgeInsets.only(
+                                    top: 8 * metrics.scale,
+                                    bottom: 52 * metrics.scale,
+                                  ),
+                                  child: DockEntrance(
+                                    key: const ValueKey('dock-entrance'),
+                                    child: TabDock(
+                                      metrics: metrics,
+                                      active: _tab,
+                                      onSelect: (tab) {
+                                        _dockShowEpoch++;
+                                        setState(() {
+                                          _tab = tab;
+                                          _folderTitle = null;
+                                          _dockForced = true;
+                                          _dockIdleHidden = false;
+                                        });
+                                        _scheduleDockIdleHide();
+                                        _focusFirstForTab();
+                                      },
+                                      onSearch: _openSearch,
+                                    ),
+                                  ),
+                                )
+                              : Semantics(
+                                  key: const Key('dock-reveal-hit'),
+                                  button: true,
+                                  label: 'Show tabs',
+                                  // Ally UIA Invoke needs Semantics.onTap;
+                                  // GestureDetector alone is not enough.
                                   onTap: () =>
                                       _revealDock(forceInsideFolder: true),
-                                  child: SizedBox(
-                                    height: 52 * metrics.scale,
-                                    width: double.infinity,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () =>
+                                        _revealDock(forceInsideFolder: true),
+                                    child: SizedBox(
+                                      height: 52 * metrics.scale,
+                                      width: double.infinity,
+                                    ),
                                   ),
                                 ),
-                              ),
+                        ),
+                      ],
+                    ),
+                    CornerHints(
+                      metrics: metrics,
+                      onBack: _dismiss,
+                      onDetails: _openDetails,
+                      onSelect: _handleConfirm,
+                      onMenu: () => setState(() => _menuOpen = true),
+                    ),
+                    if (_failure != null)
+                      LaunchErrorView(
+                        key: const Key('launch-error-dialog'),
+                        failure: _failure!,
+                        appName: _failureApp ?? 'This app',
+                        scale: metrics.scale,
+                        onDismiss: _dismiss,
                       ),
-                    ],
-                  ),
-                  CornerHints(
-                    metrics: metrics,
-                    onBack: _dismiss,
-                    onDetails: _openDetails,
-                    onSelect: _handleConfirm,
-                    onMenu: () => setState(() => _menuOpen = true),
-                  ),
-                  if (_failure != null)
-                    LaunchErrorView(
-                      key: const Key('launch-error-dialog'),
-                      failure: _failure!,
-                      appName: _failureApp ?? 'This app',
-                      scale: metrics.scale,
-                      onDismiss: _dismiss,
-                    ),
-                  if (_menuOpen)
-                    TileMenu(
-                      scale: metrics.scale,
-                      title: _tab == HomeTab.home
-                          ? 'Customize Home'
-                          : _tab == HomeTab.allApps
-                              ? 'Customize Platforms'
-                              : _selectedTitle,
-                      app: focused,
-                      onHome: _tab == HomeTab.home,
-                      pinned: focused != null && _library.isOnHome(focused.id),
-                      onClose: () => setState(() => _menuOpen = false),
-                      onAddGame: () {
-                        setState(() {
-                          _menuOpen = false;
-                          _addOpen = true;
-                        });
-                        _syncNativeFocusedLaunch();
-                      },
-                      onSearch: () {
-                        setState(() {
-                          _menuOpen = false;
-                          _searchOpen = true;
-                        });
-                      },
-                      onRecents: () {
-                        setState(() {
-                          _menuOpen = false;
-                          _recentsOpen = true;
-                        });
-                      },
-                      onWidgets: _tab != HomeTab.home
-                          ? null
-                          : () {
-                              setState(() {
-                                _menuOpen = false;
-                                _widgetsOpen = true;
-                              });
-                            },
-                      // Library + menu: Steam / Start Menu / ROM + storefront
-                      // rescans (same import paths as Settings / harness).
-                      onScanSteam: _tab != HomeTab.allApps
-                          ? null
-                          : () {
-                              setState(() => _menuOpen = false);
-                              unawaited(_scanSteamLibrary());
-                            },
-                      onScanStartMenu: _tab != HomeTab.allApps
-                          ? null
-                          : () {
-                              setState(() => _menuOpen = false);
-                              unawaited(_scanStartMenu());
-                            },
-                      onScanRoms: _tab != HomeTab.allApps
-                          ? null
-                          : () {
-                              setState(() => _menuOpen = false);
-                              unawaited(_scanRomFolder());
-                            },
-                      onScanEpic: _tab != HomeTab.allApps
-                          ? null
-                          : () {
-                              setState(() => _menuOpen = false);
-                              unawaited(_scanEpicLibrary());
-                            },
-                      onScanGog: _tab != HomeTab.allApps
-                          ? null
-                          : () {
-                              setState(() => _menuOpen = false);
-                              unawaited(_scanGogLibrary());
-                            },
-                      onScanUbisoft: _tab != HomeTab.allApps
-                          ? null
-                          : () {
-                              setState(() => _menuOpen = false);
-                              unawaited(_scanUbisoftLibrary());
-                            },
-                      onScanEa: _tab != HomeTab.allApps
-                          ? null
-                          : () {
-                              setState(() => _menuOpen = false);
-                              unawaited(_scanEaLibrary());
-                            },
-                      onScanBattlenet: _tab != HomeTab.allApps
-                          ? null
-                          : () {
-                              setState(() => _menuOpen = false);
-                              unawaited(_scanBattlenetLibrary());
-                            },
-                      onScanXbox: _tab != HomeTab.allApps
-                          ? null
-                          : () {
-                              setState(() => _menuOpen = false);
-                              unawaited(_scanXboxLibrary());
-                            },
-                      onReorder: _tab != HomeTab.home
-                          ? null
-                          : () {
-                              setState(() {
-                                _menuOpen = false;
-                                _moveMode = true;
-                              });
-                            },
-                      onReorderConsoles:
-                          _tab != HomeTab.allApps || _insideFolder
-                              ? null
-                              : () {
-                                  // Ally often has storefront folders but a
-                                  // single Native console section — swap
-                                  // no-ops. Prefer By-app when console has
-                                  // fewer than 2 swappable folders.
-                                  final preferStore = _library
-                                          .librarySections(
-                                            LibraryGroupMode.console,
-                                          )
-                                          .length <
-                                      2 &&
-                                      _library
-                                              .librarySections(
-                                                LibraryGroupMode.store,
-                                              )
-                                              .length >=
-                                          2;
-                                  final mode = preferStore
-                                      ? LibraryGroupMode.store
-                                      : _libraryMode;
-                                  setState(() {
-                                    _menuOpen = false;
-                                    _moveMode = true;
-                                    _chipsFocused = false;
-                                    if (preferStore) {
-                                      _libraryMode = LibraryGroupMode.store;
-                                    }
-                                  });
-                                  final sections =
-                                      _library.librarySections(mode);
-                                  final needRefocus = preferStore ||
-                                      _focusedId == null ||
-                                      !isFolderFocusId(_focusedId!);
-                                  if (needRefocus && sections.isNotEmpty) {
-                                    _focusId(
-                                      folderFocusId(sections.first.title),
-                                    );
+                    if (_menuOpen)
+                      TileMenu(
+                        scale: metrics.scale,
+                        title: _tab == HomeTab.home
+                            ? 'Customize Home'
+                            : _tab == HomeTab.allApps
+                            ? 'Customize Platforms'
+                            : _selectedTitle,
+                        app: focused,
+                        onHome: _tab == HomeTab.home,
+                        pinned:
+                            focused != null && _library.isOnHome(focused.id),
+                        onClose: () => setState(() => _menuOpen = false),
+                        onAddGame: () {
+                          setState(() {
+                            _menuOpen = false;
+                            _addOpen = true;
+                          });
+                          _syncNativeFocusedLaunch();
+                        },
+                        onSearch: () {
+                          setState(() {
+                            _menuOpen = false;
+                            _searchOpen = true;
+                          });
+                        },
+                        onRecents: () {
+                          setState(() {
+                            _menuOpen = false;
+                            _recentsOpen = true;
+                          });
+                        },
+                        onWidgets: _tab != HomeTab.home
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _widgetsOpen = true;
+                                });
+                              },
+                        // Library + menu: Steam / Start Menu / ROM + storefront
+                        // rescans (same import paths as Settings / harness).
+                        onScanSteam: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() => _menuOpen = false);
+                                unawaited(_scanSteamLibrary());
+                              },
+                        onScanStartMenu: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() => _menuOpen = false);
+                                unawaited(_scanStartMenu());
+                              },
+                        onScanRoms: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() => _menuOpen = false);
+                                unawaited(_scanRomFolder());
+                              },
+                        onScanEpic: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() => _menuOpen = false);
+                                unawaited(_scanEpicLibrary());
+                              },
+                        onScanGog: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() => _menuOpen = false);
+                                unawaited(_scanGogLibrary());
+                              },
+                        onScanUbisoft: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() => _menuOpen = false);
+                                unawaited(_scanUbisoftLibrary());
+                              },
+                        onScanEa: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() => _menuOpen = false);
+                                unawaited(_scanEaLibrary());
+                              },
+                        onScanBattlenet: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() => _menuOpen = false);
+                                unawaited(_scanBattlenetLibrary());
+                              },
+                        onScanXbox: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() => _menuOpen = false);
+                                unawaited(_scanXboxLibrary());
+                              },
+                        onReorder: _tab != HomeTab.home
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _moveMode = true;
+                                });
+                              },
+                        onReorderConsoles:
+                            _tab != HomeTab.allApps || _insideFolder
+                            ? null
+                            : () {
+                                // Ally often has storefront folders but a
+                                // single Native console section — swap
+                                // no-ops. Prefer By-app when console has
+                                // fewer than 2 swappable folders.
+                                final preferStore =
+                                    _library
+                                            .librarySections(
+                                              LibraryGroupMode.console,
+                                            )
+                                            .length <
+                                        2 &&
+                                    _library
+                                            .librarySections(
+                                              LibraryGroupMode.store,
+                                            )
+                                            .length >=
+                                        2;
+                                final mode = preferStore
+                                    ? LibraryGroupMode.store
+                                    : _libraryMode;
+                                setState(() {
+                                  _menuOpen = false;
+                                  _moveMode = true;
+                                  _chipsFocused = false;
+                                  if (preferStore) {
+                                    _libraryMode = LibraryGroupMode.store;
                                   }
-                                },
-                      onRefreshHome: _tab != HomeTab.home
-                          ? null
-                          : () {
-                              setState(() {
-                                _menuOpen = false;
-                                _moveMode = false;
-                              });
-                              _goToPage(0);
-                            },
-                      onNewPage: _tab != HomeTab.home
-                          ? null
-                          : () {
-                              setState(() {
-                                _menuOpen = false;
-                                _extraHomePages += 1;
-                              });
-                            },
-                      onSettings: () {
-                        setState(() {
-                          _menuOpen = false;
-                          _settingsOpen = true;
-                        });
-                      },
-                      onManageLibrary: _tab != HomeTab.allApps
-                          ? null
-                          : () {
-                              setState(() {
-                                _menuOpen = false;
-                                _settingsOpen = true;
-                              });
-                            },
-                      onWifi: () {
-                        setState(() => _menuOpen = false);
-                        unawaited(
-                          HomeScreen.openSystemSettingsUri(
-                            'ms-settings:network-wifi',
-                          ),
-                        );
-                      },
-                      onBluetooth: () {
-                        setState(() => _menuOpen = false);
-                        unawaited(
-                          HomeScreen.openSystemSettingsUri(
-                            'ms-settings:bluetooth',
-                          ),
-                        );
-                      },
-                      onExit: () => _window.close(),
-                      onAddToHome: focused == null
-                          ? null
-                          : () {
-                              _library.pinToHome(focused.id);
-                              setState(() => _menuOpen = false);
-                            },
-                      onRemoveFromHome: focused == null
-                          ? null
-                          : () {
-                              _library.unpinFromHome(focused.id);
-                              setState(() => _menuOpen = false);
-                            },
-                      onMove: focused == null || _tab != HomeTab.home
-                          ? null
-                          : () {
-                              setState(() {
-                                _menuOpen = false;
-                                _moveMode = true;
-                              });
-                            },
-                      onDetails: focused == null
-                          ? null
-                          : () {
-                              setState(() {
-                                _menuOpen = false;
-                                _detailsOpen = true;
-                              });
-                            },
-                      onRemoveFromLibrary: focused == null
-                          ? null
-                          : () {
-                              setState(() {
-                                _menuOpen = false;
-                                _pendingRemoveId = focused.id;
-                              });
-                              _syncNativeFocusedLaunch();
-                            },
-                    ),
-                  if (_addOpen)
-                    AddTileSheet(
-                      controller: _library,
-                      scale: metrics.scale,
-                      onClose: () => setState(() => _addOpen = false),
-                      onAdded: (id) {
-                        // Set focused id synchronously so Enter via
-                        // HardwareKeyboard / runner hook launches even if
-                        // FocusNode is not attached yet. Await the mirror so
-                        // Ally SendKeys Enter cannot race an empty path.
-                        setState(() {
-                          _addOpen = false;
-                          _focusedId = id;
-                        });
-                        unawaited(_syncNativeFocusedLaunchAwait());
-                        // Focus after the sheet leaves the tree and the new
-                        // Home pin is built; requestFocus on a detached node
-                        // was leaving keyboard focus on Now Playing.
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (!mounted) {
-                            return;
-                          }
-                          _focusId(id);
+                                });
+                                // Always land on a folder tile so the first
+                                // Ally VK_RIGHT can swap (UIA menu leave
+                                // focus can stick on Add / prior tile).
+                                final sections = _library.librarySections(mode);
+                                if (sections.isNotEmpty) {
+                                  _focusId(folderFocusId(sections.first.title));
+                                }
+                              },
+                        onRefreshHome: _tab != HomeTab.home
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _moveMode = false;
+                                });
+                                _goToPage(0);
+                              },
+                        onNewPage: _tab != HomeTab.home
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _extraHomePages += 1;
+                                });
+                              },
+                        onSettings: () {
+                          setState(() {
+                            _menuOpen = false;
+                            _settingsOpen = true;
+                          });
+                        },
+                        onManageLibrary: _tab != HomeTab.allApps
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _settingsOpen = true;
+                                });
+                              },
+                        onWifi: () {
+                          setState(() => _menuOpen = false);
+                          unawaited(
+                            HomeScreen.openSystemSettingsUri(
+                              'ms-settings:network-wifi',
+                            ),
+                          );
+                        },
+                        onBluetooth: () {
+                          setState(() => _menuOpen = false);
+                          unawaited(
+                            HomeScreen.openSystemSettingsUri(
+                              'ms-settings:bluetooth',
+                            ),
+                          );
+                        },
+                        onExit: () => _window.close(),
+                        onAddToHome: focused == null
+                            ? null
+                            : () {
+                                _library.pinToHome(focused.id);
+                                setState(() => _menuOpen = false);
+                              },
+                        onRemoveFromHome: focused == null
+                            ? null
+                            : () {
+                                _library.unpinFromHome(focused.id);
+                                setState(() => _menuOpen = false);
+                              },
+                        onMove: focused == null || _tab != HomeTab.home
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _moveMode = true;
+                                });
+                              },
+                        onDetails: focused == null
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _detailsOpen = true;
+                                });
+                              },
+                        onRemoveFromLibrary: focused == null
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _pendingRemoveId = focused.id;
+                                });
+                                _syncNativeFocusedLaunch();
+                              },
+                      ),
+                    if (_addOpen)
+                      AddTileSheet(
+                        controller: _library,
+                        scale: metrics.scale,
+                        onClose: () => setState(() => _addOpen = false),
+                        onAdded: (id) {
+                          // Set focused id synchronously so Enter via
+                          // HardwareKeyboard / runner hook launches even if
+                          // FocusNode is not attached yet. Await the mirror so
+                          // Ally SendKeys Enter cannot race an empty path.
+                          setState(() {
+                            _addOpen = false;
+                            _focusedId = id;
+                          });
+                          unawaited(_syncNativeFocusedLaunchAwait());
+                          // Focus after the sheet leaves the tree and the new
+                          // Home pin is built; requestFocus on a detached node
+                          // was leaving keyboard focus on Now Playing.
                           WidgetsBinding.instance.addPostFrameCallback((_) {
                             if (!mounted) {
                               return;
                             }
-                            _nodeFor(id).requestFocus();
-                            unawaited(_syncNativeFocusedLaunchAwait());
+                            _focusId(id);
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (!mounted) {
+                                return;
+                              }
+                              _nodeFor(id).requestFocus();
+                              unawaited(_syncNativeFocusedLaunchAwait());
+                            });
                           });
-                        });
-                      },
-                    ),
-                  if (_searchOpen)
-                    GlobalSearchSheet(
-                      controller: _library,
-                      mode: _libraryMode,
-                      scale: metrics.scale,
-                      onClose: () => setState(() => _searchOpen = false),
-                      onOpenFolder: (title) {
-                        setState(() {
-                          _searchOpen = false;
-                          _tab = HomeTab.allApps;
-                        });
-                        _openFolder(title);
-                      },
-                      onOpenApp: (app) {
-                        setState(() => _searchOpen = false);
-                        _focusId(app.id, click: false);
-                        _launch(app);
-                      },
-                    ),
-                  if (_notificationsOpen)
-                    NotificationsPanel(
-                      scale: metrics.scale,
-                      lines: List<String>.unmodifiable(_notificationLines),
-                      onClear: () {
-                        setState(() => _notificationLines.clear());
-                      },
-                      onClose: () => setState(() => _notificationsOpen = false),
-                    ),
-                  if (_friendsOpen)
-                    FriendsPanel(
-                      scale: metrics.scale,
-                      onClose: () => setState(() => _friendsOpen = false),
-                    ),
-                  if (_recentsOpen)
-                    RecentsPanel(
-                      scale: metrics.scale,
-                      onClose: () => setState(() => _recentsOpen = false),
-                    ),
-                  if (_widgetsOpen)
-                    WidgetsPanel(
-                      scale: metrics.scale,
-                      onClose: () => setState(() => _widgetsOpen = false),
-                      onNowPlaying: () {
-                        setState(() => _widgetsOpen = false);
-                        _goToPage(0);
-                        _focusId(nowPlayingId);
-                      },
-                    ),
-                  if (_settingsOpen)
-                    SettingsStub(
-                      windowMode: _window,
-                      scale: metrics.scale,
-                      fullscreenOnLaunch:
-                          _library.state.window.fullscreenOnLaunch,
-                      onFullscreenOnLaunch: (enabled) {
-                        unawaited(_setFullscreenOnLaunch(enabled));
-                      },
-                      restoreOnExit: _library.state.window.restoreOnExit,
-                      onRestoreOnExit: (enabled) {
-                        unawaited(_setRestoreOnExit(enabled));
-                      },
-                      musicEnabled:
-                          widget.music?.musicEnabled ??
-                          _library.state.audio.musicEnabled,
-                      musicVolume:
-                          widget.music?.musicVolume ??
-                          _library.state.audio.musicVolume,
-                      uiClicksEnabled: _library.state.audio.uiClicksEnabled,
-                      steamScanBusy: _steamScanBusy,
-                      steamScanMessage: _steamScanMessage,
-                      onScanSteam: _scanSteamLibrary,
-                      startMenuScanBusy: _startMenuScanBusy,
-                      startMenuScanMessage: _startMenuScanMessage,
-                      onScanStartMenu: _scanStartMenu,
-                      romRoot: _library.state.romRoot,
-                      onPickRomRoot: () {
-                        unawaited(_pickRomRoot());
-                      },
-                      onScanRoms: _scanRomFolder,
-                      romScanBusy: _romScanBusy,
-                      romScanMessage: _romScanMessage,
-                      epicScanBusy: _epicScanBusy,
-                      epicScanMessage: _epicScanMessage,
-                      onScanEpic: _scanEpicLibrary,
-                      gogScanBusy: _gogScanBusy,
-                      gogScanMessage: _gogScanMessage,
-                      onScanGog: _scanGogLibrary,
-                      ubisoftScanBusy: _ubisoftScanBusy,
-                      ubisoftScanMessage: _ubisoftScanMessage,
-                      onScanUbisoft: _scanUbisoftLibrary,
-                      eaScanBusy: _eaScanBusy,
-                      eaScanMessage: _eaScanMessage,
-                      onScanEa: _scanEaLibrary,
-                      battlenetScanBusy: _battlenetScanBusy,
-                      battlenetScanMessage: _battlenetScanMessage,
-                      onScanBattlenet: _scanBattlenetLibrary,
-                      xboxScanBusy: _xboxScanBusy,
-                      xboxScanMessage: _xboxScanMessage,
-                      onScanXbox: _scanXboxLibrary,
-                      onClose: () => setState(() {
-                        _settingsOpen = false;
-                        _steamScanMessage = null;
-                        _startMenuScanMessage = null;
-                        _romScanMessage = null;
-                        _epicScanMessage = null;
-                        _gogScanMessage = null;
-                        _ubisoftScanMessage = null;
-                        _eaScanMessage = null;
-                        _battlenetScanMessage = null;
-                        _xboxScanMessage = null;
-                      }),
-                      onToggleFullscreen: _toggleFullscreen,
-                      onToggleBorderless: _toggleBorderless,
-                      onUiClicksEnabled: (enabled) {
-                        _library.setAudioPrefs(
-                          _library.state.audio.copyWith(
-                            uiClicksEnabled: enabled,
-                          ),
-                        );
-                      },
-                      onMusicEnabled: (enabled) {
-                        final music = widget.music;
-                        if (music != null) {
-                          music.setEnabled(enabled);
-                        } else {
+                        },
+                      ),
+                    if (_searchOpen)
+                      GlobalSearchSheet(
+                        controller: _library,
+                        mode: _libraryMode,
+                        scale: metrics.scale,
+                        onClose: () => setState(() => _searchOpen = false),
+                        onOpenFolder: (title) {
+                          setState(() {
+                            _searchOpen = false;
+                            _tab = HomeTab.allApps;
+                          });
+                          _openFolder(title);
+                        },
+                        onOpenApp: (app) {
+                          setState(() => _searchOpen = false);
+                          _focusId(app.id, click: false);
+                          _launch(app);
+                        },
+                      ),
+                    if (_notificationsOpen)
+                      NotificationsPanel(
+                        scale: metrics.scale,
+                        lines: List<String>.unmodifiable(_notificationLines),
+                        onClear: () {
+                          setState(() => _notificationLines.clear());
+                        },
+                        onClose: () =>
+                            setState(() => _notificationsOpen = false),
+                      ),
+                    if (_friendsOpen)
+                      FriendsPanel(
+                        scale: metrics.scale,
+                        onClose: () => setState(() => _friendsOpen = false),
+                      ),
+                    if (_recentsOpen)
+                      RecentsPanel(
+                        scale: metrics.scale,
+                        onClose: () => setState(() => _recentsOpen = false),
+                      ),
+                    if (_widgetsOpen)
+                      WidgetsPanel(
+                        scale: metrics.scale,
+                        onClose: () => setState(() => _widgetsOpen = false),
+                        onNowPlaying: () {
+                          setState(() => _widgetsOpen = false);
+                          _goToPage(0);
+                          _focusId(nowPlayingId);
+                        },
+                      ),
+                    if (_settingsOpen)
+                      SettingsStub(
+                        windowMode: _window,
+                        scale: metrics.scale,
+                        fullscreenOnLaunch:
+                            _library.state.window.fullscreenOnLaunch,
+                        onFullscreenOnLaunch: (enabled) {
+                          unawaited(_setFullscreenOnLaunch(enabled));
+                        },
+                        restoreOnExit: _library.state.window.restoreOnExit,
+                        onRestoreOnExit: (enabled) {
+                          unawaited(_setRestoreOnExit(enabled));
+                        },
+                        musicEnabled:
+                            widget.music?.musicEnabled ??
+                            _library.state.audio.musicEnabled,
+                        musicVolume:
+                            widget.music?.musicVolume ??
+                            _library.state.audio.musicVolume,
+                        uiClicksEnabled: _library.state.audio.uiClicksEnabled,
+                        steamScanBusy: _steamScanBusy,
+                        steamScanMessage: _steamScanMessage,
+                        onScanSteam: _scanSteamLibrary,
+                        startMenuScanBusy: _startMenuScanBusy,
+                        startMenuScanMessage: _startMenuScanMessage,
+                        onScanStartMenu: _scanStartMenu,
+                        romRoot: _library.state.romRoot,
+                        onPickRomRoot: () {
+                          unawaited(_pickRomRoot());
+                        },
+                        onScanRoms: _scanRomFolder,
+                        romScanBusy: _romScanBusy,
+                        romScanMessage: _romScanMessage,
+                        epicScanBusy: _epicScanBusy,
+                        epicScanMessage: _epicScanMessage,
+                        onScanEpic: _scanEpicLibrary,
+                        gogScanBusy: _gogScanBusy,
+                        gogScanMessage: _gogScanMessage,
+                        onScanGog: _scanGogLibrary,
+                        ubisoftScanBusy: _ubisoftScanBusy,
+                        ubisoftScanMessage: _ubisoftScanMessage,
+                        onScanUbisoft: _scanUbisoftLibrary,
+                        eaScanBusy: _eaScanBusy,
+                        eaScanMessage: _eaScanMessage,
+                        onScanEa: _scanEaLibrary,
+                        battlenetScanBusy: _battlenetScanBusy,
+                        battlenetScanMessage: _battlenetScanMessage,
+                        onScanBattlenet: _scanBattlenetLibrary,
+                        xboxScanBusy: _xboxScanBusy,
+                        xboxScanMessage: _xboxScanMessage,
+                        onScanXbox: _scanXboxLibrary,
+                        onClose: () => setState(() {
+                          _settingsOpen = false;
+                          _steamScanMessage = null;
+                          _startMenuScanMessage = null;
+                          _romScanMessage = null;
+                          _epicScanMessage = null;
+                          _gogScanMessage = null;
+                          _ubisoftScanMessage = null;
+                          _eaScanMessage = null;
+                          _battlenetScanMessage = null;
+                          _xboxScanMessage = null;
+                        }),
+                        onToggleFullscreen: _toggleFullscreen,
+                        onToggleBorderless: _toggleBorderless,
+                        onUiClicksEnabled: (enabled) {
                           _library.setAudioPrefs(
                             _library.state.audio.copyWith(
-                              musicEnabled: enabled,
+                              uiClicksEnabled: enabled,
                             ),
                           );
-                        }
-                      },
-                      onMusicVolume: (volume) {
-                        final music = widget.music;
-                        if (music != null) {
-                          music.setVolume(volume);
-                        } else {
-                          _library.setAudioPrefs(
-                            _library.state.audio.copyWith(musicVolume: volume),
-                          );
-                        }
-                      },
-                      onExit: () async {
-                        await widget.music?.fadeOutAndStop();
-                        await _window.close();
-                      },
-                    ),
-                  if (_detailsOpen)
-                    _DetailsSheet(
-                      name: _selectedTitle,
-                      kindLabel: focused?.kind.wireName,
-                      path: focused == null || focused.targets.isEmpty
-                          ? null
-                          : focused.targets.values.first.value,
-                      romPath: focused == null || focused.targets.isEmpty
-                          ? null
-                          : focused.targets.values.first.romPath,
-                      scale: metrics.scale,
-                      onClose: () => setState(() => _detailsOpen = false),
-                      onAddToHome:
-                          focused == null || _library.isOnHome(focused.id)
-                          ? null
-                          : () {
-                              _library.pinToHome(focused.id);
-                              setState(() => _detailsOpen = false);
-                            },
-                      onRemoveFromHome:
-                          focused == null || !_library.isOnHome(focused.id)
-                          ? null
-                          : () {
-                              _library.unpinFromHome(focused.id);
-                              setState(() => _detailsOpen = false);
-                            },
-                      onRemove: focused == null
-                          ? null
-                          : () {
-                              setState(() {
-                                _detailsOpen = false;
-                                _pendingRemoveId = focused.id;
-                              });
-                              _syncNativeFocusedLaunch();
-                            },
-                    ),
-                  if (_pendingRemoveId != null)
-                    _RemoveConfirm(
-                      name:
-                          _library.byId(_pendingRemoveId!)?.displayName ??
-                          'this app',
-                      scale: metrics.scale,
-                      onConfirm: () {
-                        final id = _pendingRemoveId!;
-                        setState(() => _pendingRemoveId = null);
-                        _library.remove(id);
-                        unawaited(_clearRemoveArmedAndSyncLaunch());
-                      },
-                      onCancel: () {
-                        setState(() => _pendingRemoveId = null);
-                        unawaited(_clearRemoveArmedAndSyncLaunch());
-                      },
-                    ),
-                ],
-              ),
+                        },
+                        onMusicEnabled: (enabled) {
+                          final music = widget.music;
+                          if (music != null) {
+                            music.setEnabled(enabled);
+                          } else {
+                            _library.setAudioPrefs(
+                              _library.state.audio.copyWith(
+                                musicEnabled: enabled,
+                              ),
+                            );
+                          }
+                        },
+                        onMusicVolume: (volume) {
+                          final music = widget.music;
+                          if (music != null) {
+                            music.setVolume(volume);
+                          } else {
+                            _library.setAudioPrefs(
+                              _library.state.audio.copyWith(
+                                musicVolume: volume,
+                              ),
+                            );
+                          }
+                        },
+                        onExit: () async {
+                          await widget.music?.fadeOutAndStop();
+                          await _window.close();
+                        },
+                      ),
+                    if (_detailsOpen)
+                      _DetailsSheet(
+                        name: _selectedTitle,
+                        kindLabel: focused?.kind.wireName,
+                        path: focused == null || focused.targets.isEmpty
+                            ? null
+                            : focused.targets.values.first.value,
+                        romPath: focused == null || focused.targets.isEmpty
+                            ? null
+                            : focused.targets.values.first.romPath,
+                        scale: metrics.scale,
+                        onClose: () => setState(() => _detailsOpen = false),
+                        onAddToHome:
+                            focused == null || _library.isOnHome(focused.id)
+                            ? null
+                            : () {
+                                _library.pinToHome(focused.id);
+                                setState(() => _detailsOpen = false);
+                              },
+                        onRemoveFromHome:
+                            focused == null || !_library.isOnHome(focused.id)
+                            ? null
+                            : () {
+                                _library.unpinFromHome(focused.id);
+                                setState(() => _detailsOpen = false);
+                              },
+                        onRemove: focused == null
+                            ? null
+                            : () {
+                                setState(() {
+                                  _detailsOpen = false;
+                                  _pendingRemoveId = focused.id;
+                                });
+                                _syncNativeFocusedLaunch();
+                              },
+                      ),
+                    if (_pendingRemoveId != null)
+                      _RemoveConfirm(
+                        name:
+                            _library.byId(_pendingRemoveId!)?.displayName ??
+                            'this app',
+                        scale: metrics.scale,
+                        onConfirm: () {
+                          final id = _pendingRemoveId!;
+                          setState(() => _pendingRemoveId = null);
+                          _library.remove(id);
+                          unawaited(_clearRemoveArmedAndSyncLaunch());
+                        },
+                        onCancel: () {
+                          setState(() => _pendingRemoveId = null);
+                          unawaited(_clearRemoveArmedAndSyncLaunch());
+                        },
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
