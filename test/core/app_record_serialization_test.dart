@@ -78,6 +78,7 @@ void main() {
       dynamicBorders: true,
       manageMediaHints: true,
       themeEditorHints: true,
+      layoutSelection: 'carousel',
       fontSelection: 'cal-sans',
     );
 
@@ -118,6 +119,25 @@ void main() {
       'layout': {'orderedIds': <Object?>[]},
     });
     expect(decoded.themeEditorHints, isFalse);
+  });
+
+  test('layoutSelection defaults to standard when JSON omits the key', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+    });
+    expect(decoded.layoutSelection, 'standard');
+  });
+
+  test('layoutSelection unknown values normalize to standard', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+      'layoutSelection': 'unknown-layout',
+    });
+    expect(decoded.layoutSelection, 'standard');
   });
 
   test('fontSelection defaults to system when JSON omits the key', () {

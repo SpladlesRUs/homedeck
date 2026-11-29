@@ -37,6 +37,7 @@ import 'package:homedeck/ui/search_sheet.dart';
 import 'package:homedeck/ui/settings_stub.dart';
 import 'package:homedeck/ui/tile_menu.dart';
 import 'package:homedeck/ui/dynamic_borders_panel.dart';
+import 'package:homedeck/ui/layout_selection_panel.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/theme_editor_panel.dart';
 import 'package:homedeck/ui/font_selection_panel.dart';
@@ -125,6 +126,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _dynamicBordersOpen = false;
   bool _manageMediaOpen = false;
   bool _themeEditorOpen = false;
+  bool _layoutSelectionOpen = false;
   bool _fontSelectionOpen = false;
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
@@ -420,6 +422,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _failure != null) {
       return;
@@ -443,6 +446,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _failure != null) {
       return;
@@ -466,6 +470,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _failure != null) {
       return;
@@ -489,6 +494,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _failure != null) {
       return;
@@ -512,6 +518,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _failure != null) {
       return;
@@ -535,6 +542,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _failure != null) {
       return;
@@ -558,6 +566,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _failure != null) {
       return;
@@ -581,6 +590,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _failure != null) {
       return;
@@ -604,6 +614,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _failure != null) {
       return;
@@ -627,6 +638,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _failure != null) {
       return;
@@ -794,6 +806,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dynamicBordersOpen ||
         _manageMediaOpen ||
         _themeEditorOpen ||
+        _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
@@ -1261,6 +1274,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _dynamicBordersOpen ||
       _manageMediaOpen ||
       _themeEditorOpen ||
+      _layoutSelectionOpen ||
       _fontSelectionOpen ||
       _pendingRemoveId != null;
 
@@ -1942,6 +1956,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_themeEditorOpen) {
       return;
     }
+    if (_layoutSelectionOpen) {
+      return;
+    }
     if (_fontSelectionOpen) {
       return;
     }
@@ -2053,6 +2070,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _themeEditorOpen = false);
       return;
     }
+    if (_layoutSelectionOpen) {
+      _click(UiClick.back);
+      setState(() => _layoutSelectionOpen = false);
+      return;
+    }
     if (_fontSelectionOpen) {
       _click(UiClick.back);
       setState(() => _fontSelectionOpen = false);
@@ -2132,6 +2154,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_themeEditorOpen) {
       return 'Theme editor';
+    }
+    if (_layoutSelectionOpen) {
+      return 'Layout selection';
     }
     if (_fontSelectionOpen) {
       return 'Font selection';
@@ -2960,6 +2985,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _manageMediaOpen = true;
                                 });
                               },
+                        // Home + Library +: iiSU Layout selection — open stub panel.
+                        onLayoutSelection:
+                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _layoutSelectionOpen = true;
+                                });
+                              },
                         onRefreshHome: _tab != HomeTab.home
                             ? null
                             : () {
@@ -3187,6 +3222,16 @@ class _HomeScreenState extends State<HomeScreen> {
                               !_library.state.themeEditorHints,
                             ),
                           );
+                        },
+                      ),
+                    if (_layoutSelectionOpen)
+                      LayoutSelectionPanel(
+                        scale: metrics.scale,
+                        onClose: () =>
+                            setState(() => _layoutSelectionOpen = false),
+                        selected: _library.state.layoutSelection,
+                        onSelect: (value) {
+                          unawaited(_library.setLayoutSelection(value));
                         },
                       ),
                     if (_fontSelectionOpen)

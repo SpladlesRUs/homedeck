@@ -1058,6 +1058,36 @@ dismiss via the M28 path. Do not touch `modifierHeld` /
    playing, Refresh Home, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11,
    `s`…`a`.
 
+### Ally M45 Layout selection menu row
+
+iiSU Layout selection is the clear next Customize chrome after Theme
+editor; HomeDeck has no Layout selection row. Home and Library `+`
+menus gain **Layout selection** (`menu-layout-selection`). No new
+WH_KEYBOARD_LL keys. Do not invent carousel/XMB rendering.
+
+**Preference:** Optional stub `layoutSelection` on `HomeDeckState` /
+`library.json` (default `standard`). Selecting Standard / Carousel /
+XMB persists the string; no Home layout engine change.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onLayoutSelection` → label **Layout selection**, key
+`menu-layout-selection`. Place near Theme editor / Settings. Wire
+Home + Library (`_tab == HomeTab.home || _tab == HomeTab.allApps`):
+close menu, open `_layoutSelectionOpen` Widgets-style panel. Panel
+keys: `layout-selection-panel`, `layout-selection-help`,
+`layout-selection-standard`, `layout-selection-carousel`,
+`layout-selection-xmb`, `layout-selection-close`. Esc / B / Close
+dismiss via the M28 path. Do not touch `modifierHeld` /
+`homedeck_win32.cpp`.
+
+1. Home OEM_PLUS → **Layout selection** / `menu-layout-selection` →
+   panel; Esc/Close.
+2. Library OEM_PLUS → same.
+3. Spot-check Theme editor, Manage Media, Dynamic Borders,
+   Hide empty, Add Console, Rescan all, Reorder, Customize, Manage
+   Library, Wi-Fi/BT, Widgets/NP, Refresh, Recents/D,
+   F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
+
 ### Ally M46 Font selection menu row
 
 iiSU Appearance lists Font after Theme Style / Home Layout; HomeDeck

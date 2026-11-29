@@ -89,6 +89,7 @@ class HomeDeckState {
     this.dynamicBorders = false,
     this.manageMediaHints = false,
     this.themeEditorHints = false,
+    this.layoutSelection = 'standard',
     this.fontSelection = 'system',
   });
 
@@ -130,6 +131,10 @@ class HomeDeckState {
   /// Panel toggle only — no light/dark chrome or theme packs yet.
   final bool themeEditorHints;
 
+  /// Stub preference for Layout selection panel (`standard` / `carousel` /
+  /// `xmb`). Preference only — does not change the real Home layout engine.
+  final String layoutSelection;
+
   /// Stub preference for Font selection panel (`system` / `cal-sans` /
   /// `rounded`). Preference only — does not change real app typography.
   final String fontSelection;
@@ -164,6 +169,7 @@ class HomeDeckState {
     bool? dynamicBorders,
     bool? manageMediaHints,
     bool? themeEditorHints,
+    String? layoutSelection,
     String? fontSelection,
   }) {
     return HomeDeckState(
@@ -180,6 +186,7 @@ class HomeDeckState {
       dynamicBorders: dynamicBorders ?? this.dynamicBorders,
       manageMediaHints: manageMediaHints ?? this.manageMediaHints,
       themeEditorHints: themeEditorHints ?? this.themeEditorHints,
+      layoutSelection: layoutSelection ?? this.layoutSelection,
       fontSelection: fontSelection ?? this.fontSelection,
     );
   }
@@ -200,6 +207,7 @@ class HomeDeckState {
     'dynamicBorders': dynamicBorders,
     'manageMediaHints': manageMediaHints,
     'themeEditorHints': themeEditorHints,
+    'layoutSelection': layoutSelection,
     'fontSelection': fontSelection,
   };
 
@@ -279,6 +287,8 @@ class HomeDeckState {
       manageMediaHints: json['manageMediaHints'] as bool? ?? false,
       // Missing key → Theme editor hints stub off.
       themeEditorHints: json['themeEditorHints'] as bool? ?? false,
+      // Missing key → Layout selection stub defaults to standard.
+      layoutSelection: _layoutSelection(json['layoutSelection']),
       // Missing key → Font selection stub defaults to system.
       fontSelection: _fontSelection(json['fontSelection']),
     );
@@ -299,6 +309,7 @@ class HomeDeckState {
         other.dynamicBorders == dynamicBorders &&
         other.manageMediaHints == manageMediaHints &&
         other.themeEditorHints == themeEditorHints &&
+        other.layoutSelection == layoutSelection &&
         other.fontSelection == fontSelection &&
         _appsEqual(other.apps, apps);
   }
@@ -317,6 +328,7 @@ class HomeDeckState {
     dynamicBorders,
     manageMediaHints,
     themeEditorHints,
+    layoutSelection,
     fontSelection,
     Object.hashAll(apps),
   );
@@ -329,6 +341,19 @@ List<String> _stringList(Object? raw) {
   return List<String>.unmodifiable([
     for (final entry in raw) '$entry',
   ]);
+}
+
+/// Allowed Layout selection stub values; anything else → `standard`.
+String _layoutSelection(Object? raw) {
+  final value = raw is String ? raw.trim().toLowerCase() : '';
+  switch (value) {
+    case 'carousel':
+    case 'xmb':
+      return value;
+    case 'standard':
+    default:
+      return 'standard';
+  }
 }
 
 /// Allowed Font selection stub values; anything else → `system`.
