@@ -435,6 +435,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(hideEmptyPlatforms: value));
   }
 
+  /// Persist Dynamic Borders stub preference (panel toggle; no chrome yet).
+  Future<void> setDynamicBorders(bool value) async {
+    await _commit((state) => state.copyWith(dynamicBorders: value));
+  }
+
   Future<void> reorder(int from, int to) async {
     await _commit(
       (state) => state.copyWith(layout: state.layout.reordering(from, to)),
