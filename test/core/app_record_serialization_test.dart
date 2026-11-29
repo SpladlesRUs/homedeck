@@ -73,9 +73,20 @@ void main() {
         musicVolume: 0.2,
         uiClicksEnabled: false,
       ),
+      consoleFolderOrder: const ['SNES', 'Saturn'],
+      hideEmptyPlatforms: false,
     );
 
     expect(HomeDeckState.fromJson(state.toJson()), state);
+  });
+
+  test('hideEmptyPlatforms defaults ON when JSON omits the key', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+    });
+    expect(decoded.hideEmptyPlatforms, isTrue);
   });
 
   test('WindowPrefs.fullscreenOnLaunch defaults ON when JSON omits the key', () {

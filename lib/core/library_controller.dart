@@ -75,7 +75,11 @@ class LibraryController extends ChangeNotifier {
     final order = mode == LibraryGroupMode.console
         ? _state.consoleFolderOrder
         : _state.storeFolderOrder;
-    return applyFolderOrder(grouped, order);
+    return applyFolderOrder(
+      grouped,
+      order,
+      includeEmptyFromOrder: !_state.hideEmptyPlatforms,
+    );
   }
 
   Future<void> load() async {
@@ -403,15 +407,32 @@ class LibraryController extends ChangeNotifier {
   }
 
   Future<void> remove(String id) async {
-    await _commit(
-      (state) => state.copyWith(
-        apps: List<AppRecord>.unmodifiable(
-          state.apps.where((app) => app.id != id),
-        ),
+    await _commit((state) {
+      AppRecord? removed;
+      for (final app in state.apps) {
+        if (app.id == id) {
+          removed = app;
+          break;
+        }
+      }
+      final nextApps = List<AppRecord>.unmodifiable(
+        state.apps.where((app) => app.id != id),
+      );
+      var next = state.copyWith(
+        apps: nextApps,
         layout: state.layout.removing(id),
         home: state.home.unpinning(id),
-      ),
-    );
+      );
+      if (removed != null) {
+        next = _retainEmptyFolderTitles(next, removed);
+      }
+      return next;
+    });
+  }
+
+  /// Persist [value] so Library root can hide/show tracked empty folders.
+  Future<void> setHideEmptyPlatforms(bool value) async {
+    await _commit((state) => state.copyWith(hideEmptyPlatforms: value));
   }
 
   Future<void> reorder(int from, int to) async {
@@ -455,13 +476,83 @@ class LibraryController extends ChangeNotifier {
     final stored = titles[from];
     titles[from] = titles[to];
     titles[to] = stored;
-    final ordered = List<String>.unmodifiable(titles);
+    // Keep tracked empty titles that hide-empty currently omits from the grid.
+    final prior = mode == LibraryGroupMode.console
+        ? _state.consoleFolderOrder
+        : _state.storeFolderOrder;
+    final merged = <String>[
+      ...titles,
+      for (final title in prior)
+        if (!titles.contains(title)) title,
+    ];
+    final ordered = List<String>.unmodifiable(merged);
     await _commit((state) {
       if (mode == LibraryGroupMode.console) {
         return state.copyWith(consoleFolderOrder: ordered);
       }
       return state.copyWith(storeFolderOrder: ordered);
     });
+  }
+
+  /// When the last game leaves a platform folder, keep its title in the
+  /// matching order list so Hide empty platforms off can restore it.
+  HomeDeckState _retainEmptyFolderTitles(HomeDeckState state, AppRecord removed) {
+    final consoleTitle = SourceInference.groupTitle(
+      kind: removed.kind,
+      mode: LibraryGroupMode.console,
+      console: removed.console,
+      store: removed.store,
+    );
+    final storeTitle = SourceInference.groupTitle(
+      kind: removed.kind,
+      mode: LibraryGroupMode.store,
+      console: removed.console,
+      store: removed.store,
+    );
+    final remaining = state.orderedApps;
+    final consoleStillHas = remaining.any(
+      (app) =>
+          SourceInference.groupTitle(
+            kind: app.kind,
+            mode: LibraryGroupMode.console,
+            console: app.console,
+            store: app.store,
+          ) ==
+          consoleTitle,
+    );
+    final storeStillHas = remaining.any(
+      (app) =>
+          SourceInference.groupTitle(
+            kind: app.kind,
+            mode: LibraryGroupMode.store,
+            console: app.console,
+            store: app.store,
+          ) ==
+          storeTitle,
+    );
+    var consoleOrder = state.consoleFolderOrder;
+    var storeOrder = state.storeFolderOrder;
+    if (!consoleStillHas && isKnownGroupTitle(consoleTitle)) {
+      consoleOrder = _appendUnique(consoleOrder, consoleTitle);
+    }
+    if (!storeStillHas && isKnownGroupTitle(storeTitle)) {
+      storeOrder = _appendUnique(storeOrder, storeTitle);
+    }
+    if (identical(consoleOrder, state.consoleFolderOrder) &&
+        identical(storeOrder, state.storeFolderOrder)) {
+      return state;
+    }
+    return state.copyWith(
+      consoleFolderOrder: consoleOrder,
+      storeFolderOrder: storeOrder,
+    );
+  }
+
+  static List<String> _appendUnique(List<String> order, String title) {
+    if (order.contains(title)) {
+      return order;
+    }
+    return List<String>.unmodifiable([...order, title]);
   }
 
   Future<void> toggleFavorite(String id) async {

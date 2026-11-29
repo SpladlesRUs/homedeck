@@ -2765,6 +2765,18 @@ class _HomeScreenState extends State<HomeScreen> {
                                     }
                                   }
                                 },
+                      // Library +: iiSU Hide Empty Consoles — toggle preference.
+                      onHideEmptyPlatforms: _tab != HomeTab.allApps
+                          ? null
+                          : () {
+                              setState(() => _menuOpen = false);
+                              unawaited(
+                                _library.setHideEmptyPlatforms(
+                                  !_library.state.hideEmptyPlatforms,
+                                ),
+                              );
+                            },
+                      hideEmptyPlatforms: _library.state.hideEmptyPlatforms,
                       onRefreshHome: _tab != HomeTab.home
                           ? null
                           : () {
