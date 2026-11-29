@@ -359,6 +359,7 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('tile-menu')), findsOneWidget);
     expect(find.text('Customize Home'), findsNothing);
+    expect(find.text('Customize Platforms'), findsOneWidget);
     expect(find.byKey(const Key('menu-reorder')), findsNothing);
     expect(find.byKey(const Key('menu-refresh-home')), findsNothing);
     expect(find.byKey(const Key('menu-widgets')), findsNothing);
@@ -634,6 +635,36 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('recents-drawer')), findsNothing);
   });
+
+  testWidgets(
+    'Library + menu titled Customize Platforms; Home stays Customize Home',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsNothing);
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.text('Customize Home'), findsNothing);
+      expect(find.byKey(const Key('menu-manage-library')), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'Library + menu Manage Library opens Settings; Home has no row',
