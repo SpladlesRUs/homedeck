@@ -341,6 +341,7 @@ void main() {
     expect(find.byKey(const Key('menu-widgets')), findsOneWidget);
     expect(find.text('Widgets'), findsOneWidget);
     expect(find.byKey(const Key('menu-new-page')), findsOneWidget);
+    expect(find.byKey(const Key('menu-add-console')), findsNothing);
     expect(find.byKey(const Key('menu-rescan-all')), findsNothing);
     expect(find.byKey(const Key('menu-scan-steam')), findsNothing);
     expect(find.byKey(const Key('menu-scan-start-menu')), findsNothing);
@@ -366,6 +367,8 @@ void main() {
     expect(find.byKey(const Key('menu-refresh-home')), findsNothing);
     expect(find.byKey(const Key('menu-widgets')), findsNothing);
     expect(find.byKey(const Key('menu-new-page')), findsNothing);
+    expect(find.byKey(const Key('menu-add-console')), findsOneWidget);
+    expect(find.text('Add Console'), findsOneWidget);
     expect(find.byKey(const Key('menu-rescan-all')), findsOneWidget);
     expect(find.text('Rescan all'), findsOneWidget);
     expect(find.byKey(const Key('menu-scan-steam')), findsOneWidget);
@@ -744,6 +747,48 @@ void main() {
       // Callback fired (menu closed); do not pumpAndSettle — scans are
       // unawaited best-effort imports that may keep frames busy.
       await tester.pump(const Duration(milliseconds: 50));
+    },
+  );
+
+  testWidgets(
+    'Library + menu Add Console opens add sheet; Home omits',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.byKey(const Key('menu-add-game')), findsOneWidget);
+      expect(find.byKey(const Key('menu-add-console')), findsNothing);
+      expect(find.text('Add Console'), findsNothing);
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-add-console')), findsOneWidget);
+      expect(find.text('Add Console'), findsOneWidget);
+      expect(find.byKey(const Key('menu-add-game')), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('menu-add-console')));
+      await tester.tap(find.byKey(const Key('menu-add-console')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('add-tile-sheet')), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('add-tile-sheet')), findsNothing);
     },
   );
 

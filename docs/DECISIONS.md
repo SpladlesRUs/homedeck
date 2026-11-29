@@ -870,6 +870,28 @@ existing per-store scan busy/message feedback. Do not touch
    Wi-Fi/Bluetooth, Widgets/Now playing, Refresh Home, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
 
+### Ally M40 Add Console menu row
+
+iiSU Customize Platforms lists **Add Console**; HomeDeck Library + still
+only had generic Add game. Library `+` gains **Add Console**
+(`menu-add-console`). Home menu must not show this row. Do not invent
+new console types, scrapers, or folder creators. No new WH_KEYBOARD_LL
+keys.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onAddConsole` → label **Add Console**, key `menu-add-console`. Wire
+Library-only (`_tab == HomeTab.allApps`): close menu and open the
+existing Add game sheet (same `_addOpen = true` path as Add game /
+`onAddGame`). Place near top of Library actions (before rescans). Do
+not touch `modifierHeld` / `homedeck_win32.cpp`.
+
+1. Library OEM_PLUS → **Add Console** / `menu-add-console` → Add sheet
+   opens; Esc/Close dismisses.
+2. Home menu: no Add Console; Add game still present.
+3. Spot-check Rescan all, Reorder consoles, Customize Platforms, Manage
+   Library, Wi-Fi/Bluetooth, Widgets/Now playing, Refresh Home,
+   Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
+
 
 Keyboard:
 

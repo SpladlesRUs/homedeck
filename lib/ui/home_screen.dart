@@ -2644,6 +2644,16 @@ class _HomeScreenState extends State<HomeScreen> {
                         });
                         _syncNativeFocusedLaunch();
                       },
+                      // Library +: iiSU Add Console → same Add sheet as Add game.
+                      onAddConsole: _tab != HomeTab.allApps
+                          ? null
+                          : () {
+                              setState(() {
+                                _menuOpen = false;
+                                _addOpen = true;
+                              });
+                              _syncNativeFocusedLaunch();
+                            },
                       onSearch: () {
                         setState(() {
                           _menuOpen = false;
