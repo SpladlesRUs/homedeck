@@ -1291,14 +1291,9 @@ class _HomeScreenState extends State<HomeScreen> {
         const OpenSearchIntent(),
     const SingleActivator(LogicalKeyboardKey.keyT):
         const OpenNotificationsIntent(),
-    const SingleActivator(LogicalKeyboardKey.arrowLeft):
-        const DirectionalFocusIntent(TraversalDirection.left),
-    const SingleActivator(LogicalKeyboardKey.arrowRight):
-        const DirectionalFocusIntent(TraversalDirection.right),
-    const SingleActivator(LogicalKeyboardKey.arrowUp):
-        const DirectionalFocusIntent(TraversalDirection.up),
-    const SingleActivator(LogicalKeyboardKey.arrowDown):
-        const DirectionalFocusIntent(TraversalDirection.down),
+    // Arrows: handled in `_onHardwareKey` (not Shortcuts) so Ally SendKeys /
+    // VK_* still nudge after idle-hide drops Shortcuts focus, and so move
+    // mode cannot double-invoke via HardwareKeyboard + Shortcuts.
   };
 
   Map<Type, Action<Intent>> _actions(HomeDeckMetrics metrics) {
@@ -1492,11 +1487,11 @@ class _HomeScreenState extends State<HomeScreen> {
           return null;
         },
       ),
+      // Arrows are owned by `_onHardwareKey` only. Ignoring WidgetsApp's
+      // default DirectionalFocusIntent prevents double-nudge when both the
+      // hardware handler and default Shortcuts see the same VK_RIGHT.
       DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
-        onInvoke: (intent) {
-          _onDirection(intent.direction, metrics);
-          return null;
-        },
+        onInvoke: (_) => null,
       ),
     };
   }
@@ -1538,6 +1533,28 @@ class _HomeScreenState extends State<HomeScreen> {
             key == LogicalKeyboardKey.backspace)) {
       _requestRemove();
       return true;
+    }
+    // Arrows via HardwareKeyboard (same Ally-safe path as PageUp/Delete):
+    // idle-hide can drop Shortcuts focus; move mode must not rely on
+    // gamepad-only D-pad. Kept out of Shortcuts to avoid double-invoke.
+    if (!_overlayOpen && mounted) {
+      final TraversalDirection? direction;
+      if (key == LogicalKeyboardKey.arrowLeft) {
+        direction = TraversalDirection.left;
+      } else if (key == LogicalKeyboardKey.arrowRight) {
+        direction = TraversalDirection.right;
+      } else if (key == LogicalKeyboardKey.arrowUp) {
+        direction = TraversalDirection.up;
+      } else if (key == LogicalKeyboardKey.arrowDown) {
+        direction = TraversalDirection.down;
+      } else {
+        direction = null;
+      }
+      if (direction != null) {
+        final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+        _onDirection(direction, metrics);
+        return true;
+      }
     }
     return false;
   }
@@ -2706,21 +2723,42 @@ class _HomeScreenState extends State<HomeScreen> {
                           _tab != HomeTab.allApps || _insideFolder
                               ? null
                               : () {
+                                  // Ally often has storefront folders but a
+                                  // single Native console section — swap
+                                  // no-ops. Prefer By-app when console has
+                                  // fewer than 2 swappable folders.
+                                  final preferStore = _library
+                                          .librarySections(
+                                            LibraryGroupMode.console,
+                                          )
+                                          .length <
+                                      2 &&
+                                      _library
+                                              .librarySections(
+                                                LibraryGroupMode.store,
+                                              )
+                                              .length >=
+                                          2;
+                                  final mode = preferStore
+                                      ? LibraryGroupMode.store
+                                      : _libraryMode;
                                   setState(() {
                                     _menuOpen = false;
                                     _moveMode = true;
                                     _chipsFocused = false;
-                                  });
-                                  if (_focusedId == null ||
-                                      !isFolderFocusId(_focusedId!)) {
-                                    final sections = _library.librarySections(
-                                      _libraryMode,
-                                    );
-                                    if (sections.isNotEmpty) {
-                                      _focusId(
-                                        folderFocusId(sections.first.title),
-                                      );
+                                    if (preferStore) {
+                                      _libraryMode = LibraryGroupMode.store;
                                     }
+                                  });
+                                  final sections =
+                                      _library.librarySections(mode);
+                                  final needRefocus = preferStore ||
+                                      _focusedId == null ||
+                                      !isFolderFocusId(_focusedId!);
+                                  if (needRefocus && sections.isNotEmpty) {
+                                    _focusId(
+                                      folderFocusId(sections.first.title),
+                                    );
                                   }
                                 },
                       onRefreshHome: _tab != HomeTab.home

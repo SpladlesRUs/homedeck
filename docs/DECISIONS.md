@@ -836,10 +836,22 @@ the row. Do not invent scrapers or Add Console.
 adjacent platform folder tiles via `LibraryController.swapLibraryFolders`;
 persist `consoleFolderOrder` / `storeFolderOrder` in `library.json`.
 Esc / B / overlay dismiss / A exits move mode. Do not touch
-`ModifierHeld` / `homedeck_win32.cpp`.
+`modifierHeld` / `homedeck_win32.cpp`.
+
+**Ally @e64d572 fail-fix:** Reorder entered / Esc exited, but VK_RIGHT
+left both folder-order lists empty. Causes: (1) arrows only via
+Shortcuts — idle-hide can drop focus so SendKeys never nudge; also
+HardwareKeyboard+Shortcuts double-invoked when both fired. Fix: arrows
+handled only in `_onHardwareKey` (Dart-only, same path as PageUp/
+Delete; removed from Shortcuts). (2) Ally libraries often have one
+Native console folder while Steam/Epic/Xbox appear under By-app —
+swap no-ops; fix: entering Reorder consoles auto-switches to
+`LibraryGroupMode.store` when console sections < 2 and store
+sections ≥ 2.
 
 1. Library root OEM_PLUS → **Reorder consoles** / `menu-reorder-consoles`
-   → move mode; arrow swap two folders; Esc exits.
+   → move mode; **keyboard arrows** swap two folders; `storeFolderOrder`
+   or `consoleFolderOrder` non-empty; Esc exits.
 2. Home menu: no Reorder consoles; Reorder home still present.
 3. Spot-check Customize Platforms title, Manage Library, Wi-Fi/Bluetooth,
    Widgets/Now playing, Refresh Home, Recents/D,

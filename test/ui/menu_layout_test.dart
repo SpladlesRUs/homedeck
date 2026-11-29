@@ -751,7 +751,7 @@ void main() {
   );
 
   testWidgets(
-    'Library Reorder consoles enters move mode and arrow swaps folders',
+    'Library Reorder consoles enters move mode and keyboard arrow swaps folders',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1;
@@ -781,8 +781,8 @@ void main() {
       expect(find.byKey(const Key('tile-menu')), findsNothing);
       expect(find.byKey(const Key('move-mode-hint')), findsOneWidget);
 
-      harness.gamepad.emit(GamepadButton.dpadRight);
-      await tester.pump();
+      // Ally SendKeys VK_RIGHT path: HardwareKeyboard, not gamepad dpad.
+      await sendArrow(tester, LogicalKeyboardKey.arrowRight);
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
@@ -797,10 +797,83 @@ void main() {
       expect(after[0], before[1]);
       expect(after[1], before[0]);
       expect(harness.controller.state.consoleFolderOrder, after);
+      expect(harness.controller.state.consoleFolderOrder, isNotEmpty);
 
-      harness.gamepad.emit(GamepadButton.b);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(find.byKey(const Key('move-mode-hint')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Reorder consoles auto-switches to By-app when console has <2 folders',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await tester.runAsync(() async {
+        await harness.controller.addRecord(
+          displayName: 'Steam Game',
+          target: windowsTarget(
+            p.join(harness.directory.path, 'Steam Game.exe'),
+          ),
+          store: Storefront.steam,
+          pinToHome: false,
+        );
+        await harness.controller.addRecord(
+          displayName: 'Epic Game',
+          target: windowsTarget(
+            p.join(harness.directory.path, 'Epic Game.exe'),
+          ),
+          store: Storefront.epic,
+          pinToHome: false,
+        );
+      });
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      expect(
+        harness.controller.librarySections(LibraryGroupMode.console).length,
+        1,
+      );
+      final storeBefore = [
+        for (final section
+            in harness.controller.librarySections(LibraryGroupMode.store))
+          section.title,
+      ];
+      expect(storeBefore.length, greaterThanOrEqualTo(2));
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-reorder-consoles')),
+      );
+      await tester.tap(find.byKey(const Key('menu-reorder-consoles')));
+      await tester.pump();
+      expect(find.byKey(const Key('move-mode-hint')), findsOneWidget);
+      // By-app chip selected after auto-switch.
+      expect(find.text('By app'), findsWidgets);
+
+      await sendArrow(tester, LogicalKeyboardKey.arrowRight);
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+
+      final storeAfter = [
+        for (final section
+            in harness.controller.librarySections(LibraryGroupMode.store))
+          section.title,
+      ];
+      expect(storeAfter[0], storeBefore[1]);
+      expect(storeAfter[1], storeBefore[0]);
+      expect(harness.controller.state.storeFolderOrder, storeAfter);
+      expect(harness.controller.state.storeFolderOrder, isNotEmpty);
+      expect(harness.controller.state.consoleFolderOrder, isEmpty);
     },
   );
 
