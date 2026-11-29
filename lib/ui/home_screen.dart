@@ -2689,6 +2689,14 @@ class _HomeScreenState extends State<HomeScreen> {
                           _settingsOpen = true;
                         });
                       },
+                      onManageLibrary: _tab != HomeTab.allApps
+                          ? null
+                          : () {
+                              setState(() {
+                                _menuOpen = false;
+                                _settingsOpen = true;
+                              });
+                            },
                       onWifi: () {
                         setState(() => _menuOpen = false);
                         unawaited(

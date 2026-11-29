@@ -18,6 +18,7 @@ class TileMenu extends StatelessWidget {
     this.onSearch,
     this.onRecents,
     this.onWidgets,
+    this.onManageLibrary,
     this.onWifi,
     this.onBluetooth,
     this.onScanSteam,
@@ -53,6 +54,8 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onRecents;
   /// Home-only: close menu and open the empty Widgets panel.
   final VoidCallback? onWidgets;
+  /// Library-only: close menu and open Settings (same path as Settings).
+  final VoidCallback? onManageLibrary;
   /// Close menu and open Windows Settings Wi-Fi (`ms-settings:network-wifi`).
   final VoidCallback? onWifi;
   /// Close menu and open Windows Settings Bluetooth (`ms-settings:bluetooth`).
@@ -264,6 +267,12 @@ class TileMenu extends StatelessWidget {
                             label: 'Settings',
                             onTap: onSettings,
                           ),
+                          if (onManageLibrary != null)
+                            _row(
+                              key: const Key('menu-manage-library'),
+                              label: 'Manage Library',
+                              onTap: onManageLibrary!,
+                            ),
                           if (onWifi != null)
                             _row(
                               key: const Key('menu-wifi'),

@@ -636,6 +636,45 @@ void main() {
   });
 
   testWidgets(
+    'Library + menu Manage Library opens Settings; Home has no row',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.byKey(const Key('menu-manage-library')), findsNothing);
+      expect(find.text('Manage Library'), findsNothing);
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.byKey(const Key('menu-manage-library')), findsOneWidget);
+      expect(find.text('Manage Library'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('menu-manage-library')));
+      await tester.tap(find.byKey(const Key('menu-manage-library')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('settings-music-enabled')), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('settings-music-enabled')), findsNothing);
+    },
+  );
+
+  testWidgets(
     'Home + Library menus expose Wi-Fi / Bluetooth and invoke openSystemSettingsUri',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);

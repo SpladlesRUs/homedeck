@@ -785,6 +785,25 @@ Do not touch `ModifierHeld` / `homedeck_win32.cpp`.
 3. Spot-check Widgets/Now playing, Refresh Home, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
 
+### Ally M36 Manage Library menu row
+
+iiSU Customize Platforms (Library + menu) lists Manage Library → Settings;
+HomeDeck Library + menu still only had rescans + Settings. Do not invent a
+second library manager UI or scrapers.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onManageLibrary` → label **Manage Library**, key `menu-manage-library`.
+Place after Settings (before Wi-Fi). Wire only when on Library tab
+(`_tab == HomeTab.allApps`): close menu, open `_settingsOpen` (same path as
+Settings / `onSettings`). Home menu does not show this row. Do not touch
+`ModifierHeld` / `homedeck_win32.cpp`.
+
+1. Library OEM_PLUS → **Manage Library** / `menu-manage-library` → Settings
+   opens; Esc/Close dismisses.
+2. Home menu: no Manage Library row.
+3. Spot-check Wi-Fi/Bluetooth, Widgets/Now playing, Refresh Home, Recents/D,
+   F/T/Y/C/Esc/OEM_±/Enter/Delete/F11/s/p/r/e/g/u/o/n/w/h/a.
+
 
 Keyboard:
 
