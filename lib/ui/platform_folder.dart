@@ -59,6 +59,12 @@ class FolderTile extends StatelessWidget {
           child: Semantics(
             label: title,
             button: true,
+            // Ally UIA SetFocus / Invoke open the folder like a pointer tap.
+            onDidGainAccessibilityFocus: onFocus,
+            onTap: () {
+              onFocus();
+              onOpen();
+            },
             child: Column(
               children: [
                 Expanded(
