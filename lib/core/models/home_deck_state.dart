@@ -92,6 +92,7 @@ class HomeDeckState {
     this.layoutSelection = 'standard',
     this.fontSelection = 'system',
     this.glassBlur = true,
+    this.selectionGradient = false,
   });
 
   static const currentVersion = 1;
@@ -143,6 +144,10 @@ class HomeDeckState {
   /// Panel toggle only — no backdrop blur or Skia shaders yet.
   final bool glassBlur;
 
+  /// Stub preference for Selection gradient panel (default off).
+  /// Panel toggle only — no focus-ring shaders or theme packs yet.
+  final bool selectionGradient;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -176,6 +181,7 @@ class HomeDeckState {
     String? layoutSelection,
     String? fontSelection,
     bool? glassBlur,
+    bool? selectionGradient,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -194,6 +200,7 @@ class HomeDeckState {
       layoutSelection: layoutSelection ?? this.layoutSelection,
       fontSelection: fontSelection ?? this.fontSelection,
       glassBlur: glassBlur ?? this.glassBlur,
+      selectionGradient: selectionGradient ?? this.selectionGradient,
     );
   }
 
@@ -217,6 +224,7 @@ class HomeDeckState {
     'fontSelection': fontSelection,
     // Persist even when true so Ally / reload can assert the default key.
     'glassBlur': glassBlur,
+    'selectionGradient': selectionGradient,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -301,6 +309,8 @@ class HomeDeckState {
       fontSelection: _fontSelection(json['fontSelection']),
       // Missing key → Glass blur stub on (iiSU Appearance default).
       glassBlur: json['glassBlur'] as bool? ?? true,
+      // Missing key → Selection gradient stub off.
+      selectionGradient: json['selectionGradient'] as bool? ?? false,
     );
   }
 
@@ -322,6 +332,7 @@ class HomeDeckState {
         other.layoutSelection == layoutSelection &&
         other.fontSelection == fontSelection &&
         other.glassBlur == glassBlur &&
+        other.selectionGradient == selectionGradient &&
         _appsEqual(other.apps, apps);
   }
 
@@ -342,6 +353,7 @@ class HomeDeckState {
     layoutSelection,
     fontSelection,
     glassBlur,
+    selectionGradient,
     Object.hashAll(apps),
   );
 }
