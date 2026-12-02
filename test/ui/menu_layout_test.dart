@@ -454,7 +454,9 @@ void main() {
       expect(find.byKey(const Key('menu-add-console')), findsOneWidget);
       expect(find.text('Add Console'), findsOneWidget);
       expect(find.byKey(const Key('menu-rescan-all')), findsOneWidget);
-      expect(find.text('Rescan all'), findsOneWidget);
+      // Empty Library chrome also labels its secondary CTA "Rescan all".
+      expect(find.text('Rescan all'), findsNWidgets(2));
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
       expect(find.byKey(const Key('menu-scan-steam')), findsOneWidget);
       expect(find.byKey(const Key('menu-scan-start-menu')), findsOneWidget);
       expect(find.byKey(const Key('menu-scan-roms')), findsOneWidget);
@@ -818,7 +820,9 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('tile-menu')), findsOneWidget);
       expect(find.byKey(const Key('menu-rescan-all')), findsOneWidget);
-      expect(find.text('Rescan all'), findsOneWidget);
+      // Empty Library chrome also labels its secondary CTA "Rescan all".
+      expect(find.text('Rescan all'), findsNWidgets(2));
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
       expect(find.byKey(const Key('menu-scan-steam')), findsOneWidget);
 
       await tester.ensureVisible(find.byKey(const Key('menu-rescan-all')));

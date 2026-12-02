@@ -32,6 +32,7 @@ class LibraryView extends StatelessWidget {
     required this.onAdd,
     required this.onMode,
     required this.focusNodeFor,
+    this.onEmptyAddGame,
     this.onRescanAll,
     this.openFolderTitle,
     this.onOpenFolder,
@@ -52,6 +53,8 @@ class LibraryView extends StatelessWidget {
   final ValueChanged<String?> onHover;
   final ValueChanged<AppRecord> onLaunch;
   final VoidCallback onAdd;
+  /// Empty chrome CTA — prefer Add sheet (menu Add game), not Windows OFN.
+  final VoidCallback? onEmptyAddGame;
   final VoidCallback? onRescanAll;
   final ValueChanged<LibraryGroupMode> onMode;
   final ValueChanged<String>? onOpenFolder;
@@ -88,7 +91,7 @@ class LibraryView extends StatelessWidget {
     if (controller.apps.isEmpty) {
       return LibraryEmptyView(
         metrics: metrics,
-        onAddGame: onAdd,
+        onAddGame: onEmptyAddGame ?? onAdd,
         onRescanAll: onRescanAll,
       );
     }

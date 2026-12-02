@@ -1345,18 +1345,18 @@ empty at Library root, body is `LibraryEmptyView` instead of folder
 chips/grid. Keys: `library-empty`, `library-empty-copy`,
 `library-empty-cta`, `library-empty-rescan`. Copy: “No games in Library
 yet” / “Add a game or rescan Steam and other stores”. Primary CTA
-**Add game** → existing `_addApp` / Add tile sheet path. Secondary
-**Rescan all** → existing `_rescanAllLibraries` (same as menu Rescan
-all). M30 Semantics: empty copy wrapped with `label` +
-`excludeSemantics`; root uses `explicitChildNodes: true`. After at
-least one library record, empty chrome is gone and folders/Add tile
-return. Completes the first-run loop with M52 Empty Home. Prefer Dart
-only; do not touch `modifierHeld` / `homedeck_win32.cpp`. No Appearance
-stubs; no Scarlett / Game Pass themes.
+**Add game** → existing Add sheet (`_addOpen`, same as menu Add game /
+Add Console — not Windows OFN one-shot). Secondary **Rescan all** →
+existing `_rescanAllLibraries` (same as menu Rescan all). M30
+Semantics: empty copy wrapped with `label` + `excludeSemantics`; root
+uses `explicitChildNodes: true`. After at least one library record,
+empty chrome is gone and folders/Add tile return. Completes the
+first-run loop with M52 Empty Home. Prefer Dart only; do not touch
+`modifierHeld` / `homedeck_win32.cpp`. No Appearance stubs; no
+Scarlett / Game Pass themes.
 
 1. Zero-record Library → `library-empty` / CTA visible; **Add game**
-   opens Add sheet (or native picker on Windows) / **Rescan all** starts
-   existing rescan path.
+   opens Add sheet / **Rescan all** starts existing rescan path.
 2. After at least one library record (add/scan/fixture), empty chrome
    gone; `library-folders` returns.
 3. Spot-check Empty Home CTA (zero pins), Customize Home / Manage

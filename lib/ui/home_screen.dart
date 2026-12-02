@@ -3773,6 +3773,11 @@ class _HomeScreenState extends State<HomeScreen> {
           onHover: (id) => setState(() => _hoveredId = id),
           onLaunch: _launch,
           onAdd: _addApp,
+          // Empty CTA → same Add sheet as menu Add game (not Windows OFN).
+          onEmptyAddGame: () {
+            setState(() => _addOpen = true);
+            _syncNativeFocusedLaunch();
+          },
           onRescanAll: () => unawaited(_rescanAllLibraries()),
           onMode: (mode) => setState(() => _libraryMode = mode),
           focusNodeFor: _nodeFor,
