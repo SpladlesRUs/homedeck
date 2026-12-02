@@ -1405,6 +1405,36 @@ hint **without** force-pin helpers.
    rows, Esc/OEM_±/Enter/Delete/F11, `s`…`a`; AsHotplugCtrl elevated FG =
    BLOCKED owner-side not product FAIL.
 
+### Ally M56-core After pin, land on Home with new tile
+
+Empty Home → Open Library → first-pin CTA / menu **Add to Home** / Details
+**Add to Home** / bare **H** used to pin the record but leave the user on
+Library — success was invisible until a manual dock → Home tap. Ally M5
+already landed Home after `_pinFocusedToHome` for the Enter launch mirror;
+M56-core makes that the product rule for every Library pin path and
+asserts the Home tab + focused tile in widget tests.
+
+**Behavior (no new WH_KEYBOARD_LL keys):** on successful
+`_pinFocusedToHome` (CTA, bare **H** / `WM_HOMEDECK_PIN_HOME`, menu Add to
+Home, Details Add to Home) → `_focusAddedApp`: switch to Home tab, clear
+folder interior, focus the newly pinned tile (extra post-frame when
+mounting `HomePagedView` over empty chrome). Prefer always land Home on
+every Library pin (trivial; covers first pin 0→1 and subsequent pins).
+Menu / Details close their overlay then call the same path (no bare
+`LibraryController.pinToHome` that stays on Library). Prefer Dart only;
+do not touch `modifierHeld` / `homedeck_win32.cpp`. No Appearance stubs;
+no Scarlett / Game Pass themes.
+
+1. Zero Home pins + Library record → pin via CTA / **H** / Add to Home →
+   Home tab shown with new tile focused / visible (hint gone).
+2. Spot-check pin guidance hides after pin; Empty Library/Home CTAs;
+   Customize Home / Manage Library OEM_PLUS; Background opacity, Platform
+   icons, Heroes, Selection gradient, Glass blur, Font, Layout, Theme,
+   Manage Media, Dynamic Borders, Hide empty, Add Console, Rescan,
+   Reorder, Widgets/NP, Refresh, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/
+   Delete/F11, `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side
+   not product FAIL.
+
 
 Keyboard:
 

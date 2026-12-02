@@ -973,16 +973,18 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) {
       return;
     }
-    // Ally M5: land on Home with the pinned tile focused and refresh the
-    // Enter/WH_KEYBOARD_LL launch mirror. Staying on Library left a stale
-    // focus; dock→Home then focused Now Playing and wiped setFocusedLaunch.
+    // Ally M5 / M56-core: after pin from Library (CTA / Add to Home / bare H),
+    // always land on Home with the new tile focused so Empty Home → Library →
+    // pin ends with visible success. Also refreshes the Enter/WH_KEYBOARD_LL
+    // launch mirror (staying on Library left stale focus; dock→Home then
+    // focused Now Playing and wiped setFocusedLaunch).
     await _focusAddedApp(focused);
   }
 
   Future<void> _focusAddedApp(AppRecord added) async {
     // Landing from Library (or first pin replacing HomeEmptyView) mounts
     // HomePagedView fresh — wait an extra frame so tile FocusNodes attach
-    // before requestFocus (Ally H → Enter launch).
+    // before requestFocus (Ally H / CTA → Enter launch; M56-core).
     final mountingHomeGrid = _tab != HomeTab.home;
     _dockShowEpoch++;
     setState(() {
@@ -3358,8 +3360,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         onAddToHome: focused == null
                             ? null
                             : () {
-                                _library.pinToHome(focused.id);
+                                // M56-core: same land-on-Home path as CTA / bare H.
                                 setState(() => _markMenuClosed());
+                                unawaited(_pinFocusedToHome());
                               },
                         onRemoveFromHome: focused == null
                             ? null
@@ -3719,8 +3722,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             focused == null || _library.isOnHome(focused.id)
                             ? null
                             : () {
-                                _library.pinToHome(focused.id);
+                                // M56-core: same land-on-Home path as CTA / bare H.
                                 setState(() => _detailsOpen = false);
+                                unawaited(_pinFocusedToHome());
                               },
                         onRemoveFromHome:
                             focused == null || !_library.isOnHome(focused.id)
