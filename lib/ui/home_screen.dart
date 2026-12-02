@@ -1950,6 +1950,10 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_tab == HomeTab.allApps) {
+      // Zero-record Library shows LibraryEmptyView (no folder/Add focusables).
+      if (_library.apps.isEmpty) {
+        return;
+      }
       final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
       final ids = _gridFocusableIds(metrics);
       if (ids.isNotEmpty) {
@@ -2628,6 +2632,10 @@ class _HomeScreenState extends State<HomeScreen> {
       if (_insideFolder) {
         final section = _sectionByTitle(_folderTitle!);
         return [for (final app in section?.apps ?? const <AppRecord>[]) app.id];
+      }
+      // Empty Library has no folder grid / Add tile (M54 empty chrome).
+      if (_library.apps.isEmpty) {
+        return const [];
       }
       return [
         for (final section in _library.librarySections(_libraryMode))
@@ -3765,6 +3773,12 @@ class _HomeScreenState extends State<HomeScreen> {
           onHover: (id) => setState(() => _hoveredId = id),
           onLaunch: _launch,
           onAdd: _addApp,
+          // Empty CTA → same Add sheet as menu Add game (not Windows OFN).
+          onEmptyAddGame: () {
+            setState(() => _addOpen = true);
+            _syncNativeFocusedLaunch();
+          },
+          onRescanAll: () => unawaited(_rescanAllLibraries()),
           onMode: (mode) => setState(() => _libraryMode = mode),
           focusNodeFor: _nodeFor,
         );

@@ -1334,6 +1334,39 @@ chrome. Prefer not touching `modifierHeld` / `homedeck_win32.cpp`.
    Widgets/NP, Refresh, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11,
    `s`…`a`.
 
+### Ally M54 Empty Library first-run path
+
+Empty Home → **Open Library** used to land on a muted “Library is empty.
+Add a game from Menu.” line with no CTA — another dead screen after M52.
+Appearance stubs / Game Pass tabs do not fix blank Library.
+
+**Empty chrome (no new WH_KEYBOARD_LL keys):** when `controller.apps` is
+empty at Library root, body is `LibraryEmptyView` instead of folder
+chips/grid. Keys: `library-empty`, `library-empty-copy`,
+`library-empty-cta`, `library-empty-rescan`. Copy: “No games in Library
+yet” / “Add a game or rescan Steam and other stores”. Primary CTA
+**Add game** → existing Add sheet (`_addOpen`, same as menu Add game /
+Add Console — not Windows OFN one-shot). Secondary **Rescan all** →
+existing `_rescanAllLibraries` (same as menu Rescan all). M30
+Semantics: empty copy wrapped with `label` + `excludeSemantics`; root
+uses `explicitChildNodes: true`. After at least one library record,
+empty chrome is gone and folders/Add tile return. Completes the
+first-run loop with M52 Empty Home. Prefer Dart only; do not touch
+`modifierHeld` / `homedeck_win32.cpp`. No Appearance stubs; no
+Scarlett / Game Pass themes.
+
+1. Zero-record Library → `library-empty` / CTA visible; **Add game**
+   opens Add sheet / **Rescan all** starts existing rescan path.
+2. After at least one library record (add/scan/fixture), empty chrome
+   gone; `library-folders` returns.
+3. Spot-check Empty Home CTA (zero pins), Customize Home / Manage
+   Library OEM_PLUS, Background opacity, Platform icons, Heroes,
+   Selection gradient, Glass blur, Font, Layout, Theme, Manage Media,
+   Dynamic Borders, Hide empty, Add Console, Rescan, Reorder,
+   Widgets/NP, Refresh, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 
 Keyboard:
 

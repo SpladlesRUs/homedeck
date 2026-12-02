@@ -72,10 +72,47 @@ void main() {
     expect(find.byKey(const Key('dock-allApps')), findsOneWidget);
     expect(find.byKey(const Key('home-empty')), findsNothing);
     expect(find.byKey(const Key('library-folders')), findsNothing);
-    expect(
-      find.text('Library is empty. Add a game from Menu.'),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('library-empty')), findsOneWidget);
+    expect(find.byKey(const Key('library-empty-copy')), findsOneWidget);
+    expect(find.byKey(const Key('library-empty-cta')), findsOneWidget);
+    expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
+    expect(find.text('No games in Library yet'), findsOneWidget);
+    expect(find.text('Add game'), findsOneWidget);
+  });
+
+  testWidgets('zero-record Library CTA opens Add game sheet', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final harness = await createHarnessForWidgets(tester);
+    await pumpHomeDeck(tester, harness);
+
+    await tester.tap(find.byKey(const Key('home-empty-cta')));
+    await tester.pump();
+    expect(find.byKey(const Key('library-empty')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('library-empty-cta')));
+    await tester.pump();
+    expect(find.byKey(const Key('add-tile-sheet')), findsOneWidget);
+  });
+
+  testWidgets('library record hides empty Library chrome', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final harness = await createHarnessForWidgets(tester);
+    await addSampleAppsForWidgets(tester, harness, count: 1);
+    await pumpHomeDeck(tester, harness);
+
+    await tester.tap(find.byKey(const Key('tab-allApps')));
+    await tester.pump();
+
+    expect(find.byKey(const Key('library-empty')), findsNothing);
+    expect(find.byKey(const Key('library-folders')), findsOneWidget);
   });
 
   testWidgets('pinned Home hides empty chrome', (tester) async {
@@ -417,7 +454,9 @@ void main() {
       expect(find.byKey(const Key('menu-add-console')), findsOneWidget);
       expect(find.text('Add Console'), findsOneWidget);
       expect(find.byKey(const Key('menu-rescan-all')), findsOneWidget);
-      expect(find.text('Rescan all'), findsOneWidget);
+      // Empty Library chrome also labels its secondary CTA "Rescan all".
+      expect(find.text('Rescan all'), findsNWidgets(2));
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
       expect(find.byKey(const Key('menu-scan-steam')), findsOneWidget);
       expect(find.byKey(const Key('menu-scan-start-menu')), findsOneWidget);
       expect(find.byKey(const Key('menu-scan-roms')), findsOneWidget);
@@ -781,7 +820,9 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('tile-menu')), findsOneWidget);
       expect(find.byKey(const Key('menu-rescan-all')), findsOneWidget);
-      expect(find.text('Rescan all'), findsOneWidget);
+      // Empty Library chrome also labels its secondary CTA "Rescan all".
+      expect(find.text('Rescan all'), findsNWidgets(2));
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
       expect(find.byKey(const Key('menu-scan-steam')), findsOneWidget);
 
       await tester.ensureVisible(find.byKey(const Key('menu-rescan-all')));

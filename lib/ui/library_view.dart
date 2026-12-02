@@ -8,6 +8,7 @@ import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/home_grid.dart';
+import 'package:homedeck/ui/library_empty_view.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/platform_folder.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,8 @@ class LibraryView extends StatelessWidget {
     required this.onAdd,
     required this.onMode,
     required this.focusNodeFor,
+    this.onEmptyAddGame,
+    this.onRescanAll,
     this.openFolderTitle,
     this.onOpenFolder,
     this.onCloseFolder,
@@ -50,6 +53,9 @@ class LibraryView extends StatelessWidget {
   final ValueChanged<String?> onHover;
   final ValueChanged<AppRecord> onLaunch;
   final VoidCallback onAdd;
+  /// Empty chrome CTA — prefer Add sheet (menu Add game), not Windows OFN.
+  final VoidCallback? onEmptyAddGame;
+  final VoidCallback? onRescanAll;
   final ValueChanged<LibraryGroupMode> onMode;
   final ValueChanged<String>? onOpenFolder;
   final VoidCallback? onCloseFolder;
@@ -79,6 +85,14 @@ class LibraryView extends StatelessWidget {
         onLaunch: onLaunch,
         onClose: onCloseFolder,
         focusNodeFor: focusNodeFor,
+      );
+    }
+    // Zero-record Library: clear empty chrome + CTA (M54), not silent blank.
+    if (controller.apps.isEmpty) {
+      return LibraryEmptyView(
+        metrics: metrics,
+        onAddGame: onEmptyAddGame ?? onAdd,
+        onRescanAll: onRescanAll,
       );
     }
     return Column(
@@ -198,17 +212,6 @@ class _FolderGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final columns = metrics.libraryFolderColumns;
     final rows = metrics.rows;
-    if (sections.isEmpty) {
-      return Center(
-        child: Text(
-          'Library is empty. Add a game from Menu.',
-          style: TextStyle(
-            color: HomeDeckColors.muted,
-            fontSize: 16 * metrics.scale,
-          ),
-        ),
-      );
-    }
     final cells = <LibrarySection?>[...sections, null];
     return Padding(
       key: const Key('library-folders'),
