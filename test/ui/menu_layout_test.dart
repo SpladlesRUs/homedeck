@@ -182,12 +182,17 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('library-pin-home-cta')));
       await tester.pump();
+      // First pin mounts HomePagedView — settle focus frames (M56-core).
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(harness.controller.isOnHome('app-1'), isTrue);
       expect(find.byKey(const Key('library-pin-home')), findsNothing);
+      expect(find.byKey(const Key('library-folders')), findsNothing);
       expect(find.byKey(const Key('home-empty')), findsNothing);
+      expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
       expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
+      expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
     },
   );
 
@@ -220,12 +225,17 @@ void main() {
 
       await tester.tap(find.byKey(const Key('library-pin-home-cta')));
       await tester.pump();
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(harness.controller.isOnHome('app-1'), isTrue);
       expect(find.byKey(const Key('library-pin-home')), findsNothing);
+      // M56-core: land on Home with the new tile focused (0→1 success).
+      expect(find.byKey(const Key('library-folders')), findsNothing);
       expect(find.byKey(const Key('home-empty')), findsNothing);
+      expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
       expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
+      expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
     },
   );
 
@@ -260,7 +270,10 @@ void main() {
 
       expect(harness.controller.isOnHome('app-1'), isTrue);
       expect(find.byKey(const Key('library-pin-home')), findsNothing);
+      expect(find.byKey(const Key('library-folders')), findsNothing);
       expect(find.byKey(const Key('home-empty')), findsNothing);
+      expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
+      expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
     },
   );
 
@@ -542,15 +555,16 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('menu-add-to-home')));
     await tester.pump();
+    // M56-core: menu Add to Home lands on Home with the new tile focused.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     expect(harness.controller.isOnHome('app-1'), isTrue);
-
-    harness.gamepad.emit(GamepadButton.b);
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('tab-home')));
-    await tester.pump();
+    expect(find.byKey(const Key('tile-menu')), findsNothing);
+    expect(find.byKey(const Key('library-folders')), findsNothing);
     expect(find.byKey(const Key('home-empty')), findsNothing);
     expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
     expect(find.byType(EmptySlot), findsNWidgets(14));
+    expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
   });
 
   testWidgets(
@@ -3336,7 +3350,15 @@ void main() {
     expect(find.byKey(const Key('details-remove')), findsOneWidget);
     await tester.tap(find.byKey(const Key('details-add-to-home')));
     await tester.pump();
+    // M56-core: Details Add to Home lands on Home with the new tile focused.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     expect(harness.controller.isOnHome('app-1'), isTrue);
+    expect(find.byKey(const Key('details-menu')), findsNothing);
+    expect(find.byKey(const Key('library-folders')), findsNothing);
+    expect(find.byKey(const Key('home-empty')), findsNothing);
+    expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
+    expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
 
     await tester.tap(find.byKey(const ValueKey('tile-app-1')));
     await tester.pump();
