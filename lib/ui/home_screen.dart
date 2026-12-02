@@ -936,8 +936,36 @@ class _HomeScreenState extends State<HomeScreen> {
     // Library pending: stay armed; mirror stays cleared until confirm/cancel.
   }
 
-  Future<void> _pinFocusedToHome() async {
+  /// Library root focuses folders, not games — CTA / bare H still need a
+  /// pin target (Ally M55: no force-pin). Prefer focused record, else the
+  /// focused/open folder's first app, else the first Library record.
+  AppRecord? _recordForPinToHome() {
     final focused = _focusedRecord;
+    if (focused != null) {
+      return focused;
+    }
+    if (_tab != HomeTab.allApps || _library.apps.isEmpty) {
+      return null;
+    }
+    if (_insideFolder) {
+      final section = _sectionByTitle(_folderTitle!);
+      if (section != null && section.apps.isNotEmpty) {
+        return section.apps.first;
+      }
+    }
+    final folderId = _focusedId;
+    if (folderId != null && isFolderFocusId(folderId)) {
+      final title = _folderTitleForFocus(folderId);
+      final section = title == null ? null : _sectionByTitle(title);
+      if (section != null && section.apps.isNotEmpty) {
+        return section.apps.first;
+      }
+    }
+    return _library.apps.first;
+  }
+
+  Future<void> _pinFocusedToHome() async {
+    final focused = _recordForPinToHome();
     if (focused == null) {
       return;
     }

@@ -96,28 +96,34 @@ class LibraryPinHomeHint extends StatelessWidget {
                   ),
                 ),
                 SizedBox(width: 10 * metrics.scale),
-                Semantics(
-                  key: const Key('library-pin-home-cta'),
-                  button: true,
-                  label: kLibraryPinHomeCtaLabel,
-                  onTap: onAddToHome,
-                  child: FilledButton(
-                    onPressed: onAddToHome,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: HomeDeckColors.cyanDeep,
-                      foregroundColor: Colors.white,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 14 * metrics.scale,
-                        vertical: 8 * metrics.scale,
+                // ExcludeFocus: CTA must not steal tile focus before pin
+                // (Ally UIA Invoke / tap would clear Shortcuts focus).
+                // excludeSemantics: one UIA button with onTap (M30/M52).
+                ExcludeFocus(
+                  child: Semantics(
+                    key: const Key('library-pin-home-cta'),
+                    button: true,
+                    label: kLibraryPinHomeCtaLabel,
+                    excludeSemantics: true,
+                    onTap: onAddToHome,
+                    child: FilledButton(
+                      onPressed: onAddToHome,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: HomeDeckColors.cyanDeep,
+                        foregroundColor: Colors.white,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 14 * metrics.scale,
+                          vertical: 8 * metrics.scale,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      kLibraryPinHomeCtaLabel,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13 * metrics.scale,
+                      child: Text(
+                        kLibraryPinHomeCtaLabel,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13 * metrics.scale,
+                        ),
                       ),
                     ),
                   ),

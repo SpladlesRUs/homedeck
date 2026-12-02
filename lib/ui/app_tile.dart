@@ -98,6 +98,8 @@ class AppTile extends StatelessWidget {
               child: Semantics(
                 label: app.displayName,
                 button: true,
+                // Ally UIA SetFocus must update app focus id (bare H / CTA).
+                onDidGainAccessibilityFocus: onFocus,
                 child: LongPressDraggable<String>(
                   data: app.id,
                   onDragStarted: onDragStarted,
