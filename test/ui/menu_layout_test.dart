@@ -113,7 +113,83 @@ void main() {
 
     expect(find.byKey(const Key('library-empty')), findsNothing);
     expect(find.byKey(const Key('library-folders')), findsOneWidget);
+    // Sample apps pin to Home — first-pin guidance must stay hidden.
+    expect(find.byKey(const Key('library-pin-home')), findsNothing);
   });
+
+  testWidgets(
+    'Library records + zero Home pins show first-pin guidance',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await tester.runAsync(() async {
+        await harness.controller.addRecord(
+          displayName: 'Shelf only',
+          target: windowsTarget(
+            p.join(harness.directory.path, 'Shelf only.exe'),
+          ),
+        );
+      });
+      await pumpHomeDeck(tester, harness);
+
+      expect(find.byKey(const Key('home-empty')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+
+      expect(find.byKey(const Key('library-empty')), findsNothing);
+      expect(find.byKey(const Key('library-folders')), findsOneWidget);
+      expect(find.byKey(const Key('library-pin-home')), findsOneWidget);
+      expect(find.byKey(const Key('library-pin-home-copy')), findsOneWidget);
+      expect(find.byKey(const Key('library-pin-home-cta')), findsOneWidget);
+      expect(find.text('No games on Home yet'), findsOneWidget);
+      expect(find.text('Add to Home'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'first-pin CTA pins focused Library record and hides guidance',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await tester.runAsync(() async {
+        await harness.controller.addRecord(
+          displayName: 'Shelf only',
+          target: windowsTarget(
+            p.join(harness.directory.path, 'Shelf only.exe'),
+          ),
+        );
+      });
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-pin-home')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('folder-native')));
+      await tester.pump();
+      expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+      expect(find.byKey(const Key('library-pin-home')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('tile-app-1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('library-pin-home-cta')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(harness.controller.isOnHome('app-1'), isTrue);
+      expect(find.byKey(const Key('library-pin-home')), findsNothing);
+      expect(find.byKey(const Key('home-empty')), findsNothing);
+      expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
+    },
+  );
 
   testWidgets('pinned Home hides empty chrome', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
