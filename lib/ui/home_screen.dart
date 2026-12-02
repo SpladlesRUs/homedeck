@@ -983,7 +983,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _focusAddedApp(AppRecord added) async {
     // Landing from Library (or first pin replacing HomeEmptyView) mounts
-    // HomePagedView fresh — wait extra frames so tile FocusNodes attach
+    // HomePagedView fresh — wait an extra frame so tile FocusNodes attach
     // before requestFocus (Ally H / CTA → Enter launch; M56-core).
     final mountingHomeGrid = _tab != HomeTab.home;
     _dockShowEpoch++;
@@ -1010,20 +1010,12 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     }
 
-    void afterMounted(VoidCallback then) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) {
-          return;
-        }
-        then();
-      });
-    }
-
-    // From Library / empty chrome: frame 1 mounts the grid, frame 2 attaches
-    // FocusNodes, frame 3 requestFocus (Windows CI root-CTA was one short).
-    afterMounted(() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
       if (mountingHomeGrid) {
-        afterMounted(() => afterMounted(focusPinned));
+        WidgetsBinding.instance.addPostFrameCallback((_) => focusPinned());
       } else {
         focusPinned();
       }
