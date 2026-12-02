@@ -3,8 +3,11 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/game_source.dart';
+import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/preferences_repository.dart';
+import 'package:homedeck/platform/platform_adapter.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/home_screen.dart';
@@ -13,6 +16,7 @@ import 'package:homedeck/ui/now_playing_tile.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../helpers/fake_platform_adapter.dart';
 import '../helpers/test_harness.dart';
 
 void main() {
@@ -998,6 +1002,114 @@ void main() {
       // Callback fired (menu closed); do not pumpAndSettle — scans are
       // unawaited best-effort imports that may keep frames busy.
       await tester.pump(const Duration(milliseconds: 50));
+    },
+  );
+
+  testWidgets(
+    'Empty Library Rescan all focuses first pinnable game (M57-core)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(
+        tester,
+        adapter: FakePlatformAdapter(
+          discoverResult: [
+            DiscoveredApp(
+              displayName: 'Portal',
+              target: const LaunchTarget(
+                platform: AppPlatform.windows,
+                kind: LaunchTargetKind.windowsUri,
+                value: 'steam://rungameid/400',
+              ),
+            ),
+          ],
+        ),
+      );
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('home-empty-cta')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-empty')), findsOneWidget);
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('library-empty-rescan')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      });
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(harness.controller.apps, hasLength(1));
+      expect(find.byKey(const Key('library-empty')), findsNothing);
+      // Opened Native folder with the imported game focused — not folder-only.
+      expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
+      expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
+      expect(find.byKey(const Key('library-pin-home')), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(harness.controller.isOnHome('app-1'), isTrue);
+      expect(find.byKey(const Key('library-pin-home')), findsNothing);
+      expect(find.byKey(const Key('home-empty')), findsNothing);
+      expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'menu Rescan all focuses first pinnable game when results land (M57-core)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(
+        tester,
+        adapter: FakePlatformAdapter(
+          discoverResult: [
+            DiscoveredApp(
+              displayName: 'Portal',
+              target: const LaunchTarget(
+                platform: AppPlatform.windows,
+                kind: LaunchTargetKind.windowsUri,
+                value: 'steam://rungameid/400',
+              ),
+            ),
+          ],
+        ),
+      );
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-empty')), findsOneWidget);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('menu-rescan-all')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('menu-rescan-all')));
+      await tester.tap(find.byKey(const Key('menu-rescan-all')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      });
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(harness.controller.apps, hasLength(1));
+      expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
+      expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
     },
   );
 

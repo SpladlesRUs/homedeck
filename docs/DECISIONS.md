@@ -1435,6 +1435,36 @@ no Scarlett / Game Pass themes.
    Delete/F11, `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side
    not product FAIL.
 
+### Ally M57-core After Rescan/import, focus first pinnable game
+
+Empty Home → Open Library → Rescan / store rescans / Add game used to land
+on Library with **folder-only** focus (or no game FocusNode) after records
+appeared — first-pin CTA / bare **H** then depended on Library-root folder
+focus or the M55 folder-first-app fallback alone. Root-folder FocusNode
+soft left the remaining first-run gap after M56 land-on-Home.
+
+**Behavior (no new WH_KEYBOARD_LL keys):** after a successful Library import
+path that adds ≥1 app (`_rescanAllLibraries`, individual store/ROM rescans,
+Empty Library **Rescan all** CTA, menu **Rescan all**, Library Add sheet),
+if the Library tab is active and `_focusedRecord` is still null, open the
+first section's folder and focus its first game (`_focusLibraryRecord` /
+`_focusFirstPinnableLibraryRecord`, extra post-frame when mounting folder
+interior over empty chrome). `_focusedRecord` / `_recordForPinToHome` then
+resolve a real game tile without relying on folder-only selection. Prefer
+Dart only; do not touch `modifierHeld` / `homedeck_win32.cpp`. No Appearance
+stubs; no Scarlett / Game Pass themes. Does not change Empty Home / Empty
+Library / pin-hint / land-on-Home beyond this focus-after-import step.
+
+1. Zero-record Library → Rescan all (or fixture import) → ≥1 record → a
+   game tile/record is focused (not folder-only); pin CTA / **H** can pin
+   without force-pin.
+2. Spot-check Empty Library/Home CTAs, first-pin guidance, land-on-Home
+   after pin, Customize Home / Manage Library OEM_PLUS, Background opacity,
+   Platform icons, Heroes, Selection gradient, Glass blur, Font, Layout,
+   Theme, Manage Media, Dynamic Borders, Hide empty, Add Console, Rescan,
+   Reorder, Widgets/NP, Refresh, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/
+   F11, `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
 
 Keyboard:
 
