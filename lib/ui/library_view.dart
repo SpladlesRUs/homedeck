@@ -9,6 +9,7 @@ import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/home_grid.dart';
 import 'package:homedeck/ui/library_empty_view.dart';
+import 'package:homedeck/ui/library_pin_home_hint.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/platform_folder.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,6 +35,7 @@ class LibraryView extends StatelessWidget {
     required this.focusNodeFor,
     this.onEmptyAddGame,
     this.onRescanAll,
+    this.onPinToHome,
     this.openFolderTitle,
     this.onOpenFolder,
     this.onCloseFolder,
@@ -56,10 +58,18 @@ class LibraryView extends StatelessWidget {
   /// Empty chrome CTA — prefer Add sheet (menu Add game), not Windows OFN.
   final VoidCallback? onEmptyAddGame;
   final VoidCallback? onRescanAll;
+  /// First-pin CTA when Home is empty (same as menu Add to Home / bare `H`).
+  final VoidCallback? onPinToHome;
   final ValueChanged<LibraryGroupMode> onMode;
   final ValueChanged<String>? onOpenFolder;
   final VoidCallback? onCloseFolder;
   final FocusNode Function(String id) focusNodeFor;
+
+  /// Library has records but Home still has zero pins — show M55 guidance.
+  bool get _needsFirstPinHint =>
+      onPinToHome != null &&
+      controller.apps.isNotEmpty &&
+      controller.home.lastOccupiedIndex < 0;
 
   @override
   Widget build(BuildContext context) {
@@ -85,6 +95,8 @@ class LibraryView extends StatelessWidget {
         onLaunch: onLaunch,
         onClose: onCloseFolder,
         focusNodeFor: focusNodeFor,
+        showPinHomeHint: _needsFirstPinHint,
+        onPinToHome: onPinToHome,
       );
     }
     // Zero-record Library: clear empty chrome + CTA (M54), not silent blank.
@@ -109,6 +121,11 @@ class LibraryView extends StatelessWidget {
                 fontSize: 13 * metrics.scale,
               ),
             ),
+          ),
+        if (_needsFirstPinHint)
+          LibraryPinHomeHint(
+            metrics: metrics,
+            onAddToHome: onPinToHome!,
           ),
         Padding(
           padding: EdgeInsets.fromLTRB(
@@ -296,6 +313,8 @@ class FolderInterior extends StatefulWidget {
     required this.onLaunch,
     required this.focusNodeFor,
     this.onClose,
+    this.showPinHomeHint = false,
+    this.onPinToHome,
   });
 
   final LibrarySection section;
@@ -308,6 +327,8 @@ class FolderInterior extends StatefulWidget {
   final ValueChanged<AppRecord> onLaunch;
   final FocusNode Function(String id) focusNodeFor;
   final VoidCallback? onClose;
+  final bool showPinHomeHint;
+  final VoidCallback? onPinToHome;
 
   @override
   State<FolderInterior> createState() => _FolderInteriorState();
@@ -385,6 +406,12 @@ class _FolderInteriorState extends State<FolderInterior> {
                   scale: widget.metrics.scale,
                   onBack: widget.onClose,
                 ),
+                if (widget.showPinHomeHint && widget.onPinToHome != null)
+                  LibraryPinHomeHint(
+                    metrics: widget.metrics,
+                    onAddToHome: widget.onPinToHome!,
+                    padded: false,
+                  ),
                 SizedBox(height: 10 * widget.metrics.scale),
                 Expanded(
                   child: Column(

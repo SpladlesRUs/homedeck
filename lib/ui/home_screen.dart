@@ -3779,6 +3779,8 @@ class _HomeScreenState extends State<HomeScreen> {
             _syncNativeFocusedLaunch();
           },
           onRescanAll: () => unawaited(_rescanAllLibraries()),
+          // M55 first-pin CTA → same path as menu Add to Home / bare H.
+          onPinToHome: () => unawaited(_pinFocusedToHome()),
           onMode: (mode) => setState(() => _libraryMode = mode),
           focusNodeFor: _nodeFor,
         );

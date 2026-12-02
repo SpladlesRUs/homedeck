@@ -1367,6 +1367,37 @@ Scarlett / Game Pass themes.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M55 Library → Home first-pin guidance
+
+Empty Home → **Open Library** → Rescan/Add used to land on a full Library
+with no cue to pin — users stayed stranded with records but zero Home
+pins. Appearance stubs / Game Pass tabs do not fix the missing pin path.
+
+**First-pin chrome (no new WH_KEYBOARD_LL keys):** when Library has ≥1
+record and `HomeLayout.lastOccupiedIndex < 0`, Library root and folder
+interior show `LibraryPinHomeHint`. Keys: `library-pin-home`,
+`library-pin-home-copy`, `library-pin-home-cta`. Copy: “No games on Home
+yet” / “Focus a game, then pin it with Add to Home”. Primary CTA **Add
+to Home** → existing `_pinFocusedToHome` (same as menu / Details Add to
+Home and bare **H** / `WM_HOMEDECK_PIN_HOME`). M30 Semantics: empty copy
+wrapped with `label` + `excludeSemantics`; root uses
+`explicitChildNodes: true`. After at least one Home pin, guidance is
+gone. Completes the first-run loop with M52 Empty Home and M54 Empty
+Library. Prefer Dart only; do not touch `modifierHeld` /
+`homedeck_win32.cpp`. No Appearance stubs; no Scarlett / Game Pass
+themes.
+
+1. Library with records + zero Home pins → `library-pin-home` / CTA
+   visible; CTA activates existing Add to Home / pin for focused record.
+2. After ≥1 Home pin, guidance gone (or no longer blocking).
+3. Spot-check Empty Library CTA (zero records), Empty Home CTA (zero
+   pins), Customize Home / Manage Library OEM_PLUS, Background opacity,
+   Platform icons, Heroes, Selection gradient, Glass blur, Font, Layout,
+   Theme, Manage Media, Dynamic Borders, Hide empty, Add Console,
+   Rescan, Reorder, Widgets/NP, Refresh, Recents/D,
+   F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`; AsHotplugCtrl elevated
+   FG = BLOCKED owner-side not product FAIL.
+
 
 Keyboard:
 
