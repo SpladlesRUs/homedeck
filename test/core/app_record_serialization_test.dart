@@ -82,6 +82,7 @@ void main() {
       fontSelection: 'cal-sans',
       glassBlur: false,
       selectionGradient: true,
+      heroesEnabled: true,
     );
 
     expect(HomeDeckState.fromJson(state.toJson()), state);
@@ -139,6 +140,15 @@ void main() {
       'layout': {'orderedIds': <Object?>[]},
     });
     expect(decoded.glassBlur, isTrue);
+  });
+
+  test('heroesEnabled defaults OFF when JSON omits the key', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+    });
+    expect(decoded.heroesEnabled, isFalse);
   });
 
   test('layoutSelection unknown values normalize to standard', () {

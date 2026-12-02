@@ -482,6 +482,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(selectionGradient: value));
   }
 
+  /// Persist Heroes stub preference (panel toggle; no hero art yet).
+  Future<void> setHeroesEnabled(bool value) async {
+    await _commit((state) => state.copyWith(heroesEnabled: value));
+  }
+
   Future<void> reorder(int from, int to) async {
     await _commit(
       (state) => state.copyWith(layout: state.layout.reordering(from, to)),
