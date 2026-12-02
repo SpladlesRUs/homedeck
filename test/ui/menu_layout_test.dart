@@ -185,6 +185,11 @@ void main() {
       // First pin mounts HomePagedView — settle focus frames (M56-core).
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
       expect(harness.controller.isOnHome('app-1'), isTrue);
       expect(find.byKey(const Key('library-pin-home')), findsNothing);
@@ -225,6 +230,12 @@ void main() {
 
       await tester.tap(find.byKey(const Key('library-pin-home-cta')));
       await tester.pump();
+      // First pin mounts HomePagedView over empty chrome — settle focus frames.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
@@ -265,6 +276,12 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
       await tester.pump();
+      // First pin mounts HomePagedView over empty chrome — settle focus frames.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
