@@ -27,16 +27,17 @@ void main() {
     final harness = await createHarnessForWidgets(tester);
     await pumpHomeDeck(tester, harness);
 
-    expect(find.byType(EmptySlot), findsNWidgets(15));
-    expect(find.byKey(const ValueKey('tile-add')), findsNothing);
-    expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
-    expect(find.text('HomeDeck Menu Music'), findsOneWidget);
-    expect(find.byKey(const Key('now-playing-index')), findsOneWidget);
-    expect(find.byKey(const Key('home-peek-next')), findsOneWidget);
-    expect(find.byKey(const ValueKey('page-dot-0')), findsOneWidget);
-    expect(find.byKey(const ValueKey('page-dot-1')), findsOneWidget);
+    // Zero pins: empty chrome + CTA (not a silent empty-slot grid).
+    expect(find.byKey(const Key('home-empty')), findsOneWidget);
+    expect(find.byKey(const Key('home-empty-copy')), findsOneWidget);
+    expect(find.byKey(const Key('home-empty-cta')), findsOneWidget);
+    expect(find.text('No games pinned yet'), findsOneWidget);
+    expect(find.text('Open Library'), findsOneWidget);
+    expect(find.byType(EmptySlot), findsNothing);
+    expect(find.byKey(const Key('now-playing-tile')), findsNothing);
+    expect(find.byKey(const Key('home-peek-next')), findsNothing);
+    expect(find.byKey(const ValueKey('page-dot-0')), findsNothing);
     expect(find.text('Arcade Cabinet'), findsNothing);
-    expect(find.byType(GlassPanel), findsOneWidget);
     expect(find.byType(TabDock), findsOneWidget);
     expect(find.byType(ProfileCluster), findsOneWidget);
     expect(find.byType(TitlePill), findsOneWidget);
@@ -50,6 +51,47 @@ void main() {
     expect(find.text('100%'), findsOneWidget);
     expect(find.text('(A) Select'), findsOneWidget);
     expect(find.text('(+) Menu'), findsOneWidget);
+  });
+
+  testWidgets('zero-pin Home CTA opens Library dock tab', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final harness = await createHarnessForWidgets(tester);
+    await pumpHomeDeck(tester, harness);
+
+    expect(find.byKey(const Key('home-empty')), findsOneWidget);
+    expect(find.byKey(const Key('dock-home')), findsOneWidget);
+    expect(find.byKey(const Key('library-folders')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('home-empty-cta')));
+    await tester.pump();
+
+    expect(find.byKey(const Key('dock-allApps')), findsOneWidget);
+    expect(find.byKey(const Key('home-empty')), findsNothing);
+    expect(find.byKey(const Key('library-folders')), findsNothing);
+    expect(
+      find.text('Library is empty. Add a game from Menu.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('pinned Home hides empty chrome', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final harness = await createHarnessForWidgets(tester);
+    await addSampleAppsForWidgets(tester, harness, count: 1);
+    await pumpHomeDeck(tester, harness);
+
+    expect(find.byKey(const Key('home-empty')), findsNothing);
+    expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
+    expect(find.byType(EmptySlot), findsWidgets);
   });
 
   testWidgets('demo seed fills Home pins and Library folders', (tester) async {
@@ -299,7 +341,8 @@ void main() {
     await pumpHomeDeck(tester, harness);
 
     expect(find.byKey(const ValueKey('tile-app-1')), findsNothing);
-    expect(find.byType(EmptySlot), findsNWidgets(15));
+    expect(find.byKey(const Key('home-empty')), findsOneWidget);
+    expect(find.byType(EmptySlot), findsNothing);
     await tester.tap(find.byKey(const Key('tab-allApps')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('folder-native')));
@@ -319,6 +362,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('tab-home')));
     await tester.pump();
+    expect(find.byKey(const Key('home-empty')), findsNothing);
     expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
     expect(find.byType(EmptySlot), findsNWidgets(14));
   });

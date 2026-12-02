@@ -1209,6 +1209,31 @@ via the M28 path. Do not touch `modifierHeld` / `homedeck_win32.cpp`.
    Manage Library, Wi-Fi/BT, Widgets/NP, Refresh, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
 
+### Ally M52 Empty Home first-run path
+
+Fresh / zero-pin Home used to show a silent black empty-slot grid (plus
+Now Playing) with no visible first-run help — HomeDeck looked blank and
+unusable. Appearance stubs (Heroes / etc.) do not fix blank Home.
+
+**Empty chrome (no new WH_KEYBOARD_LL keys):** when
+`HomeLayout.lastOccupiedIndex < 0`, Home tab body is `HomeEmptyView`
+instead of `HomePagedView`. Keys: `home-empty`, `home-empty-copy`,
+`home-empty-cta`. Copy: “No games pinned yet” / “Open Library to add or
+pin a game”. Primary CTA **Open Library** selects the existing Library
+dock tab (`HomeTab.allApps`) — same path as `tab-allApps`. M30
+Semantics: empty copy wrapped with `label` + `excludeSemantics`; root
+uses `explicitChildNodes: true`. Page dots hide while empty. After at
+least one pin, empty chrome is gone and the paged grid returns. Do not
+invent scrapers, Game Pass tabs, Square/Wide themes, or trademarked
+chrome. Prefer not touching `modifierHeld` / `homedeck_win32.cpp`.
+
+1. Fresh/empty Home → `home-empty` / CTA visible; **Open Library** →
+   Library dock (`dock-allApps`).
+2. After adding/scanning at least one game and pinning (or fixture),
+   empty state gone; Now Playing + pins return.
+3. Spot-check dock Library, OEM_PLUS Settings, Esc/B, Enter launch if a
+   pin exists, F11.
+
 
 Keyboard:
 

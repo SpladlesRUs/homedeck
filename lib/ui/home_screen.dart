@@ -30,6 +30,7 @@ import 'package:homedeck/ui/achievements_view.dart';
 import 'package:homedeck/ui/friends_panel.dart';
 import 'package:homedeck/ui/friends_view.dart';
 import 'package:homedeck/ui/games_view.dart';
+import 'package:homedeck/ui/home_empty_view.dart';
 import 'package:homedeck/ui/notifications_panel.dart';
 import 'package:homedeck/ui/recents_panel.dart';
 import 'package:homedeck/ui/now_playing_tile.dart';
@@ -1821,8 +1822,33 @@ class _HomeScreenState extends State<HomeScreen> {
     _focusFirstForTab();
   }
 
+  bool get _homeHasPins => _library.home.lastOccupiedIndex >= 0;
+
+  void _selectTab(HomeTab tab) {
+    _dockShowEpoch++;
+    setState(() {
+      _tab = tab;
+      _folderTitle = null;
+      _dockForced = true;
+      _dockIdleHidden = false;
+    });
+    _scheduleDockIdleHide();
+    _focusFirstForTab();
+  }
+
+  void _openLibraryFromHomeEmpty() {
+    if (_overlayOpen) {
+      return;
+    }
+    _click(UiClick.select);
+    _selectTab(HomeTab.allApps);
+  }
+
   void _focusFirstForTab() {
     if (_tab == HomeTab.home) {
+      if (!_homeHasPins) {
+        return;
+      }
       // Prefer an already-focused Home pin (Ally H pin → UIA dock Home) so
       // Now Playing does not clear the mirrored launch path before Enter.
       final id = _focusedId;
@@ -2813,9 +2839,16 @@ class _HomeScreenState extends State<HomeScreen> {
                           fullscreen: _window.isFullscreen,
                           // Home: page dots in the centered pill (iiSU WiiSU).
                           // Library / folders / other tabs keep the text title.
-                          pageCount: _tab == HomeTab.home ? pages : null,
-                          page: _tab == HomeTab.home ? page : null,
-                          onSelectPage: _tab == HomeTab.home ? _goToPage : null,
+                          // Zero-pin empty chrome has no pages to select.
+                          pageCount: _tab == HomeTab.home && _homeHasPins
+                              ? pages
+                              : null,
+                          page: _tab == HomeTab.home && _homeHasPins
+                              ? page
+                              : null,
+                          onSelectPage: _tab == HomeTab.home && _homeHasPins
+                              ? _goToPage
+                              : null,
                           onNotifications: _openNotifications,
                           onFriends: _openFriends,
                         ),
@@ -2851,17 +2884,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     child: TabDock(
                                       metrics: metrics,
                                       active: _tab,
-                                      onSelect: (tab) {
-                                        _dockShowEpoch++;
-                                        setState(() {
-                                          _tab = tab;
-                                          _folderTitle = null;
-                                          _dockForced = true;
-                                          _dockIdleHidden = false;
-                                        });
-                                        _scheduleDockIdleHide();
-                                        _focusFirstForTab();
-                                      },
+                                      onSelect: _selectTab,
                                       onSearch: _openSearch,
                                     ),
                                   ),
@@ -3594,6 +3617,12 @@ class _HomeScreenState extends State<HomeScreen> {
           focusNodeFor: _nodeFor,
         );
       case HomeTab.home:
+        if (!_homeHasPins) {
+          return HomeEmptyView(
+            metrics: metrics,
+            onOpenLibrary: _openLibraryFromHomeEmpty,
+          );
+        }
         final slots = _library.homeSlots(
           minLength: HomePager.slotCount(pages, metrics),
         );
