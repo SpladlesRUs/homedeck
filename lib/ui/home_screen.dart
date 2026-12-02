@@ -38,6 +38,7 @@ import 'package:homedeck/ui/settings_stub.dart';
 import 'package:homedeck/ui/tile_menu.dart';
 import 'package:homedeck/ui/dynamic_borders_panel.dart';
 import 'package:homedeck/ui/glass_blur_panel.dart';
+import 'package:homedeck/ui/heroes_panel.dart';
 import 'package:homedeck/ui/layout_selection_panel.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/theme_editor_panel.dart';
@@ -130,6 +131,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _layoutSelectionOpen = false;
   bool _fontSelectionOpen = false;
   bool _glassBlurOpen = false;
+  bool _heroesOpen = false;
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
@@ -427,6 +429,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _glassBlurOpen ||
+        _heroesOpen ||
         _failure != null) {
       return;
     }
@@ -452,6 +455,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _glassBlurOpen ||
+        _heroesOpen ||
         _failure != null) {
       return;
     }
@@ -477,6 +481,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _glassBlurOpen ||
+        _heroesOpen ||
         _failure != null) {
       return;
     }
@@ -502,6 +507,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _glassBlurOpen ||
+        _heroesOpen ||
         _failure != null) {
       return;
     }
@@ -527,6 +533,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _glassBlurOpen ||
+        _heroesOpen ||
         _failure != null) {
       return;
     }
@@ -552,6 +559,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _glassBlurOpen ||
+        _heroesOpen ||
         _failure != null) {
       return;
     }
@@ -577,6 +585,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _glassBlurOpen ||
+        _heroesOpen ||
         _failure != null) {
       return;
     }
@@ -602,6 +611,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _glassBlurOpen ||
+        _heroesOpen ||
         _failure != null) {
       return;
     }
@@ -627,6 +637,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _glassBlurOpen ||
+        _heroesOpen ||
         _failure != null) {
       return;
     }
@@ -652,6 +663,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _glassBlurOpen ||
+        _heroesOpen ||
         _failure != null) {
       return;
     }
@@ -821,6 +833,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _layoutSelectionOpen ||
         _fontSelectionOpen ||
         _glassBlurOpen ||
+        _heroesOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
       // Native already armed Delete; disarm so Enter can launch again.
@@ -1290,6 +1303,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _layoutSelectionOpen ||
       _fontSelectionOpen ||
       _glassBlurOpen ||
+      _heroesOpen ||
       _pendingRemoveId != null;
 
   bool get _insideFolder => _tab == HomeTab.allApps && _folderTitle != null;
@@ -1979,6 +1993,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_glassBlurOpen) {
       return;
     }
+    if (_heroesOpen) {
+      return;
+    }
     if (_menuOpen) {
       setState(() => _menuOpen = false);
       return;
@@ -2102,6 +2119,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _glassBlurOpen = false);
       return;
     }
+    if (_heroesOpen) {
+      _click(UiClick.back);
+      setState(() => _heroesOpen = false);
+      return;
+    }
     if (_menuOpen) {
       _click(UiClick.back);
       setState(() => _menuOpen = false);
@@ -2185,6 +2207,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_glassBlurOpen) {
       return 'Glass blur';
+    }
+    if (_heroesOpen) {
+      return 'Heroes';
     }
     if (_notificationsOpen) {
       return 'Notifications';
@@ -3030,6 +3055,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _glassBlurOpen = true;
                                 });
                               },
+                        // Home + Library +: iiSU Heroes — open stub panel.
+                        onHeroes:
+                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _heroesOpen = true;
+                                });
+                              },
                         onRefreshHome: _tab != HomeTab.home
                             ? null
                             : () {
@@ -3289,6 +3324,20 @@ class _HomeScreenState extends State<HomeScreen> {
                           unawaited(
                             _library.setGlassBlur(
                               !_library.state.glassBlur,
+                            ),
+                          );
+                        },
+                      ),
+                    if (_heroesOpen)
+                      HeroesPanel(
+                        scale: metrics.scale,
+                        onClose: () =>
+                            setState(() => _heroesOpen = false),
+                        enabled: _library.state.heroesEnabled,
+                        onToggle: () {
+                          unawaited(
+                            _library.setHeroesEnabled(
+                              !_library.state.heroesEnabled,
                             ),
                           );
                         },

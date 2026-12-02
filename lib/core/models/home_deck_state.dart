@@ -92,6 +92,7 @@ class HomeDeckState {
     this.layoutSelection = 'standard',
     this.fontSelection = 'system',
     this.glassBlur = true,
+    this.heroesEnabled = false,
   });
 
   static const currentVersion = 1;
@@ -143,6 +144,10 @@ class HomeDeckState {
   /// Panel toggle only — no backdrop blur or Skia shaders yet.
   final bool glassBlur;
 
+  /// Stub preference for Heroes panel (default off — matches iiSU Home).
+  /// Panel toggle only — no full-bleed hero art, scrapers, or network.
+  final bool heroesEnabled;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -176,6 +181,7 @@ class HomeDeckState {
     String? layoutSelection,
     String? fontSelection,
     bool? glassBlur,
+    bool? heroesEnabled,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -194,6 +200,7 @@ class HomeDeckState {
       layoutSelection: layoutSelection ?? this.layoutSelection,
       fontSelection: fontSelection ?? this.fontSelection,
       glassBlur: glassBlur ?? this.glassBlur,
+      heroesEnabled: heroesEnabled ?? this.heroesEnabled,
     );
   }
 
@@ -217,6 +224,8 @@ class HomeDeckState {
     'fontSelection': fontSelection,
     // Persist even when true so Ally / reload can assert the default key.
     'glassBlur': glassBlur,
+    // Persist even when false so Ally / reload can assert the default key.
+    'heroesEnabled': heroesEnabled,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -301,6 +310,8 @@ class HomeDeckState {
       fontSelection: _fontSelection(json['fontSelection']),
       // Missing key → Glass blur stub on (iiSU Appearance default).
       glassBlur: json['glassBlur'] as bool? ?? true,
+      // Missing key → Heroes stub off (matches iiSU Home heroes off).
+      heroesEnabled: json['heroesEnabled'] as bool? ?? false,
     );
   }
 
@@ -322,6 +333,7 @@ class HomeDeckState {
         other.layoutSelection == layoutSelection &&
         other.fontSelection == fontSelection &&
         other.glassBlur == glassBlur &&
+        other.heroesEnabled == heroesEnabled &&
         _appsEqual(other.apps, apps);
   }
 
@@ -342,6 +354,7 @@ class HomeDeckState {
     layoutSelection,
     fontSelection,
     glassBlur,
+    heroesEnabled,
     Object.hashAll(apps),
   );
 }
