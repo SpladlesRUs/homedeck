@@ -402,6 +402,8 @@ class HomedeckWin32 {
   void RemoveHook();
   bool IsOurForeground() const;
   void StartWatchingProcess(HANDLE process);
+  // Soft reclaim of our HWND after brief non-elevated FG steals (ToddlerDesk).
+  // Elevated AsHotplugCtrl typically ignores SetForegroundWindow — owner-side.
   void BringHomeDeckToForeground();
   // MSVC is case-sensitive: definition + hook calls must match this name.
   static bool ModifierHeld();

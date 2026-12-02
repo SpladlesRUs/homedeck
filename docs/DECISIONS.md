@@ -1272,6 +1272,37 @@ Do not touch `modifierHeld` / `homedeck_win32.cpp`.
    Reorder, Customize, Manage Library, Wi-Fi/BT, Widgets/NP, Refresh,
    Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
 
+### Ally M53 Menu chrome soft-miss / FG resilience
+
+Ally repeatedly soft-failed Home OEM_PLUS → **Customize Home** and Library
+OEM_PLUS → **Manage Library** / **Customize Platforms** (and related bare
+**H** pin) while primary Appearance rows still PASS. Brief non-elevated FG
+steals (ToddlerDesk) drop `IsOurForeground()` so WH_KEYBOARD_LL never posts
+`WM_HOMEDECK_OPEN_MENU` / pin — false “menu never opens”. Elevated
+AsHotplugCtrl FG remains owner-side: product only soft-reclaims its own
+HWND (`BringHomeDeckToForeground` / Dart `bringToForeground`); do not kill
+or disable elevated stealers.
+
+**Product (prefer Dart; minimal win32 reclaim):**
+- Soft reclaim before the FG gate for bare VK_OEM_PLUS / VK_ADD / **H**.
+- `HandleOpenMenuKey` reclaims before MethodChannel `openMenu`.
+- Dart `_openMenu` (OEM_PLUS / OpenMenuIntent / Start / `menu-open-hit`)
+  calls `bringToForeground`, sets `_menuOpen`, and re-asserts across one
+  frame + ~48 ms; closes bump `_menuOpenEpoch` so retries cannot reopen
+  after Esc / row navigation. Double-open stays open (no toggle-close).
+- No new Appearance stubs; no new WH_KEYBOARD_LL keys; prefer not changing
+  `ModifierHeld` beyond existing soft-reclaim call sites.
+
+1. Home OEM_PLUS → Customize Home opens reliably; Esc/Close.
+2. Library OEM_PLUS → Manage Library (or Customize Platforms as titled)
+   opens reliably; Esc/Close.
+3. Spot-check Empty Home CTA (if zero pins), Background opacity, Platform
+   icons, Heroes, Selection gradient, Glass blur, Font, Layout, Theme,
+   Manage Media, Dynamic Borders, Hide empty, Add Console, Rescan,
+   Reorder, Widgets/NP, Refresh, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/
+   Delete/F11, `s`…`a`; note soft FG only if AsHotplugCtrl elevated
+   (BLOCKED owner-side, not product FAIL).
+
 ### Ally M52 Empty Home first-run path
 
 Fresh / zero-pin Home used to show a silent black empty-slot grid (plus

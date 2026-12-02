@@ -678,6 +678,14 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(fullscreen_));
           return;
         }
+        // Dart menu-open / pin paths reclaim our HWND after brief non-elevated
+        // FG steals (ToddlerDesk). Elevated AsHotplugCtrl typically ignores
+        // SetForegroundWindow — owner-side, not a product kill target.
+        if (method == "bringToForeground") {
+          BringHomeDeckToForeground();
+          result->Success(flutter::EncodableValue(IsOurForeground()));
+          return;
+        }
         if (method == "pickOpenFile") {
           // Ally Phase2: file_selector IFileDialog never produced a
           // FindWindow-able "Open" after SendKeys a → apps=[] / no tile PNG.
@@ -792,8 +800,19 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
     const auto* info = reinterpret_cast<KBDLLHOOKSTRUCT*>(l_param);
     // While classic Open is up, let OFN own keys (Enter confirms the file);
     // do not ShellExecute a mirrored path (same PID looks "foreground").
-    if (info != nullptr && instance_->IsOurForeground() &&
-        !instance_->picking_file_) {
+    if (info != nullptr && !instance_->picking_file_) {
+      // Ally M53: brief ToddlerDesk / non-elevated FG steals drop OEM_PLUS →
+      // Customize Home / Manage Library and bare H pin. Soft-reclaim our HWND
+      // only; elevated AsHotplugCtrl typically ignores SetForegroundWindow
+      // (owner-side BLOCKED, not product FAIL). Do not touch ModifierHeld.
+      if (!instance_->IsOurForeground() && !modifierHeld() &&
+          (info->vkCode == VK_OEM_PLUS || info->vkCode == VK_ADD ||
+           info->vkCode == 'H')) {
+        instance_->BringHomeDeckToForeground();
+      }
+      if (!instance_->IsOurForeground()) {
+        return CallNextHookEx(nullptr, n_code, w_param, l_param);
+      }
       if (info->vkCode == VK_F11) {
         instance_->SetFullscreen(!instance_->IsFullscreen());
         return 1;
@@ -1364,6 +1383,9 @@ void HomedeckWin32::HandleOpenMenuKey() {
   if (channel_ == nullptr) {
     return;
   }
+  // Soft FG reclaim before Dart openMenu so Ally UIA sees Customize Home /
+  // Manage Library after OEM_PLUS under brief non-elevated steals.
+  BringHomeDeckToForeground();
   OutputDebugStringW(L"homedeck: HandleOpenMenuKey → Dart openMenu\n");
   channel_->InvokeMethod("openMenu", nullptr);
 }
