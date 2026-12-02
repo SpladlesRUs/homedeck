@@ -2075,6 +2075,70 @@ void main() {
     expect(find.text('Customize Home'), findsOneWidget);
   });
 
+  testWidgets(
+    'menu-open-hit survives focus disruption and double-open (Ally M53)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+
+      // Simulate brief FG / focus churn before Ally OEM_PLUS / UIA open.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('menu-open-hit')));
+      await tester.pump();
+      // Open path re-asserts across a short delay under contested FG.
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+
+      // Double-open (OEM_PLUS retry / second menu-open-hit) must not toggle
+      // closed — same as OpenMenuIntent idempotent open.
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Library menu-open after focus disruption shows Manage Library',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('menu-open-hit')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.text('Manage Library'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Manage Library'), findsOneWidget);
+    },
+  );
+
   testWidgets('details-open-hit Semantics opens Details menu (Ally UIA path)', (
     tester,
   ) async {

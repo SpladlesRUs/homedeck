@@ -459,6 +459,27 @@ class WindowsNativeBridge {
     }
   }
 
+  /// Soft reclaim of the HomeDeck HWND after brief non-elevated FG steals
+  /// (ToddlerDesk). Used before menu open so Ally OEM_PLUS / `menu-open-hit`
+  /// still surface Customize Home / Manage Library. Elevated AsHotplugCtrl
+  /// typically ignores SetForegroundWindow (owner-side, not product FAIL).
+  /// Returns true when we appear to own FG after the attempt; false when
+  /// unavailable (tests / non-Windows) or reclaim did not stick.
+  static Future<bool> bringToForeground() async {
+    if (!Platform.isWindows) {
+      return false;
+    }
+    _ensureListening();
+    try {
+      final result = await _channel.invokeMethod<bool>('bringToForeground');
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Ally Delete→Enter: while [armed], Enter confirms Library remove instead
   /// of ShellExecute. Cleared after Home unpin or confirm/cancel.
   static Future<void> setRemoveArmed(bool armed) async {

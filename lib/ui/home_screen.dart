@@ -123,6 +123,11 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _detailsOpen = false;
   bool _addOpen = false;
   bool _menuOpen = false;
+
+  /// Bumped on every menu close / new open so delayed open retries cannot
+  /// re-show TileMenu after Esc / row navigation under Ally FG churn.
+  int _menuOpenEpoch = 0;
+  Timer? _menuOpenRetry;
   bool _chipsFocused = false;
   bool _searchOpen = false;
   bool _notificationsOpen = false;
@@ -238,6 +243,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _menuOpenRetry?.cancel();
+    _menuOpenRetry = null;
     _cancelDockIdleTimer();
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     if (identical(WindowsNativeBridge.onNudge, _nudgeFromNative)) {
@@ -709,13 +716,48 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Runner WH_KEYBOARD_LL bare VK_OEM_PLUS / VK_ADD / WM_HOMEDECK_OPEN_MENU —
-  /// same as OpenMenuIntent (`_menuOpen = true`). Ally idle-hide drops
-  /// Shortcuts focus so SendKeys `=` never opened the menu without this.
-  Future<void> _openMenuFromNative() async {
-    if (!mounted) {
+  /// same as OpenMenuIntent. Ally idle-hide drops Shortcuts focus so
+  /// SendKeys `=` never opened the menu without this. Soft FG reclaim +
+  /// short retry keep Customize Home / Manage Library visible when
+  /// ToddlerDesk briefly steals FG (elevated AsHotplugCtrl stays owner-side).
+  Future<void> _openMenuFromNative() => _openMenu();
+
+  void _markMenuClosed() {
+    _menuOpenEpoch++;
+    _menuOpenRetry?.cancel();
+    _menuOpenRetry = null;
+    _menuOpen = false;
+  }
+
+  /// Shared open for OEM_PLUS / OpenMenuIntent / gamepad Start / menu-open-hit.
+  /// Idempotent when already open (no toggle-close). Reclaims HWND focus and
+  /// re-asserts open across one frame + brief delay so Ally UIA does not soft
+  /// miss the title under contested FG.
+  Future<void> _openMenu() async {
+    final epoch = ++_menuOpenEpoch;
+    _menuOpenRetry?.cancel();
+    _menuOpenRetry = null;
+    unawaited(WindowsNativeBridge.bringToForeground());
+    if (!mounted || epoch != _menuOpenEpoch) {
       return;
     }
     setState(() => _menuOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || epoch != _menuOpenEpoch) {
+        return;
+      }
+      if (!_menuOpen) {
+        setState(() => _menuOpen = true);
+      }
+    });
+    _menuOpenRetry = Timer(const Duration(milliseconds: 48), () {
+      if (!mounted || epoch != _menuOpenEpoch) {
+        return;
+      }
+      if (!_menuOpen) {
+        setState(() => _menuOpen = true);
+      }
+    });
   }
 
   /// Runner WH_KEYBOARD_LL bare VK_OEM_MINUS / WM_HOMEDECK_OPEN_DETAILS —
@@ -832,7 +874,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _library.librarySections(LibraryGroupMode.store).length >= 2;
     final mode = preferStore ? LibraryGroupMode.store : _libraryMode;
     setState(() {
-      _menuOpen = false;
+      _markMenuClosed();
       _moveMode = true;
       _chipsFocused = false;
       // Exit folder so folder tiles are visible for swap (Ally may open
@@ -1642,7 +1684,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       OpenMenuIntent: CallbackAction<OpenMenuIntent>(
         onInvoke: (_) {
-          setState(() => _menuOpen = true);
+          unawaited(_openMenu());
           return null;
         },
       ),
@@ -1817,7 +1859,7 @@ class _HomeScreenState extends State<HomeScreen> {
       case GamepadButton.rb:
         _shiftTab(1);
       case GamepadButton.start:
-        setState(() => _menuOpen = true);
+        unawaited(_openMenu());
       case GamepadButton.back:
         _openDetails();
       case GamepadButton.dpadLeft:
@@ -2090,7 +2132,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_menuOpen) {
-      setState(() => _menuOpen = false);
+      setState(() => _markMenuClosed());
       return;
     }
     if (_settingsOpen) {
@@ -2234,7 +2276,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_menuOpen) {
       _click(UiClick.back);
-      setState(() => _menuOpen = false);
+      setState(() => _markMenuClosed());
       return;
     }
     if (_settingsOpen) {
@@ -2981,7 +3023,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       onBack: _dismiss,
                       onDetails: _openDetails,
                       onSelect: _handleConfirm,
-                      onMenu: () => setState(() => _menuOpen = true),
+                      onMenu: () => unawaited(_openMenu()),
                     ),
                     if (_failure != null)
                       LaunchErrorView(
@@ -3003,10 +3045,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         onHome: _tab == HomeTab.home,
                         pinned:
                             focused != null && _library.isOnHome(focused.id),
-                        onClose: () => setState(() => _menuOpen = false),
+                        onClose: () => setState(() => _markMenuClosed()),
                         onAddGame: () {
                           setState(() {
-                            _menuOpen = false;
+                            _markMenuClosed();
                             _addOpen = true;
                           });
                           _syncNativeFocusedLaunch();
@@ -3016,20 +3058,20 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _addOpen = true;
                                 });
                                 _syncNativeFocusedLaunch();
                               },
                         onSearch: () {
                           setState(() {
-                            _menuOpen = false;
+                            _markMenuClosed();
                             _searchOpen = true;
                           });
                         },
                         onRecents: () {
                           setState(() {
-                            _menuOpen = false;
+                            _markMenuClosed();
                             _recentsOpen = true;
                           });
                         },
@@ -3037,7 +3079,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _widgetsOpen = true;
                                 });
                               },
@@ -3046,68 +3088,68 @@ class _HomeScreenState extends State<HomeScreen> {
                         onRescanAll: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                                 unawaited(_rescanAllLibraries());
                               },
                         onScanSteam: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                                 unawaited(_scanSteamLibrary());
                               },
                         onScanStartMenu: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                                 unawaited(_scanStartMenu());
                               },
                         onScanRoms: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                                 unawaited(_scanRomFolder());
                               },
                         onScanEpic: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                                 unawaited(_scanEpicLibrary());
                               },
                         onScanGog: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                                 unawaited(_scanGogLibrary());
                               },
                         onScanUbisoft: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                                 unawaited(_scanUbisoftLibrary());
                               },
                         onScanEa: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                                 unawaited(_scanEaLibrary());
                               },
                         onScanBattlenet: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                                 unawaited(_scanBattlenetLibrary());
                               },
                         onScanXbox: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                                 unawaited(_scanXboxLibrary());
                               },
                         onReorder: _tab != HomeTab.home
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _moveMode = true;
                                 });
                               },
@@ -3123,7 +3165,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onHideEmptyPlatforms: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                                 unawaited(
                                   _library.setHideEmptyPlatforms(
                                     !_library.state.hideEmptyPlatforms,
@@ -3136,7 +3178,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _dynamicBordersOpen = true;
                                 });
                               },
@@ -3145,7 +3187,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _manageMediaOpen = true;
                                 });
                               },
@@ -3155,7 +3197,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _layoutSelectionOpen = true;
                                 });
                               },
@@ -3165,7 +3207,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _glassBlurOpen = true;
                                 });
                               },
@@ -3175,7 +3217,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _heroesOpen = true;
                                 });
                               },
@@ -3183,7 +3225,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _moveMode = false;
                                 });
                                 _goToPage(0);
@@ -3192,13 +3234,13 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _extraHomePages += 1;
                                 });
                               },
                         onSettings: () {
                           setState(() {
-                            _menuOpen = false;
+                            _markMenuClosed();
                             _settingsOpen = true;
                           });
                         },
@@ -3206,7 +3248,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _settingsOpen = true;
                                 });
                               },
@@ -3216,7 +3258,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _themeEditorOpen = true;
                                 });
                               },
@@ -3226,7 +3268,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _fontSelectionOpen = true;
                                 });
                               },
@@ -3236,7 +3278,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _selectionGradientOpen = true;
                                 });
                               },
@@ -3246,7 +3288,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _platformIconsOpen = true;
                                 });
                               },
@@ -3256,12 +3298,12 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _backgroundOpacityOpen = true;
                                 });
                               },
                         onWifi: () {
-                          setState(() => _menuOpen = false);
+                          setState(() => _markMenuClosed());
                           unawaited(
                             HomeScreen.openSystemSettingsUri(
                               'ms-settings:network-wifi',
@@ -3269,7 +3311,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           );
                         },
                         onBluetooth: () {
-                          setState(() => _menuOpen = false);
+                          setState(() => _markMenuClosed());
                           unawaited(
                             HomeScreen.openSystemSettingsUri(
                               'ms-settings:bluetooth',
@@ -3281,19 +3323,19 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 _library.pinToHome(focused.id);
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                               },
                         onRemoveFromHome: focused == null
                             ? null
                             : () {
                                 _library.unpinFromHome(focused.id);
-                                setState(() => _menuOpen = false);
+                                setState(() => _markMenuClosed());
                               },
                         onMove: focused == null || _tab != HomeTab.home
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _moveMode = true;
                                 });
                               },
@@ -3301,7 +3343,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _detailsOpen = true;
                                 });
                               },
@@ -3309,7 +3351,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () {
                                 setState(() {
-                                  _menuOpen = false;
+                                  _markMenuClosed();
                                   _pendingRemoveId = focused.id;
                                 });
                                 _syncNativeFocusedLaunch();
