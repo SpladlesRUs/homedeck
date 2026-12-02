@@ -93,6 +93,7 @@ class HomeDeckState {
     this.fontSelection = 'system',
     this.glassBlur = true,
     this.selectionGradient = false,
+    this.heroesEnabled = false,
     this.darkModePlatformIcons = true,
   });
 
@@ -148,6 +149,9 @@ class HomeDeckState {
   /// Stub preference for Selection gradient panel (default off).
   /// Panel toggle only — no focus-ring shaders or theme packs yet.
   final bool selectionGradient;
+  /// Stub preference for Heroes panel (default off — matches iiSU Home).
+  /// Panel toggle only — no full-bleed hero art, scrapers, or network.
+  final bool heroesEnabled;
 
   /// Stub preference for Platform icons panel (default on).
   /// Panel toggle only — no icon packs, scrapers, or theme downloads yet.
@@ -187,6 +191,7 @@ class HomeDeckState {
     String? fontSelection,
     bool? glassBlur,
     bool? selectionGradient,
+    bool? heroesEnabled,
     bool? darkModePlatformIcons,
   }) {
     return HomeDeckState(
@@ -207,6 +212,7 @@ class HomeDeckState {
       fontSelection: fontSelection ?? this.fontSelection,
       glassBlur: glassBlur ?? this.glassBlur,
       selectionGradient: selectionGradient ?? this.selectionGradient,
+      heroesEnabled: heroesEnabled ?? this.heroesEnabled,
       darkModePlatformIcons:
           darkModePlatformIcons ?? this.darkModePlatformIcons,
     );
@@ -233,6 +239,8 @@ class HomeDeckState {
     // Persist even when true so Ally / reload can assert the default key.
     'glassBlur': glassBlur,
     'selectionGradient': selectionGradient,
+    // Persist even when false so Ally / reload can assert the default key.
+    'heroesEnabled': heroesEnabled,
     // Persist even when true so Ally / reload can assert the default key.
     'darkModePlatformIcons': darkModePlatformIcons,
   };
@@ -321,6 +329,8 @@ class HomeDeckState {
       glassBlur: json['glassBlur'] as bool? ?? true,
       // Missing key → Selection gradient stub off.
       selectionGradient: json['selectionGradient'] as bool? ?? false,
+      // Missing key → Heroes stub off (matches iiSU Home heroes off).
+      heroesEnabled: json['heroesEnabled'] as bool? ?? false,
       // Missing key → Platform icons stub on (iiSU Appearance default).
       darkModePlatformIcons:
           json['darkModePlatformIcons'] as bool? ?? true,
@@ -346,6 +356,7 @@ class HomeDeckState {
         other.fontSelection == fontSelection &&
         other.glassBlur == glassBlur &&
         other.selectionGradient == selectionGradient &&
+        other.heroesEnabled == heroesEnabled &&
         other.darkModePlatformIcons == darkModePlatformIcons &&
         _appsEqual(other.apps, apps);
   }
@@ -368,6 +379,7 @@ class HomeDeckState {
     fontSelection,
     glassBlur,
     selectionGradient,
+    heroesEnabled,
     darkModePlatformIcons,
     Object.hashAll(apps),
   );

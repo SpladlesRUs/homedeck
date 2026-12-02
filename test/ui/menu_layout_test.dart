@@ -1162,6 +1162,72 @@ void main() {
   );
 
   testWidgets(
+    'Home + Library Heroes opens panel',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+      expect(harness.controller.state.heroesEnabled, isFalse);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+      expect(find.byKey(const Key('menu-heroes')), findsOneWidget);
+      expect(find.text('Heroes'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('menu-heroes')));
+      await tester.tap(find.byKey(const Key('menu-heroes')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('heroes-panel')), findsOneWidget);
+      expect(find.byKey(const Key('heroes-help')), findsOneWidget);
+      expect(find.byKey(const Key('heroes-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('heroes-close')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('heroes-toggle')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.heroesEnabled, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('heroes-panel')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-heroes')), findsOneWidget);
+      expect(find.text('Heroes'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('menu-heroes')));
+      await tester.tap(find.byKey(const Key('menu-heroes')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('heroes-panel')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('heroes-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('heroes-panel')), findsNothing);
+
+      await tester.runAsync(() async {
+        await harness.controller.load();
+      });
+      expect(harness.controller.state.heroesEnabled, isTrue);
+    },
+  );
+
+  testWidgets(
     'Home + Library Layout selection opens panel',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);

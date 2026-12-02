@@ -43,6 +43,7 @@ class TileMenu extends StatelessWidget {
     this.onFontSelection,
     this.onGlassBlur,
     this.onSelectionGradient,
+    this.onHeroes,
     this.onPlatformIcons,
     this.onRefreshHome,
     this.onNewPage,
@@ -117,6 +118,8 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onGlassBlur;
   /// Home + Library: close menu and open the Selection gradient panel.
   final VoidCallback? onSelectionGradient;
+  /// Home + Library: close menu and open the Heroes panel.
+  final VoidCallback? onHeroes;
   /// Home + Library: close menu and open the Platform icons panel.
   final VoidCallback? onPlatformIcons;
   /// Home-only: jump to page 0 and clear move-mode (iiSU Customize Home).
@@ -367,6 +370,12 @@ class TileMenu extends StatelessWidget {
                               key: const Key('menu-selection-gradient'),
                               label: 'Selection gradient',
                               onTap: onSelectionGradient!,
+                            ),
+                          if (onHeroes != null)
+                            _row(
+                              key: const Key('menu-heroes'),
+                              label: 'Heroes',
+                              onTap: onHeroes!,
                             ),
                           if (onPlatformIcons != null)
                             _row(

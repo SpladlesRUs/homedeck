@@ -1149,6 +1149,7 @@ touch `modifierHeld` / `homedeck_win32.cpp`.
    Rescan all, Reorder, Customize, Manage Library, Wi-Fi/BT,
    Widgets/NP, Refresh, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11,
    `s`…`a`.
+
 ### Ally M48 Selection gradient menu row
 
 iiSU Appearance lists Custom selection gradient after Theme Style /
@@ -1181,6 +1182,33 @@ Close dismiss via the M28 path. Do not touch `modifierHeld` /
    Library, Wi-Fi/BT, Widgets/NP, Refresh, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
 
+### Ally M49 Heroes menu row
+
+iiSU Appearance lists Heroes after Theme / Font / Glass / Selection
+gradient; HomeDeck has those stubs but no Heroes row. Home and Library
+`+` menus gain **Heroes** (`menu-heroes`). No new WH_KEYBOARD_LL keys.
+Do not invent full-bleed hero art, scrapers, or network.
+
+**Preference:** Optional stub `heroesEnabled` on `HomeDeckState` /
+`library.json` (default `false` — matches iiSU Home heroes off). Panel
+on/off toggle persists the bool; no hero chrome yet.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onHeroes` → label **Heroes**, key `menu-heroes`. Place near Selection
+gradient / Glass blur / Settings. Wire Home + Library
+(`_tab == HomeTab.home || _tab == HomeTab.allApps`): close menu, open
+`_heroesOpen` Widgets-style panel. Panel keys: `heroes-panel`,
+`heroes-help`, `heroes-toggle`, `heroes-close`. Esc / B / Close dismiss
+via the M28 path. Do not touch `modifierHeld` / `homedeck_win32.cpp`.
+
+1. Home OEM_PLUS → **Heroes** / `menu-heroes` → panel; Esc/Close.
+2. Library OEM_PLUS → same.
+3. Spot-check Selection gradient (if on tip), Glass blur, Font
+   selection, Layout selection, Theme editor, Manage Media, Dynamic
+   Borders, Hide empty, Add Console, Rescan all, Reorder, Customize,
+   Manage Library, Wi-Fi/BT, Widgets/NP, Refresh, Recents/D,
+   F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
+
 ### Ally M50 Platform icons menu row
 
 iiSU Appearance lists Dark-mode platform icons after Heroes; HomeDeck
@@ -1207,7 +1235,7 @@ dismiss via the M28 path. Do not touch `modifierHeld` /
 1. Home OEM_PLUS → **Platform icons** / `menu-platform-icons` →
    panel; Esc/Close.
 2. Library OEM_PLUS → same.
-3. Spot-check Heroes (if on tip), Selection gradient, Glass blur,
+3. Spot-check Heroes, Selection gradient, Glass blur,
    Font selection, Layout selection, Theme editor, Manage Media,
    Dynamic Borders, Hide empty, Add Console, Rescan all, Reorder,
    Customize, Manage Library, Wi-Fi/BT, Widgets/NP, Refresh,
