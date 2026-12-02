@@ -224,7 +224,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted || _focusedId != null) {
         return;
       }
-      if (_tab == HomeTab.home) {
+      // Zero-pin Home has no Now Playing / grid FocusNodes yet.
+      if (_tab == HomeTab.home && _homeHasPins) {
         _focusId(nowPlayingId, click: false);
       }
     });
@@ -883,6 +884,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _focusAddedApp(AppRecord added) async {
+    // Landing from Library (or first pin replacing HomeEmptyView) mounts
+    // HomePagedView fresh — wait an extra frame so tile FocusNodes attach
+    // before requestFocus (Ally H → Enter launch).
+    final mountingHomeGrid = _tab != HomeTab.home;
     _dockShowEpoch++;
     setState(() {
       _tab = HomeTab.home;
@@ -893,7 +898,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     _scheduleDockIdleHide();
     await _syncNativeFocusedLaunchAwait();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    void focusPinned() {
       if (!mounted) {
         return;
       }
@@ -905,6 +910,17 @@ class _HomeScreenState extends State<HomeScreen> {
         _nodeFor(added.id).requestFocus();
         unawaited(_syncNativeFocusedLaunchAwait());
       });
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      if (mountingHomeGrid) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => focusPinned());
+      } else {
+        focusPinned();
+      }
     });
   }
 

@@ -2139,6 +2139,9 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
     await tester.pump();
+    // First pin mounts HomePagedView over empty chrome — settle focus frames.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     });
@@ -2149,6 +2152,7 @@ void main() {
     expect(harness.controller.isOnHome('app-1'), isTrue);
     expect(harness.controller.home.slots, contains('app-1'));
     // H lands on Home with the pinned tile focused (Enter/launch mirror).
+    expect(find.byKey(const Key('home-empty')), findsNothing);
     expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
     expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
 
