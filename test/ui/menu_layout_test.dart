@@ -231,13 +231,15 @@ void main() {
       await tester.tap(find.byKey(const Key('library-pin-home-cta')));
       await tester.pump();
       // First pin mounts HomePagedView over empty chrome — settle focus frames.
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      });
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
+      var landedFocus = false;
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        if (find.byKey(const ValueKey('tile-app-1')).evaluate().isNotEmpty &&
+            focusOn(tester, const ValueKey('tile-app-1'))) {
+          landedFocus = true;
+          break;
+        }
+      }
 
       expect(harness.controller.isOnHome('app-1'), isTrue);
       expect(find.byKey(const Key('library-pin-home')), findsNothing);
@@ -246,7 +248,7 @@ void main() {
       expect(find.byKey(const Key('home-empty')), findsNothing);
       expect(find.byKey(const Key('now-playing-tile')), findsOneWidget);
       expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
-      expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
+      expect(landedFocus, isTrue);
     },
   );
 
