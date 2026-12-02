@@ -39,6 +39,7 @@ import 'package:homedeck/ui/tile_menu.dart';
 import 'package:homedeck/ui/dynamic_borders_panel.dart';
 import 'package:homedeck/ui/glass_blur_panel.dart';
 import 'package:homedeck/ui/heroes_panel.dart';
+import 'package:homedeck/ui/background_opacity_panel.dart';
 import 'package:homedeck/ui/layout_selection_panel.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/theme_editor_panel.dart';
@@ -136,6 +137,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _selectionGradientOpen = false;
   bool _heroesOpen = false;
   bool _platformIconsOpen = false;
+  bool _backgroundOpacityOpen = false;
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
@@ -436,6 +438,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectionGradientOpen ||
         _heroesOpen ||
         _platformIconsOpen ||
+        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -464,6 +467,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectionGradientOpen ||
         _heroesOpen ||
         _platformIconsOpen ||
+        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -492,6 +496,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectionGradientOpen ||
         _heroesOpen ||
         _platformIconsOpen ||
+        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -520,6 +525,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectionGradientOpen ||
         _heroesOpen ||
         _platformIconsOpen ||
+        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -548,6 +554,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectionGradientOpen ||
         _heroesOpen ||
         _platformIconsOpen ||
+        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -576,6 +583,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectionGradientOpen ||
         _heroesOpen ||
         _platformIconsOpen ||
+        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -604,6 +612,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectionGradientOpen ||
         _heroesOpen ||
         _platformIconsOpen ||
+        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -632,6 +641,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectionGradientOpen ||
         _heroesOpen ||
         _platformIconsOpen ||
+        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -660,6 +670,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectionGradientOpen ||
         _heroesOpen ||
         _platformIconsOpen ||
+        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -688,6 +699,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectionGradientOpen ||
         _heroesOpen ||
         _platformIconsOpen ||
+        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -860,6 +872,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectionGradientOpen ||
         _heroesOpen ||
         _platformIconsOpen ||
+        _backgroundOpacityOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
       // Native already armed Delete; disarm so Enter can launch again.
@@ -1332,6 +1345,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _selectionGradientOpen ||
       _heroesOpen ||
       _platformIconsOpen ||
+      _backgroundOpacityOpen ||
       _pendingRemoveId != null;
 
   bool get _insideFolder => _tab == HomeTab.allApps && _folderTitle != null;
@@ -2030,6 +2044,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_platformIconsOpen) {
       return;
     }
+    if (_backgroundOpacityOpen) {
+      return;
+    }
     if (_menuOpen) {
       setState(() => _menuOpen = false);
       return;
@@ -2168,6 +2185,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _platformIconsOpen = false);
       return;
     }
+    if (_backgroundOpacityOpen) {
+      _click(UiClick.back);
+      setState(() => _backgroundOpacityOpen = false);
+      return;
+    }
     if (_menuOpen) {
       _click(UiClick.back);
       setState(() => _menuOpen = false);
@@ -2260,6 +2282,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_platformIconsOpen) {
       return 'Platform icons';
+    }
+    if (_backgroundOpacityOpen) {
+      return 'Background opacity';
     }
     if (_notificationsOpen) {
       return 'Notifications';
@@ -3186,6 +3211,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _platformIconsOpen = true;
                                 });
                               },
+                        // Home + Library +: iiSU Background opacity — open stub panel.
+                        onBackgroundOpacity:
+                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _backgroundOpacityOpen = true;
+                                });
+                              },
                         onWifi: () {
                           setState(() => _menuOpen = false);
                           unawaited(
@@ -3438,6 +3473,16 @@ class _HomeScreenState extends State<HomeScreen> {
                               !_library.state.darkModePlatformIcons,
                             ),
                           );
+                        },
+                      ),
+                    if (_backgroundOpacityOpen)
+                      BackgroundOpacityPanel(
+                        scale: metrics.scale,
+                        onClose: () =>
+                            setState(() => _backgroundOpacityOpen = false),
+                        opacity: _library.state.backgroundOpacity,
+                        onSelect: (value) {
+                          unawaited(_library.setBackgroundOpacity(value));
                         },
                       ),
                     if (_settingsOpen)
