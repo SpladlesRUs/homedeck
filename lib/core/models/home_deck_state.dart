@@ -94,6 +94,7 @@ class HomeDeckState {
     this.glassBlur = true,
     this.selectionGradient = false,
     this.heroesEnabled = false,
+    this.darkModePlatformIcons = true,
     this.backgroundOpacity = 25,
   });
 
@@ -153,6 +154,10 @@ class HomeDeckState {
   /// Panel toggle only — no full-bleed hero art, scrapers, or network.
   final bool heroesEnabled;
 
+  /// Stub preference for Platform icons panel (default on).
+  /// Panel toggle only — no icon packs, scrapers, or theme downloads yet.
+  final bool darkModePlatformIcons;
+
   /// Stub preference for Background opacity panel (0–100, default 25).
   /// Panel selection only — no wallpaper opacity rendering yet.
   final int backgroundOpacity;
@@ -192,6 +197,7 @@ class HomeDeckState {
     bool? glassBlur,
     bool? selectionGradient,
     bool? heroesEnabled,
+    bool? darkModePlatformIcons,
     int? backgroundOpacity,
   }) {
     return HomeDeckState(
@@ -213,6 +219,8 @@ class HomeDeckState {
       glassBlur: glassBlur ?? this.glassBlur,
       selectionGradient: selectionGradient ?? this.selectionGradient,
       heroesEnabled: heroesEnabled ?? this.heroesEnabled,
+      darkModePlatformIcons:
+          darkModePlatformIcons ?? this.darkModePlatformIcons,
       backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
     );
   }
@@ -240,6 +248,8 @@ class HomeDeckState {
     'selectionGradient': selectionGradient,
     // Persist even when false so Ally / reload can assert the default key.
     'heroesEnabled': heroesEnabled,
+    // Persist even when true so Ally / reload can assert the default key.
+    'darkModePlatformIcons': darkModePlatformIcons,
     // Persist even at default so Ally / reload can assert the key.
     'backgroundOpacity': backgroundOpacity,
   };
@@ -330,6 +340,9 @@ class HomeDeckState {
       selectionGradient: json['selectionGradient'] as bool? ?? false,
       // Missing key → Heroes stub off (matches iiSU Home heroes off).
       heroesEnabled: json['heroesEnabled'] as bool? ?? false,
+      // Missing key → Platform icons stub on (iiSU Appearance default).
+      darkModePlatformIcons:
+          json['darkModePlatformIcons'] as bool? ?? true,
       // Missing key → Background opacity stub defaults to 25 (iiSU Appearance).
       backgroundOpacity: _backgroundOpacity(json['backgroundOpacity']),
     );
@@ -355,6 +368,7 @@ class HomeDeckState {
         other.glassBlur == glassBlur &&
         other.selectionGradient == selectionGradient &&
         other.heroesEnabled == heroesEnabled &&
+        other.darkModePlatformIcons == darkModePlatformIcons &&
         other.backgroundOpacity == backgroundOpacity &&
         _appsEqual(other.apps, apps);
   }
@@ -378,6 +392,7 @@ class HomeDeckState {
     glassBlur,
     selectionGradient,
     heroesEnabled,
+    darkModePlatformIcons,
     backgroundOpacity,
     Object.hashAll(apps),
   );

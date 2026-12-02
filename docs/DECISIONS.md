@@ -1209,6 +1209,38 @@ via the M28 path. Do not touch `modifierHeld` / `homedeck_win32.cpp`.
    Manage Library, Wi-Fi/BT, Widgets/NP, Refresh, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
 
+### Ally M50 Platform icons menu row
+
+iiSU Appearance lists Dark-mode platform icons after Heroes; HomeDeck
+has Heroes stub (or Selection gradient on tip) but no Platform icons
+row. Home and Library `+` menus gain **Platform icons**
+(`menu-platform-icons`). No new WH_KEYBOARD_LL keys. Do not invent
+icon packs, scrapers, or theme downloads.
+
+**Preference:** Optional stub `darkModePlatformIcons` on
+`HomeDeckState` / `library.json` (default `true` — matches iiSU
+Appearance). Panel on/off toggle persists the bool; no icon chrome yet.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onPlatformIcons` → label **Platform icons**, key
+`menu-platform-icons`. Place near Heroes / Selection gradient /
+Settings. Wire Home + Library
+(`_tab == HomeTab.home || _tab == HomeTab.allApps`): close menu, open
+`_platformIconsOpen` Widgets-style panel. Panel keys:
+`platform-icons-panel`, `platform-icons-help`,
+`platform-icons-toggle`, `platform-icons-close`. Esc / B / Close
+dismiss via the M28 path. Do not touch `modifierHeld` /
+`homedeck_win32.cpp`.
+
+1. Home OEM_PLUS → **Platform icons** / `menu-platform-icons` →
+   panel; Esc/Close.
+2. Library OEM_PLUS → same.
+3. Spot-check Heroes, Selection gradient, Glass blur,
+   Font selection, Layout selection, Theme editor, Manage Media,
+   Dynamic Borders, Hide empty, Add Console, Rescan all, Reorder,
+   Customize, Manage Library, Wi-Fi/BT, Widgets/NP, Refresh,
+   Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
+
 ### Ally M51 Background opacity menu row
 
 iiSU Appearance lists Background opacity after Heroes / Platform icons;
@@ -1234,7 +1266,7 @@ Do not touch `modifierHeld` / `homedeck_win32.cpp`.
 1. Home OEM_PLUS → **Background opacity** / `menu-background-opacity`
    → panel; Esc/Close.
 2. Library OEM_PLUS → same.
-3. Spot-check Platform icons (if on tip), Heroes, Selection gradient,
+3. Spot-check Platform icons, Heroes, Selection gradient,
    Glass blur, Font selection, Layout selection, Theme editor, Manage
    Media, Dynamic Borders, Hide empty, Add Console, Rescan all,
    Reorder, Customize, Manage Library, Wi-Fi/BT, Widgets/NP, Refresh,

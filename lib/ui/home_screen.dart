@@ -45,6 +45,7 @@ import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/theme_editor_panel.dart';
 import 'package:homedeck/ui/font_selection_panel.dart';
 import 'package:homedeck/ui/selection_gradient_panel.dart';
+import 'package:homedeck/ui/platform_icons_panel.dart';
 import 'package:homedeck/ui/widgets_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -135,6 +136,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _glassBlurOpen = false;
   bool _selectionGradientOpen = false;
   bool _heroesOpen = false;
+  bool _platformIconsOpen = false;
   bool _backgroundOpacityOpen = false;
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
@@ -435,6 +437,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _backgroundOpacityOpen ||
         _failure != null) {
       return;
@@ -463,6 +466,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _backgroundOpacityOpen ||
         _failure != null) {
       return;
@@ -491,6 +495,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _backgroundOpacityOpen ||
         _failure != null) {
       return;
@@ -519,6 +524,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _backgroundOpacityOpen ||
         _failure != null) {
       return;
@@ -547,6 +553,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _backgroundOpacityOpen ||
         _failure != null) {
       return;
@@ -575,6 +582,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _backgroundOpacityOpen ||
         _failure != null) {
       return;
@@ -603,6 +611,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _backgroundOpacityOpen ||
         _failure != null) {
       return;
@@ -631,6 +640,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _backgroundOpacityOpen ||
         _failure != null) {
       return;
@@ -659,6 +669,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _backgroundOpacityOpen ||
         _failure != null) {
       return;
@@ -687,6 +698,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _backgroundOpacityOpen ||
         _failure != null) {
       return;
@@ -859,6 +871,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _backgroundOpacityOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
@@ -1331,6 +1344,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _glassBlurOpen ||
       _selectionGradientOpen ||
       _heroesOpen ||
+      _platformIconsOpen ||
       _backgroundOpacityOpen ||
       _pendingRemoveId != null;
 
@@ -2027,6 +2041,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_heroesOpen) {
       return;
     }
+    if (_platformIconsOpen) {
+      return;
+    }
     if (_backgroundOpacityOpen) {
       return;
     }
@@ -2163,6 +2180,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _heroesOpen = false);
       return;
     }
+    if (_platformIconsOpen) {
+      _click(UiClick.back);
+      setState(() => _platformIconsOpen = false);
+      return;
+    }
     if (_backgroundOpacityOpen) {
       _click(UiClick.back);
       setState(() => _backgroundOpacityOpen = false);
@@ -2257,6 +2279,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_heroesOpen) {
       return 'Heroes';
+    }
+    if (_platformIconsOpen) {
+      return 'Platform icons';
     }
     if (_backgroundOpacityOpen) {
       return 'Background opacity';
@@ -3115,16 +3140,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _heroesOpen = true;
                                 });
                               },
-                        // Home + Library +: iiSU Background opacity — open stub panel.
-                        onBackgroundOpacity:
-                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
-                            ? null
-                            : () {
-                                setState(() {
-                                  _menuOpen = false;
-                                  _backgroundOpacityOpen = true;
-                                });
-                              },
                         onRefreshHome: _tab != HomeTab.home
                             ? null
                             : () {
@@ -3184,6 +3199,26 @@ class _HomeScreenState extends State<HomeScreen> {
                                 setState(() {
                                   _menuOpen = false;
                                   _selectionGradientOpen = true;
+                                });
+                              },
+                        // Home + Library +: iiSU Platform icons — open stub panel.
+                        onPlatformIcons:
+                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _platformIconsOpen = true;
+                                });
+                              },
+                        // Home + Library +: iiSU Background opacity — open stub panel.
+                        onBackgroundOpacity:
+                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _backgroundOpacityOpen = true;
                                 });
                               },
                         onWifi: () {
@@ -3422,6 +3457,20 @@ class _HomeScreenState extends State<HomeScreen> {
                           unawaited(
                             _library.setHeroesEnabled(
                               !_library.state.heroesEnabled,
+                            ),
+                          );
+                        },
+                      ),
+                    if (_platformIconsOpen)
+                      PlatformIconsPanel(
+                        scale: metrics.scale,
+                        onClose: () =>
+                            setState(() => _platformIconsOpen = false),
+                        enabled: _library.state.darkModePlatformIcons,
+                        onToggle: () {
+                          unawaited(
+                            _library.setDarkModePlatformIcons(
+                              !_library.state.darkModePlatformIcons,
                             ),
                           );
                         },
