@@ -91,6 +91,7 @@ class HomeDeckState {
     this.themeEditorHints = false,
     this.layoutSelection = 'standard',
     this.fontSelection = 'system',
+    this.glassBlur = true,
     this.selectionGradient = false,
   });
 
@@ -139,6 +140,9 @@ class HomeDeckState {
   /// Stub preference for Font selection panel (`system` / `cal-sans` /
   /// `rounded`). Preference only — does not change real app typography.
   final String fontSelection;
+  /// Stub preference for Glass blur panel (default on).
+  /// Panel toggle only — no backdrop blur or Skia shaders yet.
+  final bool glassBlur;
 
   /// Stub preference for Selection gradient panel (default off).
   /// Panel toggle only — no focus-ring shaders or theme packs yet.
@@ -176,6 +180,7 @@ class HomeDeckState {
     bool? themeEditorHints,
     String? layoutSelection,
     String? fontSelection,
+    bool? glassBlur,
     bool? selectionGradient,
   }) {
     return HomeDeckState(
@@ -194,6 +199,7 @@ class HomeDeckState {
       themeEditorHints: themeEditorHints ?? this.themeEditorHints,
       layoutSelection: layoutSelection ?? this.layoutSelection,
       fontSelection: fontSelection ?? this.fontSelection,
+      glassBlur: glassBlur ?? this.glassBlur,
       selectionGradient: selectionGradient ?? this.selectionGradient,
     );
   }
@@ -216,6 +222,8 @@ class HomeDeckState {
     'themeEditorHints': themeEditorHints,
     'layoutSelection': layoutSelection,
     'fontSelection': fontSelection,
+    // Persist even when true so Ally / reload can assert the default key.
+    'glassBlur': glassBlur,
     'selectionGradient': selectionGradient,
   };
 
@@ -299,6 +307,8 @@ class HomeDeckState {
       layoutSelection: _layoutSelection(json['layoutSelection']),
       // Missing key → Font selection stub defaults to system.
       fontSelection: _fontSelection(json['fontSelection']),
+      // Missing key → Glass blur stub on (iiSU Appearance default).
+      glassBlur: json['glassBlur'] as bool? ?? true,
       // Missing key → Selection gradient stub off.
       selectionGradient: json['selectionGradient'] as bool? ?? false,
     );
@@ -321,6 +331,7 @@ class HomeDeckState {
         other.themeEditorHints == themeEditorHints &&
         other.layoutSelection == layoutSelection &&
         other.fontSelection == fontSelection &&
+        other.glassBlur == glassBlur &&
         other.selectionGradient == selectionGradient &&
         _appsEqual(other.apps, apps);
   }
@@ -341,6 +352,7 @@ class HomeDeckState {
     themeEditorHints,
     layoutSelection,
     fontSelection,
+    glassBlur,
     selectionGradient,
     Object.hashAll(apps),
   );

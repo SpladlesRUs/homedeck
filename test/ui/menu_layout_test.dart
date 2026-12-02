@@ -1025,6 +1025,72 @@ void main() {
   );
 
   testWidgets(
+    'Home + Library Glass blur opens panel',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+      expect(harness.controller.state.glassBlur, isTrue);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+      expect(find.byKey(const Key('menu-glass-blur')), findsOneWidget);
+      expect(find.text('Glass blur'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('menu-glass-blur')));
+      await tester.tap(find.byKey(const Key('menu-glass-blur')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('glass-blur-panel')), findsOneWidget);
+      expect(find.byKey(const Key('glass-blur-help')), findsOneWidget);
+      expect(find.byKey(const Key('glass-blur-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('glass-blur-close')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('glass-blur-toggle')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.glassBlur, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('glass-blur-panel')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-glass-blur')), findsOneWidget);
+      expect(find.text('Glass blur'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('menu-glass-blur')));
+      await tester.tap(find.byKey(const Key('menu-glass-blur')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('glass-blur-panel')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('glass-blur-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('glass-blur-panel')), findsNothing);
+
+      await tester.runAsync(() async {
+        await harness.controller.load();
+      });
+      expect(harness.controller.state.glassBlur, isFalse);
+    },
+  );
+
+  testWidgets(
     'Home + Library Layout selection opens panel',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);

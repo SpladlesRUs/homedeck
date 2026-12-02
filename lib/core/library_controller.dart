@@ -472,6 +472,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(fontSelection: normalized));
   }
 
+  /// Persist Glass blur stub preference (panel toggle; no blur chrome yet).
+  Future<void> setGlassBlur(bool value) async {
+    await _commit((state) => state.copyWith(glassBlur: value));
+  }
+
   /// Persist Selection gradient stub preference (panel toggle; no shaders).
   Future<void> setSelectionGradient(bool value) async {
     await _commit((state) => state.copyWith(selectionGradient: value));
