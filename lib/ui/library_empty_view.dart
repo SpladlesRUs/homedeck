@@ -1,0 +1,131 @@
+import 'package:homedeck/ui/branding.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Visible empty-state copy when Library has zero records (M54).
+const String kLibraryEmptyCopy = 'No games in Library yet';
+
+/// Help line under [kLibraryEmptyCopy].
+const String kLibraryEmptyHelp =
+    'Add a game or rescan Steam and other stores';
+
+/// Primary CTA label for zero-record Library.
+const String kLibraryEmptyCtaLabel = 'Add game';
+
+/// Secondary CTA label — existing Rescan all import path.
+const String kLibraryEmptyRescanLabel = 'Rescan all';
+
+/// Library tab empty chrome when there are zero apps — not a silent blank
+/// list. CTAs open existing Add game / Rescan all flows (no new WH_KEYBOARD_LL).
+class LibraryEmptyView extends StatelessWidget {
+  const LibraryEmptyView({
+    super.key,
+    required this.metrics,
+    required this.onAddGame,
+    this.onRescanAll,
+  });
+
+  final HomeDeckMetrics metrics;
+  final VoidCallback onAddGame;
+  final VoidCallback? onRescanAll;
+
+  @override
+  Widget build(BuildContext context) {
+    // explicitChildNodes so empty-copy Semantics is not swallowed by the
+    // title merge (Ally UIA / M30 pattern).
+    return Semantics(
+      key: const Key('library-empty'),
+      label: 'Library',
+      explicitChildNodes: true,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.apps_rounded,
+              color: HomeDeckColors.muted,
+              size: 48 * metrics.scale,
+            ),
+            SizedBox(height: 12 * metrics.scale),
+            Text(
+              'Library',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                fontSize: 22 * metrics.scale,
+              ),
+            ),
+            SizedBox(height: 6 * metrics.scale),
+            Semantics(
+              key: const Key('library-empty-copy'),
+              label: kLibraryEmptyCopy,
+              excludeSemantics: true,
+              child: Text(
+                kLibraryEmptyCopy,
+                style: TextStyle(
+                  color: HomeDeckColors.muted,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14 * metrics.scale,
+                ),
+              ),
+            ),
+            SizedBox(height: 4 * metrics.scale),
+            Text(
+              kLibraryEmptyHelp,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: HomeDeckColors.muted,
+                fontWeight: FontWeight.w500,
+                fontSize: 13 * metrics.scale,
+              ),
+            ),
+            SizedBox(height: 18 * metrics.scale),
+            Semantics(
+              key: const Key('library-empty-cta'),
+              button: true,
+              label: kLibraryEmptyCtaLabel,
+              onTap: onAddGame,
+              child: FilledButton(
+                onPressed: onAddGame,
+                style: FilledButton.styleFrom(
+                  backgroundColor: HomeDeckColors.cyanDeep,
+                  foregroundColor: Colors.white,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 22 * metrics.scale,
+                    vertical: 12 * metrics.scale,
+                  ),
+                ),
+                child: Text(
+                  kLibraryEmptyCtaLabel,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15 * metrics.scale,
+                  ),
+                ),
+              ),
+            ),
+            if (onRescanAll != null) ...[
+              SizedBox(height: 10 * metrics.scale),
+              Semantics(
+                key: const Key('library-empty-rescan'),
+                button: true,
+                label: kLibraryEmptyRescanLabel,
+                onTap: onRescanAll,
+                child: TextButton(
+                  onPressed: onRescanAll,
+                  child: Text(
+                    kLibraryEmptyRescanLabel,
+                    style: TextStyle(
+                      color: HomeDeckColors.cyan,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14 * metrics.scale,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
