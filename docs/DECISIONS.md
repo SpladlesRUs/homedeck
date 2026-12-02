@@ -1120,6 +1120,36 @@ dismiss via the M28 path. Do not touch `modifierHeld` /
    Reorder, Customize, Manage Library, Wi-Fi/BT, Widgets/NP, Refresh,
    Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
 
+### Ally M47 Glass blur menu row
+
+iiSU Appearance lists Glass blur after Theme Style / Font; HomeDeck has
+Theme editor, Layout selection, Font selection (when present) but no
+Glass blur row. Home and Library `+` menus gain **Glass blur**
+(`menu-glass-blur`). No new WH_KEYBOARD_LL keys. Do not invent real
+backdrop blur, Skia shaders, or theme packs.
+
+**Preference:** Optional stub `glassBlur` on `HomeDeckState` /
+`library.json` (default `true`). Panel on/off toggle persists the bool;
+no frosted chrome yet.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onGlassBlur` → label **Glass blur**, key `menu-glass-blur`. Place near
+Font selection / Theme editor / Layout selection / Settings. Wire Home +
+Library (`_tab == HomeTab.home || _tab == HomeTab.allApps`): close menu,
+open `_glassBlurOpen` Widgets-style panel. Panel keys:
+`glass-blur-panel`, `glass-blur-help`, `glass-blur-toggle`,
+`glass-blur-close`. Esc / B / Close dismiss via the M28 path. Do not
+touch `modifierHeld` / `homedeck_win32.cpp`.
+
+1. Home OEM_PLUS → **Glass blur** / `menu-glass-blur` → panel;
+   Esc/Close.
+2. Library OEM_PLUS → same.
+3. Spot-check Font selection (if on tip), Layout selection, Theme
+   editor, Manage Media, Dynamic Borders, Hide empty, Add Console,
+   Rescan all, Reorder, Customize, Manage Library, Wi-Fi/BT,
+   Widgets/NP, Refresh, Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`.
+
 
 Keyboard:
 
