@@ -111,16 +111,18 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    // Need at least one pin so Home shows the grid (not zero-pin empty chrome).
     final harness = await createHarnessForWidgets(tester);
+    await addSampleAppsForWidgets(tester, harness, count: 1);
     await pumpHomeDeck(tester, harness);
 
-    final empty = find.byKey(const ValueKey('home-slot-0'));
+    final empty = find.byKey(const ValueKey('home-slot-1'));
     expect(empty, findsOneWidget);
     await tester.tap(empty);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(focusOn(tester, const ValueKey('home-slot-0')), isTrue);
+    expect(focusOn(tester, const ValueKey('home-slot-1')), isTrue);
     expect(
       find.descendant(
         of: empty,
