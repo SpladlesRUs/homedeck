@@ -93,6 +93,7 @@ class HomeDeckState {
     this.fontSelection = 'system',
     this.glassBlur = true,
     this.selectionGradient = false,
+    this.darkModePlatformIcons = true,
   });
 
   static const currentVersion = 1;
@@ -148,6 +149,10 @@ class HomeDeckState {
   /// Panel toggle only — no focus-ring shaders or theme packs yet.
   final bool selectionGradient;
 
+  /// Stub preference for Platform icons panel (default on).
+  /// Panel toggle only — no icon packs, scrapers, or theme downloads yet.
+  final bool darkModePlatformIcons;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -182,6 +187,7 @@ class HomeDeckState {
     String? fontSelection,
     bool? glassBlur,
     bool? selectionGradient,
+    bool? darkModePlatformIcons,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -201,6 +207,8 @@ class HomeDeckState {
       fontSelection: fontSelection ?? this.fontSelection,
       glassBlur: glassBlur ?? this.glassBlur,
       selectionGradient: selectionGradient ?? this.selectionGradient,
+      darkModePlatformIcons:
+          darkModePlatformIcons ?? this.darkModePlatformIcons,
     );
   }
 
@@ -225,6 +233,8 @@ class HomeDeckState {
     // Persist even when true so Ally / reload can assert the default key.
     'glassBlur': glassBlur,
     'selectionGradient': selectionGradient,
+    // Persist even when true so Ally / reload can assert the default key.
+    'darkModePlatformIcons': darkModePlatformIcons,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -311,6 +321,9 @@ class HomeDeckState {
       glassBlur: json['glassBlur'] as bool? ?? true,
       // Missing key → Selection gradient stub off.
       selectionGradient: json['selectionGradient'] as bool? ?? false,
+      // Missing key → Platform icons stub on (iiSU Appearance default).
+      darkModePlatformIcons:
+          json['darkModePlatformIcons'] as bool? ?? true,
     );
   }
 
@@ -333,6 +346,7 @@ class HomeDeckState {
         other.fontSelection == fontSelection &&
         other.glassBlur == glassBlur &&
         other.selectionGradient == selectionGradient &&
+        other.darkModePlatformIcons == darkModePlatformIcons &&
         _appsEqual(other.apps, apps);
   }
 
@@ -354,6 +368,7 @@ class HomeDeckState {
     fontSelection,
     glassBlur,
     selectionGradient,
+    darkModePlatformIcons,
     Object.hashAll(apps),
   );
 }
