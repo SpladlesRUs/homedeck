@@ -487,6 +487,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(heroesEnabled: value));
   }
 
+  /// Persist Platform icons stub preference (panel toggle; no icon packs).
+  Future<void> setDarkModePlatformIcons(bool value) async {
+    await _commit((state) => state.copyWith(darkModePlatformIcons: value));
+  }
+
   Future<void> reorder(int from, int to) async {
     await _commit(
       (state) => state.copyWith(layout: state.layout.reordering(from, to)),

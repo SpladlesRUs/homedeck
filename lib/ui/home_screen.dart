@@ -45,6 +45,7 @@ import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/theme_editor_panel.dart';
 import 'package:homedeck/ui/font_selection_panel.dart';
 import 'package:homedeck/ui/selection_gradient_panel.dart';
+import 'package:homedeck/ui/platform_icons_panel.dart';
 import 'package:homedeck/ui/widgets_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -135,6 +136,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _glassBlurOpen = false;
   bool _selectionGradientOpen = false;
   bool _heroesOpen = false;
+  bool _platformIconsOpen = false;
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
@@ -435,6 +437,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _failure != null) {
       return;
     }
@@ -462,6 +465,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _failure != null) {
       return;
     }
@@ -489,6 +493,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _failure != null) {
       return;
     }
@@ -516,6 +521,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _failure != null) {
       return;
     }
@@ -543,6 +549,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _failure != null) {
       return;
     }
@@ -570,6 +577,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _failure != null) {
       return;
     }
@@ -597,6 +605,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _failure != null) {
       return;
     }
@@ -624,6 +633,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _failure != null) {
       return;
     }
@@ -651,6 +661,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _failure != null) {
       return;
     }
@@ -678,6 +689,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _failure != null) {
       return;
     }
@@ -849,6 +861,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _glassBlurOpen ||
         _selectionGradientOpen ||
         _heroesOpen ||
+        _platformIconsOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
       // Native already armed Delete; disarm so Enter can launch again.
@@ -1335,6 +1348,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _glassBlurOpen ||
       _selectionGradientOpen ||
       _heroesOpen ||
+      _platformIconsOpen ||
       _pendingRemoveId != null;
 
   bool get _insideFolder => _tab == HomeTab.allApps && _folderTitle != null;
@@ -2055,6 +2069,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_heroesOpen) {
       return;
     }
+    if (_platformIconsOpen) {
+      return;
+    }
     if (_menuOpen) {
       setState(() => _menuOpen = false);
       return;
@@ -2188,6 +2205,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _heroesOpen = false);
       return;
     }
+    if (_platformIconsOpen) {
+      _click(UiClick.back);
+      setState(() => _platformIconsOpen = false);
+      return;
+    }
     if (_menuOpen) {
       _click(UiClick.back);
       setState(() => _menuOpen = false);
@@ -2277,6 +2299,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_heroesOpen) {
       return 'Heroes';
+    }
+    if (_platformIconsOpen) {
+      return 'Platform icons';
     }
     if (_notificationsOpen) {
       return 'Notifications';
@@ -3190,6 +3215,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _selectionGradientOpen = true;
                                 });
                               },
+                        // Home + Library +: iiSU Platform icons — open stub panel.
+                        onPlatformIcons:
+                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _menuOpen = false;
+                                  _platformIconsOpen = true;
+                                });
+                              },
                         onWifi: () {
                           setState(() => _menuOpen = false);
                           unawaited(
@@ -3426,6 +3461,20 @@ class _HomeScreenState extends State<HomeScreen> {
                           unawaited(
                             _library.setHeroesEnabled(
                               !_library.state.heroesEnabled,
+                            ),
+                          );
+                        },
+                      ),
+                    if (_platformIconsOpen)
+                      PlatformIconsPanel(
+                        scale: metrics.scale,
+                        onClose: () =>
+                            setState(() => _platformIconsOpen = false),
+                        enabled: _library.state.darkModePlatformIcons,
+                        onToggle: () {
+                          unawaited(
+                            _library.setDarkModePlatformIcons(
+                              !_library.state.darkModePlatformIcons,
                             ),
                           );
                         },

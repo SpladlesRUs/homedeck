@@ -83,6 +83,7 @@ void main() {
       glassBlur: false,
       selectionGradient: true,
       heroesEnabled: true,
+      darkModePlatformIcons: false,
     );
 
     expect(HomeDeckState.fromJson(state.toJson()), state);
@@ -187,6 +188,15 @@ void main() {
       'layout': {'orderedIds': <Object?>[]},
     });
     expect(decoded.selectionGradient, isFalse);
+  });
+
+  test('darkModePlatformIcons defaults ON when JSON omits the key', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+    });
+    expect(decoded.darkModePlatformIcons, isTrue);
   });
 
   test('WindowPrefs.fullscreenOnLaunch defaults ON when JSON omits the key', () {

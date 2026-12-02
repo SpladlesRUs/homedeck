@@ -94,6 +94,7 @@ class HomeDeckState {
     this.glassBlur = true,
     this.selectionGradient = false,
     this.heroesEnabled = false,
+    this.darkModePlatformIcons = true,
   });
 
   static const currentVersion = 1;
@@ -152,6 +153,10 @@ class HomeDeckState {
   /// Panel toggle only — no full-bleed hero art, scrapers, or network.
   final bool heroesEnabled;
 
+  /// Stub preference for Platform icons panel (default on).
+  /// Panel toggle only — no icon packs, scrapers, or theme downloads yet.
+  final bool darkModePlatformIcons;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -187,6 +192,7 @@ class HomeDeckState {
     bool? glassBlur,
     bool? selectionGradient,
     bool? heroesEnabled,
+    bool? darkModePlatformIcons,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -207,6 +213,8 @@ class HomeDeckState {
       glassBlur: glassBlur ?? this.glassBlur,
       selectionGradient: selectionGradient ?? this.selectionGradient,
       heroesEnabled: heroesEnabled ?? this.heroesEnabled,
+      darkModePlatformIcons:
+          darkModePlatformIcons ?? this.darkModePlatformIcons,
     );
   }
 
@@ -233,6 +241,8 @@ class HomeDeckState {
     'selectionGradient': selectionGradient,
     // Persist even when false so Ally / reload can assert the default key.
     'heroesEnabled': heroesEnabled,
+    // Persist even when true so Ally / reload can assert the default key.
+    'darkModePlatformIcons': darkModePlatformIcons,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -321,6 +331,9 @@ class HomeDeckState {
       selectionGradient: json['selectionGradient'] as bool? ?? false,
       // Missing key → Heroes stub off (matches iiSU Home heroes off).
       heroesEnabled: json['heroesEnabled'] as bool? ?? false,
+      // Missing key → Platform icons stub on (iiSU Appearance default).
+      darkModePlatformIcons:
+          json['darkModePlatformIcons'] as bool? ?? true,
     );
   }
 
@@ -344,6 +357,7 @@ class HomeDeckState {
         other.glassBlur == glassBlur &&
         other.selectionGradient == selectionGradient &&
         other.heroesEnabled == heroesEnabled &&
+        other.darkModePlatformIcons == darkModePlatformIcons &&
         _appsEqual(other.apps, apps);
   }
 
@@ -366,6 +380,7 @@ class HomeDeckState {
     glassBlur,
     selectionGradient,
     heroesEnabled,
+    darkModePlatformIcons,
     Object.hashAll(apps),
   );
 }

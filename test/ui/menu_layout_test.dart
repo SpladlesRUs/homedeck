@@ -1010,6 +1010,77 @@ void main() {
   );
 
   testWidgets(
+    'Home + Library Platform icons opens panel',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+      expect(harness.controller.state.darkModePlatformIcons, isTrue);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+      expect(find.byKey(const Key('menu-platform-icons')), findsOneWidget);
+      expect(find.text('Platform icons'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-platform-icons')),
+      );
+      await tester.tap(find.byKey(const Key('menu-platform-icons')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('platform-icons-panel')), findsOneWidget);
+      expect(find.byKey(const Key('platform-icons-help')), findsOneWidget);
+      expect(find.byKey(const Key('platform-icons-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('platform-icons-close')), findsOneWidget);
+      expect(find.text('Dark-mode platform icons'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('platform-icons-toggle')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.darkModePlatformIcons, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('platform-icons-panel')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-platform-icons')), findsOneWidget);
+      expect(find.text('Platform icons'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-platform-icons')),
+      );
+      await tester.tap(find.byKey(const Key('menu-platform-icons')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('platform-icons-panel')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('platform-icons-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('platform-icons-panel')), findsNothing);
+
+      await tester.runAsync(() async {
+        await harness.controller.load();
+      });
+      expect(harness.controller.state.darkModePlatformIcons, isFalse);
+    },
+  );
+
+  testWidgets(
     'Library + menu Dynamic Borders opens panel; Home omits',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
