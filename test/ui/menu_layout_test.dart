@@ -1272,6 +1272,76 @@ void main() {
   );
 
   testWidgets(
+    'Home + Library Background opacity opens panel',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+      expect(harness.controller.state.backgroundOpacity, 25);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Home'), findsOneWidget);
+      expect(find.byKey(const Key('menu-background-opacity')), findsOneWidget);
+      expect(find.text('Background opacity'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-background-opacity')),
+      );
+      await tester.tap(find.byKey(const Key('menu-background-opacity')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('background-opacity-panel')), findsOneWidget);
+      expect(find.byKey(const Key('background-opacity-help')), findsOneWidget);
+      expect(find.byKey(const Key('background-opacity-25')), findsOneWidget);
+      expect(find.byKey(const Key('background-opacity-close')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('background-opacity-50')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.backgroundOpacity, 50);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('background-opacity-panel')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      expect(find.text('Customize Platforms'), findsOneWidget);
+      expect(find.byKey(const Key('menu-background-opacity')), findsOneWidget);
+      expect(find.text('Background opacity'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('menu-background-opacity')),
+      );
+      await tester.tap(find.byKey(const Key('menu-background-opacity')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('background-opacity-panel')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('background-opacity-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('background-opacity-panel')), findsNothing);
+
+      await tester.runAsync(() async {
+        await harness.controller.load();
+      });
+      expect(harness.controller.state.backgroundOpacity, 50);
+    },
+  );
+
+  testWidgets(
     'Home + Library Layout selection opens panel',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);

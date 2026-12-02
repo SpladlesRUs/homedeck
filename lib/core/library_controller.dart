@@ -492,6 +492,12 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(darkModePlatformIcons: value));
   }
 
+  /// Persist Background opacity stub (0–100; no wallpaper dimming yet).
+  Future<void> setBackgroundOpacity(int value) async {
+    final clamped = value < 0 ? 0 : (value > 100 ? 100 : value);
+    await _commit((state) => state.copyWith(backgroundOpacity: clamped));
+  }
+
   Future<void> reorder(int from, int to) async {
     await _commit(
       (state) => state.copyWith(layout: state.layout.reordering(from, to)),

@@ -84,6 +84,7 @@ void main() {
       selectionGradient: true,
       heroesEnabled: true,
       darkModePlatformIcons: false,
+      backgroundOpacity: 50,
     );
 
     expect(HomeDeckState.fromJson(state.toJson()), state);
@@ -150,6 +151,32 @@ void main() {
       'layout': {'orderedIds': <Object?>[]},
     });
     expect(decoded.heroesEnabled, isFalse);
+  });
+
+  test('backgroundOpacity defaults to 25 when JSON omits the key', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+    });
+    expect(decoded.backgroundOpacity, 25);
+  });
+
+  test('backgroundOpacity clamps out-of-range values', () {
+    final low = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+      'backgroundOpacity': -10,
+    });
+    expect(low.backgroundOpacity, 0);
+    final high = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+      'backgroundOpacity': 150,
+    });
+    expect(high.backgroundOpacity, 100);
   });
 
   test('layoutSelection unknown values normalize to standard', () {

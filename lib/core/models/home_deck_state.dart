@@ -95,6 +95,7 @@ class HomeDeckState {
     this.selectionGradient = false,
     this.heroesEnabled = false,
     this.darkModePlatformIcons = true,
+    this.backgroundOpacity = 25,
   });
 
   static const currentVersion = 1;
@@ -157,6 +158,10 @@ class HomeDeckState {
   /// Panel toggle only — no icon packs, scrapers, or theme downloads yet.
   final bool darkModePlatformIcons;
 
+  /// Stub preference for Background opacity panel (0–100, default 25).
+  /// Panel selection only — no wallpaper opacity rendering yet.
+  final int backgroundOpacity;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -193,6 +198,7 @@ class HomeDeckState {
     bool? selectionGradient,
     bool? heroesEnabled,
     bool? darkModePlatformIcons,
+    int? backgroundOpacity,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -215,6 +221,7 @@ class HomeDeckState {
       heroesEnabled: heroesEnabled ?? this.heroesEnabled,
       darkModePlatformIcons:
           darkModePlatformIcons ?? this.darkModePlatformIcons,
+      backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
     );
   }
 
@@ -243,6 +250,8 @@ class HomeDeckState {
     'heroesEnabled': heroesEnabled,
     // Persist even when true so Ally / reload can assert the default key.
     'darkModePlatformIcons': darkModePlatformIcons,
+    // Persist even at default so Ally / reload can assert the key.
+    'backgroundOpacity': backgroundOpacity,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -334,6 +343,8 @@ class HomeDeckState {
       // Missing key → Platform icons stub on (iiSU Appearance default).
       darkModePlatformIcons:
           json['darkModePlatformIcons'] as bool? ?? true,
+      // Missing key → Background opacity stub defaults to 25 (iiSU Appearance).
+      backgroundOpacity: _backgroundOpacity(json['backgroundOpacity']),
     );
   }
 
@@ -358,6 +369,7 @@ class HomeDeckState {
         other.selectionGradient == selectionGradient &&
         other.heroesEnabled == heroesEnabled &&
         other.darkModePlatformIcons == darkModePlatformIcons &&
+        other.backgroundOpacity == backgroundOpacity &&
         _appsEqual(other.apps, apps);
   }
 
@@ -381,6 +393,7 @@ class HomeDeckState {
     selectionGradient,
     heroesEnabled,
     darkModePlatformIcons,
+    backgroundOpacity,
     Object.hashAll(apps),
   );
 }
@@ -418,6 +431,26 @@ String _fontSelection(Object? raw) {
     default:
       return 'system';
   }
+}
+
+/// Clamp Background opacity stub to 0–100; missing/invalid → 25.
+int _backgroundOpacity(Object? raw) {
+  final value = switch (raw) {
+    int i => i,
+    num n => n.round(),
+    String s => int.tryParse(s.trim()),
+    _ => null,
+  };
+  if (value == null) {
+    return 25;
+  }
+  if (value < 0) {
+    return 0;
+  }
+  if (value > 100) {
+    return 100;
+  }
+  return value;
 }
 
 bool _stringListEqual(List<String> a, List<String> b) {
