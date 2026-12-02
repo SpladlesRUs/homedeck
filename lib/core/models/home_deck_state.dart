@@ -92,6 +92,7 @@ class HomeDeckState {
     this.layoutSelection = 'standard',
     this.fontSelection = 'system',
     this.glassBlur = true,
+    this.selectionGradient = false,
     this.heroesEnabled = false,
   });
 
@@ -144,6 +145,9 @@ class HomeDeckState {
   /// Panel toggle only — no backdrop blur or Skia shaders yet.
   final bool glassBlur;
 
+  /// Stub preference for Selection gradient panel (default off).
+  /// Panel toggle only — no focus-ring shaders or theme packs yet.
+  final bool selectionGradient;
   /// Stub preference for Heroes panel (default off — matches iiSU Home).
   /// Panel toggle only — no full-bleed hero art, scrapers, or network.
   final bool heroesEnabled;
@@ -181,6 +185,7 @@ class HomeDeckState {
     String? layoutSelection,
     String? fontSelection,
     bool? glassBlur,
+    bool? selectionGradient,
     bool? heroesEnabled,
   }) {
     return HomeDeckState(
@@ -200,6 +205,7 @@ class HomeDeckState {
       layoutSelection: layoutSelection ?? this.layoutSelection,
       fontSelection: fontSelection ?? this.fontSelection,
       glassBlur: glassBlur ?? this.glassBlur,
+      selectionGradient: selectionGradient ?? this.selectionGradient,
       heroesEnabled: heroesEnabled ?? this.heroesEnabled,
     );
   }
@@ -224,6 +230,7 @@ class HomeDeckState {
     'fontSelection': fontSelection,
     // Persist even when true so Ally / reload can assert the default key.
     'glassBlur': glassBlur,
+    'selectionGradient': selectionGradient,
     // Persist even when false so Ally / reload can assert the default key.
     'heroesEnabled': heroesEnabled,
   };
@@ -310,6 +317,8 @@ class HomeDeckState {
       fontSelection: _fontSelection(json['fontSelection']),
       // Missing key → Glass blur stub on (iiSU Appearance default).
       glassBlur: json['glassBlur'] as bool? ?? true,
+      // Missing key → Selection gradient stub off.
+      selectionGradient: json['selectionGradient'] as bool? ?? false,
       // Missing key → Heroes stub off (matches iiSU Home heroes off).
       heroesEnabled: json['heroesEnabled'] as bool? ?? false,
     );
@@ -333,6 +342,7 @@ class HomeDeckState {
         other.layoutSelection == layoutSelection &&
         other.fontSelection == fontSelection &&
         other.glassBlur == glassBlur &&
+        other.selectionGradient == selectionGradient &&
         other.heroesEnabled == heroesEnabled &&
         _appsEqual(other.apps, apps);
   }
@@ -354,6 +364,7 @@ class HomeDeckState {
     layoutSelection,
     fontSelection,
     glassBlur,
+    selectionGradient,
     heroesEnabled,
     Object.hashAll(apps),
   );
