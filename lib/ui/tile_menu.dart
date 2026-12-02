@@ -44,6 +44,7 @@ class TileMenu extends StatelessWidget {
     this.onGlassBlur,
     this.onSelectionGradient,
     this.onHeroes,
+    this.onBackgroundOpacity,
     this.onRefreshHome,
     this.onNewPage,
     this.onAddToHome,
@@ -119,6 +120,8 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onSelectionGradient;
   /// Home + Library: close menu and open the Heroes panel.
   final VoidCallback? onHeroes;
+  /// Home + Library: close menu and open the Background opacity panel.
+  final VoidCallback? onBackgroundOpacity;
   /// Home-only: jump to page 0 and clear move-mode (iiSU Customize Home).
   final VoidCallback? onRefreshHome;
   final VoidCallback? onNewPage;
@@ -373,6 +376,12 @@ class TileMenu extends StatelessWidget {
                               key: const Key('menu-heroes'),
                               label: 'Heroes',
                               onTap: onHeroes!,
+                            ),
+                          if (onBackgroundOpacity != null)
+                            _row(
+                              key: const Key('menu-background-opacity'),
+                              label: 'Background opacity',
+                              onTap: onBackgroundOpacity!,
                             ),
                           if (onDynamicBorders != null)
                             _row(

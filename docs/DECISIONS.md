@@ -1209,6 +1209,37 @@ via the M28 path. Do not touch `modifierHeld` / `homedeck_win32.cpp`.
    Manage Library, Wi-Fi/BT, Widgets/NP, Refresh, Recents/D,
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
 
+### Ally M51 Background opacity menu row
+
+iiSU Appearance lists Background opacity after Heroes / Platform icons;
+HomeDeck has those stubs but no Background opacity row. Home and Library
+`+` menus gain **Background opacity** (`menu-background-opacity`). No
+new WH_KEYBOARD_LL keys. Do not invent real wallpaper opacity rendering.
+
+**Preference:** Optional stub `backgroundOpacity` int 0–100 on
+`HomeDeckState` / `library.json` (default `25` — matches iiSU
+Appearance). Panel labeled stub values (0 / 25 / 50 / 75 / 100) persist
+the int; no wallpaper dimming yet.
+
+**Menu path (no new WH_KEYBOARD_LL keys):** `TileMenu` optional
+`onBackgroundOpacity` → label **Background opacity**, key
+`menu-background-opacity`. Place near Platform icons / Heroes /
+Settings. Wire Home + Library (`_tab == HomeTab.home ||
+_tab == HomeTab.allApps`): close menu, open `_backgroundOpacityOpen`
+Widgets-style panel. Panel keys: `background-opacity-panel`,
+`background-opacity-help`, `background-opacity-{0,25,50,75,100}`,
+`background-opacity-close`. Esc / B / Close dismiss via the M28 path.
+Do not touch `modifierHeld` / `homedeck_win32.cpp`.
+
+1. Home OEM_PLUS → **Background opacity** / `menu-background-opacity`
+   → panel; Esc/Close.
+2. Library OEM_PLUS → same.
+3. Spot-check Platform icons (if on tip), Heroes, Selection gradient,
+   Glass blur, Font selection, Layout selection, Theme editor, Manage
+   Media, Dynamic Borders, Hide empty, Add Console, Rescan all,
+   Reorder, Customize, Manage Library, Wi-Fi/BT, Widgets/NP, Refresh,
+   Recents/D, F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`.
+
 
 Keyboard:
 
