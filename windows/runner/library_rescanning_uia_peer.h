@@ -7,24 +7,24 @@
 
 class LibraryRescanningUiaProvider;
 
-// Ally M59 FIX4–FIX7: Flutter Semantics for busy chrome (library-rescanning)
-// is invisible to Ally's post-Invoke poll when Empty Rescan is Invoked via
-// the native library-empty-rescan peer — UIA Invoke returns before Dart
-// paints, and CreateWindow during Invoke (FIX4/FIX5) never yields a
-// HomeDeck Descendants AutomationId Ally can Find.
+// Ally M59 FIX4–FIX7 / M60: Flutter Semantics for busy chrome
+// (library-rescanning) is invisible to Ally's post-Invoke poll when Empty
+// Rescan is Invoked via the native library-empty-rescan peer — UIA Invoke
+// returns before Dart paints, and CreateWindow during Invoke (FIX4/FIX5)
+// never yields a HomeDeck Descendants AutomationId Ally can Find.
 //
 // FIX6 (Ally poll facts): Test-LibraryRescanning is an immediate + 50ms/12s
 // Descendants walk under HomeDeck for AutomationId exact library-rescanning
 // / library-rescanning-copy or Name head "Rescanning libraries..." — same
 // path that finds HomeDeckEmptyRescanUiaPeer. Pre-create the busy HWND on
-// the MethodChannel UI path with WS_VISIBLE + AID/Name + IsControlElement
-// while Empty Library is up (identical affinity to empty-rescan). Invoke
-// only arms the native min-hold — no CreateWindow / property birth mid-
-// Invoke. HWND stays past Dart chrome dispose for the poll window.
+// the MethodChannel UI path while Empty Library is up so Invoke only
+// ShowWindow + arms min-hold (no CreateWindow mid-Invoke).
 //
-// FIX7: after Invoke + hide/hold complete, suppress EnsureCreated on Empty
-// remount so library-rescanning does not linger at empty rest / post-FAIL
-// dump. Suppress clears when Empty fully unmounts with no hold armed.
+// M60: dormant pre-create is WS_CHILD without WS_VISIBLE (IsControlElement
+// false / IsOffscreen true) so empty rest is not findable as busy. Reveal
+// shows the HWND for the Invoke busy window. FIX7 suppress still blocks
+// remount EnsureCreated after hide; do not ClearSuppress on Empty peer
+// hide (rebuild dispose/remount race).
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();
@@ -34,17 +34,16 @@ class LibraryRescanningUiaPeer {
   LibraryRescanningUiaPeer& operator=(const LibraryRescanningUiaPeer&) =
       delete;
 
-  // Create/show a ControlView peer under |parent| (Empty Library mount).
-  // Publishes AutomationId=library-rescanning + Name immediately so Ally's
-  // post-Invoke Descendants Find hits without mid-Invoke CreateWindow.
+  // Dormant CreateWindow under |parent| (Empty Library mount): WS_CHILD,
+  // AutomationId/Name provider ready, not WS_VISIBLE. Reveal shows it.
   // No-op when ShouldSuppressPrecreate() (empty rest after Invoke cycle).
   void EnsureCreated(HWND parent);
 
-  // Arm native min-hold at empty-rescan Invoke (peer must already exist).
+  // ShowWindow + arm native min-hold at empty-rescan Invoke.
   void Reveal(HWND parent);
 
-  // Show (EnsureCreated) or request-hide. Hide after Invoke is deferred
-  // until the native min-hold elapses; then Destroy + suppress precreate.
+  // Dart chrome: EnsureCreated + Show, or request-hide. Hide after Invoke
+  // is deferred until the native min-hold elapses; then Destroy + suppress.
   void SetVisible(HWND parent, bool visible);
 
   // Drop peer when Empty Library unmounts and no Invoke hold is active.

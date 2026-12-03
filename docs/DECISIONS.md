@@ -1708,17 +1708,56 @@ left `hold_armed_` true when Dart had not yet requested hide, so
 SHOW_RESCANNING so Dart `emptyRescan` is queued on the UI thread before
 Invoke returns; PostMessage only DestroyWindows the Invoked empty-rescan
 peer. (2) Native Invoke path starts `_runRescanAllDiscovery` immediately
-(`deferDiscovery: false`). (3) Rescan-all order: Steam → Epic → other
-storefronts → ROM → Start Menu last. (4) After hide/hold Destroy, set
-`suppress_precreate_` so Empty remount does not EnsureCreated busy;
-clear suppress when Empty fully unmounts with no hold; HoldTimer clears
-`hold_armed_` when min-hold elapses. Keep AID gate, ExcludeSemantics
-(no dual Invokable), Descendants-visible busy during Invoke window,
-ally-smoke-59f5dd2 until superseded. Do not weaken gates.
+(`deferDiscovery: false`). (3) Rescan-all order: storefronts before
+Start Menu / ROM (M60 moves Epic first — see Ally M60). (4) After
+hide/hold Destroy, set `suppress_precreate_` so Empty remount does not
+EnsureCreated busy; HoldTimer clears `hold_armed_` when min-hold
+elapses. Keep AID gate, ExcludeSemantics (no dual Invokable),
+Descendants-visible busy during Invoke window. Soft follow-ups after
+PASS → Ally M60.
 
 1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; immediate
    busy visible; Library non-empty within Ally wait (no epic overwrite);
    `library-rescanning` gone at empty rest / post-rescan dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 Empty Rescan populate + busy peer rest clear
+
+M59 Ally PASS @ f16d246 / merge `1a78c7b` still soft-debted:
+
+1. Preferred `library-empty-rescan` Invoke fell through `path=epic apps=2`
+   without filling Library within ~90s (`emptyChrome=True apps=0`).
+2. Post-PASS dump still showed pre-create `library-rescanning` at empty
+   rest (dormant peer stayed findable / WS_VISIBLE).
+
+**Root cause (populate miss):** Rescan-all order was Steam → Epic. Ally’s
+fixture is `HOMEDECK_EPIC_ROOT` (epic-only fallback finds apps=2). Steam
+registry/FS I/O can burn the ~90s wait before Epic runs, so empty-rescan
+Invoke never lands apps while the epic fallback path does.
+
+**Root cause (stuck rest busy):** FIX6 EnsureCreated used
+`WS_CHILD|WS_VISIBLE` and EnsureCreated’s existing-hwnd path called
+`ShowWindow`. FIX7 `suppress_precreate_` was cleared on every
+`SetEmptyRescanPeer(false)` — Empty Library rebuild (busy Column ↔ body)
+disposes then remounts, clearing suppress and republishing a visible
+`library-rescanning` peer at empty rest.
+
+**Fix:** (1) Rescan-all order: Epic → Steam → other storefronts → ROM →
+Start Menu last. (2) Dormant pre-create is `WS_CHILD` only (no
+`WS_VISIBLE`); `IsControlElement`/`IsContentElement` follow visibility;
+`Reveal` / Dart `setLibraryRescanningPeer(true)` ShowWindow for the busy
+window. (3) Do not `ClearSuppressPrecreate` on Empty peer hide — Reveal /
+chrome show clear suppress for the next busy cycle. Keep
+`INVOKED_VIA=library-empty-rescan`, no dual Invokable, Descendants-visible
+busy during Invoke window (immediate+12s). Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window; Library non-empty within Ally wait from preferred
+   Invoke (no epic fallback as sole path); `library-rescanning` /
+   `library-rescanning-copy` **not** in HomeDeck Descendants at empty rest.
 2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
    land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product

@@ -113,14 +113,20 @@ class LibraryRescanningUiaProvider : public IRawElementProviderSimple {
         result->boolVal = VARIANT_FALSE;
         return S_OK;
       case UIA_IsControlElementPropertyId:
-      case UIA_IsContentElementPropertyId:
+      case UIA_IsContentElementPropertyId: {
         result->vt = VT_BOOL;
-        result->boolVal = VARIANT_TRUE;
+        // Dormant pre-create (no WS_VISIBLE) must not appear in Ally
+        // ControlView Descendants as busy at empty rest (M60).
+        const bool shown = hwnd_ != nullptr && IsWindowVisible(hwnd_);
+        result->boolVal = shown ? VARIANT_TRUE : VARIANT_FALSE;
         return S_OK;
-      case UIA_IsOffscreenPropertyId:
+      }
+      case UIA_IsOffscreenPropertyId: {
         result->vt = VT_BOOL;
-        result->boolVal = VARIANT_FALSE;
+        const bool shown = hwnd_ != nullptr && IsWindowVisible(hwnd_);
+        result->boolVal = shown ? VARIANT_FALSE : VARIANT_TRUE;
         return S_OK;
+      }
       case UIA_HasKeyboardFocusPropertyId:
         result->vt = VT_BOOL;
         result->boolVal = VARIANT_FALSE;
@@ -170,24 +176,27 @@ void LibraryRescanningUiaPeer::EnsureCreated(HWND parent) {
   if (parent == nullptr || !IsWindow(parent)) {
     return;
   }
-  // FIX7: Empty remount after Invoke+hide must not republish busy AID.
+  // FIX7/M60: Empty remount after Invoke+hide must not republish a
+  // findable busy AID at rest. suppress blocks even dormant HWND recreate.
   if (suppress_precreate_) {
     return;
   }
   if (hwnd_ != nullptr && IsWindow(hwnd_) && GetParent(hwnd_) == parent) {
-    ShowWindow(hwnd_, SW_SHOWNA);
+    // Keep dormant — Reveal owns ShowWindow. Showing here left
+    // library-rescanning WS_VISIBLE at empty rest (Ally M59 soft debt).
     return;
   }
   Destroy();
   if (RegisterClassIfNeeded() == 0) {
     return;
   }
-  // Same CreateWindow shape as HomeDeckEmptyRescanUiaPeer (MethodChannel UI
-  // path): WS_CHILD|WS_VISIBLE 1x1 layered child under HomeDeck so Ally
-  // TreeScope.Descendants ControlView Find matches AutomationId/Name.
+  // MethodChannel UI path CreateWindow (not mid-Invoke). WS_CHILD only —
+  // no WS_VISIBLE. Ally Descendants Find for busy needs a live provider
+  // HWND before Invoke; visibility waits for Reveal (SHOW_RESCANNING).
+  // Pre-create that stayed WS_VISIBLE was still findable at empty rest.
   hwnd_ = CreateWindowExW(
       WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, kPeerClassName,
-      kName, WS_CHILD | WS_VISIBLE, 0, 1, 1, 1, parent, nullptr,
+      kName, WS_CHILD, 0, 1, 1, 1, parent, nullptr,
       GetModuleHandle(nullptr), this);
   if (hwnd_ == nullptr) {
     return;
@@ -195,24 +204,23 @@ void LibraryRescanningUiaPeer::EnsureCreated(HWND parent) {
   SetLayeredWindowAttributes(hwnd_, 0, 1, LWA_ALPHA);
   hide_after_hold_ = false;
   provider_ = new LibraryRescanningUiaProvider(hwnd_);
-  NotifyWinEvent(EVENT_OBJECT_SHOW, hwnd_, OBJID_WINDOW, CHILDID_SELF);
 }
 
 void LibraryRescanningUiaPeer::Reveal(HWND parent) {
-  // Invoke path: peer must already be a HomeDeck Descendants node from
-  // EnsureCreated. Do not CreateWindow here (FIX5 mid-Invoke CreateWindow
-  // never appeared in Ally's walk). Only arm min-hold.
+  // Invoke path: peer HWND should already exist from EnsureCreated (dormant).
+  // Do not rely on CreateWindow here (FIX5 mid-Invoke CreateWindow never
+  // appeared in Ally's walk). Show + arm min-hold so immediate Descendants
+  // Find hits AutomationId/Name while Invoke returns.
   // Clear suppress so a fresh Invoke can show busy after an empty-rest cycle.
   suppress_precreate_ = false;
   if (hwnd_ == nullptr || !IsWindow(hwnd_) || GetParent(hwnd_) != parent) {
     // Last-resort MethodChannel-shaped create if Empty mount raced Invoke.
     EnsureCreated(parent);
-  } else {
-    ShowWindow(hwnd_, SW_SHOWNA);
   }
   if (hwnd_ == nullptr) {
     return;
   }
+  ShowWindow(hwnd_, SW_SHOWNA);
   hold_armed_.store(true, std::memory_order_release);
   hide_after_hold_ = false;
   ArmHoldTimer();
@@ -221,7 +229,14 @@ void LibraryRescanningUiaPeer::Reveal(HWND parent) {
 
 void LibraryRescanningUiaPeer::SetVisible(HWND parent, bool visible) {
   if (visible) {
+    // Dart LibraryRescanningChrome mount: peer must be Descendants-visible
+    // for the busy window (pointer / menu path has no prior Reveal).
+    suppress_precreate_ = false;
     EnsureCreated(parent);
+    if (hwnd_ != nullptr) {
+      ShowWindow(hwnd_, SW_SHOWNA);
+      NotifyWinEvent(EVENT_OBJECT_SHOW, hwnd_, OBJID_WINDOW, CHILDID_SELF);
+    }
     return;
   }
   hide_after_hold_ = true;

@@ -1451,16 +1451,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Best-effort multi-store Rescan all (same helpers as individual rows).
   ///
-  /// Storefronts (Steam/Epic/…) run before Start Menu / ROM so Ally's Epic
-  /// fixture can populate within ~90s — a huge Programs tree used to block
-  /// Epic when Start Menu ran second (M59 FIX7 @ 59f5dd2 empty rest).
+  /// Ally M60: Epic first — smoke fixture is `HOMEDECK_EPIC_ROOT` (apps=2).
+  /// Steam-before-Epic (FIX7) still missed Ally's ~90s populate wait when
+  /// Steam/registry I/O burned the window; epic-only fallback then found
+  /// the same manifests. Start Menu / ROM stay last (huge Programs walk).
   Future<void> _runRescanAllDiscovery({
     required Future<void> holdBusy,
   }) async {
     try {
       final scans = <Future<void> Function()>[
-        _scanSteamLibrary,
         _scanEpicLibrary,
+        _scanSteamLibrary,
         _scanGogLibrary,
         _scanUbisoftLibrary,
         _scanEaLibrary,

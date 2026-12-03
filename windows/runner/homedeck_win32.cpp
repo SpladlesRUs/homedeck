@@ -1273,21 +1273,22 @@ void HomedeckWin32::SetEmptyRescanPeer(bool visible) {
   empty_rescan_peer_.SetVisible(parent, visible, [this]() {
     NotifyEmptyRescan();
   });
-  // FIX6: pre-create busy HWND (WS_VISIBLE + AID/Name) on the same
-  // MethodChannel UI path as library-empty-rescan so Ally HomeDeck
-  // Descendants already has library-rescanning when Invoke returns.
-  // FIX7: after an Invoke+hide cycle, do NOT EnsureCreated again on Empty
-  // remount (empty rest) — that left library-rescanning in Ally's post-FAIL
-  // dump. Suppress clears when Empty fully unmounts with no hold.
+  // FIX6/M60: pre-create busy HWND on the MethodChannel UI path (dormant
+  // WS_CHILD, no WS_VISIBLE) so Reveal during Invoke only ShowWindow —
+  // CreateWindow mid-Invoke never appeared in Ally's walk (FIX4/FIX5).
+  // FIX7/M60: after Invoke+hide, suppress blocks remount EnsureCreated so
+  // empty rest cannot republish library-rescanning. Do NOT ClearSuppress on
+  // SetEmptyRescanPeer(false): Empty Library rebuild (Column↔body) disposes
+  // then remounts and would clear suppress then EnsureCreated again —
+  // Ally M59 soft debt left pre-create findable at rest. Reveal clears
+  // suppress on the next Invoke; Dart setLibraryRescanningPeer(true) also
+  // clears when chrome mounts.
   if (visible) {
     if (!library_rescanning_peer_.ShouldSuppressPrecreate()) {
       library_rescanning_peer_.EnsureCreated(parent);
     }
   } else {
     library_rescanning_peer_.DestroyIfDormant();
-    if (!library_rescanning_peer_.HoldArmed()) {
-      library_rescanning_peer_.ClearSuppressPrecreate();
-    }
   }
 }
 
