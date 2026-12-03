@@ -30,14 +30,14 @@ class LibraryRescanningChrome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Ally UIA: expose AutomationId (identifier) + Name. Widget Key alone is
-    // not a reliable Windows AutomationId (same pattern as TileMenu rows).
+    // Ally UIA: one clean node with AutomationId + Name — same pattern as
+    // library-pin-home-cta / TileMenu rows (excludeSemantics so spinner /
+    // child Text do not hide or split the identifier).
     final body = Semantics(
       key: const Key('library-rescanning'),
       identifier: 'library-rescanning',
-      container: true,
       label: kLibraryRescanningCopy,
-      explicitChildNodes: true,
+      excludeSemantics: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: const Color(0xCC0F1722),
@@ -68,18 +68,13 @@ class LibraryRescanningChrome extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Semantics(
+                    Text(
+                      kLibraryRescanningCopy,
                       key: const Key('library-rescanning-copy'),
-                      identifier: 'library-rescanning-copy',
-                      label: kLibraryRescanningCopy,
-                      excludeSemantics: true,
-                      child: Text(
-                        kLibraryRescanningCopy,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13 * metrics.scale,
-                        ),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13 * metrics.scale,
                       ),
                     ),
                     SizedBox(height: 2 * metrics.scale),

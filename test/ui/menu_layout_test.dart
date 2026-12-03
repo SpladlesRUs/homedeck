@@ -1150,21 +1150,33 @@ void main() {
       expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
 
+      // Tap Future must complete while discovery is still gated (Ally Invoke
+      // must not wait for the full multi-store scan).
       await tester.tap(find.byKey(const Key('library-empty-rescan')));
-      // Busy is set before endOfFrame / discovery — one pump must show chrome.
+      expect(gate.isCompleted, isFalse);
+      // Busy is set synchronously in the tap handler — one pump shows chrome
+      // before post-frame discovery starts.
       await tester.pump();
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
       expect(find.byKey(const Key('library-rescanning-copy')), findsOneWidget);
       expect(find.text(kLibraryRescanningCopy), findsOneWidget);
+      expect(
+        tester.getSemantics(find.byKey(const Key('library-rescanning'))),
+        matchesSemantics(
+          label: kLibraryRescanningCopy,
+          identifier: 'library-rescanning',
+        ),
+      );
       // Double-fire guard: Rescan CTA / menu row omitted while busy.
       expect(find.byKey(const Key('library-empty-rescan')), findsNothing);
       // Busy chrome is not an Esc-blocking overlay.
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
-      // Second frame (UIA publish nudge) while gate still closed.
+      // Second frame starts discovery; gate still closed → still busy.
       await tester.pump();
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+      expect(gate.isCompleted, isFalse);
 
       gate.complete();
       await tester.runAsync(() async {
@@ -1216,9 +1228,13 @@ void main() {
       expect(find.byKey(const Key('menu-rescan-all')), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('menu-rescan-all')));
       await tester.tap(find.byKey(const Key('menu-rescan-all')));
+      expect(gate.isCompleted, isFalse);
       await tester.pump();
       expect(find.byKey(const Key('tile-menu')), findsNothing);
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+      // Second frame: discovery starts; still gated.
+      await tester.pump();
+      expect(gate.isCompleted, isFalse);
 
       // Dock / Esc remain usable (busy is not an overlay).
       await tester.tap(find.byKey(const Key('tab-home')));
@@ -1274,6 +1290,7 @@ void main() {
       await tester.tap(find.byKey(const Key('library-empty-rescan')));
       await tester.pump();
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+      // Post-frame hops start discovery; min hold keeps chrome up.
       await tester.pump();
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
 
