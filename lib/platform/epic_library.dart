@@ -12,10 +12,11 @@ import 'package:path/path.dart' as p;
 /// Scans Epic Games Launcher manifests on Windows and emits [DiscoveredApp]
 /// rows.
 ///
-/// Roots come from optional `HOMEDECK_EPIC_ROOT` (Ally / CI fixture), the Epic
-/// Games Launcher registry `AppDataPath`, then common
-/// `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests` candidates. Each
-/// `*.item` JSON supplies display name + launch target. Prefer
+/// Roots prefer optional `HOMEDECK_EPIC_ROOT` (Ally / CI fixture) before the
+/// Epic Games Launcher registry `AppDataPath` and common
+/// `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests` candidates — fixture
+/// hits short-circuit registry so empty-rescan populate stays inside Ally's
+/// ~90s wait. Each `*.item` JSON supplies display name + launch target. Prefer
 /// `com.epicgames.launcher://apps/…` when [AppName] (and ideally catalog ids)
 /// are present; otherwise resolve `InstallLocation` + `LaunchExecutable`.
 ///
@@ -190,13 +191,35 @@ class EpicLibraryScanner {
       }
     }
 
+    // Ally M60 FIX: HOMEDECK_EPIC_ROOT (via defaultCandidateManifestRoots)
+    // before registry AppDataPath. Registry `reg query` + real Epic trees
+    // can burn Ally's ~90s empty-rescan populate wait before the fixture
+    // is reached; epic-only fallback then finds the same manifests later.
+    for (final candidate in _candidateManifestRoots()) {
+      offer(candidate);
+    }
+
+    // If the fixture already has *.item files, skip registry entirely so
+    // empty-rescan Epic-first lands apps without waiting on `reg query`.
+    final fixtureUsable = <String>[];
+    for (final root in ordered) {
+      if (!await _io.directoryExists(root)) {
+        continue;
+      }
+      final names = await _io.listDirectory(root);
+      final hasItems = names.any((n) => n.toLowerCase().endsWith('.item'));
+      if (hasItems) {
+        fixtureUsable.add(root);
+      }
+    }
+    if (fixtureUsable.isNotEmpty) {
+      return fixtureUsable;
+    }
+
     final appData = await _registryAppDataPath();
     if (appData != null && appData.isNotEmpty) {
       offer(appData);
       offer(_path.join(appData, 'Manifests'));
-    }
-    for (final candidate in _candidateManifestRoots()) {
-      offer(candidate);
     }
 
     final usable = <String>[];

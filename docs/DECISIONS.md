@@ -1763,6 +1763,54 @@ busy during Invoke window (immediate+12s). Do not weaken gates.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M60 FIX busy Reveal + emptyRescan kick
+
+Ally FAIL @ fb5e87f (ally-smoke-fb5e87f): keep
+`INVOKED_VIA=library-empty-rescan` + empty-rest busy clear
+(post-dump emptyChrome / no `HomeDeckLibraryRescanningUiaPeer`) — do
+**not** regress. Still `M59_EXIT=1` / M60 gates:
+
+1. `library_rescan_busy_chrome` FAIL: busy never seen (WARN first 12s);
+   import `path=epic sawBusy=False busyGone=True` (preserve-sawBusy
+   carried — true miss, not overwrite).
+2. Populate ≤90s FAIL: preferred empty-rescan Invoke left Library empty;
+   epic fallback at ~116s `apps=2`.
+
+**Root cause (`sawBusy=False`):** M60 dormant EnsureCreated used
+`WS_CHILD` without `WS_VISIBLE` and gated `IsControlElement` on
+`IsWindowVisible`. Ally's HomeDeck Descendants ControlView walk never
+includes that HWND; Reveal `ShowWindow` during Invoke does not republish
+it into the walk (same class of miss as FIX5 mid-Invoke CreateWindow).
+Empty-rest clear was correct; busy during Invoke was not.
+
+**Root cause (populate miss):** Dart `emptyRescan` was only
+`SendMessage`'d inside nested UIA Invoke — MethodChannel may stay queued
+until the normal UI pump, so Epic-first discovery never started in time
+(Ally then found the same `HOMEDECK_EPIC_ROOT` via epic-only fallback).
+Epic `_resolveManifestRoots` also queried registry AppDataPath before
+fixture candidates, adding avoidable latency when the fixture already
+has `*.item` files.
+
+**Fix:** (1) Restore FIX6b `WS_CHILD|WS_VISIBLE` EnsureCreated +
+`IsControlElement`/`IsContentElement` always true while HWND exists so
+busy is Descendants-findable before Invoke returns. Keep Destroy +
+`suppress_precreate_` and do **not** ClearSuppress on Empty peer hide
+(empty rest stays clear). (2) `PostMessage(WM_HOMEDECK_KICK_EMPTY_RESCAN)`
+alongside SendMessage; `HandleEmptyRescanInvoke` re-kicks on the post-
+Invoke pump (`_rescanAllBusy` guards double-start). (3) Epic roots:
+fixture/`HOMEDECK_EPIC_ROOT` first; short-circuit registry when fixture
+lists `*.item`. Keep AID gate, no dual Invokable, ally-smoke-fb5e87f
+until superseded. Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally wait
+   from preferred Invoke; `library-rescanning` **not** findable at empty
+   rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 Keyboard:
 
 - Arrow keys move focus

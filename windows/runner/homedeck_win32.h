@@ -422,11 +422,10 @@ class HomedeckWin32 {
   // opt-in still empty @ cae5652). Peer Invoke asks Dart `emptyRescan`.
   void SetEmptyRescanPeer(bool visible);
 
-  // Ally M59/M60: show/hide native UIA peer with AutomationId=
-  // library-rescanning + Name "Rescanning libraries...". Dormant
-  // EnsureCreated on Empty mount (no WS_VISIBLE); Reveal/SetVisible show
-  // for the busy window so Ally Descendants hits AID without mid-Invoke
-  // CreateWindow.
+  // Ally M59/M60 FIX: show/hide native UIA peer with AutomationId=
+  // library-rescanning + Name "Rescanning libraries...". EnsureCreated on
+  // Empty mount is WS_CHILD|WS_VISIBLE (FIX6b) so Ally Descendants hits
+  // AID without mid-Invoke CreateWindow; Destroy+suppress clears empty rest.
   void SetLibraryRescanningPeer(bool visible);
 
   // UI-thread handler for WM_HOMEDECK_SHOW_RESCANNING (SendMessage from

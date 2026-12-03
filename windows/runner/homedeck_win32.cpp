@@ -1273,16 +1273,16 @@ void HomedeckWin32::SetEmptyRescanPeer(bool visible) {
   empty_rescan_peer_.SetVisible(parent, visible, [this]() {
     NotifyEmptyRescan();
   });
-  // FIX6/M60: pre-create busy HWND on the MethodChannel UI path (dormant
-  // WS_CHILD, no WS_VISIBLE) so Reveal during Invoke only ShowWindow —
-  // CreateWindow mid-Invoke never appeared in Ally's walk (FIX4/FIX5).
-  // FIX7/M60: after Invoke+hide, suppress blocks remount EnsureCreated so
-  // empty rest cannot republish library-rescanning. Do NOT ClearSuppress on
-  // SetEmptyRescanPeer(false): Empty Library rebuild (Column↔body) disposes
-  // then remounts and would clear suppress then EnsureCreated again —
-  // Ally M59 soft debt left pre-create findable at rest. Reveal clears
-  // suppress on the next Invoke; Dart setLibraryRescanningPeer(true) also
-  // clears when chrome mounts.
+  // FIX6b/M60 FIX: pre-create busy HWND on the MethodChannel UI path
+  // (WS_CHILD|WS_VISIBLE) so Ally Descendants already has library-rescanning
+  // when Invoke returns — CreateWindow mid-Invoke never appeared (FIX4/FIX5),
+  // and M60 dormant (no WS_VISIBLE) + Reveal ShowWindow also missed
+  // ControlView (sawBusy=False @ fb5e87f). FIX7/M60: after Invoke+hide,
+  // suppress blocks remount EnsureCreated so empty rest cannot republish.
+  // Do NOT ClearSuppress on SetEmptyRescanPeer(false): Empty Library rebuild
+  // (Column↔body) disposes then remounts and would clear suppress then
+  // EnsureCreated again. Reveal / chrome show clear suppress for the next
+  // busy cycle.
   if (visible) {
     if (!library_rescanning_peer_.ShouldSuppressPrecreate()) {
       library_rescanning_peer_.EnsureCreated(parent);
@@ -1302,12 +1302,15 @@ void HomedeckWin32::NotifyEmptyRescan() {
   if (hwnd == nullptr) {
     return;
   }
-  // FIX6/FIX7: no CreateWindow inside Invoke. Sync UI-thread work before
-  // Invoke returns: arm native min-hold + queue Dart emptyRescan so Rescan
-  // all actually starts (PostMessage-only kick could lag behind Ally UIA).
-  // DestroyWindow of the Invoked empty-rescan peer stays deferred.
+  // FIX6/FIX7/M60 FIX: no CreateWindow inside Invoke. Sync UI-thread work
+  // before Invoke returns: arm native min-hold + queue Dart emptyRescan.
+  // Also PostMessage the kick — InvokeMethod queued inside nested UIA
+  // SendMessage may not reach Dart until the normal pump; Ally @ fb5e87f
+  // still saw empty Library for ~90s then epic-only fallback. DestroyWindow
+  // of the Invoked empty-rescan peer stays deferred.
   SendMessageW(hwnd, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
   SendMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
+  PostMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
   PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
 }
 
@@ -1325,10 +1328,13 @@ void HomedeckWin32::HandleKickEmptyRescan() {
 
 void HomedeckWin32::HandleEmptyRescanInvoke() {
   // Safe now that IInvokeProvider::Invoke has returned. Re-assert busy peer
-  // on the UI thread, then DestroyWindow the Invoked empty-rescan peer.
-  // Dart emptyRescan was already kicked via WM_HOMEDECK_KICK_EMPTY_RESCAN.
+  // on the UI thread, re-kick Dart emptyRescan on the normal message pump
+  // (SendMessage kick during UIA Invoke can leave MethodChannel deferred),
+  // then DestroyWindow the Invoked empty-rescan peer. _onRescanAllPressed
+  // guards double-kick via _rescanAllBusy.
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   library_rescanning_peer_.Reveal(parent);
+  HandleKickEmptyRescan();
   SetEmptyRescanPeer(false);
 }
 

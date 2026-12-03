@@ -171,6 +171,42 @@ HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Epic Games\EpicGamesLauncher
       );
     });
 
+    test('fixture *.item roots skip registry AppDataPath (M60 FIX)', () async {
+      final manifests = win.join(r'C:\AllyFixture', 'Manifests');
+      final item = win.join(manifests, 'one.item');
+      var registryCalls = 0;
+      final io = MemoryWindowsIo(
+        directories: {manifests},
+        directoryEntries: {
+          manifests: ['one.item'],
+        },
+        textFiles: {
+          item: '''
+{
+  "AppName": "FixtureOne",
+  "DisplayName": "Fixture One",
+  "CatalogNamespace": "ns",
+  "CatalogItemId": "item"
+}
+''',
+        },
+      );
+
+      final scanner = EpicLibraryScanner(
+        io: io,
+        candidateManifestRoots: () => [manifests],
+        registryAppDataPath: () async {
+          registryCalls++;
+          return r'C:\ProgramData\Epic\EpicGamesLauncher\Data';
+        },
+      );
+
+      final found = await scanner.discover();
+      expect(found, hasLength(1));
+      expect(found.single.displayName, 'Fixture One');
+      expect(registryCalls, 0);
+    });
+
     test('WindowsAdapter.discoverEpic uses injected scanner', () async {
       final io = MemoryWindowsIo();
       final scanner = EpicLibraryScanner(

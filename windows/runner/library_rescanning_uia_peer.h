@@ -7,7 +7,7 @@
 
 class LibraryRescanningUiaProvider;
 
-// Ally M59 FIX4–FIX7 / M60: Flutter Semantics for busy chrome
+// Ally M59 FIX4–FIX7 / M60 FIX: Flutter Semantics for busy chrome
 // (library-rescanning) is invisible to Ally's post-Invoke poll when Empty
 // Rescan is Invoked via the native library-empty-rescan peer — UIA Invoke
 // returns before Dart paints, and CreateWindow during Invoke (FIX4/FIX5)
@@ -18,13 +18,14 @@ class LibraryRescanningUiaProvider;
 // / library-rescanning-copy or Name head "Rescanning libraries..." — same
 // path that finds HomeDeckEmptyRescanUiaPeer. Pre-create the busy HWND on
 // the MethodChannel UI path while Empty Library is up so Invoke only
-// ShowWindow + arms min-hold (no CreateWindow mid-Invoke).
+// arms min-hold (no CreateWindow mid-Invoke).
 //
-// M60: dormant pre-create is WS_CHILD without WS_VISIBLE (IsControlElement
-// false / IsOffscreen true) so empty rest is not findable as busy. Reveal
-// shows the HWND for the Invoke busy window. FIX7 suppress still blocks
-// remount EnsureCreated after hide; do not ClearSuppress on Empty peer
-// hide (rebuild dispose/remount race).
+// M60 FAIL @ fb5e87f: WS_CHILD-only dormant pre-create + ShowWindow on
+// Reveal never entered Ally ControlView Descendants (sawBusy=False for
+// the full 12s). Restore FIX6b WS_CHILD|WS_VISIBLE + IsControlElement
+// true so the peer is already findable before Invoke. Empty rest after
+// the Invoke cycle stays clear via Destroy + suppress_precreate_ (do not
+// ClearSuppress on Empty peer hide — rebuild dispose/remount race).
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();
@@ -34,12 +35,12 @@ class LibraryRescanningUiaPeer {
   LibraryRescanningUiaPeer& operator=(const LibraryRescanningUiaPeer&) =
       delete;
 
-  // Dormant CreateWindow under |parent| (Empty Library mount): WS_CHILD,
-  // AutomationId/Name provider ready, not WS_VISIBLE. Reveal shows it.
+  // CreateWindow under |parent| (Empty Library mount): WS_CHILD|WS_VISIBLE,
+  // AutomationId/Name provider already in HomeDeck Descendants ControlView.
   // No-op when ShouldSuppressPrecreate() (empty rest after Invoke cycle).
   void EnsureCreated(HWND parent);
 
-  // ShowWindow + arm native min-hold at empty-rescan Invoke.
+  // Arm native min-hold at empty-rescan Invoke (peer already WS_VISIBLE).
   void Reveal(HWND parent);
 
   // Dart chrome: EnsureCreated + Show, or request-hide. Hide after Invoke
