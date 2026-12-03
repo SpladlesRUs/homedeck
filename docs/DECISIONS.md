@@ -1525,24 +1525,30 @@ preferred AutomationId `library-empty-rescan` did not hit even after
 FIX3 added `Semantics.identifier`. Busy chrome AutomationIds worked;
 Empty Rescan did not.
 
-**Root cause:** wrapping `TextButton` / `FilledButton` with
-`identifier` + `button` + `label` + `onTap` but **without**
-`excludeSemantics: true` leaves Material’s own Semantics as the
-Invokable Windows UIA node (Name `Rescan all`, no AutomationId). Key /
-identifier on the outer node never become Ally’s preferred
-InvokePattern target. TileMenu rows and `library-pin-home-cta` already
-use `excludeSemantics` for this reason; busy chrome omits it on the
-banner **root** because that node is not wrapping a Material button
-(excludeSemantics there dropped Descendants — M58 FIX3).
+**Root cause (refined after Ally FAIL @ 9f376e9):** Material
+`TextButton` / `FilledButton` own their own Semantics/Invokable. Wrapping
+them with `identifier` + `button` + `label` + `onTap` + even
+`excludeSemantics: true` still left Ally Invoke on Name-only
+`Rescan all` (`INVOKED_VIA=name-Rescan-all`) — AutomationId sat on a
+node Ally did not Invoke. Busy chrome AutomationIds worked because that
+chrome is **not** a Material button (DecoratedBox + Semantics with
+`identifier`). TileMenu `excludeSemantics` over `ListTile` is a
+different Material path; do not rely on TextButton Semantics for Ally
+AutomationId Invoke.
 
-**Fix (Dart only):** Empty Rescan CTA
-`Semantics(identifier: 'library-empty-rescan', button, label, onTap,
-excludeSemantics: true)` (and Add game CTA gets the same exclude for
-one Invokable node). No WH_KEYBOARD_LL / `modifierHeld` /
-`homedeck_win32.cpp`. Appearance stubs / Scarlett out of scope.
+**Fix (Dart only):** Rebuild Empty Library **Rescan all** and **Add
+game** as Semantics-owned tappables (`GestureDetector` +
+`DecoratedBox` / padded `Text`) where **one** node has
+`identifier: 'library-empty-rescan'` (Rescan), `button: true`,
+`label`, `onTap`, `excludeSemantics: true` over a non-Material hit
+target — same Invokable ownership model as busy chrome / menu
+GestureDetector hits. Keep fire-and-forget Rescan + busy chrome. No
+WH_KEYBOARD_LL / `modifierHeld` / `homedeck_win32.cpp`. Appearance
+stubs / Scarlett out of scope. Keep ally-smoke-9f376e9 until
+superseded.
 
 1. Zero-record Library → AutomationId `library-empty-rescan` found and
-   Invoke hits (log shows Invoke `library-empty-rescan`, not only Name
+   Invoke hits (log `INVOKED_VIA=library-empty-rescan`, not Name
    fallback); Rescan busy chrome still visible.
 2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
    land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,

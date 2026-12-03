@@ -1135,9 +1135,24 @@ void main() {
       expect(find.byKey(const Key('library-empty')), findsOneWidget);
       expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
 
-      // Ally prefers AutomationId Invoke over Name `Rescan all`. Key +
-      // identifier alone were not enough — excludeSemantics must collapse
-      // TextButton Semantics so identifier rides the Invokable node.
+      // Ally prefers AutomationId Invoke over Name `Rescan all`. Material
+      // TextButton kept its own Invokable even under excludeSemantics —
+      // Semantics+GestureDetector owns identifier on the hit node.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('library-empty')),
+          matching: find.byType(TextButton),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('library-empty')),
+          matching: find.byType(FilledButton),
+        ),
+        findsNothing,
+      );
+
       final rescan = tester.getSemantics(
         find.byKey(const Key('library-empty-rescan')),
       );
@@ -1152,7 +1167,7 @@ void main() {
       );
       expect(rescan.id, isNot(equals(0)));
 
-      // Add game CTA stays a single Invokable Name node (excludeSemantics).
+      // Add game CTA is the same Semantics-owned hit (no Material button).
       expect(
         tester.getSemantics(find.byKey(const Key('library-empty-cta'))),
         matchesSemantics(

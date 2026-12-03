@@ -87,30 +87,40 @@ class LibraryEmptyView extends StatelessWidget {
             // while rescanning so Rescan cannot double-fire.
             if (!rescanning) ...[
               SizedBox(height: 18 * metrics.scale),
-              // Ally UIA (M59): Material buttons own Semantics; without
-              // excludeSemantics the Invokable node is Name-only and drops
-              // AutomationId (same contract as TileMenu / pin-home CTA).
+              // Ally UIA (M59 FIX): Material TextButton/FilledButton own their
+              // own Invokable Semantics — wrapping with identifier +
+              // excludeSemantics still left Ally Invoke on Name-only
+              // `Rescan all`. Busy chrome works because it is DecoratedBox +
+              // Semantics (no Material button). Match that: one Semantics
+              // node owns identifier + button + label + onTap over a
+              // GestureDetector hit (not TextButton).
               Semantics(
                 key: const Key('library-empty-cta'),
                 button: true,
                 label: kLibraryEmptyCtaLabel,
                 onTap: onAddGame,
                 excludeSemantics: true,
-                child: FilledButton(
-                  onPressed: onAddGame,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: HomeDeckColors.cyanDeep,
-                    foregroundColor: Colors.white,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 22 * metrics.scale,
-                      vertical: 12 * metrics.scale,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onAddGame,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: HomeDeckColors.cyanDeep,
+                      borderRadius: BorderRadius.circular(20 * metrics.scale),
                     ),
-                  ),
-                  child: Text(
-                    kLibraryEmptyCtaLabel,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15 * metrics.scale,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 22 * metrics.scale,
+                        vertical: 12 * metrics.scale,
+                      ),
+                      child: Text(
+                        kLibraryEmptyCtaLabel,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15 * metrics.scale,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -124,14 +134,21 @@ class LibraryEmptyView extends StatelessWidget {
                   label: kLibraryEmptyRescanLabel,
                   onTap: onRescanAll,
                   excludeSemantics: true,
-                  child: TextButton(
-                    onPressed: onRescanAll,
-                    child: Text(
-                      kLibraryEmptyRescanLabel,
-                      style: TextStyle(
-                        color: HomeDeckColors.cyan,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14 * metrics.scale,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onRescanAll,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12 * metrics.scale,
+                        vertical: 8 * metrics.scale,
+                      ),
+                      child: Text(
+                        kLibraryEmptyRescanLabel,
+                        style: TextStyle(
+                          color: HomeDeckColors.cyan,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14 * metrics.scale,
+                        ),
                       ),
                     ),
                   ),
