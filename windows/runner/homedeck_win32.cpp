@@ -1276,11 +1276,18 @@ void HomedeckWin32::SetEmptyRescanPeer(bool visible) {
   // FIX6: pre-create busy HWND (WS_VISIBLE + AID/Name) on the same
   // MethodChannel UI path as library-empty-rescan so Ally HomeDeck
   // Descendants already has library-rescanning when Invoke returns.
-  // CreateWindow during Invoke never appeared in that walk (FIX4/FIX5).
+  // FIX7: after an Invoke+hide cycle, do NOT EnsureCreated again on Empty
+  // remount (empty rest) — that left library-rescanning in Ally's post-FAIL
+  // dump. Suppress clears when Empty fully unmounts with no hold.
   if (visible) {
-    library_rescanning_peer_.EnsureCreated(parent);
+    if (!library_rescanning_peer_.ShouldSuppressPrecreate()) {
+      library_rescanning_peer_.EnsureCreated(parent);
+    }
   } else {
     library_rescanning_peer_.DestroyIfDormant();
+    if (!library_rescanning_peer_.HoldArmed()) {
+      library_rescanning_peer_.ClearSuppressPrecreate();
+    }
   }
 }
 
@@ -1294,12 +1301,12 @@ void HomedeckWin32::NotifyEmptyRescan() {
   if (hwnd == nullptr) {
     return;
   }
-  // FIX6: do not CreateWindow inside Invoke. SendMessage only arms the
-  // native min-hold on the pre-created ControlView peer so Ally's
-  // immediate Test-LibraryRescanning (AID/Name under HomeDeck Descendants)
-  // hits before Dart paints. FIX5 mid-Invoke CreateWindow → sawBusy=False.
+  // FIX6/FIX7: no CreateWindow inside Invoke. Sync UI-thread work before
+  // Invoke returns: arm native min-hold + queue Dart emptyRescan so Rescan
+  // all actually starts (PostMessage-only kick could lag behind Ally UIA).
+  // DestroyWindow of the Invoked empty-rescan peer stays deferred.
   SendMessageW(hwnd, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
-  // Do NOT DestroyWindow the Invoked empty-rescan peer here — defer.
+  SendMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
   PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
 }
 
@@ -1308,17 +1315,20 @@ void HomedeckWin32::HandleShowRescanningPeer() {
   library_rescanning_peer_.Reveal(parent);
 }
 
-void HomedeckWin32::HandleEmptyRescanInvoke() {
-  // Safe now that IInvokeProvider::Invoke has returned. Re-assert busy peer
-  // on the UI thread in case SendMessage was skipped (no HWND) or Dart has
-  // not yet mounted LibraryRescanningChrome.
-  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
-  library_rescanning_peer_.Reveal(parent);
-  SetEmptyRescanPeer(false);
+void HomedeckWin32::HandleKickEmptyRescan() {
   if (channel_ == nullptr) {
     return;
   }
   channel_->InvokeMethod("emptyRescan", nullptr);
+}
+
+void HomedeckWin32::HandleEmptyRescanInvoke() {
+  // Safe now that IInvokeProvider::Invoke has returned. Re-assert busy peer
+  // on the UI thread, then DestroyWindow the Invoked empty-rescan peer.
+  // Dart emptyRescan was already kicked via WM_HOMEDECK_KICK_EMPTY_RESCAN.
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  library_rescanning_peer_.Reveal(parent);
+  SetEmptyRescanPeer(false);
 }
 
 void HomedeckWin32::HandleAddKey() {

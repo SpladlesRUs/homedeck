@@ -59,6 +59,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     win32_.HandleShowRescanningPeer();
     return 0;
   }
+  if (message == WM_HOMEDECK_KICK_EMPTY_RESCAN) {
+    win32_.HandleKickEmptyRescan();
+    return 0;
+  }
   if (message == WM_HOMEDECK_EMPTY_RESCAN) {
     win32_.HandleEmptyRescanInvoke();
     return 0;

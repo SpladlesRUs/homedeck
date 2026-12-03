@@ -20,18 +20,25 @@
 #define WM_HOMEDECK_ICON_DONE (WM_APP + 0x4D44)  // 'MD'
 #endif
 
-// Posted from Empty Rescan UIA peer Invoke: hide invoke peer + ask Dart to
-// run Rescan all. Must not DestroyWindow the Invoked HWND inside Invoke().
+// Posted from Empty Rescan UIA peer Invoke: DestroyWindow the Invoked
+// empty-rescan peer (must not DestroyWindow inside Invoke()). Dart rescan
+// is kicked earlier via WM_HOMEDECK_KICK_EMPTY_RESCAN (Ally M59 FIX7).
 #ifndef WM_HOMEDECK_EMPTY_RESCAN
 #define WM_HOMEDECK_EMPTY_RESCAN (WM_APP + 0xE5)
 #endif
 
 // SendMessage'd (sync) from Empty Rescan UIA peer Invoke on the UIA COM
-// thread: create library-rescanning HWND on the UI thread before Invoke
-// returns. CreateWindow on the Invoke thread leaves an HWND Ally never
-// finds under the UI-thread HomeDeck root (Ally M59 FIX4 @ 64e5e0d).
+// thread: arm library-rescanning min-hold on the UI thread before Invoke
+// returns. CreateWindow mid-Invoke never yields a Descendants AID (FIX4–6).
 #ifndef WM_HOMEDECK_SHOW_RESCANNING
 #define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
+#endif
+
+// SendMessage'd (sync) with SHOW_RESCANNING: queue MethodChannel emptyRescan
+// on the UI thread before Invoke returns. PostMessage-only kick could sit
+// behind Ally UIA traffic while populate waited (Ally M59 FIX7 @ 59f5dd2).
+#ifndef WM_HOMEDECK_KICK_EMPTY_RESCAN
+#define WM_HOMEDECK_KICK_EMPTY_RESCAN (WM_APP + 0xE7)
 #endif
 
 // Posted by the WH_KEYBOARD_LL hook when Ally SendKeys `a` (or a real A key)
@@ -425,7 +432,12 @@ class HomedeckWin32 {
   // Invoke): arm native min-hold on pre-created busy peer — no CreateWindow.
   void HandleShowRescanningPeer();
 
-  // UI-thread handler for WM_HOMEDECK_EMPTY_RESCAN (posted from peer Invoke).
+  // UI-thread handler for WM_HOMEDECK_KICK_EMPTY_RESCAN (SendMessage from
+  // Invoke): MethodChannel emptyRescan → Dart Rescan all (FIX7).
+  void HandleKickEmptyRescan();
+
+  // UI-thread handler for WM_HOMEDECK_EMPTY_RESCAN (posted from peer Invoke):
+  // destroy empty-rescan peer after Invoke returned.
   void HandleEmptyRescanInvoke();
 
  private:

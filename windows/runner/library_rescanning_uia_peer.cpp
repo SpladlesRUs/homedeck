@@ -170,6 +170,10 @@ void LibraryRescanningUiaPeer::EnsureCreated(HWND parent) {
   if (parent == nullptr || !IsWindow(parent)) {
     return;
   }
+  // FIX7: Empty remount after Invoke+hide must not republish busy AID.
+  if (suppress_precreate_) {
+    return;
+  }
   if (hwnd_ != nullptr && IsWindow(hwnd_) && GetParent(hwnd_) == parent) {
     ShowWindow(hwnd_, SW_SHOWNA);
     return;
@@ -198,6 +202,8 @@ void LibraryRescanningUiaPeer::Reveal(HWND parent) {
   // Invoke path: peer must already be a HomeDeck Descendants node from
   // EnsureCreated. Do not CreateWindow here (FIX5 mid-Invoke CreateWindow
   // never appeared in Ally's walk). Only arm min-hold.
+  // Clear suppress so a fresh Invoke can show busy after an empty-rest cycle.
+  suppress_precreate_ = false;
   if (hwnd_ == nullptr || !IsWindow(hwnd_) || GetParent(hwnd_) != parent) {
     // Last-resort MethodChannel-shaped create if Empty mount raced Invoke.
     EnsureCreated(parent);
@@ -256,6 +262,9 @@ void LibraryRescanningUiaPeer::HideIfHoldExpired() {
       return;
     }
   }
+  // FIX7: empty rest / chrome dispose — leave Descendants; block remount
+  // EnsureCreated from recreating library-rescanning under Empty.
+  suppress_precreate_ = true;
   Destroy();
 }
 
@@ -271,6 +280,9 @@ void CALLBACK LibraryRescanningUiaPeer::HoldTimerProc(HWND hwnd, UINT message,
     return;
   }
   self->hold_timer_ = 0;
+  // Min-hold elapsed even if Dart has not yet requested hide — allow
+  // DestroyIfDormant / HideIfHoldExpired to drop the peer.
+  self->hold_armed_.store(false, std::memory_order_release);
   self->HideIfHoldExpired();
 }
 

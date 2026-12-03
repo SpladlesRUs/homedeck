@@ -1399,11 +1399,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Native UIA peer Invoke (AutomationId `library-empty-rescan`) — same as
   /// Empty Library Rescan CTA / menu Rescan all.
+  ///
+  /// Ally M59 FIX7: native busy peer is already Descendants-visible before
+  /// Invoke returns, so start discovery immediately (no post-frame hops).
+  /// Hops delayed store I/O while Ally's ~90s populate wait was already
+  /// running — and PostMessage-only MethodChannel kick could lag further.
   Future<void> _emptyRescanFromNative() async {
     if (!mounted) {
       return;
     }
-    _onRescanAllPressed();
+    _onRescanAllPressed(deferDiscovery: false);
   }
 
   /// Empty Library / menu **Rescan all** entry point (sync VoidCallback).
@@ -1412,7 +1417,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// tap returns while `library-rescanning` is still mounted. Awaiting the
   /// full multi-store batch on the same async chain as the tap made Ally's
   /// post-Invoke poll miss busy chrome (Ally M58 FAIL @ 7a4169c).
-  void _onRescanAllPressed() {
+  ///
+  /// Native peer Invoke passes [deferDiscovery] false (FIX7) — busy HWND is
+  /// already published; start store I/O without two frame hops.
+  void _onRescanAllPressed({bool deferDiscovery = true}) {
     if (_rescanAllBusy) {
       return;
     }
@@ -1420,8 +1428,13 @@ class _HomeScreenState extends State<HomeScreen> {
     // Hold starts with busy so early exits still clear after min window
     // (fake_async tests advance with tester.pump(Duration)).
     final holdBusy = Future<void>.delayed(_kRescanAllMinBusy);
-    // Two post-frame hops: paint busy chrome, then let Windows UIA publish
-    // AutomationId before store I/O — discovery is not on the tap Future.
+    if (!deferDiscovery) {
+      unawaited(_runRescanAllDiscovery(holdBusy: holdBusy));
+      return;
+    }
+    // Two post-frame hops (pointer / menu path): paint busy chrome, then
+    // let Windows UIA publish AutomationId before store I/O — discovery is
+    // not on the tap Future.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_rescanAllBusy) {
         return;
@@ -1436,22 +1449,25 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  /// Sequential best-effort: Steam → Start Menu → ROM → Epic → GOG →
-  /// Ubisoft → EA → Battle.net → Xbox (same helpers as individual Rescan rows).
+  /// Best-effort multi-store Rescan all (same helpers as individual rows).
+  ///
+  /// Storefronts (Steam/Epic/…) run before Start Menu / ROM so Ally's Epic
+  /// fixture can populate within ~90s — a huge Programs tree used to block
+  /// Epic when Start Menu ran second (M59 FIX7 @ 59f5dd2 empty rest).
   Future<void> _runRescanAllDiscovery({
     required Future<void> holdBusy,
   }) async {
     try {
       final scans = <Future<void> Function()>[
         _scanSteamLibrary,
-        _scanStartMenu,
-        _scanRomFolder,
         _scanEpicLibrary,
         _scanGogLibrary,
         _scanUbisoftLibrary,
         _scanEaLibrary,
         _scanBattlenetLibrary,
         _scanXboxLibrary,
+        _scanRomFolder,
+        _scanStartMenu,
       ];
       for (final scan in scans) {
         if (!mounted) {

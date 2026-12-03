@@ -1674,6 +1674,56 @@ gates.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M59 FIX7 populate + clear busy peer
+
+Ally FAIL @ 59f5dd2 (FIX6b tip / ally-smoke-59f5dd2): keep
+`INVOKED_VIA=library-empty-rescan` + Descendants-visible busy
+(`saw library-rescanning busy chrome (immediate)` / post-dump
+AutomationId=`library-rescanning`) — do **not** regress. Still
+`M59_EXIT=1`:
+
+1. `library_rescan_busy_chrome` FAIL: import fell through
+   `path=epic apps=2` and epic fallback `sawBusy=False` overwrites the
+   true immediate sawBusy. Empty-rescan Invoke did **not** fill Library
+   within ~90s (`emptyChrome=True apps=0`).
+2. `library-rescanning` still present in post-FAIL empty dump (busy not
+   cleared / `busy_gone` risk).
+
+**Root cause (empty populate):** MethodChannel `emptyRescan` was only
+`PostMessage`'d after Invoke. Ally UIA traffic can delay that pump while
+the ~90s populate wait is already running; Dart also deferred discovery
+two post-frame hops (M58 Flutter-Semantics race) even though FIX6 native
+busy peer already covers sawBusy. Rescan-all order ran Start Menu before
+Epic — a large Programs walk can burn the wait before Ally's Epic
+fixture is imported (epic-only fallback still finds `apps=2`).
+
+**Root cause (stuck busy peer at empty rest):** FIX6
+`SetEmptyRescanPeer(true)` always `EnsureCreated` the busy HWND while
+Empty Library is up. After rescan returns to empty rest, Empty remounts
+and republishes `library-rescanning` forever. Native min-hold timer also
+left `hold_armed_` true when Dart had not yet requested hide, so
+`DestroyIfDormant` could not drop the peer.
+
+**Fix:** (1) `SendMessage(WM_HOMEDECK_KICK_EMPTY_RESCAN)` with
+SHOW_RESCANNING so Dart `emptyRescan` is queued on the UI thread before
+Invoke returns; PostMessage only DestroyWindows the Invoked empty-rescan
+peer. (2) Native Invoke path starts `_runRescanAllDiscovery` immediately
+(`deferDiscovery: false`). (3) Rescan-all order: Steam → Epic → other
+storefronts → ROM → Start Menu last. (4) After hide/hold Destroy, set
+`suppress_precreate_` so Empty remount does not EnsureCreated busy;
+clear suppress when Empty fully unmounts with no hold; HoldTimer clears
+`hold_armed_` when min-hold elapses. Keep AID gate, ExcludeSemantics
+(no dual Invokable), Descendants-visible busy during Invoke window,
+ally-smoke-59f5dd2 until superseded. Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; immediate
+   busy visible; Library non-empty within Ally wait (no epic overwrite);
+   `library-rescanning` gone at empty rest / post-rescan dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 Keyboard:
 
 - Arrow keys move focus

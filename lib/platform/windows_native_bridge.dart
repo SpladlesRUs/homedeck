@@ -370,9 +370,11 @@ class WindowsNativeBridge {
         return;
       }
       if (call.method == 'emptyRescan') {
+        // Fire-and-forget: Rescan all must not block the platform channel
+        // (native peer already showed busy; discovery is long-running).
         final handler = onEmptyRescan;
         if (handler != null) {
-          await handler();
+          unawaited(handler());
         }
         return;
       }
