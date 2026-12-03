@@ -120,6 +120,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _battlenetScanMessage;
   bool _xboxScanBusy = false;
   String? _xboxScanMessage;
+
+  /// M58-core: Rescan all batch busy (Library chrome; not an Esc overlay).
+  bool _rescanAllBusy = false;
   bool _detailsOpen = false;
   bool _addOpen = false;
   bool _menuOpen = false;
@@ -1366,28 +1369,52 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Library body busy chrome for Rescan all or any in-flight store/ROM scan
+  /// (M58-core). Intentionally not part of [_overlayOpen] so Esc / dock work.
+  bool get _libraryRescanning =>
+      _rescanAllBusy ||
+      _steamScanBusy ||
+      _startMenuScanBusy ||
+      _romScanBusy ||
+      _epicScanBusy ||
+      _gogScanBusy ||
+      _ubisoftScanBusy ||
+      _eaScanBusy ||
+      _battlenetScanBusy ||
+      _xboxScanBusy;
+
   /// Sequential best-effort: Steam → Start Menu → ROM → Epic → GOG →
   /// Ubisoft → EA → Battle.net → Xbox (same helpers as individual Rescan rows).
   Future<void> _rescanAllLibraries() async {
-    final scans = <Future<void> Function()>[
-      _scanSteamLibrary,
-      _scanStartMenu,
-      _scanRomFolder,
-      _scanEpicLibrary,
-      _scanGogLibrary,
-      _scanUbisoftLibrary,
-      _scanEaLibrary,
-      _scanBattlenetLibrary,
-      _scanXboxLibrary,
-    ];
-    for (final scan in scans) {
-      if (!mounted) {
-        return;
+    if (_rescanAllBusy) {
+      return;
+    }
+    setState(() => _rescanAllBusy = true);
+    try {
+      final scans = <Future<void> Function()>[
+        _scanSteamLibrary,
+        _scanStartMenu,
+        _scanRomFolder,
+        _scanEpicLibrary,
+        _scanGogLibrary,
+        _scanUbisoftLibrary,
+        _scanEaLibrary,
+        _scanBattlenetLibrary,
+        _scanXboxLibrary,
+      ];
+      for (final scan in scans) {
+        if (!mounted) {
+          return;
+        }
+        try {
+          await scan();
+        } catch (_) {
+          // One store failing must not abort the rest of the batch.
+        }
       }
-      try {
-        await scan();
-      } catch (_) {
-        // One store failing must not abort the rest of the batch.
+    } finally {
+      if (mounted) {
+        setState(() => _rescanAllBusy = false);
       }
     }
   }
@@ -3208,7 +3235,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               },
                         // Library + menu: Steam / Start Menu / ROM + storefront
                         // rescans (same import paths as Settings / harness).
-                        onRescanAll: _tab != HomeTab.allApps
+                        onRescanAll: _tab != HomeTab.allApps || _rescanAllBusy
                             ? null
                             : () {
                                 setState(() => _markMenuClosed());
@@ -3901,11 +3928,14 @@ class _HomeScreenState extends State<HomeScreen> {
             setState(() => _addOpen = true);
             _syncNativeFocusedLaunch();
           },
-          onRescanAll: () => unawaited(_rescanAllLibraries()),
+          onRescanAll: _rescanAllBusy
+              ? null
+              : () => unawaited(_rescanAllLibraries()),
           // M55 first-pin CTA → same path as menu Add to Home / bare H.
           onPinToHome: () => unawaited(_pinFocusedToHome()),
           onMode: (mode) => setState(() => _libraryMode = mode),
           focusNodeFor: _nodeFor,
+          rescanning: _libraryRescanning,
         );
       case HomeTab.home:
         if (!_homeHasPins) {

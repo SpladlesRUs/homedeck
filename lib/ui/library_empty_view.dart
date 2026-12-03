@@ -1,4 +1,5 @@
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/library_rescanning_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Visible empty-state copy when Library has zero records (M54).
@@ -22,11 +23,15 @@ class LibraryEmptyView extends StatelessWidget {
     required this.metrics,
     required this.onAddGame,
     this.onRescanAll,
+    this.rescanning = false,
   });
 
   final HomeDeckMetrics metrics;
   final VoidCallback onAddGame;
   final VoidCallback? onRescanAll;
+
+  /// M58-core: show busy chrome and disable Rescan while a scan runs.
+  final bool rescanning;
 
   @override
   Widget build(BuildContext context) {
@@ -78,50 +83,59 @@ class LibraryEmptyView extends StatelessWidget {
                 fontSize: 13 * metrics.scale,
               ),
             ),
-            SizedBox(height: 18 * metrics.scale),
-            Semantics(
-              key: const Key('library-empty-cta'),
-              button: true,
-              label: kLibraryEmptyCtaLabel,
-              onTap: onAddGame,
-              child: FilledButton(
-                onPressed: onAddGame,
-                style: FilledButton.styleFrom(
-                  backgroundColor: HomeDeckColors.cyanDeep,
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 22 * metrics.scale,
-                    vertical: 12 * metrics.scale,
-                  ),
-                ),
-                child: Text(
-                  kLibraryEmptyCtaLabel,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15 * metrics.scale,
-                  ),
-                ),
+            if (rescanning) ...[
+              SizedBox(height: 18 * metrics.scale),
+              LibraryRescanningChrome(
+                metrics: metrics,
+                padded: false,
+                compact: true,
               ),
-            ),
-            if (onRescanAll != null) ...[
-              SizedBox(height: 10 * metrics.scale),
+            ] else ...[
+              SizedBox(height: 18 * metrics.scale),
               Semantics(
-                key: const Key('library-empty-rescan'),
+                key: const Key('library-empty-cta'),
                 button: true,
-                label: kLibraryEmptyRescanLabel,
-                onTap: onRescanAll,
-                child: TextButton(
-                  onPressed: onRescanAll,
+                label: kLibraryEmptyCtaLabel,
+                onTap: onAddGame,
+                child: FilledButton(
+                  onPressed: onAddGame,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: HomeDeckColors.cyanDeep,
+                    foregroundColor: Colors.white,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 22 * metrics.scale,
+                      vertical: 12 * metrics.scale,
+                    ),
+                  ),
                   child: Text(
-                    kLibraryEmptyRescanLabel,
+                    kLibraryEmptyCtaLabel,
                     style: TextStyle(
-                      color: HomeDeckColors.cyan,
                       fontWeight: FontWeight.w700,
-                      fontSize: 14 * metrics.scale,
+                      fontSize: 15 * metrics.scale,
                     ),
                   ),
                 ),
               ),
+              if (onRescanAll != null) ...[
+                SizedBox(height: 10 * metrics.scale),
+                Semantics(
+                  key: const Key('library-empty-rescan'),
+                  button: true,
+                  label: kLibraryEmptyRescanLabel,
+                  onTap: onRescanAll,
+                  child: TextButton(
+                    onPressed: onRescanAll,
+                    child: Text(
+                      kLibraryEmptyRescanLabel,
+                      style: TextStyle(
+                        color: HomeDeckColors.cyan,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14 * metrics.scale,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ],
         ),

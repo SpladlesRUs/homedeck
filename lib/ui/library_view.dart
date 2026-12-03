@@ -10,6 +10,7 @@ import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/home_grid.dart';
 import 'package:homedeck/ui/library_empty_view.dart';
 import 'package:homedeck/ui/library_pin_home_hint.dart';
+import 'package:homedeck/ui/library_rescanning_chrome.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/platform_folder.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +42,7 @@ class LibraryView extends StatelessWidget {
     this.onCloseFolder,
     this.chipsFocused = false,
     this.moveMode = false,
+    this.rescanning = false,
   });
 
   final LibraryController controller;
@@ -64,6 +66,9 @@ class LibraryView extends StatelessWidget {
   final ValueChanged<String>? onOpenFolder;
   final VoidCallback? onCloseFolder;
   final FocusNode Function(String id) focusNodeFor;
+
+  /// M58-core: Rescan all / store scan busy chrome (not an Esc-blocking overlay).
+  final bool rescanning;
 
   /// Library has records but Home still has zero pins — show M55 guidance.
   bool get _needsFirstPinHint =>
@@ -97,6 +102,7 @@ class LibraryView extends StatelessWidget {
         focusNodeFor: focusNodeFor,
         showPinHomeHint: _needsFirstPinHint,
         onPinToHome: onPinToHome,
+        showRescanning: rescanning,
       );
     }
     // Zero-record Library: clear empty chrome + CTA (M54), not silent blank.
@@ -105,6 +111,7 @@ class LibraryView extends StatelessWidget {
         metrics: metrics,
         onAddGame: onEmptyAddGame ?? onAdd,
         onRescanAll: onRescanAll,
+        rescanning: rescanning,
       );
     }
     return Column(
@@ -122,6 +129,8 @@ class LibraryView extends StatelessWidget {
               ),
             ),
           ),
+        if (rescanning)
+          LibraryRescanningChrome(metrics: metrics),
         if (_needsFirstPinHint)
           LibraryPinHomeHint(
             metrics: metrics,
@@ -315,6 +324,7 @@ class FolderInterior extends StatefulWidget {
     this.onClose,
     this.showPinHomeHint = false,
     this.onPinToHome,
+    this.showRescanning = false,
   });
 
   final LibrarySection section;
@@ -329,6 +339,7 @@ class FolderInterior extends StatefulWidget {
   final VoidCallback? onClose;
   final bool showPinHomeHint;
   final VoidCallback? onPinToHome;
+  final bool showRescanning;
 
   @override
   State<FolderInterior> createState() => _FolderInteriorState();
@@ -406,6 +417,11 @@ class _FolderInteriorState extends State<FolderInterior> {
                   scale: widget.metrics.scale,
                   onBack: widget.onClose,
                 ),
+                if (widget.showRescanning)
+                  LibraryRescanningChrome(
+                    metrics: widget.metrics,
+                    padded: false,
+                  ),
                 if (widget.showPinHomeHint && widget.onPinToHome != null)
                   LibraryPinHomeHint(
                     metrics: widget.metrics,

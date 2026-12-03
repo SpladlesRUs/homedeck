@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -11,6 +12,7 @@ import 'package:homedeck/platform/platform_adapter.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/home_screen.dart';
+import 'package:homedeck/ui/library_rescanning_chrome.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/now_playing_tile.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1110,6 +1112,124 @@ void main() {
       expect(find.byKey(const Key('folder-interior')), findsOneWidget);
       expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
       expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
+    },
+  );
+
+  testWidgets(
+    'Empty Library Rescan all shows busy chrome then clears (M58-core)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final gate = Completer<void>();
+      final adapter = FakePlatformAdapter(
+        discoverGate: gate,
+        discoverResult: [
+          DiscoveredApp(
+            displayName: 'Portal',
+            target: const LaunchTarget(
+              platform: AppPlatform.windows,
+              kind: LaunchTargetKind.windowsUri,
+              value: 'steam://rungameid/400',
+            ),
+          ),
+        ],
+      );
+      final harness = await createHarnessForWidgets(tester, adapter: adapter);
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('home-empty-cta')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-empty')), findsOneWidget);
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
+      expect(find.byKey(const Key('library-rescanning')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('library-empty-rescan')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+      expect(find.byKey(const Key('library-rescanning-copy')), findsOneWidget);
+      expect(find.text(kLibraryRescanningCopy), findsOneWidget);
+      // Double-fire guard: Rescan CTA / menu row omitted while busy.
+      expect(find.byKey(const Key('library-empty-rescan')), findsNothing);
+      // Busy chrome is not an Esc-blocking overlay.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+
+      gate.complete();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      });
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byKey(const Key('library-rescanning')), findsNothing);
+      expect(harness.controller.apps, hasLength(1));
+      expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+      expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
+    },
+  );
+
+  testWidgets(
+    'menu Rescan all shows busy chrome while scan runs (M58-core)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final gate = Completer<void>();
+      final adapter = FakePlatformAdapter(
+        discoverGate: gate,
+        discoverResult: [
+          DiscoveredApp(
+            displayName: 'Portal',
+            target: const LaunchTarget(
+              platform: AppPlatform.windows,
+              kind: LaunchTargetKind.windowsUri,
+              value: 'steam://rungameid/400',
+            ),
+          ),
+        ],
+      );
+      final harness = await createHarnessForWidgets(tester, adapter: adapter);
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-empty')), findsOneWidget);
+
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      expect(find.byKey(const Key('menu-rescan-all')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('menu-rescan-all')));
+      await tester.tap(find.byKey(const Key('menu-rescan-all')));
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+
+      // Dock / Esc remain usable (busy is not an overlay).
+      await tester.tap(find.byKey(const Key('tab-home')));
+      await tester.pump();
+      expect(find.byKey(const Key('home-empty')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+
+      gate.complete();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      });
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byKey(const Key('library-rescanning')), findsNothing);
+      expect(harness.controller.apps, hasLength(1));
     },
   );
 

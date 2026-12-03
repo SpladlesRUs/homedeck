@@ -1466,6 +1466,37 @@ Library / pin-hint / land-on-Home beyond this focus-after-import step.
    F11, `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M58-core Rescan-all busy / progress chrome
+
+Empty Library **Rescan all** / menu **Rescan all** (and individual store
+rescans) used to run with no Library-visible busy state — Settings-only
+per-store “Scanning…” is invisible when Settings is closed — so a
+multi-store batch looked hung. Appearance stubs do not fix dead chrome.
+
+**Busy chrome (no new WH_KEYBOARD_LL keys):** while `_rescanAllLibraries`
+runs (or any individual store/ROM scan busy flag is set), Library shows
+`LibraryRescanningChrome` with keys `library-rescanning` /
+`library-rescanning-copy` and copy “Rescanning libraries…”. Empty Library
+swaps CTAs for the banner; non-empty root and folder interior show the
+same banner. `_rescanAllBusy` guards double-fire (empty CTA / menu row
+omitted while the batch runs). Busy is **not** part of `_overlayOpen` —
+Esc / dock nav stay available. Clear on complete or failure (`finally`).
+Prefer Dart only; do not touch `modifierHeld` / `homedeck_win32.cpp`. No
+Appearance stubs; no Scarlett / Game Pass themes. Does not change Empty
+Home / Empty Library / pin-hint / land-on-Home / post-import focus beyond
+busy chrome. Single busy state is enough (no per-store percentages).
+
+1. Zero-record Library → Rescan all → busy/rescanning chrome visible while
+   scan runs; after finish, busy gone and (≥1 record) a game focused /
+   pin path works.
+2. Spot-check Empty Library/Home CTAs, first-pin guidance, land-on-Home
+   after pin, post-rescan focus, Customize Home / Manage Library OEM_PLUS,
+   Background opacity, Platform icons, Heroes, Selection gradient, Glass
+   blur, Font, Layout, Theme, Manage Media, Dynamic Borders, Hide empty,
+   Add Console, Rescan, Reorder, Widgets/NP, Refresh, Recents/D,
+   F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`; AsHotplugCtrl elevated FG
+   = BLOCKED owner-side not product FAIL.
+
 Keyboard:
 
 - Arrow keys move focus

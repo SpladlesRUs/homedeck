@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:homedeck/core/icon_cache.dart';
@@ -91,6 +92,8 @@ class FakePlatformAdapter implements PlatformAdapter {
     this.discoverEaResult = const [],
     this.discoverBattlenetResult = const [],
     this.discoverXboxResult = const [],
+    this.discoverDelay,
+    this.discoverGate,
   });
 
   PickedLaunch? pick;
@@ -105,6 +108,10 @@ class FakePlatformAdapter implements PlatformAdapter {
   List<DiscoveredApp> discoverEaResult;
   List<DiscoveredApp> discoverBattlenetResult;
   List<DiscoveredApp> discoverXboxResult;
+  /// Optional delay before Steam discover returns (M58 busy-chrome tests).
+  Duration? discoverDelay;
+  /// When set, Steam discover awaits this before returning (mid-scan assert).
+  Completer<void>? discoverGate;
   String? lastRomRoot;
   String? lastRomEmulator;
   final fileQueue = <String>[];
@@ -116,8 +123,22 @@ class FakePlatformAdapter implements PlatformAdapter {
   @override
   AppPlatform get platform => AppPlatform.windows;
 
+  Future<void> _awaitDiscoverHold() async {
+    final gate = discoverGate;
+    if (gate != null) {
+      await gate.future;
+    }
+    final delay = discoverDelay;
+    if (delay != null) {
+      await Future<void>.delayed(delay);
+    }
+  }
+
   @override
-  Future<List<DiscoveredApp>> discover() async => discoverResult;
+  Future<List<DiscoveredApp>> discover() async {
+    await _awaitDiscoverHold();
+    return discoverResult;
+  }
 
   @override
   Future<List<DiscoveredApp>> discoverStartMenu() async =>
