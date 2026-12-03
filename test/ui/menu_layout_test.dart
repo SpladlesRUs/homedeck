@@ -1120,6 +1120,51 @@ void main() {
   );
 
   testWidgets(
+    'Empty Library Rescan CTA exposes library-empty-rescan AutomationId (M59)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('home-empty-cta')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-empty')), findsOneWidget);
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
+
+      // Ally prefers AutomationId Invoke over Name `Rescan all`. Key +
+      // identifier alone were not enough — excludeSemantics must collapse
+      // TextButton Semantics so identifier rides the Invokable node.
+      final rescan = tester.getSemantics(
+        find.byKey(const Key('library-empty-rescan')),
+      );
+      expect(
+        rescan,
+        matchesSemantics(
+          label: 'Rescan all',
+          identifier: 'library-empty-rescan',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      expect(rescan.id, isNot(equals(0)));
+
+      // Add game CTA stays a single Invokable Name node (excludeSemantics).
+      expect(
+        tester.getSemantics(find.byKey(const Key('library-empty-cta'))),
+        matchesSemantics(
+          label: 'Add game',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+    },
+  );
+
+  testWidgets(
     'Empty Library Rescan all shows busy chrome then clears (M58-core)',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);

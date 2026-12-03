@@ -87,11 +87,15 @@ class LibraryEmptyView extends StatelessWidget {
             // while rescanning so Rescan cannot double-fire.
             if (!rescanning) ...[
               SizedBox(height: 18 * metrics.scale),
+              // Ally UIA (M59): Material buttons own Semantics; without
+              // excludeSemantics the Invokable node is Name-only and drops
+              // AutomationId (same contract as TileMenu / pin-home CTA).
               Semantics(
                 key: const Key('library-empty-cta'),
                 button: true,
                 label: kLibraryEmptyCtaLabel,
                 onTap: onAddGame,
+                excludeSemantics: true,
                 child: FilledButton(
                   onPressed: onAddGame,
                   style: FilledButton.styleFrom(
@@ -119,6 +123,7 @@ class LibraryEmptyView extends StatelessWidget {
                   button: true,
                   label: kLibraryEmptyRescanLabel,
                   onTap: onRescanAll,
+                  excludeSemantics: true,
                   child: TextButton(
                     onPressed: onRescanAll,
                     child: Text(

@@ -1518,6 +1518,37 @@ touch `modifierHeld` / `homedeck_win32.cpp`.
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`; AsHotplugCtrl elevated FG
    = BLOCKED owner-side not product FAIL.
 
+### Ally M59 Empty Library `library-empty-rescan` AutomationId
+
+M58 PASS still Invoked Empty Library **Rescan all** via Name fallback —
+preferred AutomationId `library-empty-rescan` did not hit even after
+FIX3 added `Semantics.identifier`. Busy chrome AutomationIds worked;
+Empty Rescan did not.
+
+**Root cause:** wrapping `TextButton` / `FilledButton` with
+`identifier` + `button` + `label` + `onTap` but **without**
+`excludeSemantics: true` leaves Material’s own Semantics as the
+Invokable Windows UIA node (Name `Rescan all`, no AutomationId). Key /
+identifier on the outer node never become Ally’s preferred
+InvokePattern target. TileMenu rows and `library-pin-home-cta` already
+use `excludeSemantics` for this reason; busy chrome omits it on the
+banner **root** because that node is not wrapping a Material button
+(excludeSemantics there dropped Descendants — M58 FIX3).
+
+**Fix (Dart only):** Empty Rescan CTA
+`Semantics(identifier: 'library-empty-rescan', button, label, onTap,
+excludeSemantics: true)` (and Add game CTA gets the same exclude for
+one Invokable node). No WH_KEYBOARD_LL / `modifierHeld` /
+`homedeck_win32.cpp`. Appearance stubs / Scarlett out of scope.
+
+1. Zero-record Library → AutomationId `library-empty-rescan` found and
+   Invoke hits (log shows Invoke `library-empty-rescan`, not only Name
+   fallback); Rescan busy chrome still visible.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 Keyboard:
 
 - Arrow keys move focus
