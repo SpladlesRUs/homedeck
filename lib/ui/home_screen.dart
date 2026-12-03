@@ -1048,6 +1048,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         _rememberNotification(_steamScanMessage);
       });
+      _maybeFocusFirstPinnableAfterImport(added: added);
     } catch (error) {
       if (!mounted) {
         return;
@@ -1085,6 +1086,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'Added $added Start Menu apps to Library. Open Library → By app.';
         }
       });
+      _maybeFocusFirstPinnableAfterImport(added: added);
     } catch (error) {
       if (!mounted) {
         return;
@@ -1134,6 +1136,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'Added $added ROMs to Library. Open Library → By console / Emulated. If launch fails, set an emulator via HOMEDECK_EMULATOR or Manual Add.';
         }
       });
+      _maybeFocusFirstPinnableAfterImport(added: added);
     } catch (error) {
       if (!mounted) {
         return;
@@ -1170,6 +1173,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'Added $added Epic titles to Library. Open Library → By app → Epic.';
         }
       });
+      _maybeFocusFirstPinnableAfterImport(added: added);
     } catch (error) {
       if (!mounted) {
         return;
@@ -1206,6 +1210,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'Added $added GOG titles to Library. Open Library → By app → GOG.';
         }
       });
+      _maybeFocusFirstPinnableAfterImport(added: added);
     } catch (error) {
       if (!mounted) {
         return;
@@ -1241,6 +1246,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'Added $added Ubisoft titles to Library. Open Library → By app → Ubisoft Connect.';
         }
       });
+      _maybeFocusFirstPinnableAfterImport(added: added);
     } catch (error) {
       if (!mounted) {
         return;
@@ -1276,6 +1282,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'Added $added EA titles to Library. Open Library → By app → Origin / EA app.';
         }
       });
+      _maybeFocusFirstPinnableAfterImport(added: added);
     } catch (error) {
       if (!mounted) {
         return;
@@ -1311,6 +1318,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'Added $added Battle.net titles to Library. Open Library → By app → Battle.net.';
         }
       });
+      _maybeFocusFirstPinnableAfterImport(added: added);
     } catch (error) {
       if (!mounted) {
         return;
@@ -1346,6 +1354,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'Added $added Xbox titles to Library. Open Library → By app → Xbox / Microsoft Store.';
         }
       });
+      _maybeFocusFirstPinnableAfterImport(added: added);
     } catch (error) {
       if (!mounted) {
         return;
@@ -2514,6 +2523,82 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// After Rescan / import adds Library records, open the record's folder and
+  /// focus the game tile so `_focusedRecord` / pin CTA / bare H resolve a real
+  /// pinnable (M57-core) — not Library-root folder-only FocusNode soft.
+  void _focusLibraryRecord(String id) {
+    if (!mounted || _tab != HomeTab.allApps) {
+      return;
+    }
+    if (_library.byId(id) == null) {
+      return;
+    }
+    String? title;
+    for (final section in _library.librarySections(_libraryMode)) {
+      if (section.apps.any((app) => app.id == id)) {
+        title = section.title;
+        break;
+      }
+    }
+    _cancelDockIdleTimer();
+    setState(() {
+      if (title != null) {
+        _folderTitle = title;
+      }
+      _dockForced = false;
+      _chipsFocused = false;
+      _moveMode = false;
+      _focusedId = id;
+    });
+    void request() {
+      if (!mounted || _focusedId != id) {
+        return;
+      }
+      _nodeFor(id).requestFocus();
+      _syncNativeFocusedLaunch();
+    }
+
+    // Empty Library → folder interior (or root → interior) needs a frame for
+    // AppTile FocusNodes before requestFocus sticks.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      request();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        request();
+      });
+    });
+  }
+
+  /// Prefer the first section's first app when import lands with no game
+  /// focused (empty chrome or folder-only selection).
+  void _focusFirstPinnableLibraryRecord() {
+    if (!mounted || _tab != HomeTab.allApps || _library.apps.isEmpty) {
+      return;
+    }
+    if (_focusedRecord != null) {
+      return;
+    }
+    for (final section in _library.librarySections(_libraryMode)) {
+      if (section.apps.isNotEmpty) {
+        _focusLibraryRecord(section.apps.first.id);
+        return;
+      }
+    }
+    _focusLibraryRecord(_library.apps.first.id);
+  }
+
+  void _maybeFocusFirstPinnableAfterImport({required int added}) {
+    if (added <= 0) {
+      return;
+    }
+    _focusFirstPinnableLibraryRecord();
+  }
+
   void _closeFolder() {
     final title = _folderTitle;
     setState(() {
@@ -3402,14 +3487,20 @@ class _HomeScreenState extends State<HomeScreen> {
                         scale: metrics.scale,
                         onClose: () => setState(() => _addOpen = false),
                         onAdded: (id) {
+                          // Close sheet first so Library / Home tiles remount.
+                          setState(() => _addOpen = false);
+                          // Library Add (incl. Empty Library CTA): open the
+                          // game's folder and focus the record so pin CTA / H
+                          // see `_focusedRecord` (M57-core).
+                          if (_tab == HomeTab.allApps) {
+                            _focusLibraryRecord(id);
+                            return;
+                          }
                           // Set focused id synchronously so Enter via
                           // HardwareKeyboard / runner hook launches even if
                           // FocusNode is not attached yet. Await the mirror so
                           // Ally SendKeys Enter cannot race an empty path.
-                          setState(() {
-                            _addOpen = false;
-                            _focusedId = id;
-                          });
+                          setState(() => _focusedId = id);
                           unawaited(_syncNativeFocusedLaunchAwait());
                           // Focus after the sheet leaves the tree and the new
                           // Home pin is built; requestFocus on a detached node
