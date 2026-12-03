@@ -19,6 +19,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   flutter::DartProject project(L"data");
 
+  // Ally UIA: Semantics.identifier → AutomationId requires IAccessibleEx.
+  // Default MSAA mode leaves AutomationId empty on every node (including
+  // Invokable Buttons), so Ally falls back to Name (`INVOKED_VIA=name-…`).
+  // Opt-in is the Flutter Windows-supported path (DartProject API); no
+  // WH_KEYBOARD_LL / raw win32 hooks.
+  project.set_accessibility_mode(flutter::AccessibilityMode::IAccessibleEx);
+
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 

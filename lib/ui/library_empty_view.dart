@@ -87,21 +87,23 @@ class LibraryEmptyView extends StatelessWidget {
             // while rescanning so Rescan cannot double-fire.
             if (!rescanning) ...[
               SizedBox(height: 18 * metrics.scale),
-              // Ally UIA (M59 FIX): Material TextButton/FilledButton own their
-              // own Invokable Semantics — wrapping with identifier +
-              // excludeSemantics still left Ally Invoke on Name-only
-              // `Rescan all`. Busy chrome works because it is DecoratedBox +
-              // Semantics (no Material button). Match that: one Semantics
-              // node owns identifier + button + label + onTap over a
-              // GestureDetector hit (not TextButton).
+              // Ally UIA (M59 FIX2): one Semantics node owns identifier +
+              // button + label + onTap. GestureDetector is hit-only
+              // (excludeFromSemantics) so it cannot spawn a second Invokable
+              // without AutomationId. Windows still needs
+              // AccessibilityMode::IAccessibleEx (main.cpp) for identifier →
+              // AutomationId; Dart alone left AID empty @ 232aed0.
               Semantics(
                 key: const Key('library-empty-cta'),
+                identifier: 'library-empty-cta',
+                container: true,
                 button: true,
                 label: kLibraryEmptyCtaLabel,
                 onTap: onAddGame,
                 excludeSemantics: true,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
                   onTap: onAddGame,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
@@ -130,12 +132,14 @@ class LibraryEmptyView extends StatelessWidget {
                 Semantics(
                   key: const Key('library-empty-rescan'),
                   identifier: 'library-empty-rescan',
+                  container: true,
                   button: true,
                   label: kLibraryEmptyRescanLabel,
                   onTap: onRescanAll,
                   excludeSemantics: true,
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
                     onTap: onRescanAll,
                     child: Padding(
                       padding: EdgeInsets.symmetric(

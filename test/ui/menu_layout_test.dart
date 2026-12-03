@@ -1135,9 +1135,9 @@ void main() {
       expect(find.byKey(const Key('library-empty')), findsOneWidget);
       expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
 
-      // Ally prefers AutomationId Invoke over Name `Rescan all`. Material
-      // TextButton kept its own Invokable even under excludeSemantics —
-      // Semantics+GestureDetector owns identifier on the hit node.
+      // Ally prefers AutomationId Invoke over Name `Rescan all`. One
+      // Semantics node owns identifier+button+onTap; GestureDetector is
+      // excludeFromSemantics (Windows AID needs IAccessibleEx in main.cpp).
       expect(
         find.descendant(
           of: find.byKey(const Key('library-empty')),
@@ -1167,11 +1167,12 @@ void main() {
       );
       expect(rescan.id, isNot(equals(0)));
 
-      // Add game CTA is the same Semantics-owned hit (no Material button).
+      // Add game CTA same proven pattern (identifier on Invokable).
       expect(
         tester.getSemantics(find.byKey(const Key('library-empty-cta'))),
         matchesSemantics(
           label: 'Add game',
+          identifier: 'library-empty-cta',
           isButton: true,
           hasTapAction: true,
         ),

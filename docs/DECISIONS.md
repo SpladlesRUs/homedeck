@@ -1522,30 +1522,27 @@ touch `modifierHeld` / `homedeck_win32.cpp`.
 
 M58 PASS still Invoked Empty Library **Rescan all** via Name fallback —
 preferred AutomationId `library-empty-rescan` did not hit even after
-FIX3 added `Semantics.identifier`. Busy chrome AutomationIds worked;
-Empty Rescan did not.
+FIX3 added `Semantics.identifier`. Busy chrome Name polls worked; Empty
+Rescan AutomationId Invoke did not.
 
-**Root cause (refined after Ally FAIL @ 9f376e9):** Material
-`TextButton` / `FilledButton` own their own Semantics/Invokable. Wrapping
-them with `identifier` + `button` + `label` + `onTap` + even
-`excludeSemantics: true` still left Ally Invoke on Name-only
-`Rescan all` (`INVOKED_VIA=name-Rescan-all`) — AutomationId sat on a
-node Ally did not Invoke. Busy chrome AutomationIds worked because that
-chrome is **not** a Material button (DecoratedBox + Semantics with
-`identifier`). TileMenu `excludeSemantics` over `ListTile` is a
-different Material path; do not rely on TextButton Semantics for Ally
-AutomationId Invoke.
+**Root cause (FIX2 after Ally FAIL @ 232aed0 + UIA dump):** Flutter
+Windows maps `Semantics.identifier` → AX `kIdentifier` →
+`GetAuthorUniqueId`, but UIA `AutomationId` is only exposed when the
+runner opts into `AccessibilityMode::IAccessibleEx` (MSAA+IAccessibleEx
+QueryService). Default mode left AutomationId **empty on every node** —
+Ally dump @ 232aed0: Invokable `Rescan all` Button InvokePattern=True
+AutomationId='', `library-empty-rescan_present=False`. Dart-only
+Semantics+GestureDetector (and earlier TextButton wrap) could not surface
+AID; Material dual-node was a red herring once identifier never reached
+UIA.
 
-**Fix (Dart only):** Rebuild Empty Library **Rescan all** and **Add
-game** as Semantics-owned tappables (`GestureDetector` +
-`DecoratedBox` / padded `Text`) where **one** node has
-`identifier: 'library-empty-rescan'` (Rescan), `button: true`,
-`label`, `onTap`, `excludeSemantics: true` over a non-Material hit
-target — same Invokable ownership model as busy chrome / menu
-GestureDetector hits. Keep fire-and-forget Rescan + busy chrome. No
-WH_KEYBOARD_LL / `modifierHeld` / `homedeck_win32.cpp`. Appearance
-stubs / Scarlett out of scope. Keep ally-smoke-9f376e9 until
-superseded.
+**Fix:** (1) `project.set_accessibility_mode(IAccessibleEx)` in
+`windows/runner/main.cpp`. (2) Keep Empty **Rescan all** / **Add game**
+as one Semantics Invokable each (`identifier`, `container`, `button`,
+`label`, `onTap`, `excludeSemantics`) over GestureDetector with
+`excludeFromSemantics: true` so no second Name-only Invokable. Keep
+fire-and-forget Rescan + busy chrome. No WH_KEYBOARD_LL / `modifierHeld`.
+Keep ally-smoke-232aed0 until superseded.
 
 1. Zero-record Library → AutomationId `library-empty-rescan` found and
    Invoke hits (log `INVOKED_VIA=library-empty-rescan`, not Name
