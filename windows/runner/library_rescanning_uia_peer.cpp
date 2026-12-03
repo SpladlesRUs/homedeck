@@ -13,6 +13,11 @@ constexpr wchar_t kAutomationId[] = L"library-rescanning";
 // Ally Test-UiaLabel: ASCII three dots (not U+2026).
 constexpr wchar_t kName[] = L"Rescanning libraries...";
 
+// Ally post-Invoke busy poll historically spans a multi-second window; keep
+// the native peer alive past Dart chrome dispose / fast epic import.
+constexpr UINT kMinHoldMs = 2500;
+constexpr UINT_PTR kHoldTimerId = 0x4C52;  // 'LR'
+
 BSTR AllocBstr(const wchar_t* value) {
   return value == nullptr ? nullptr : ::SysAllocString(value);
 }
@@ -20,10 +25,14 @@ BSTR AllocBstr(const wchar_t* value) {
 }  // namespace
 
 // Server-side UIA provider: AutomationId + Name for Ally busy poll. No
-// InvokePattern — presence alone satisfies Test-LibraryRescanning.
+// InvokePattern — presence alone satisfies Test-LibraryRescanning. When
+// dormant (live_=false), omit AID/Name and drop Control/Content so Empty
+// Library pre-create cannot false-trigger sawBusy before Invoke.
 class LibraryRescanningUiaProvider : public IRawElementProviderSimple {
  public:
-  explicit LibraryRescanningUiaProvider(HWND hwnd) : hwnd_(hwnd) {}
+  explicit LibraryRescanningUiaProvider(LibraryRescanningUiaPeer* peer,
+                                        HWND hwnd)
+      : peer_(peer), hwnd_(hwnd) {}
 
   virtual ~LibraryRescanningUiaProvider() = default;
 
@@ -59,8 +68,10 @@ class LibraryRescanningUiaProvider : public IRawElementProviderSimple {
     if (options == nullptr) {
       return E_POINTER;
     }
-    *options = static_cast<ProviderOptions>(
-        ProviderOptions_ServerSideProvider | ProviderOptions_UseComThreading);
+    // No UseComThreading — busy peer has no InvokePattern; HWND was created
+    // on the UI thread and Ally reads properties without a COM marshal hop
+    // that FIX5 still could not publish mid-Invoke.
+    *options = ProviderOptions_ServerSideProvider;
     return S_OK;
   }
 
@@ -80,12 +91,19 @@ class LibraryRescanningUiaProvider : public IRawElementProviderSimple {
       return E_POINTER;
     }
     VariantInit(result);
+    const bool live = peer_ != nullptr && peer_->live_;
     switch (property_id) {
       case UIA_AutomationIdPropertyId:
+        if (!live) {
+          return S_OK;
+        }
         result->vt = VT_BSTR;
         result->bstrVal = AllocBstr(kAutomationId);
         return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
       case UIA_NamePropertyId:
+        if (!live) {
+          return S_OK;
+        }
         result->vt = VT_BSTR;
         result->bstrVal = AllocBstr(kName);
         return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
@@ -108,11 +126,11 @@ class LibraryRescanningUiaProvider : public IRawElementProviderSimple {
       case UIA_IsControlElementPropertyId:
       case UIA_IsContentElementPropertyId:
         result->vt = VT_BOOL;
-        result->boolVal = VARIANT_TRUE;
+        result->boolVal = live ? VARIANT_TRUE : VARIANT_FALSE;
         return S_OK;
       case UIA_IsOffscreenPropertyId:
         result->vt = VT_BOOL;
-        result->boolVal = VARIANT_FALSE;
+        result->boolVal = live ? VARIANT_FALSE : VARIANT_TRUE;
         return S_OK;
       case UIA_HasKeyboardFocusPropertyId:
         result->vt = VT_BOOL;
@@ -135,9 +153,13 @@ class LibraryRescanningUiaProvider : public IRawElementProviderSimple {
     return UiaHostProviderFromHwnd(hwnd_, provider);
   }
 
-  void Detach() { hwnd_ = nullptr; }
+  void Detach() {
+    peer_ = nullptr;
+    hwnd_ = nullptr;
+  }
 
  private:
+  LibraryRescanningUiaPeer* peer_ = nullptr;
   HWND hwnd_ = nullptr;
   std::atomic<ULONG> ref_count_{1};
 };
@@ -159,33 +181,122 @@ ATOM LibraryRescanningUiaPeer::RegisterClassIfNeeded() {
   return atom;
 }
 
-void LibraryRescanningUiaPeer::SetVisible(HWND parent, bool visible) {
-  if (!visible || parent == nullptr || !IsWindow(parent)) {
-    Destroy();
+void LibraryRescanningUiaPeer::EnsureCreated(HWND parent) {
+  if (parent == nullptr || !IsWindow(parent)) {
     return;
   }
   if (hwnd_ != nullptr && IsWindow(hwnd_) && GetParent(hwnd_) == parent) {
-    ShowWindow(hwnd_, SW_SHOWNA);
     return;
   }
   Destroy();
   if (RegisterClassIfNeeded() == 0) {
     return;
   }
-  // 1x1 visible child — Ally FindAll Descendants matches Name/AutomationId.
+  // Dormant 1x1 child — created on UI/MethodChannel path like empty-rescan.
+  // Not WS_VISIBLE until Reveal; provider omits AID/Name while !live_.
   hwnd_ = CreateWindowExW(
       WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, kPeerClassName,
-      kName, WS_CHILD | WS_VISIBLE, 0, 1, 1, 1, parent, nullptr,
-      GetModuleHandle(nullptr), this);
+      L"", WS_CHILD, 0, 1, 1, 1, parent, nullptr, GetModuleHandle(nullptr),
+      this);
   if (hwnd_ == nullptr) {
     return;
   }
   SetLayeredWindowAttributes(hwnd_, 0, 1, LWA_ALPHA);
-  provider_ = new LibraryRescanningUiaProvider(hwnd_);
+  live_ = false;
+  hide_after_hold_ = false;
+  provider_ = new LibraryRescanningUiaProvider(this, hwnd_);
+}
+
+void LibraryRescanningUiaPeer::Reveal(HWND parent) {
+  EnsureCreated(parent);
+  if (hwnd_ == nullptr || !IsWindow(hwnd_)) {
+    return;
+  }
+  live_ = true;
+  hide_after_hold_ = false;
+  SetWindowTextW(hwnd_, kName);
+  ShowWindow(hwnd_, SW_SHOWNA);
+  ArmHoldTimer();
   NotifyWinEvent(EVENT_OBJECT_SHOW, hwnd_, OBJID_WINDOW, CHILDID_SELF);
+  // Property change so clients that already hold the dormant element refresh
+  // AutomationId / Name / IsControlElement.
+  if (provider_ != nullptr) {
+    VARIANT empty;
+    VariantInit(&empty);
+    UiaRaiseAutomationPropertyChangedEvent(
+        provider_, UIA_AutomationIdPropertyId, empty, empty);
+    UiaRaiseAutomationPropertyChangedEvent(provider_, UIA_NamePropertyId,
+                                           empty, empty);
+    UiaRaiseAutomationPropertyChangedEvent(
+        provider_, UIA_IsControlElementPropertyId, empty, empty);
+  }
+}
+
+void LibraryRescanningUiaPeer::SetVisible(HWND parent, bool visible) {
+  if (visible) {
+    Reveal(parent);
+    return;
+  }
+  // Dart chrome dispose / MethodChannel hide — defer past native min-hold.
+  hide_after_hold_ = true;
+  HideIfHoldExpired();
+}
+
+void LibraryRescanningUiaPeer::DestroyIfDormant() {
+  if (!live_) {
+    Destroy();
+  }
+}
+
+void LibraryRescanningUiaPeer::ArmHoldTimer() {
+  ClearHoldTimer();
+  hold_until_tick_ = GetTickCount() + kMinHoldMs;
+  if (hwnd_ == nullptr) {
+    return;
+  }
+  hold_timer_ = SetTimer(hwnd_, kHoldTimerId, kMinHoldMs, HoldTimerProc);
+}
+
+void LibraryRescanningUiaPeer::ClearHoldTimer() {
+  if (hold_timer_ != 0 && hwnd_ != nullptr) {
+    KillTimer(hwnd_, hold_timer_);
+  }
+  hold_timer_ = 0;
+}
+
+void LibraryRescanningUiaPeer::HideIfHoldExpired() {
+  if (!hide_after_hold_) {
+    return;
+  }
+  const DWORD now = GetTickCount();
+  // Signed-safe tick wrap: destroy only once hold_until_ has been reached.
+  if (hold_until_tick_ != 0 &&
+      static_cast<LONG>(now - hold_until_tick_) < 0) {
+    return;
+  }
+  Destroy();
+}
+
+void CALLBACK LibraryRescanningUiaPeer::HoldTimerProc(HWND hwnd, UINT message,
+                                                     UINT_PTR id,
+                                                     DWORD time) {
+  (void)message;
+  (void)time;
+  KillTimer(hwnd, id);
+  auto* self = reinterpret_cast<LibraryRescanningUiaPeer*>(
+      GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  if (self == nullptr) {
+    return;
+  }
+  self->hold_timer_ = 0;
+  self->HideIfHoldExpired();
 }
 
 void LibraryRescanningUiaPeer::Destroy() {
+  ClearHoldTimer();
+  live_ = false;
+  hide_after_hold_ = false;
+  hold_until_tick_ = 0;
   if (hwnd_ != nullptr) {
     HWND doomed = hwnd_;
     hwnd_ = nullptr;
@@ -222,10 +333,12 @@ LRESULT CALLBACK LibraryRescanningUiaPeer::WndProc(HWND hwnd, UINT message,
   }
 
   if (message == WM_DESTROY && self != nullptr) {
+    self->ClearHoldTimer();
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
     if (self->hwnd_ == hwnd) {
       self->hwnd_ = nullptr;
     }
+    self->live_ = false;
     if (self->provider_ != nullptr) {
       self->provider_->Detach();
       self->provider_->Release();

@@ -1004,7 +1004,7 @@ void main() {
       // Callback fired (menu closed); flush M58/M59 min-busy timer (fake_async).
       // Do not pumpAndSettle — CircularProgressIndicator never settles.
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.pump(const Duration(milliseconds: 2600));
     },
   );
 
@@ -1045,8 +1045,8 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
-      // Advance fake_async past M59 ~1200ms minimum busy hold.
-      await tester.pump(const Duration(milliseconds: 1300));
+      // Advance fake_async past M59 FIX6 ~2500ms minimum busy hold.
+      await tester.pump(const Duration(milliseconds: 2600));
       await tester.pump();
 
       expect(harness.controller.apps, hasLength(1));
@@ -1109,7 +1109,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.pump(const Duration(milliseconds: 2600));
       await tester.pump();
 
       expect(harness.controller.apps, hasLength(1));
@@ -1254,7 +1254,7 @@ void main() {
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
       expect(find.byKey(const Key('folder-interior')), findsOneWidget);
       // Min busy hold is a fake_async timer — advance it with pump(Duration).
-      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.pump(const Duration(milliseconds: 2600));
       await tester.pump();
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
@@ -1320,7 +1320,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.pump(const Duration(milliseconds: 2600));
       await tester.pump();
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
@@ -1371,7 +1371,7 @@ void main() {
       // Still busy before min hold elapses.
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pump(const Duration(milliseconds: 2500));
       await tester.pump();
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);

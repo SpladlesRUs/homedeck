@@ -1273,6 +1273,15 @@ void HomedeckWin32::SetEmptyRescanPeer(bool visible) {
   empty_rescan_peer_.SetVisible(parent, visible, [this]() {
     NotifyEmptyRescan();
   });
+  // FIX6: pre-create dormant busy HWND on the same MethodChannel UI path
+  // that successfully publishes library-empty-rescan. CreateWindow during
+  // Invoke (FIX4 inline / FIX5 SendMessage) never appeared in Ally's
+  // Descendants walk; Reveal() on Invoke only flips live_ + SHOW.
+  if (visible) {
+    library_rescanning_peer_.EnsureCreated(parent);
+  } else {
+    library_rescanning_peer_.DestroyIfDormant();
+  }
 }
 
 void HomedeckWin32::SetLibraryRescanningPeer(bool visible) {
@@ -1285,26 +1294,26 @@ void HomedeckWin32::NotifyEmptyRescan() {
   if (hwnd == nullptr) {
     return;
   }
-  // IInvokeProvider::Invoke runs on the UIA COM thread
-  // (ProviderOptions_UseComThreading). CreateWindow there puts the busy
-  // HWND on the wrong thread — Ally FindAll under the UI-thread HomeDeck
-  // root never sees AutomationId=library-rescanning (FIX4 @ 64e5e0d
-  // sawBusy=False). SendMessage creates the peer on the UI thread before
-  // Invoke returns so Ally's post-Invoke poll can match Name/AID.
+  // FIX6: do not CreateWindow inside Invoke. SendMessage only Reveals the
+  // pre-created dormant peer (ShowWindow + AID/Name + native min-hold) so
+  // Ally's post-Invoke poll matches library-rescanning before Dart paints.
+  // FIX5 CreateWindow-via-SendMessage still left sawBusy=False @ 449b299.
   SendMessageW(hwnd, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
   // Do NOT DestroyWindow the Invoked empty-rescan peer here — defer.
   PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
 }
 
 void HomedeckWin32::HandleShowRescanningPeer() {
-  SetLibraryRescanningPeer(true);
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  library_rescanning_peer_.Reveal(parent);
 }
 
 void HomedeckWin32::HandleEmptyRescanInvoke() {
   // Safe now that IInvokeProvider::Invoke has returned. Re-assert busy peer
   // on the UI thread in case SendMessage was skipped (no HWND) or Dart has
   // not yet mounted LibraryRescanningChrome.
-  SetLibraryRescanningPeer(true);
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  library_rescanning_peer_.Reveal(parent);
   SetEmptyRescanPeer(false);
   if (channel_ == nullptr) {
     return;

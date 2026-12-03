@@ -1625,6 +1625,45 @@ Invokable), ally-smoke-64e5e0d until superseded. Do not weaken gates.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M59 FIX6 busy peer pre-create + native min-hold
+
+Ally FAIL @ 449b299 (FIX5 tip): `library_empty_rescan_aid` PASS
+(`INVOKED_VIA=library-empty-rescan`; single native empty-rescan peer —
+keep; do not regress AID / dual Invokable) but
+`library_rescan_busy_chrome` still `sawBusy=False` (import fell through
+`path=epic apps=2`). Post-FAIL dump emptyChrome=True apps=0: **only**
+`library-empty-rescan` peer — **no** `library-rescanning` /
+`HomeDeckLibraryRescanningUiaPeer`. Soft spots PASS. M59_EXIT=1.
+
+**Root cause (FIX5 busy peer never in Ally dump/poll):** FIX5
+`SendMessage(WM_HOMEDECK_SHOW_RESCANNING)` did create the HWND on the
+UI thread before Invoke returned, but **CreateWindow inside
+`IInvokeProvider::Invoke` (even marshaled/SendMessage to the UI
+thread) never published a Descendants-visible UIA node** under the
+HomeDeck root Ally walks — same symptom as FIX4 wrong-thread, different
+mechanism (Invoke-time UIA registration / reentrancy). Empty-rescan
+peer works because its CreateWindow runs on the Dart MethodChannel UI
+path **before** any Invoke. Dart `LibraryRescanningChrome` dispose also
+tied HWND lifetime to Flutter mount (≠ Ally poll), so a late sample
+after fast epic import saw no busy peer.
+
+**Fix:** (1) `EnsureCreated` dormant busy HWND when Empty Rescan peer is
+shown (MethodChannel path; no AID/Name / not ControlElement until
+live). (2) Invoke `SendMessage(SHOW_RESCANNING)` only **Reveal**s
+(ShowWindow + AID/Name + EVENT_OBJECT_SHOW + property-change events) —
+no CreateWindow mid-Invoke. (3) Native 2500ms min-hold defers Destroy
+past Dart chrome dispose; Dart `_kRescanAllMinBusy` matched to 2500ms.
+Keep AID gate, ExcludeSemantics, ally-smoke-449b299 until superseded.
+Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; Ally
+   observes busy (`library-rescanning` / `Rescanning libraries...`)
+   during post-Invoke poll (`sawBusy=True`); single Invokable Rescan.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 Keyboard:
 
 - Arrow keys move focus
