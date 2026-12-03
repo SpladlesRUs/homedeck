@@ -1647,14 +1647,24 @@ path **before** any Invoke. Dart `LibraryRescanningChrome` dispose also
 tied HWND lifetime to Flutter mount (≠ Ally poll), so a late sample
 after fast epic import saw no busy peer.
 
-**Fix:** (1) `EnsureCreated` dormant busy HWND when Empty Rescan peer is
-shown (MethodChannel path; no AID/Name / not ControlElement until
-live). (2) Invoke `SendMessage(SHOW_RESCANNING)` only **Reveal**s
-(ShowWindow + AID/Name + EVENT_OBJECT_SHOW + property-change events) —
-no CreateWindow mid-Invoke. (3) Native 2500ms min-hold defers Destroy
-past Dart chrome dispose; Dart `_kRescanAllMinBusy` matched to 2500ms.
-Keep AID gate, ExcludeSemantics, ally-smoke-449b299 until superseded.
-Do not weaken gates.
+**Ally busy poll (confirmed):** immediate `Test-LibraryRescanning` after
+Invoke, then every 50ms until 12s; HomeDeck child → TreeScope.Descendants;
+AutomationId exact `library-rescanning` **or** `library-rescanning-copy`
+(no InvokePattern/ControlType filter); Name head
+`Rescanning libraries...` / Contains `Rescanning libraries`. Win32
+ClassName peer counts **iff** it appears in that same Descendants walk
+(same path as `HomeDeckEmptyRescanUiaPeer`).
+
+**Fix:** (1) `EnsureCreated` busy HWND when Empty Rescan peer is shown —
+same MethodChannel CreateWindow shape as empty-rescan (`WS_CHILD|
+WS_VISIBLE`, AID=`library-rescanning`, Name=`Rescanning libraries...`,
+IsControlElement) so it is already a HomeDeck Descendants ControlView
+node **before** Invoke returns. (2) Invoke `SendMessage(SHOW_RESCANNING)`
+only arms native 2500ms min-hold — **no** CreateWindow mid-Invoke.
+(3) Dart `_kRescanAllMinBusy` matched to 2500ms; dispose cannot destroy
+the peer during Ally’s immediate/50ms poll. Keep AID gate,
+ExcludeSemantics, ally-smoke-449b299 until superseded. Do not weaken
+gates.
 
 1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; Ally
    observes busy (`library-rescanning` / `Rescanning libraries...`)

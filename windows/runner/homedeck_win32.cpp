@@ -1273,10 +1273,10 @@ void HomedeckWin32::SetEmptyRescanPeer(bool visible) {
   empty_rescan_peer_.SetVisible(parent, visible, [this]() {
     NotifyEmptyRescan();
   });
-  // FIX6: pre-create dormant busy HWND on the same MethodChannel UI path
-  // that successfully publishes library-empty-rescan. CreateWindow during
-  // Invoke (FIX4 inline / FIX5 SendMessage) never appeared in Ally's
-  // Descendants walk; Reveal() on Invoke only flips live_ + SHOW.
+  // FIX6: pre-create busy HWND (WS_VISIBLE + AID/Name) on the same
+  // MethodChannel UI path as library-empty-rescan so Ally HomeDeck
+  // Descendants already has library-rescanning when Invoke returns.
+  // CreateWindow during Invoke never appeared in that walk (FIX4/FIX5).
   if (visible) {
     library_rescanning_peer_.EnsureCreated(parent);
   } else {
@@ -1294,10 +1294,10 @@ void HomedeckWin32::NotifyEmptyRescan() {
   if (hwnd == nullptr) {
     return;
   }
-  // FIX6: do not CreateWindow inside Invoke. SendMessage only Reveals the
-  // pre-created dormant peer (ShowWindow + AID/Name + native min-hold) so
-  // Ally's post-Invoke poll matches library-rescanning before Dart paints.
-  // FIX5 CreateWindow-via-SendMessage still left sawBusy=False @ 449b299.
+  // FIX6: do not CreateWindow inside Invoke. SendMessage only arms the
+  // native min-hold on the pre-created ControlView peer so Ally's
+  // immediate Test-LibraryRescanning (AID/Name under HomeDeck Descendants)
+  // hits before Dart paints. FIX5 mid-Invoke CreateWindow → sawBusy=False.
   SendMessageW(hwnd, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
   // Do NOT DestroyWindow the Invoked empty-rescan peer here — defer.
   PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
