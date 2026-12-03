@@ -417,12 +417,12 @@ class HomedeckWin32 {
 
   // Ally M59 FIX4–FIX6: show/hide native UIA peer with AutomationId=
   // library-rescanning + Name "Rescanning libraries...". CreateWindow must
-  // run on the UI/MethodChannel path (EnsureCreated with Empty Rescan);
-  // WM_HOMEDECK_SHOW_RESCANNING only Reveals the dormant peer.
+  // run on the UI/MethodChannel path (EnsureCreated with Empty Rescan) so
+  // Ally Descendants already has the AID before Invoke returns.
   void SetLibraryRescanningPeer(bool visible);
 
   // UI-thread handler for WM_HOMEDECK_SHOW_RESCANNING (SendMessage from
-  // Invoke): Reveal pre-created busy peer — no CreateWindow mid-Invoke.
+  // Invoke): arm native min-hold on pre-created busy peer — no CreateWindow.
   void HandleShowRescanningPeer();
 
   // UI-thread handler for WM_HOMEDECK_EMPTY_RESCAN (posted from peer Invoke).
