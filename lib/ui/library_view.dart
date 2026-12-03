@@ -10,6 +10,7 @@ import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/home_grid.dart';
 import 'package:homedeck/ui/library_empty_view.dart';
 import 'package:homedeck/ui/library_pin_home_hint.dart';
+import 'package:homedeck/ui/library_rescanning_chrome.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/platform_folder.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +42,7 @@ class LibraryView extends StatelessWidget {
     this.onCloseFolder,
     this.chipsFocused = false,
     this.moveMode = false,
+    this.rescanning = false,
   });
 
   final LibraryController controller;
@@ -65,6 +67,9 @@ class LibraryView extends StatelessWidget {
   final VoidCallback? onCloseFolder;
   final FocusNode Function(String id) focusNodeFor;
 
+  /// M58-core: Rescan all / store scan busy chrome (not an Esc-blocking overlay).
+  final bool rescanning;
+
   /// Library has records but Home still has zero pins — show M55 guidance.
   bool get _needsFirstPinHint =>
       onPinToHome != null &&
@@ -83,8 +88,12 @@ class LibraryView extends StatelessWidget {
         }
       }
     }
+    // Body without busy chrome — banner is mounted on the Library shell so
+    // Empty → folders / folder-interior rebuilds cannot drop AutomationId
+    // `library-rescanning` while `_rescanAllBusy` (Ally M58 FIX3).
+    final Widget body;
     if (open != null) {
-      return FolderInterior(
+      body = FolderInterior(
         section: open,
         controller: controller,
         metrics: metrics,
@@ -98,63 +107,75 @@ class LibraryView extends StatelessWidget {
         showPinHomeHint: _needsFirstPinHint,
         onPinToHome: onPinToHome,
       );
-    }
-    // Zero-record Library: clear empty chrome + CTA (M54), not silent blank.
-    if (controller.apps.isEmpty) {
-      return LibraryEmptyView(
+    } else if (controller.apps.isEmpty) {
+      // Zero-record Library: clear empty chrome + CTA (M54), not silent blank.
+      body = LibraryEmptyView(
         metrics: metrics,
         onAddGame: onEmptyAddGame ?? onAdd,
         onRescanAll: onRescanAll,
+        rescanning: rescanning,
       );
-    }
-    return Column(
-      children: [
-        if (moveMode)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              'Move mode  ·  D-pad  ·  A to drop',
-              key: const Key('move-mode-hint'),
-              style: TextStyle(
-                color: HomeDeckColors.cyan,
-                fontWeight: FontWeight.w700,
-                fontSize: 13 * metrics.scale,
+    } else {
+      body = Column(
+        children: [
+          if (moveMode)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Move mode  ·  D-pad  ·  A to drop',
+                key: const Key('move-mode-hint'),
+                style: TextStyle(
+                  color: HomeDeckColors.cyan,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13 * metrics.scale,
+                ),
               ),
             ),
+          if (_needsFirstPinHint)
+            LibraryPinHomeHint(
+              metrics: metrics,
+              onAddToHome: onPinToHome!,
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              20 * metrics.scale,
+              10 * metrics.scale,
+              20 * metrics.scale,
+              4 * metrics.scale,
+            ),
+            child: _GroupChips(mode: mode, focused: chipsFocused, onMode: onMode),
           ),
-        if (_needsFirstPinHint)
-          LibraryPinHomeHint(
-            metrics: metrics,
-            onAddToHome: onPinToHome!,
+          Expanded(
+            child: _FolderGrid(
+              sections: sections,
+              metrics: metrics,
+              focusedId: focusedId,
+              hoveredId: hoveredId,
+              moveMode: moveMode,
+              onFocus: onFocus,
+              onHover: onHover,
+              onOpen: (title) {
+                if (moveMode) {
+                  return;
+                }
+                onOpenFolder?.call(title);
+              },
+              onAdd: onAdd,
+              focusNodeFor: focusNodeFor,
+            ),
           ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            20 * metrics.scale,
-            10 * metrics.scale,
-            20 * metrics.scale,
-            4 * metrics.scale,
-          ),
-          child: _GroupChips(mode: mode, focused: chipsFocused, onMode: onMode),
-        ),
-        Expanded(
-          child: _FolderGrid(
-            sections: sections,
-            metrics: metrics,
-            focusedId: focusedId,
-            hoveredId: hoveredId,
-            moveMode: moveMode,
-            onFocus: onFocus,
-            onHover: onHover,
-            onOpen: (title) {
-              if (moveMode) {
-                return;
-              }
-              onOpenFolder?.call(title);
-            },
-            onAdd: onAdd,
-            focusNodeFor: focusNodeFor,
-          ),
-        ),
+        ],
+      );
+    }
+
+    if (!rescanning) {
+      return body;
+    }
+    // Shared shell banner: same AutomationId across Empty / root / interior.
+    return Column(
+      children: [
+        LibraryRescanningChrome(metrics: metrics),
+        Expanded(child: body),
       ],
     );
   }

@@ -120,6 +120,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _battlenetScanMessage;
   bool _xboxScanBusy = false;
   String? _xboxScanMessage;
+
+  /// M58-core: Rescan all batch busy (Library chrome; not an Esc overlay).
+  bool _rescanAllBusy = false;
   bool _detailsOpen = false;
   bool _addOpen = false;
   bool _menuOpen = false;
@@ -1366,28 +1369,86 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// Sequential best-effort: Steam → Start Menu → ROM → Epic → GOG →
-  /// Ubisoft → EA → Battle.net → Xbox (same helpers as individual Rescan rows).
-  Future<void> _rescanAllLibraries() async {
-    final scans = <Future<void> Function()>[
-      _scanSteamLibrary,
-      _scanStartMenu,
-      _scanRomFolder,
-      _scanEpicLibrary,
-      _scanGogLibrary,
-      _scanUbisoftLibrary,
-      _scanEaLibrary,
-      _scanBattlenetLibrary,
-      _scanXboxLibrary,
-    ];
-    for (final scan in scans) {
-      if (!mounted) {
+  /// Library body busy chrome for Rescan all or any in-flight store/ROM scan
+  /// (M58-core). Intentionally not part of [_overlayOpen] so Esc / dock work.
+  bool get _libraryRescanning =>
+      _rescanAllBusy ||
+      _steamScanBusy ||
+      _startMenuScanBusy ||
+      _romScanBusy ||
+      _epicScanBusy ||
+      _gogScanBusy ||
+      _ubisoftScanBusy ||
+      _eaScanBusy ||
+      _battlenetScanBusy ||
+      _xboxScanBusy;
+
+  /// Minimum time Library busy chrome stays up so Ally / fast scans still
+  /// observe `library-rescanning` (discovery can finish before a single frame
+  /// if work is sync / cached).
+  static const Duration _kRescanAllMinBusy = Duration(milliseconds: 400);
+
+  /// Empty Library / menu **Rescan all** entry point (sync VoidCallback).
+  ///
+  /// Sets busy + schedules discovery on later frames so UIA Invoke / button
+  /// tap returns while `library-rescanning` is still mounted. Awaiting the
+  /// full multi-store batch on the same async chain as the tap made Ally's
+  /// post-Invoke poll miss busy chrome (Ally M58 FAIL @ 7a4169c).
+  void _onRescanAllPressed() {
+    if (_rescanAllBusy) {
+      return;
+    }
+    setState(() => _rescanAllBusy = true);
+    // Hold starts with busy so early exits still clear after min window
+    // (fake_async tests advance with tester.pump(Duration)).
+    final holdBusy = Future<void>.delayed(_kRescanAllMinBusy);
+    // Two post-frame hops: paint busy chrome, then let Windows UIA publish
+    // AutomationId before store I/O — discovery is not on the tap Future.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_rescanAllBusy) {
         return;
       }
-      try {
-        await scan();
-      } catch (_) {
-        // One store failing must not abort the rest of the batch.
+      setState(() {});
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_rescanAllBusy) {
+          return;
+        }
+        unawaited(_runRescanAllDiscovery(holdBusy: holdBusy));
+      });
+    });
+  }
+
+  /// Sequential best-effort: Steam → Start Menu → ROM → Epic → GOG →
+  /// Ubisoft → EA → Battle.net → Xbox (same helpers as individual Rescan rows).
+  Future<void> _runRescanAllDiscovery({
+    required Future<void> holdBusy,
+  }) async {
+    try {
+      final scans = <Future<void> Function()>[
+        _scanSteamLibrary,
+        _scanStartMenu,
+        _scanRomFolder,
+        _scanEpicLibrary,
+        _scanGogLibrary,
+        _scanUbisoftLibrary,
+        _scanEaLibrary,
+        _scanBattlenetLibrary,
+        _scanXboxLibrary,
+      ];
+      for (final scan in scans) {
+        if (!mounted) {
+          return;
+        }
+        try {
+          await scan();
+        } catch (_) {
+          // One store failing must not abort the rest of the batch.
+        }
+      }
+    } finally {
+      await holdBusy;
+      if (mounted) {
+        setState(() => _rescanAllBusy = false);
       }
     }
   }
@@ -3208,11 +3269,11 @@ class _HomeScreenState extends State<HomeScreen> {
                               },
                         // Library + menu: Steam / Start Menu / ROM + storefront
                         // rescans (same import paths as Settings / harness).
-                        onRescanAll: _tab != HomeTab.allApps
+                        onRescanAll: _tab != HomeTab.allApps || _rescanAllBusy
                             ? null
                             : () {
                                 setState(() => _markMenuClosed());
-                                unawaited(_rescanAllLibraries());
+                                _onRescanAllPressed();
                               },
                         onScanSteam: _tab != HomeTab.allApps
                             ? null
@@ -3901,11 +3962,12 @@ class _HomeScreenState extends State<HomeScreen> {
             setState(() => _addOpen = true);
             _syncNativeFocusedLaunch();
           },
-          onRescanAll: () => unawaited(_rescanAllLibraries()),
+          onRescanAll: _rescanAllBusy ? null : _onRescanAllPressed,
           // M55 first-pin CTA → same path as menu Add to Home / bare H.
           onPinToHome: () => unawaited(_pinFocusedToHome()),
           onMode: (mode) => setState(() => _libraryMode = mode),
           focusNodeFor: _nodeFor,
+          rescanning: _libraryRescanning,
         );
       case HomeTab.home:
         if (!_homeHasPins) {

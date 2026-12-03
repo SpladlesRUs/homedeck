@@ -1466,6 +1466,58 @@ Library / pin-hint / land-on-Home beyond this focus-after-import step.
    F11, `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M58-core Rescan-all busy / progress chrome
+
+Empty Library **Rescan all** / menu **Rescan all** (and individual store
+rescans) used to run with no Library-visible busy state — Settings-only
+per-store “Scanning…” is invisible when Settings is closed — so a
+multi-store batch looked hung. Appearance stubs do not fix dead chrome.
+
+**Busy chrome (no new WH_KEYBOARD_LL keys):** while Rescan all / any
+individual store/ROM scan busy flag is set, Library shell shows
+`LibraryRescanningChrome` above Empty / folder-root / folder-interior
+body (one mount point) with UIA Name **`Rescanning libraries...`**
+(ASCII three dots — Ally `Test-UiaLabel` exact/prefix; Unicode U+2026
+ellipsis fails that check). Empty Library hides CTAs while busy; shell
+banner keeps AutomationIds across Empty → folders / interior rebuilds.
+
+**Ally UIA contract (Test-LibraryRescanning):** after Empty Rescan
+Invoke returns, poll HomeDeck Descendants: (1) Name exact/prefix
+`Rescanning libraries...`, (2) Name/AutomationId Contains
+`Rescanning libraries`, (3) AutomationId exact `library-rescanning`
+**or** `library-rescanning-copy`. Invoke prefers AutomationId
+`library-empty-rescan` (InvokePattern), else Name `Rescan all`.
+
+**Ally root cause (FAIL @ 4ffe455 `sawBusy=False`):** busy copy used
+U+2026 ellipsis (Name mismatch vs Ally ASCII `...`); FIX1/FIX2
+`excludeSemantics: true` / EmptyView-only mount hid or remounted
+AutomationIds; Empty Rescan Key alone missed Ally’s preferred
+AutomationId Invoke path (Name fallback ran). **Fix:** ASCII Name
+`Rescanning libraries...`; busy root
+`identifier: 'library-rescanning'` + title child
+`identifier: 'library-rescanning-copy'` with `liveRegion` /
+`explicitChildNodes` and **no** `excludeSemantics`; Empty Rescan
+`identifier: 'library-empty-rescan'`; mount banner on `LibraryView`
+shell while `_libraryRescanning`. `_onRescanAllPressed` stays a sync
+`VoidCallback` that sets `_rescanAllBusy` immediately, then schedules
+discovery with two `addPostFrameCallback` hops and
+`unawaited(_runRescanAllDiscovery)` so Invoke returns while busy stays
+mounted; ~400ms min hold in `finally` covers instant scans.
+`_rescanAllBusy` also guards double-fire. Busy is **not** part of
+`_overlayOpen` — Esc / dock stay available. Prefer Dart only; do not
+touch `modifierHeld` / `homedeck_win32.cpp`.
+
+1. Zero-record Library → Rescan all → busy/rescanning chrome visible while
+   scan runs; after finish, busy gone and (≥1 record) a game focused /
+   pin path works.
+2. Spot-check Empty Library/Home CTAs, first-pin guidance, land-on-Home
+   after pin, post-rescan focus, Customize Home / Manage Library OEM_PLUS,
+   Background opacity, Platform icons, Heroes, Selection gradient, Glass
+   blur, Font, Layout, Theme, Manage Media, Dynamic Borders, Hide empty,
+   Add Console, Rescan, Reorder, Widgets/NP, Refresh, Recents/D,
+   F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`; AsHotplugCtrl elevated FG
+   = BLOCKED owner-side not product FAIL.
+
 Keyboard:
 
 - Arrow keys move focus

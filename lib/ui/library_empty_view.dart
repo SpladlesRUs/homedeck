@@ -22,11 +22,16 @@ class LibraryEmptyView extends StatelessWidget {
     required this.metrics,
     required this.onAddGame,
     this.onRescanAll,
+    this.rescanning = false,
   });
 
   final HomeDeckMetrics metrics;
   final VoidCallback onAddGame;
   final VoidCallback? onRescanAll;
+
+  /// M58-core: hide CTAs while Library shell shows busy banner (rescanning
+  /// chrome mounts above this view so Empty → folders cannot drop it).
+  final bool rescanning;
 
   @override
   Widget build(BuildContext context) {
@@ -78,50 +83,55 @@ class LibraryEmptyView extends StatelessWidget {
                 fontSize: 13 * metrics.scale,
               ),
             ),
-            SizedBox(height: 18 * metrics.scale),
-            Semantics(
-              key: const Key('library-empty-cta'),
-              button: true,
-              label: kLibraryEmptyCtaLabel,
-              onTap: onAddGame,
-              child: FilledButton(
-                onPressed: onAddGame,
-                style: FilledButton.styleFrom(
-                  backgroundColor: HomeDeckColors.cyanDeep,
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 22 * metrics.scale,
-                    vertical: 12 * metrics.scale,
-                  ),
-                ),
-                child: Text(
-                  kLibraryEmptyCtaLabel,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15 * metrics.scale,
-                  ),
-                ),
-              ),
-            ),
-            if (onRescanAll != null) ...[
-              SizedBox(height: 10 * metrics.scale),
+            // Busy banner lives on LibraryView shell (M58 FIX3). Hide CTAs
+            // while rescanning so Rescan cannot double-fire.
+            if (!rescanning) ...[
+              SizedBox(height: 18 * metrics.scale),
               Semantics(
-                key: const Key('library-empty-rescan'),
+                key: const Key('library-empty-cta'),
                 button: true,
-                label: kLibraryEmptyRescanLabel,
-                onTap: onRescanAll,
-                child: TextButton(
-                  onPressed: onRescanAll,
+                label: kLibraryEmptyCtaLabel,
+                onTap: onAddGame,
+                child: FilledButton(
+                  onPressed: onAddGame,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: HomeDeckColors.cyanDeep,
+                    foregroundColor: Colors.white,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 22 * metrics.scale,
+                      vertical: 12 * metrics.scale,
+                    ),
+                  ),
                   child: Text(
-                    kLibraryEmptyRescanLabel,
+                    kLibraryEmptyCtaLabel,
                     style: TextStyle(
-                      color: HomeDeckColors.cyan,
                       fontWeight: FontWeight.w700,
-                      fontSize: 14 * metrics.scale,
+                      fontSize: 15 * metrics.scale,
                     ),
                   ),
                 ),
               ),
+              if (onRescanAll != null) ...[
+                SizedBox(height: 10 * metrics.scale),
+                Semantics(
+                  key: const Key('library-empty-rescan'),
+                  identifier: 'library-empty-rescan',
+                  button: true,
+                  label: kLibraryEmptyRescanLabel,
+                  onTap: onRescanAll,
+                  child: TextButton(
+                    onPressed: onRescanAll,
+                    child: Text(
+                      kLibraryEmptyRescanLabel,
+                      style: TextStyle(
+                        color: HomeDeckColors.cyan,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14 * metrics.scale,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ],
         ),
