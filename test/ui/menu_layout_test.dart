@@ -1039,8 +1039,10 @@ void main() {
 
       await tester.tap(find.byKey(const Key('library-empty-rescan')));
       await tester.pump();
+      await tester.pump(); // second endOfFrame before discovery
       await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+        // Import + M58 ~400ms minimum busy hold.
+        await Future<void>.delayed(const Duration(milliseconds: 500));
       });
       await tester.pump();
       await tester.pump();
@@ -1101,8 +1103,9 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('menu-rescan-all')));
       await tester.tap(find.byKey(const Key('menu-rescan-all')));
       await tester.pump();
+      await tester.pump(); // second endOfFrame before discovery
       await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await Future<void>.delayed(const Duration(milliseconds: 500));
       });
       await tester.pump();
       await tester.pump();
@@ -1147,6 +1150,7 @@ void main() {
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
 
       await tester.tap(find.byKey(const Key('library-empty-rescan')));
+      // Busy is set before endOfFrame / discovery — one pump must show chrome.
       await tester.pump();
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
       expect(find.byKey(const Key('library-rescanning-copy')), findsOneWidget);
@@ -1157,10 +1161,14 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+      // Second frame (UIA publish nudge) while gate still closed.
+      await tester.pump();
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
 
       gate.complete();
       await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+        // Cover scan completion + ~400ms minimum busy hold.
+        await Future<void>.delayed(const Duration(milliseconds: 500));
       });
       await tester.pump();
       await tester.pump();
@@ -1222,7 +1230,54 @@ void main() {
 
       gate.complete();
       await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      });
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byKey(const Key('library-rescanning')), findsNothing);
+      expect(harness.controller.apps, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'Rescan all busy chrome visible even when discovery is instant (M58-core)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // No discoverGate: import returns immediately — min busy hold must
+      // still keep library-rescanning observable across frames.
+      final adapter = FakePlatformAdapter(
+        discoverResult: [
+          DiscoveredApp(
+            displayName: 'Portal',
+            target: const LaunchTarget(
+              platform: AppPlatform.windows,
+              kind: LaunchTargetKind.windowsUri,
+              value: 'steam://rungameid/400',
+            ),
+          ),
+        ],
+      );
+      final harness = await createHarnessForWidgets(tester, adapter: adapter);
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('home-empty-cta')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('library-empty-rescan')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+      await tester.pump();
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
       });
       await tester.pump();
       await tester.pump();

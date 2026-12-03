@@ -1475,16 +1475,21 @@ multi-store batch looked hung. Appearance stubs do not fix dead chrome.
 
 **Busy chrome (no new WH_KEYBOARD_LL keys):** while `_rescanAllLibraries`
 runs (or any individual store/ROM scan busy flag is set), Library shows
-`LibraryRescanningChrome` with keys `library-rescanning` /
-`library-rescanning-copy` and copy “Rescanning libraries…”. Empty Library
+`LibraryRescanningChrome` with keys + `Semantics.identifier`
+`library-rescanning` / `library-rescanning-copy` (Windows AutomationId —
+Key alone is not reliable) and copy “Rescanning libraries…”. Empty Library
 swaps CTAs for the banner; non-empty root and folder interior show the
-same banner. `_rescanAllBusy` guards double-fire (empty CTA / menu row
-omitted while the batch runs). Busy is **not** part of `_overlayOpen` —
-Esc / dock nav stay available. Clear on complete or failure (`finally`).
-Prefer Dart only; do not touch `modifierHeld` / `homedeck_win32.cpp`. No
-Appearance stubs; no Scarlett / Game Pass themes. Does not change Empty
-Home / Empty Library / pin-hint / land-on-Home / post-import focus beyond
-busy chrome. Single busy state is enough (no per-store percentages).
+same banner. `_rescanAllBusy` is set **synchronously before any await**,
+then `_rescanAllLibraries` awaits two `endOfFrame`s so busy chrome paints
+/ UIA publishes before store discovery; a ~400ms minimum busy hold covers
+instant scans so Ally can observe the node. `_rescanAllBusy` also guards
+double-fire (empty CTA / menu row omitted while the batch runs). Busy is
+**not** part of `_overlayOpen` — Esc / dock nav stay available. Clear on
+complete or failure (`finally`, after min hold). Prefer Dart only; do not
+touch `modifierHeld` / `homedeck_win32.cpp`. No Appearance stubs; no
+Scarlett / Game Pass themes. Does not change Empty Home / Empty Library /
+pin-hint / land-on-Home / post-import focus beyond busy chrome. Single
+busy state is enough (no per-store percentages).
 
 1. Zero-record Library → Rescan all → busy/rescanning chrome visible while
    scan runs; after finish, busy gone and (≥1 record) a game focused /

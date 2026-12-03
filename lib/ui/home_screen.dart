@@ -1383,14 +1383,33 @@ class _HomeScreenState extends State<HomeScreen> {
       _battlenetScanBusy ||
       _xboxScanBusy;
 
+  /// Minimum time Library busy chrome stays up so Ally / fast scans still
+  /// observe `library-rescanning` (discovery can finish before a single frame
+  /// if work is sync / cached).
+  static const Duration _kRescanAllMinBusy = Duration(milliseconds: 400);
+
   /// Sequential best-effort: Steam → Start Menu → ROM → Epic → GOG →
   /// Ubisoft → EA → Battle.net → Xbox (same helpers as individual Rescan rows).
   Future<void> _rescanAllLibraries() async {
     if (_rescanAllBusy) {
       return;
     }
+    // Set busy synchronously before any await so the first frame can paint
+    // `library-rescanning` before discovery runs (Ally M58 FAIL @ 59250c7).
     setState(() => _rescanAllBusy = true);
+    final busyStarted = DateTime.now();
     try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) {
+        return;
+      }
+      // Nudge a second frame so the Windows UIA bridge publishes the new
+      // Semantics.identifier before store I/O starts.
+      setState(() {});
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) {
+        return;
+      }
       final scans = <Future<void> Function()>[
         _scanSteamLibrary,
         _scanStartMenu,
@@ -1413,6 +1432,10 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }
     } finally {
+      final elapsed = DateTime.now().difference(busyStarted);
+      if (elapsed < _kRescanAllMinBusy) {
+        await Future<void>.delayed(_kRescanAllMinBusy - elapsed);
+      }
       if (mounted) {
         setState(() => _rescanAllBusy = false);
       }

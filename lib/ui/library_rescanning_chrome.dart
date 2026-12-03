@@ -9,8 +9,9 @@ const String kLibraryRescanningHelp =
     'Scanning Steam and other stores — this can take a moment';
 
 /// Compact in-Library busy banner so a multi-store Rescan all does not look
-/// hung. Key `library-rescanning` is for Ally UIA. Not an overlay — Esc / dock
-/// stay available.
+/// hung. Ally UIA AutomationId is `library-rescanning` via
+/// [Semantics.identifier] (Key alone is not reliable on Windows). Not an
+/// overlay — Esc / dock stay available.
 class LibraryRescanningChrome extends StatelessWidget {
   const LibraryRescanningChrome({
     super.key,
@@ -29,8 +30,12 @@ class LibraryRescanningChrome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Ally UIA: expose AutomationId (identifier) + Name. Widget Key alone is
+    // not a reliable Windows AutomationId (same pattern as TileMenu rows).
     final body = Semantics(
       key: const Key('library-rescanning'),
+      identifier: 'library-rescanning',
+      container: true,
       label: kLibraryRescanningCopy,
       explicitChildNodes: true,
       child: DecoratedBox(
@@ -65,6 +70,7 @@ class LibraryRescanningChrome extends StatelessWidget {
                   children: [
                     Semantics(
                       key: const Key('library-rescanning-copy'),
+                      identifier: 'library-rescanning-copy',
                       label: kLibraryRescanningCopy,
                       excludeSemantics: true,
                       child: Text(
