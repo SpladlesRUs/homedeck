@@ -5,11 +5,13 @@
 
 class LibraryRescanningUiaProvider;
 
-// Ally M59 FIX4: Flutter Semantics for busy chrome (library-rescanning) is
-// invisible to Ally's post-Invoke poll when Empty Rescan is Invoked via the
-// native library-empty-rescan peer — UIA Invoke returns before Dart paints.
-// This child HWND publishes AutomationId=library-rescanning and Name=
-// "Rescanning libraries..." immediately (and while Dart busy chrome is up).
+// Ally M59 FIX4/FIX5: Flutter Semantics for busy chrome (library-rescanning)
+// is invisible to Ally's post-Invoke poll when Empty Rescan is Invoked via
+// the native library-empty-rescan peer — UIA Invoke returns before Dart
+// paints, and CreateWindow on the UIA COM Invoke thread leaves an HWND Ally
+// never finds under the UI-thread HomeDeck root. Create this peer only via
+// the UI thread (WM_HOMEDECK_SHOW_RESCANNING / MethodChannel). Publishes
+// AutomationId=library-rescanning and Name="Rescanning libraries...".
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();

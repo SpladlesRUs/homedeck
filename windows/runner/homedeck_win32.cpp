@@ -1281,19 +1281,30 @@ void HomedeckWin32::SetLibraryRescanningPeer(bool visible) {
 }
 
 void HomedeckWin32::NotifyEmptyRescan() {
-  // Raise busy peer synchronously (different HWND) so Ally's post-Invoke
-  // poll sees library-rescanning / "Rescanning libraries..." before Dart
-  // paints Flutter chrome. Do NOT DestroyWindow the Invoked empty-rescan
-  // peer here — defer via PostMessage.
-  SetLibraryRescanningPeer(true);
   HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
-  if (hwnd != nullptr) {
-    PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
+  if (hwnd == nullptr) {
+    return;
   }
+  // IInvokeProvider::Invoke runs on the UIA COM thread
+  // (ProviderOptions_UseComThreading). CreateWindow there puts the busy
+  // HWND on the wrong thread — Ally FindAll under the UI-thread HomeDeck
+  // root never sees AutomationId=library-rescanning (FIX4 @ 64e5e0d
+  // sawBusy=False). SendMessage creates the peer on the UI thread before
+  // Invoke returns so Ally's post-Invoke poll can match Name/AID.
+  SendMessageW(hwnd, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
+  // Do NOT DestroyWindow the Invoked empty-rescan peer here — defer.
+  PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
+}
+
+void HomedeckWin32::HandleShowRescanningPeer() {
+  SetLibraryRescanningPeer(true);
 }
 
 void HomedeckWin32::HandleEmptyRescanInvoke() {
-  // Safe now that IInvokeProvider::Invoke has returned.
+  // Safe now that IInvokeProvider::Invoke has returned. Re-assert busy peer
+  // on the UI thread in case SendMessage was skipped (no HWND) or Dart has
+  // not yet mounted LibraryRescanningChrome.
+  SetLibraryRescanningPeer(true);
   SetEmptyRescanPeer(false);
   if (channel_ == nullptr) {
     return;

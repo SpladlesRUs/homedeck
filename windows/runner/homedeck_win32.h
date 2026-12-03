@@ -26,6 +26,14 @@
 #define WM_HOMEDECK_EMPTY_RESCAN (WM_APP + 0xE5)
 #endif
 
+// SendMessage'd (sync) from Empty Rescan UIA peer Invoke on the UIA COM
+// thread: create library-rescanning HWND on the UI thread before Invoke
+// returns. CreateWindow on the Invoke thread leaves an HWND Ally never
+// finds under the UI-thread HomeDeck root (Ally M59 FIX4 @ 64e5e0d).
+#ifndef WM_HOMEDECK_SHOW_RESCANNING
+#define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
+#endif
+
 // Posted by the WH_KEYBOARD_LL hook when Ally SendKeys `a` (or a real A key)
 // should open the classic FindWindow-able Open dialog on the UI thread.
 #ifndef WM_HOMEDECK_ADD
@@ -407,9 +415,13 @@ class HomedeckWin32 {
   // opt-in still empty @ cae5652). Peer Invoke asks Dart `emptyRescan`.
   void SetEmptyRescanPeer(bool visible);
 
-  // Ally M59 FIX4: show/hide native UIA peer with AutomationId=library-rescanning
-  // + Name "Rescanning libraries..." so Ally sees busy before Dart paints.
+  // Ally M59 FIX4/FIX5: show/hide native UIA peer with AutomationId=
+  // library-rescanning + Name "Rescanning libraries...". Must run on the UI
+  // thread (CreateWindow affinity); see WM_HOMEDECK_SHOW_RESCANNING.
   void SetLibraryRescanningPeer(bool visible);
+
+  // UI-thread handler for WM_HOMEDECK_SHOW_RESCANNING (SendMessage from Invoke).
+  void HandleShowRescanningPeer();
 
   // UI-thread handler for WM_HOMEDECK_EMPTY_RESCAN (posted from peer Invoke).
   void HandleEmptyRescanInvoke();
