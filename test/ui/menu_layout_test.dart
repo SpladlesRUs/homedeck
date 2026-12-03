@@ -1148,6 +1148,15 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('library-empty')), findsOneWidget);
       expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
+      expect(
+        tester.getSemantics(find.byKey(const Key('library-empty-rescan'))),
+        matchesSemantics(
+          label: 'Rescan all',
+          identifier: 'library-empty-rescan',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
 
       // Tap Future must complete while discovery is still gated (Ally Invoke
@@ -1160,12 +1169,20 @@ void main() {
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
       expect(find.byKey(const Key('library-rescanning-copy')), findsOneWidget);
       expect(find.text(kLibraryRescanningCopy), findsOneWidget);
+      expect(kLibraryRescanningCopy, 'Rescanning libraries...');
       expect(
         tester.getSemantics(find.byKey(const Key('library-rescanning'))),
         matchesSemantics(
           label: kLibraryRescanningCopy,
           identifier: 'library-rescanning',
           isLiveRegion: true,
+        ),
+      );
+      expect(
+        tester.getSemantics(find.byKey(const Key('library-rescanning-copy'))),
+        matchesSemantics(
+          label: kLibraryRescanningCopy,
+          identifier: 'library-rescanning-copy',
         ),
       );
       // Double-fire guard: Rescan CTA / menu row omitted while busy.

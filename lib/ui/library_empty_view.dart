@@ -115,6 +115,7 @@ class LibraryEmptyView extends StatelessWidget {
                 SizedBox(height: 10 * metrics.scale),
                 Semantics(
                   key: const Key('library-empty-rescan'),
+                  identifier: 'library-empty-rescan',
                   button: true,
                   label: kLibraryEmptyRescanLabel,
                   onTap: onRescanAll,

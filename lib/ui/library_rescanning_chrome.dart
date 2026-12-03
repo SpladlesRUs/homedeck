@@ -1,18 +1,19 @@
 import 'package:homedeck/ui/branding.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Visible copy while Library Rescan all / store rescans run (M58-core).
-const String kLibraryRescanningCopy = 'Rescanning libraries\u2026';
+/// Visible copy / UIA Name while Library Rescan all / store rescans run
+/// (M58-core). Ally Test-UiaLabel uses ASCII three dots `...` (not U+2026).
+const String kLibraryRescanningCopy = 'Rescanning libraries...';
 
 /// Help line under [kLibraryRescanningCopy].
 const String kLibraryRescanningHelp =
     'Scanning Steam and other stores — this can take a moment';
 
 /// Compact in-Library busy banner so a multi-store Rescan all does not look
-/// hung. Ally must see AutomationId `library-rescanning` after Empty Library
-/// Rescan all Invoke — same Semantics shape as `library-empty-rescan`
-/// (Key + label + button/liveRegion; identifier in addition; no
-/// excludeSemantics). Not an overlay — Esc / dock stay available.
+/// hung. Ally busy detect (after Invoke returns): Name exact/prefix
+/// `Rescanning libraries...`, then Contains `Rescanning libraries`, then
+/// AutomationId exact `library-rescanning` OR `library-rescanning-copy`.
+/// Not an overlay — Esc / dock stay available.
 class LibraryRescanningChrome extends StatelessWidget {
   const LibraryRescanningChrome({
     super.key,
@@ -31,12 +32,9 @@ class LibraryRescanningChrome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Ally UIA (FIX3): match library-empty-rescan shape — Key +
-    // liveRegion/button + label; identifier in addition. FIX1/FIX2 used
-    // identifier + excludeSemantics: true (TileMenu-style); Ally still
-    // sawBusy=False (excludeSemantics dropped the busy node from Windows
-    // UIA). explicitChildNodes keeps parent label/AutomationId clean while
-    // spinner/text children do not merge into or steal the id.
+    // Ally UIA (FIX3 steer): no excludeSemantics on busy root (dropped from
+    // Descendants). Name = ASCII `Rescanning libraries...`. AutomationIds
+    // `library-rescanning` (root) and `library-rescanning-copy` (title).
     final body = Semantics(
       key: const Key('library-rescanning'),
       identifier: 'library-rescanning',
@@ -74,13 +72,22 @@ class LibraryRescanningChrome extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      kLibraryRescanningCopy,
+                    // Title AutomationId for Ally check #3; excludeSemantics
+                    // keeps Name = ASCII copy (child Text would otherwise
+                    // duplicate-merge). Busy root above stays without
+                    // excludeSemantics so the banner stays in Descendants.
+                    Semantics(
                       key: const Key('library-rescanning-copy'),
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13 * metrics.scale,
+                      identifier: 'library-rescanning-copy',
+                      label: kLibraryRescanningCopy,
+                      excludeSemantics: true,
+                      child: Text(
+                        kLibraryRescanningCopy,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13 * metrics.scale,
+                        ),
                       ),
                     ),
                     SizedBox(height: 2 * metrics.scale),
