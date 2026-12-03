@@ -1,5 +1,4 @@
 import 'package:homedeck/ui/branding.dart';
-import 'package:homedeck/ui/library_rescanning_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Visible empty-state copy when Library has zero records (M54).
@@ -30,7 +29,8 @@ class LibraryEmptyView extends StatelessWidget {
   final VoidCallback onAddGame;
   final VoidCallback? onRescanAll;
 
-  /// M58-core: show busy chrome and disable Rescan while a scan runs.
+  /// M58-core: hide CTAs while Library shell shows busy banner (rescanning
+  /// chrome mounts above this view so Empty → folders cannot drop it).
   final bool rescanning;
 
   @override
@@ -83,14 +83,9 @@ class LibraryEmptyView extends StatelessWidget {
                 fontSize: 13 * metrics.scale,
               ),
             ),
-            if (rescanning) ...[
-              SizedBox(height: 18 * metrics.scale),
-              LibraryRescanningChrome(
-                metrics: metrics,
-                padded: false,
-                compact: true,
-              ),
-            ] else ...[
+            // Busy banner lives on LibraryView shell (M58 FIX3). Hide CTAs
+            // while rescanning so Rescan cannot double-fire.
+            if (!rescanning) ...[
               SizedBox(height: 18 * metrics.scale),
               Semantics(
                 key: const Key('library-empty-cta'),

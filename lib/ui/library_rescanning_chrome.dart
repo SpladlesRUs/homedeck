@@ -9,9 +9,10 @@ const String kLibraryRescanningHelp =
     'Scanning Steam and other stores — this can take a moment';
 
 /// Compact in-Library busy banner so a multi-store Rescan all does not look
-/// hung. Ally UIA AutomationId is `library-rescanning` via
-/// [Semantics.identifier] (Key alone is not reliable on Windows). Not an
-/// overlay — Esc / dock stay available.
+/// hung. Ally must see AutomationId `library-rescanning` after Empty Library
+/// Rescan all Invoke — same Semantics shape as `library-empty-rescan`
+/// (Key + label + button/liveRegion; identifier in addition; no
+/// excludeSemantics). Not an overlay — Esc / dock stay available.
 class LibraryRescanningChrome extends StatelessWidget {
   const LibraryRescanningChrome({
     super.key,
@@ -30,14 +31,19 @@ class LibraryRescanningChrome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Ally UIA: one clean node with AutomationId + Name — same pattern as
-    // library-pin-home-cta / TileMenu rows (excludeSemantics so spinner /
-    // child Text do not hide or split the identifier).
+    // Ally UIA (FIX3): match library-empty-rescan shape — Key +
+    // liveRegion/button + label; identifier in addition. FIX1/FIX2 used
+    // identifier + excludeSemantics: true (TileMenu-style); Ally still
+    // sawBusy=False (excludeSemantics dropped the busy node from Windows
+    // UIA). explicitChildNodes keeps parent label/AutomationId clean while
+    // spinner/text children do not merge into or steal the id.
     final body = Semantics(
       key: const Key('library-rescanning'),
       identifier: 'library-rescanning',
+      liveRegion: true,
       label: kLibraryRescanningCopy,
-      excludeSemantics: true,
+      container: true,
+      explicitChildNodes: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: const Color(0xCC0F1722),

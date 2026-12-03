@@ -1165,6 +1165,7 @@ void main() {
         matchesSemantics(
           label: kLibraryRescanningCopy,
           identifier: 'library-rescanning',
+          isLiveRegion: true,
         ),
       );
       // Double-fire guard: Rescan CTA / menu row omitted while busy.
@@ -1183,6 +1184,10 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
+      // Mid-busy: first apps appear / folder opens — shell banner must stay.
+      expect(harness.controller.apps, isNotEmpty);
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+      expect(find.byKey(const Key('folder-interior')), findsOneWidget);
       // Min busy hold is a fake_async timer — advance it with pump(Duration).
       await tester.pump(const Duration(milliseconds: 450));
       await tester.pump();

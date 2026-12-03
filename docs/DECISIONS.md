@@ -1474,32 +1474,39 @@ per-store “Scanning…” is invisible when Settings is closed — so a
 multi-store batch looked hung. Appearance stubs do not fix dead chrome.
 
 **Busy chrome (no new WH_KEYBOARD_LL keys):** while Rescan all / any
-individual store/ROM scan busy flag is set, Library shows
-`LibraryRescanningChrome` with `Semantics.identifier: 'library-rescanning'`
-(Windows AutomationId — Key alone is not reliable) and copy “Rescanning
-libraries…”. Empty Library swaps CTAs for the banner; non-empty root and
-folder interior show the same banner.
+individual store/ROM scan busy flag is set, Library shell shows
+`LibraryRescanningChrome` above Empty / folder-root / folder-interior
+body (one mount point) with copy “Rescanning libraries…”. Empty Library
+hides CTAs while busy; shell banner keeps the same AutomationId across
+Empty → folders / interior rebuilds.
 
-**Ally root cause (FAIL @ 7a4169c `sawBusy=False`):** Empty Library /
-menu Rescan handlers previously started one async `_rescanAllLibraries`
-Future from the tap (even via `unawaited`) that awaited paint **and** the
-full multi-store discovery on that same chain — Ally’s UIA Invoke did not
-return until busy was already cleared, so a post-Invoke ~12s poll never
-saw `library-rescanning`. **Fix:** `_onRescanAllPressed` is a sync
-`VoidCallback` that sets `_rescanAllBusy` immediately, then schedules
-discovery with two `addPostFrameCallback` hops (paint + UIA publish) and
-`unawaited(_runRescanAllDiscovery)` so Invoke/tap returns while busy
-chrome stays mounted; ~400ms min hold in `finally` covers instant scans.
-Busy Semantics matches working pin/menu CTAs: single node with
-`identifier` + `excludeSemantics: true` (no spinner/text child split).
-`_rescanAllBusy` also guards double-fire (empty CTA / menu row omitted
-while the batch runs). Busy is **not** part of `_overlayOpen` — Esc /
-dock nav stay available. Clear on complete or failure (`finally`, after
-min hold). Prefer Dart only; do not touch `modifierHeld` /
-`homedeck_win32.cpp`. No Appearance stubs; no Scarlett / Game Pass
-themes. Does not change Empty Home / Empty Library / pin-hint /
-land-on-Home / post-import focus beyond busy chrome. Single busy state
-is enough (no per-store percentages).
+**Ally root cause (FAIL @ 4ffe455 `sawBusy=False`):** FIX1/FIX2 put busy
+on `Semantics(identifier: 'library-rescanning', excludeSemantics: true)`
+(TileMenu-style) and/or only inside `LibraryEmptyView`. Ally already
+finds Empty CTAs shaped like `library-empty-rescan` (Key + `button` +
+`label`, **no** `excludeSemantics`); the excludeSemantics busy node was
+not a reliable Windows UIA AutomationId, and first imported apps rebuild
+Empty → folder interior (via `_focusLibraryRecord`) which remounted /
+dropped busy before the post-Invoke poll. Invoke timing alone
+(fire-and-forget) did not fix visibility. **Fix:** busy Semantics match
+working Empty CTAs — Key `library-rescanning`, `liveRegion: true`,
+`label` = visible copy, `identifier: 'library-rescanning'` in addition,
+`container` + `explicitChildNodes` (spinner/text as children), **no**
+`excludeSemantics`; mount banner on `LibraryView` shell while
+`_libraryRescanning` so Empty/root/interior swaps cannot drop it.
+`_onRescanAllPressed` stays a sync `VoidCallback` that sets
+`_rescanAllBusy` immediately, then schedules discovery with two
+`addPostFrameCallback` hops and `unawaited(_runRescanAllDiscovery)` so
+Invoke/tap returns while busy stays mounted; ~400ms min hold in
+`finally` covers instant scans. `_rescanAllBusy` also guards double-fire
+(empty CTA / menu row omitted while the batch runs). Busy is **not**
+part of `_overlayOpen` — Esc / dock nav stay available. Clear on
+complete or failure (`finally`, after min hold). Prefer Dart only; do
+not touch `modifierHeld` / `homedeck_win32.cpp`. No Appearance stubs; no
+Scarlett / Game Pass themes. Does not change Empty Home / Empty Library
+/ pin-hint / land-on-Home / post-import focus beyond busy chrome. Single
+busy state is enough (no per-store percentages). Ally must see
+AutomationId `library-rescanning` after Empty Library Rescan all Invoke.
 
 1. Zero-record Library → Rescan all → busy/rescanning chrome visible while
    scan runs; after finish, busy gone and (≥1 record) a game focused /
