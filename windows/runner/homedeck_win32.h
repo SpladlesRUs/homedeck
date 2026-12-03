@@ -11,11 +11,34 @@
 #include <string>
 #include <vector>
 
+#include "empty_rescan_uia_peer.h"
+#include "library_rescanning_uia_peer.h"
 #include "win32_window.h"
 
 // Custom message: background extractIcon finished; LPARAM owns the payload.
 #ifndef WM_HOMEDECK_ICON_DONE
 #define WM_HOMEDECK_ICON_DONE (WM_APP + 0x4D44)  // 'MD'
+#endif
+
+// Posted from Empty Rescan UIA peer Invoke: DestroyWindow the Invoked
+// empty-rescan peer (must not DestroyWindow inside Invoke()). Dart rescan
+// is kicked earlier via WM_HOMEDECK_KICK_EMPTY_RESCAN (Ally M59 FIX7).
+#ifndef WM_HOMEDECK_EMPTY_RESCAN
+#define WM_HOMEDECK_EMPTY_RESCAN (WM_APP + 0xE5)
+#endif
+
+// SendMessage'd (sync) from Empty Rescan UIA peer Invoke on the UIA COM
+// thread: arm library-rescanning min-hold on the UI thread before Invoke
+// returns. CreateWindow mid-Invoke never yields a Descendants AID (FIX4–6).
+#ifndef WM_HOMEDECK_SHOW_RESCANNING
+#define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
+#endif
+
+// SendMessage'd (sync) with SHOW_RESCANNING: queue MethodChannel emptyRescan
+// on the UI thread before Invoke returns. PostMessage-only kick could sit
+// behind Ally UIA traffic while populate waited (Ally M59 FIX7 @ 59f5dd2).
+#ifndef WM_HOMEDECK_KICK_EMPTY_RESCAN
+#define WM_HOMEDECK_KICK_EMPTY_RESCAN (WM_APP + 0xE7)
 #endif
 
 // Posted by the WH_KEYBOARD_LL hook when Ally SendKeys `a` (or a real A key)
@@ -394,7 +417,31 @@ class HomedeckWin32 {
   // Returns true when the message was handled.
   bool HandleIconDone(LPARAM lparam);
 
+  // Ally M59: show/hide native UIA peer with AutomationId=library-empty-rescan.
+  // Flutter Semantics.identifier never reaches Ally AutomationId (IAccessibleEx
+  // opt-in still empty @ cae5652). Peer Invoke asks Dart `emptyRescan`.
+  void SetEmptyRescanPeer(bool visible);
+
+  // Ally M59 FIX4–FIX6: show/hide native UIA peer with AutomationId=
+  // library-rescanning + Name "Rescanning libraries...". CreateWindow must
+  // run on the UI/MethodChannel path (EnsureCreated with Empty Rescan) so
+  // Ally Descendants already has the AID before Invoke returns.
+  void SetLibraryRescanningPeer(bool visible);
+
+  // UI-thread handler for WM_HOMEDECK_SHOW_RESCANNING (SendMessage from
+  // Invoke): arm native min-hold on pre-created busy peer — no CreateWindow.
+  void HandleShowRescanningPeer();
+
+  // UI-thread handler for WM_HOMEDECK_KICK_EMPTY_RESCAN (SendMessage from
+  // Invoke): MethodChannel emptyRescan → Dart Rescan all (FIX7).
+  void HandleKickEmptyRescan();
+
+  // UI-thread handler for WM_HOMEDECK_EMPTY_RESCAN (posted from peer Invoke):
+  // destroy empty-rescan peer after Invoke returned.
+  void HandleEmptyRescanInvoke();
+
  private:
+  void NotifyEmptyRescan();
   void NotifyFullscreen();
   void NotifyGameExited();
   void NotifyPickedPath(const std::wstring& path);
@@ -438,6 +485,8 @@ class HomedeckWin32 {
   // True after bare Delete/Backspace until Dart clears (Home unpin done, or
   // Library remove confirmed/cancelled). Suppresses Enter→ShellExecute.
   bool remove_armed_ = false;
+  EmptyRescanUiaPeer empty_rescan_peer_;
+  LibraryRescanningUiaPeer library_rescanning_peer_;
 
   static HomedeckWin32* instance_;
 };

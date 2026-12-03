@@ -1001,10 +1001,10 @@ void main() {
       await tester.tap(find.byKey(const Key('menu-rescan-all')));
       await tester.pump();
       expect(find.byKey(const Key('tile-menu')), findsNothing);
-      // Callback fired (menu closed); flush M58 min-busy timer (fake_async).
+      // Callback fired (menu closed); flush M58/M59 min-busy timer (fake_async).
       // Do not pumpAndSettle — CircularProgressIndicator never settles.
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump(const Duration(milliseconds: 2600));
     },
   );
 
@@ -1045,8 +1045,8 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
-      // Advance fake_async past M58 ~400ms minimum busy hold.
-      await tester.pump(const Duration(milliseconds: 450));
+      // Advance fake_async past M59 FIX6 ~2500ms minimum busy hold.
+      await tester.pump(const Duration(milliseconds: 2600));
       await tester.pump();
 
       expect(harness.controller.apps, hasLength(1));
@@ -1109,13 +1109,70 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump(const Duration(milliseconds: 2600));
       await tester.pump();
 
       expect(harness.controller.apps, hasLength(1));
       expect(find.byKey(const Key('folder-interior')), findsOneWidget);
       expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
       expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
+    },
+  );
+
+  testWidgets(
+    'Empty Library Rescan CTA is visual-only; native peer owns AID (M59 FIX4)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('home-empty-cta')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-empty')), findsOneWidget);
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
+
+      // No Material buttons; Flutter Semantics Button must not dual the
+      // native library-empty-rescan HWND peer (Ally FIX4 @ 46ac830).
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('library-empty')),
+          matching: find.byType(TextButton),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('library-empty')),
+          matching: find.byType(FilledButton),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('library-empty')),
+          matching: find.byType(ExcludeSemantics),
+        ),
+        findsWidgets,
+      );
+
+      // Key remains tappable for widget tests / pointer; no Semantics
+      // InvokePattern labeled Rescan all (native peer owns Ally AID).
+      expect(find.bySemanticsLabel('Rescan all'), findsNothing);
+
+      // Add game CTA keeps Semantics Invokable (no native peer dual).
+      expect(
+        tester.getSemantics(find.byKey(const Key('library-empty-cta'))),
+        matchesSemantics(
+          label: 'Add game',
+          identifier: 'library-empty-cta',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
     },
   );
 
@@ -1148,15 +1205,6 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('library-empty')), findsOneWidget);
       expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
-      expect(
-        tester.getSemantics(find.byKey(const Key('library-empty-rescan'))),
-        matchesSemantics(
-          label: 'Rescan all',
-          identifier: 'library-empty-rescan',
-          isButton: true,
-          hasTapAction: true,
-        ),
-      );
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
 
       // Tap Future must complete while discovery is still gated (Ally Invoke
@@ -1206,7 +1254,7 @@ void main() {
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
       expect(find.byKey(const Key('folder-interior')), findsOneWidget);
       // Min busy hold is a fake_async timer — advance it with pump(Duration).
-      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump(const Duration(milliseconds: 2600));
       await tester.pump();
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
@@ -1272,7 +1320,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump(const Duration(milliseconds: 2600));
       await tester.pump();
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
@@ -1323,7 +1371,7 @@ void main() {
       // Still busy before min hold elapses.
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 2500));
       await tester.pump();
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);

@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,7 +17,13 @@ const String kLibraryRescanningHelp =
 /// `Rescanning libraries...`, then Contains `Rescanning libraries`, then
 /// AutomationId exact `library-rescanning` OR `library-rescanning-copy`.
 /// Not an overlay — Esc / dock stay available.
-class LibraryRescanningChrome extends StatelessWidget {
+///
+/// On Windows, mount/unmount also shows/hides the native
+/// `library-rescanning` HWND peer (M59 FIX4–FIX6; MethodChannel
+/// pre-create with AID/Name already in HomeDeck Descendants, native
+/// min-hold on Invoke) so Ally can see busy even when Flutter Semantics
+/// lags the native empty-rescan Invoke return.
+class LibraryRescanningChrome extends StatefulWidget {
   const LibraryRescanningChrome({
     super.key,
     required this.metrics,
@@ -29,6 +38,33 @@ class LibraryRescanningChrome extends StatelessWidget {
 
   /// Tighter layout for Empty Library (centered column).
   final bool compact;
+
+  @override
+  State<LibraryRescanningChrome> createState() =>
+      _LibraryRescanningChromeState();
+}
+
+class _LibraryRescanningChromeState extends State<LibraryRescanningChrome> {
+  @override
+  void initState() {
+    super.initState();
+    _setRescanningPeer(true);
+  }
+
+  @override
+  void dispose() {
+    _setRescanningPeer(false);
+    super.dispose();
+  }
+
+  void _setRescanningPeer(bool visible) {
+    if (!Platform.isWindows) {
+      return;
+    }
+    // Fire-and-forget — peer is Ally Assist; failures must not block UI.
+    // ignore: discarded_futures
+    WindowsNativeBridge.setLibraryRescanningPeer(visible: visible);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,21 +88,24 @@ class LibraryRescanningChrome extends StatelessWidget {
         ),
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: 14 * metrics.scale,
-            vertical: compact ? 12 * metrics.scale : 10 * metrics.scale,
+            horizontal: 14 * widget.metrics.scale,
+            vertical: widget.compact
+                ? 12 * widget.metrics.scale
+                : 10 * widget.metrics.scale,
           ),
           child: Row(
-            mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+            mainAxisSize:
+                widget.compact ? MainAxisSize.min : MainAxisSize.max,
             children: [
               SizedBox(
-                width: 18 * metrics.scale,
-                height: 18 * metrics.scale,
+                width: 18 * widget.metrics.scale,
+                height: 18 * widget.metrics.scale,
                 child: CircularProgressIndicator(
-                  strokeWidth: 2.2 * metrics.scale,
+                  strokeWidth: 2.2 * widget.metrics.scale,
                   color: HomeDeckColors.cyan,
                 ),
               ),
-              SizedBox(width: 10 * metrics.scale),
+              SizedBox(width: 10 * widget.metrics.scale),
               Flexible(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,17 +125,17 @@ class LibraryRescanningChrome extends StatelessWidget {
                         style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w700,
-                          fontSize: 13 * metrics.scale,
+                          fontSize: 13 * widget.metrics.scale,
                         ),
                       ),
                     ),
-                    SizedBox(height: 2 * metrics.scale),
+                    SizedBox(height: 2 * widget.metrics.scale),
                     Text(
                       kLibraryRescanningHelp,
                       style: TextStyle(
                         color: HomeDeckColors.muted,
                         fontWeight: FontWeight.w500,
-                        fontSize: 12 * metrics.scale,
+                        fontSize: 12 * widget.metrics.scale,
                       ),
                     ),
                   ],
@@ -108,15 +147,15 @@ class LibraryRescanningChrome extends StatelessWidget {
       ),
     );
 
-    if (!padded) {
+    if (!widget.padded) {
       return body;
     }
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        20 * metrics.scale,
-        6 * metrics.scale,
-        20 * metrics.scale,
-        4 * metrics.scale,
+        20 * widget.metrics.scale,
+        6 * widget.metrics.scale,
+        20 * widget.metrics.scale,
+        4 * widget.metrics.scale,
       ),
       child: body,
     );

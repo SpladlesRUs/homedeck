@@ -1518,6 +1518,212 @@ touch `modifierHeld` / `homedeck_win32.cpp`.
    F/T/Y/C/Esc/OEM_±/Enter/Delete/F11, `s`…`a`; AsHotplugCtrl elevated FG
    = BLOCKED owner-side not product FAIL.
 
+### Ally M59 Empty Library `library-empty-rescan` AutomationId
+
+M58 PASS still Invoked Empty Library **Rescan all** via Name fallback —
+preferred AutomationId `library-empty-rescan` did not hit even after
+FIX3 added `Semantics.identifier`. Busy chrome Name polls worked; Empty
+Rescan AutomationId Invoke did not.
+
+**Root cause (FIX3 after Ally FAIL @ cae5652 + dumps):** Stock Flutter
+Windows compiles out pure UIA (`FLUTTER_ENGINE_USE_UIA` off) and serves
+MSAA only. Ally’s .NET `System.Windows.Automation` reads
+`Current.AutomationId` through that MSAA→UIA proxy. `Semantics.identifier`
+reaches AX `kIdentifier` / `GetAuthorUniqueId`, and
+`AccessibilityMode::IAccessibleEx` correctly enables `QueryService`
+(IAccessibleEx), but on Ally X every Flutter node still dumps
+AutomationId='' (Invokable `Rescan all` Button InvokePattern=True,
+`library-empty-rescan_present=False` identical @ 9f376e9 / 232aed0 /
+cae5652). Busy “AutomationId” polls actually pass via Name
+(`Test-UiaLabel` / Contains) first — they never proved Flutter AID works.
+Dart Semantics/Material layout was a red herring; IAccessibleEx opt-in
+alone cannot put a real AutomationId on the Invokable Ally hits.
+
+**Fix:** Native child HWND UIA peer (`empty_rescan_uia_peer.cpp`) with
+server-side `IRawElementProviderSimple` + `IInvokeProvider`:
+AutomationId=`library-empty-rescan`, Name=`Rescan all`, Button,
+Invoke → MethodChannel `emptyRescan` → `_onRescanAllPressed`. Dart
+`LibraryEmptyView` shows/hides the peer while the Empty Rescan CTA is
+mounted. Leave IAccessibleEx opt-in (harmless). No WH_KEYBOARD_LL /
+`modifierHeld`. Keep ally-smoke-46ac830 until superseded.
+
+### Ally M59 FIX4 busy chrome + dual Invokable
+
+Ally FAIL @ 46ac830: `library_empty_rescan_aid` PASS
+(`INVOKED_VIA=library-empty-rescan`) but `library_rescan_busy_chrome`
+FAIL (`sawBusy=False`, import fell through `path=epic apps=2`). Post-FAIL
+UIA dump: stock Flutter Name=`Rescan all` Button InvokePattern=True
+**and** native peer AutomationId=`library-empty-rescan` coexisted.
+
+**Root cause (`sawBusy=False`):** native peer `IInvokeProvider::Invoke`
+returns S_OK immediately (fire-and-forget MethodChannel) before Dart
+paints Flutter `library-rescanning` Semantics — Ally’s post-Invoke busy
+poll never saw Name/AutomationId. Same stock-Flutter AutomationId gap as
+Empty Rescan; busy Name polls that worked under M58 Name-fallback Invoke
+raced the native peer path.
+
+**Root cause (dual Invokable):** FIX3 kept Flutter Semantics
+Button+onTap “for Name fallback” alongside the native peer → two
+Invokables named `Rescan all`.
+
+**Fix:** (1) Native `library_rescanning_uia_peer.cpp` with
+AutomationId=`library-rescanning`, Name=`Rescanning libraries...` —
+raised synchronously inside empty-rescan Invoke (different HWND), cleared
+when Flutter `LibraryRescanningChrome` unmounts; Dart also syncs the peer
+on chrome mount. Empty-rescan peer Destroy + MethodChannel deferred via
+`WM_HOMEDECK_EMPTY_RESCAN` (cannot DestroyWindow the Invoked HWND inside
+Invoke). (2) Empty Rescan visual CTA wrapped in `ExcludeSemantics` so only
+the native peer is Invokable; widget tests still tap by Key. (3) Min busy
+hold raised to 1200ms. Do not weaken AID gate.
+
+1. Zero-record Library → AutomationId `library-empty-rescan` found and
+   Invoke hits (log `INVOKED_VIA=library-empty-rescan`, not Name
+   fallback); Rescan busy chrome visible (`library-rescanning` /
+   `Rescanning libraries...`); only one Invokable Rescan control.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M59 FIX5 busy peer UI-thread affinity
+
+Ally FAIL @ 64e5e0d (FIX4 tip): `library_empty_rescan_aid` PASS
+(`INVOKED_VIA=library-empty-rescan`; single native peer
+ClassName=`HomeDeckEmptyRescanUiaPeer`; ExcludeSemantics ok — keep)
+but `library_rescan_busy_chrome` still `sawBusy=False` (import fell
+through `path=epic apps=2`). Post-FAIL dump: emptyChrome=True apps=0;
+**no** `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer`
+observed. Soft spots PASS. M59_EXIT=1.
+
+**Root cause (FIX4 busy peer invisible):** empty-rescan
+`IInvokeProvider::Invoke` runs on the UIA COM thread
+(`ProviderOptions_UseComThreading`). FIX4 called
+`CreateWindowExW` for `library-rescanning` **inline on that Invoke
+thread**. The resulting HWND is not owned by the UI thread that owns
+the HomeDeck root — Ally’s Descendants walk under that root never
+sees AutomationId=`library-rescanning` / Name=`Rescanning libraries...`
+(IDs/Name were correct; peer was wrong-thread / invisible). Empty-rescan
+peer itself works because Dart MethodChannel creates it on the UI
+thread. Timing (1200ms hold) and Flutter Semantics race were secondary;
+wrong CreateWindow affinity made the busy peer never appear to Ally.
+M58 PASS busy polls used Flutter Name under Name-fallback Invoke — they
+never exercised a native busy HWND created from Invoke.
+
+**Fix:** `SendMessage(WM_HOMEDECK_SHOW_RESCANNING)` from
+`NotifyEmptyRescan` so `SetLibraryRescanningPeer(true)` /
+`CreateWindow` runs on the UI thread **before** Invoke returns; then
+`PostMessage(WM_HOMEDECK_EMPTY_RESCAN)` for destroy-empty-peer + Dart
+`emptyRescan` as before. `HandleEmptyRescanInvoke` also re-asserts the
+busy peer on the UI thread. Keep AID gate, ExcludeSemantics (no dual
+Invokable), ally-smoke-64e5e0d until superseded. Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; Ally
+   observes busy (`library-rescanning` and/or `Rescanning libraries...`)
+   during post-Invoke poll; single Invokable Rescan control.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M59 FIX6 busy peer pre-create + native min-hold
+
+Ally FAIL @ 449b299 (FIX5 tip): `library_empty_rescan_aid` PASS
+(`INVOKED_VIA=library-empty-rescan`; single native empty-rescan peer —
+keep; do not regress AID / dual Invokable) but
+`library_rescan_busy_chrome` still `sawBusy=False` (import fell through
+`path=epic apps=2`). Post-FAIL dump emptyChrome=True apps=0: **only**
+`library-empty-rescan` peer — **no** `library-rescanning` /
+`HomeDeckLibraryRescanningUiaPeer`. Soft spots PASS. M59_EXIT=1.
+
+**Root cause (FIX5 busy peer never in Ally dump/poll):** FIX5
+`SendMessage(WM_HOMEDECK_SHOW_RESCANNING)` did create the HWND on the
+UI thread before Invoke returned, but **CreateWindow inside
+`IInvokeProvider::Invoke` (even marshaled/SendMessage to the UI
+thread) never published a Descendants-visible UIA node** under the
+HomeDeck root Ally walks — same symptom as FIX4 wrong-thread, different
+mechanism (Invoke-time UIA registration / reentrancy). Empty-rescan
+peer works because its CreateWindow runs on the Dart MethodChannel UI
+path **before** any Invoke. Dart `LibraryRescanningChrome` dispose also
+tied HWND lifetime to Flutter mount (≠ Ally poll), so a late sample
+after fast epic import saw no busy peer.
+
+**Ally busy poll (confirmed):** immediate `Test-LibraryRescanning` after
+Invoke, then every 50ms until 12s; HomeDeck child → TreeScope.Descendants;
+AutomationId exact `library-rescanning` **or** `library-rescanning-copy`
+(no InvokePattern/ControlType filter); Name head
+`Rescanning libraries...` / Contains `Rescanning libraries`. Win32
+ClassName peer counts **iff** it appears in that same Descendants walk
+(same path as `HomeDeckEmptyRescanUiaPeer`).
+
+**Fix:** (1) `EnsureCreated` busy HWND when Empty Rescan peer is shown —
+same MethodChannel CreateWindow shape as empty-rescan (`WS_CHILD|
+WS_VISIBLE`, AID=`library-rescanning`, Name=`Rescanning libraries...`,
+IsControlElement) so it is already a HomeDeck Descendants ControlView
+node **before** Invoke returns. (2) Invoke `SendMessage(SHOW_RESCANNING)`
+only arms native 2500ms min-hold — **no** CreateWindow mid-Invoke.
+(3) Dart `_kRescanAllMinBusy` matched to 2500ms; dispose cannot destroy
+the peer during Ally’s immediate/50ms poll. Keep AID gate,
+ExcludeSemantics, ally-smoke-449b299 until superseded. Do not weaken
+gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; Ally
+   observes busy (`library-rescanning` / `Rescanning libraries...`)
+   during post-Invoke poll (`sawBusy=True`); single Invokable Rescan.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M59 FIX7 populate + clear busy peer
+
+Ally FAIL @ 59f5dd2 (FIX6b tip / ally-smoke-59f5dd2): keep
+`INVOKED_VIA=library-empty-rescan` + Descendants-visible busy
+(`saw library-rescanning busy chrome (immediate)` / post-dump
+AutomationId=`library-rescanning`) — do **not** regress. Still
+`M59_EXIT=1`:
+
+1. `library_rescan_busy_chrome` FAIL: import fell through
+   `path=epic apps=2` and epic fallback `sawBusy=False` overwrites the
+   true immediate sawBusy. Empty-rescan Invoke did **not** fill Library
+   within ~90s (`emptyChrome=True apps=0`).
+2. `library-rescanning` still present in post-FAIL empty dump (busy not
+   cleared / `busy_gone` risk).
+
+**Root cause (empty populate):** MethodChannel `emptyRescan` was only
+`PostMessage`'d after Invoke. Ally UIA traffic can delay that pump while
+the ~90s populate wait is already running; Dart also deferred discovery
+two post-frame hops (M58 Flutter-Semantics race) even though FIX6 native
+busy peer already covers sawBusy. Rescan-all order ran Start Menu before
+Epic — a large Programs walk can burn the wait before Ally's Epic
+fixture is imported (epic-only fallback still finds `apps=2`).
+
+**Root cause (stuck busy peer at empty rest):** FIX6
+`SetEmptyRescanPeer(true)` always `EnsureCreated` the busy HWND while
+Empty Library is up. After rescan returns to empty rest, Empty remounts
+and republishes `library-rescanning` forever. Native min-hold timer also
+left `hold_armed_` true when Dart had not yet requested hide, so
+`DestroyIfDormant` could not drop the peer.
+
+**Fix:** (1) `SendMessage(WM_HOMEDECK_KICK_EMPTY_RESCAN)` with
+SHOW_RESCANNING so Dart `emptyRescan` is queued on the UI thread before
+Invoke returns; PostMessage only DestroyWindows the Invoked empty-rescan
+peer. (2) Native Invoke path starts `_runRescanAllDiscovery` immediately
+(`deferDiscovery: false`). (3) Rescan-all order: Steam → Epic → other
+storefronts → ROM → Start Menu last. (4) After hide/hold Destroy, set
+`suppress_precreate_` so Empty remount does not EnsureCreated busy;
+clear suppress when Empty fully unmounts with no hold; HoldTimer clears
+`hold_armed_` when min-hold elapses. Keep AID gate, ExcludeSemantics
+(no dual Invokable), Descendants-visible busy during Invoke window,
+ally-smoke-59f5dd2 until superseded. Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; immediate
+   busy visible; Library non-empty within Ally wait (no epic overwrite);
+   `library-rescanning` gone at empty rest / post-rescan dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 Keyboard:
 
 - Arrow keys move focus

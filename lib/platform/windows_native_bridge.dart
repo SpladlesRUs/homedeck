@@ -167,6 +167,10 @@ class WindowsNativeBridge {
   /// persists window prefs; chrome/foreground already applied natively.
   static Future<void> Function()? onGameExited;
 
+  /// Native Empty Library Rescan UIA peer Invoked (AutomationId
+  /// `library-empty-rescan`). Same as tapping the Empty Rescan CTA.
+  static Future<void> Function()? onEmptyRescan;
+
   /// Ensure the platform method handler is registered. Call from HomeScreen
   /// init on Windows.
   static void ensureInitialized() => _ensureListening();
@@ -365,7 +369,59 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'emptyRescan') {
+        // Fire-and-forget: Rescan all must not block the platform channel
+        // (native peer already showed busy; discovery is long-running).
+        final handler = onEmptyRescan;
+        if (handler != null) {
+          unawaited(handler());
+        }
+        return;
+      }
     });
+  }
+
+  /// Show/hide the native UIA peer with AutomationId `library-empty-rescan`.
+  ///
+  /// Stock Flutter Windows never surfaces Semantics.identifier as Ally
+  /// AutomationId (IAccessibleEx still empty @ cae5652). The peer is a
+  /// real HWND provider Ally can Find/Invoke.
+  static Future<void> setEmptyRescanPeer({required bool visible}) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setEmptyRescanPeer',
+        <String, Object?>{'visible': visible},
+      );
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peer is Ally-only Assist.
+    }
+  }
+
+  /// Show/hide the native UIA peer with AutomationId `library-rescanning`
+  /// and Name `Rescanning libraries...` (Ally M59 FIX4 busy chrome).
+  static Future<void> setLibraryRescanningPeer({
+    required bool visible,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setLibraryRescanningPeer',
+        <String, Object?>{'visible': visible},
+      );
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peer is Ally-only Assist.
+    }
   }
 
   /// Resolve a `.lnk` via IShellLink GetPath / GetArguments.
