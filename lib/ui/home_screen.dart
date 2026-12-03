@@ -1392,8 +1392,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Minimum time Library busy chrome stays up so Ally / fast scans still
   /// observe `library-rescanning` (discovery can finish before a single frame
-  /// if work is sync / cached).
-  static const Duration _kRescanAllMinBusy = Duration(milliseconds: 400);
+  /// if work is sync / cached). Ally post-Invoke poll historically spans a
+  /// multi-second window; keep Flutter chrome + native busy peer up ≥1.2s.
+  static const Duration _kRescanAllMinBusy = Duration(milliseconds: 1200);
 
   /// Native UIA peer Invoke (AutomationId `library-empty-rescan`) — same as
   /// Empty Library Rescan CTA / menu Rescan all.

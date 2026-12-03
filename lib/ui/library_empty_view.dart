@@ -172,17 +172,14 @@ class _LibraryEmptyViewState extends State<LibraryEmptyView> {
               ),
               if (widget.onRescanAll != null) ...[
                 SizedBox(height: 10 * widget.metrics.scale),
-                Semantics(
-                  key: const Key('library-empty-rescan'),
-                  identifier: 'library-empty-rescan',
-                  container: true,
-                  button: true,
-                  label: kLibraryEmptyRescanLabel,
-                  onTap: widget.onRescanAll,
-                  excludeSemantics: true,
+                // Visual CTA only. Ally Invokes the native HWND peer
+                // (AutomationId=library-empty-rescan). A Flutter Semantics
+                // Button/InvokePattern here duals the peer (Ally FIX4 FAIL
+                // @ 46ac830: stock Name=`Rescan all` + native peer coexist).
+                ExcludeSemantics(
                   child: GestureDetector(
+                    key: const Key('library-empty-rescan'),
                     behavior: HitTestBehavior.opaque,
-                    excludeFromSemantics: true,
                     onTap: widget.onRescanAll,
                     child: Padding(
                       padding: EdgeInsets.symmetric(

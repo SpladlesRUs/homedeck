@@ -1001,10 +1001,10 @@ void main() {
       await tester.tap(find.byKey(const Key('menu-rescan-all')));
       await tester.pump();
       expect(find.byKey(const Key('tile-menu')), findsNothing);
-      // Callback fired (menu closed); flush M58 min-busy timer (fake_async).
+      // Callback fired (menu closed); flush M58/M59 min-busy timer (fake_async).
       // Do not pumpAndSettle — CircularProgressIndicator never settles.
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump(const Duration(milliseconds: 1300));
     },
   );
 
@@ -1045,8 +1045,8 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
-      // Advance fake_async past M58 ~400ms minimum busy hold.
-      await tester.pump(const Duration(milliseconds: 450));
+      // Advance fake_async past M59 ~1200ms minimum busy hold.
+      await tester.pump(const Duration(milliseconds: 1300));
       await tester.pump();
 
       expect(harness.controller.apps, hasLength(1));
@@ -1109,7 +1109,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump(const Duration(milliseconds: 1300));
       await tester.pump();
 
       expect(harness.controller.apps, hasLength(1));
@@ -1120,7 +1120,7 @@ void main() {
   );
 
   testWidgets(
-    'Empty Library Rescan CTA exposes library-empty-rescan AutomationId (M59)',
+    'Empty Library Rescan CTA is visual-only; native peer owns AID (M59 FIX4)',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1;
@@ -1135,9 +1135,8 @@ void main() {
       expect(find.byKey(const Key('library-empty')), findsOneWidget);
       expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
 
-      // Ally prefers AutomationId Invoke over Name `Rescan all`. One
-      // Semantics node owns identifier+button+onTap; GestureDetector is
-      // excludeFromSemantics (Windows AID needs IAccessibleEx in main.cpp).
+      // No Material buttons; Flutter Semantics Button must not dual the
+      // native library-empty-rescan HWND peer (Ally FIX4 @ 46ac830).
       expect(
         find.descendant(
           of: find.byKey(const Key('library-empty')),
@@ -1152,22 +1151,19 @@ void main() {
         ),
         findsNothing,
       );
-
-      final rescan = tester.getSemantics(
-        find.byKey(const Key('library-empty-rescan')),
-      );
       expect(
-        rescan,
-        matchesSemantics(
-          label: 'Rescan all',
-          identifier: 'library-empty-rescan',
-          isButton: true,
-          hasTapAction: true,
+        find.descendant(
+          of: find.byKey(const Key('library-empty')),
+          matching: find.byType(ExcludeSemantics),
         ),
+        findsWidgets,
       );
-      expect(rescan.id, isNot(equals(0)));
 
-      // Add game CTA same proven pattern (identifier on Invokable).
+      // Key remains tappable for widget tests / pointer; no Semantics
+      // InvokePattern labeled Rescan all (native peer owns Ally AID).
+      expect(find.bySemanticsLabel('Rescan all'), findsNothing);
+
+      // Add game CTA keeps Semantics Invokable (no native peer dual).
       expect(
         tester.getSemantics(find.byKey(const Key('library-empty-cta'))),
         matchesSemantics(
@@ -1209,15 +1205,6 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('library-empty')), findsOneWidget);
       expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
-      expect(
-        tester.getSemantics(find.byKey(const Key('library-empty-rescan'))),
-        matchesSemantics(
-          label: 'Rescan all',
-          identifier: 'library-empty-rescan',
-          isButton: true,
-          hasTapAction: true,
-        ),
-      );
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
 
       // Tap Future must complete while discovery is still gated (Ally Invoke
@@ -1267,7 +1254,7 @@ void main() {
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
       expect(find.byKey(const Key('folder-interior')), findsOneWidget);
       // Min busy hold is a fake_async timer — advance it with pump(Duration).
-      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump(const Duration(milliseconds: 1300));
       await tester.pump();
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
@@ -1333,7 +1320,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump(const Duration(milliseconds: 1300));
       await tester.pump();
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
@@ -1384,7 +1371,7 @@ void main() {
       // Still busy before min hold elapses.
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 1200));
       await tester.pump();
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);

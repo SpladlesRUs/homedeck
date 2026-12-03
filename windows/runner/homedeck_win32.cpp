@@ -701,6 +701,21 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setLibraryRescanningPeer") {
+          bool visible = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("visible"));
+            if (it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&it->second)) {
+                visible = *flag;
+              }
+            }
+          }
+          SetLibraryRescanningPeer(visible);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "pickOpenFile") {
           // Ally Phase2: file_selector IFileDialog never produced a
           // FindWindow-able "Open" after SendKeys a → apps=[] / no tile PNG.
@@ -1260,7 +1275,26 @@ void HomedeckWin32::SetEmptyRescanPeer(bool visible) {
   });
 }
 
+void HomedeckWin32::SetLibraryRescanningPeer(bool visible) {
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  library_rescanning_peer_.SetVisible(parent, visible);
+}
+
 void HomedeckWin32::NotifyEmptyRescan() {
+  // Raise busy peer synchronously (different HWND) so Ally's post-Invoke
+  // poll sees library-rescanning / "Rescanning libraries..." before Dart
+  // paints Flutter chrome. Do NOT DestroyWindow the Invoked empty-rescan
+  // peer here — defer via PostMessage.
+  SetLibraryRescanningPeer(true);
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (hwnd != nullptr) {
+    PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
+  }
+}
+
+void HomedeckWin32::HandleEmptyRescanInvoke() {
+  // Safe now that IInvokeProvider::Invoke has returned.
+  SetEmptyRescanPeer(false);
   if (channel_ == nullptr) {
     return;
   }

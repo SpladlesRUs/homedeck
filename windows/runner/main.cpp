@@ -21,8 +21,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   // Ally M59: IAccessibleEx alone still left AutomationId empty on Ally X
   // (.NET UIA via MSAA proxy; FLUTTER_ENGINE_USE_UIA is off in stock
-  // engines). Keep the opt-in; real AutomationId for Empty Rescan is the
-  // native HWND peer in empty_rescan_uia_peer.cpp.
+  // engines). Keep the opt-in; real AutomationIds for Empty Rescan + busy
+  // chrome are the native HWND peers (empty_rescan_uia_peer.cpp /
+  // library_rescanning_uia_peer.cpp).
   project.set_accessibility_mode(flutter::AccessibilityMode::IAccessibleEx);
 
   std::vector<std::string> command_line_arguments =

@@ -401,6 +401,27 @@ class WindowsNativeBridge {
     }
   }
 
+  /// Show/hide the native UIA peer with AutomationId `library-rescanning`
+  /// and Name `Rescanning libraries...` (Ally M59 FIX4 busy chrome).
+  static Future<void> setLibraryRescanningPeer({
+    required bool visible,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setLibraryRescanningPeer',
+        <String, Object?>{'visible': visible},
+      );
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peer is Ally-only Assist.
+    }
+  }
+
   /// Resolve a `.lnk` via IShellLink GetPath / GetArguments.
   ///
   /// Returns a map with optional `target` (String) and `arguments` (String

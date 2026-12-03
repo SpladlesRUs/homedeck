@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "homedeck_win32.cpp"
   "empty_rescan_uia_peer.cpp"
+  "library_rescanning_uia_peer.cpp"
   "main.cpp"
   "utils.cpp"
   "win32_window.cpp"

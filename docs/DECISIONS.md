@@ -1544,13 +1544,42 @@ server-side `IRawElementProviderSimple` + `IInvokeProvider`:
 AutomationId=`library-empty-rescan`, Name=`Rescan all`, Button,
 Invoke → MethodChannel `emptyRescan` → `_onRescanAllPressed`. Dart
 `LibraryEmptyView` shows/hides the peer while the Empty Rescan CTA is
-mounted; keeps Semantics Invokable for Name fallback + widget tests.
-Leave IAccessibleEx opt-in (harmless). No WH_KEYBOARD_LL / `modifierHeld`.
-Keep ally-smoke-cae5652 until superseded.
+mounted. Leave IAccessibleEx opt-in (harmless). No WH_KEYBOARD_LL /
+`modifierHeld`. Keep ally-smoke-46ac830 until superseded.
+
+### Ally M59 FIX4 busy chrome + dual Invokable
+
+Ally FAIL @ 46ac830: `library_empty_rescan_aid` PASS
+(`INVOKED_VIA=library-empty-rescan`) but `library_rescan_busy_chrome`
+FAIL (`sawBusy=False`, import fell through `path=epic apps=2`). Post-FAIL
+UIA dump: stock Flutter Name=`Rescan all` Button InvokePattern=True
+**and** native peer AutomationId=`library-empty-rescan` coexisted.
+
+**Root cause (`sawBusy=False`):** native peer `IInvokeProvider::Invoke`
+returns S_OK immediately (fire-and-forget MethodChannel) before Dart
+paints Flutter `library-rescanning` Semantics — Ally’s post-Invoke busy
+poll never saw Name/AutomationId. Same stock-Flutter AutomationId gap as
+Empty Rescan; busy Name polls that worked under M58 Name-fallback Invoke
+raced the native peer path.
+
+**Root cause (dual Invokable):** FIX3 kept Flutter Semantics
+Button+onTap “for Name fallback” alongside the native peer → two
+Invokables named `Rescan all`.
+
+**Fix:** (1) Native `library_rescanning_uia_peer.cpp` with
+AutomationId=`library-rescanning`, Name=`Rescanning libraries...` —
+raised synchronously inside empty-rescan Invoke (different HWND), cleared
+when Flutter `LibraryRescanningChrome` unmounts; Dart also syncs the peer
+on chrome mount. Empty-rescan peer Destroy + MethodChannel deferred via
+`WM_HOMEDECK_EMPTY_RESCAN` (cannot DestroyWindow the Invoked HWND inside
+Invoke). (2) Empty Rescan visual CTA wrapped in `ExcludeSemantics` so only
+the native peer is Invokable; widget tests still tap by Key. (3) Min busy
+hold raised to 1200ms. Do not weaken AID gate.
 
 1. Zero-record Library → AutomationId `library-empty-rescan` found and
    Invoke hits (log `INVOKED_VIA=library-empty-rescan`, not Name
-   fallback); Rescan busy chrome still visible.
+   fallback); Rescan busy chrome visible (`library-rescanning` /
+   `Rescanning libraries...`); only one Invokable Rescan control.
 2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
    land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product

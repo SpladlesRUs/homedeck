@@ -12,11 +12,18 @@
 #include <vector>
 
 #include "empty_rescan_uia_peer.h"
+#include "library_rescanning_uia_peer.h"
 #include "win32_window.h"
 
 // Custom message: background extractIcon finished; LPARAM owns the payload.
 #ifndef WM_HOMEDECK_ICON_DONE
 #define WM_HOMEDECK_ICON_DONE (WM_APP + 0x4D44)  // 'MD'
+#endif
+
+// Posted from Empty Rescan UIA peer Invoke: hide invoke peer + ask Dart to
+// run Rescan all. Must not DestroyWindow the Invoked HWND inside Invoke().
+#ifndef WM_HOMEDECK_EMPTY_RESCAN
+#define WM_HOMEDECK_EMPTY_RESCAN (WM_APP + 0xE5)
 #endif
 
 // Posted by the WH_KEYBOARD_LL hook when Ally SendKeys `a` (or a real A key)
@@ -400,6 +407,13 @@ class HomedeckWin32 {
   // opt-in still empty @ cae5652). Peer Invoke asks Dart `emptyRescan`.
   void SetEmptyRescanPeer(bool visible);
 
+  // Ally M59 FIX4: show/hide native UIA peer with AutomationId=library-rescanning
+  // + Name "Rescanning libraries..." so Ally sees busy before Dart paints.
+  void SetLibraryRescanningPeer(bool visible);
+
+  // UI-thread handler for WM_HOMEDECK_EMPTY_RESCAN (posted from peer Invoke).
+  void HandleEmptyRescanInvoke();
+
  private:
   void NotifyEmptyRescan();
   void NotifyFullscreen();
@@ -446,6 +460,7 @@ class HomedeckWin32 {
   // Library remove confirmed/cancelled). Suppresses Enter→ShellExecute.
   bool remove_armed_ = false;
   EmptyRescanUiaPeer empty_rescan_peer_;
+  LibraryRescanningUiaPeer library_rescanning_peer_;
 
   static HomedeckWin32* instance_;
 };
