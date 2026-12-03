@@ -686,6 +686,21 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(IsOurForeground()));
           return;
         }
+        if (method == "setEmptyRescanPeer") {
+          bool visible = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("visible"));
+            if (it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&it->second)) {
+                visible = *flag;
+              }
+            }
+          }
+          SetEmptyRescanPeer(visible);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "pickOpenFile") {
           // Ally Phase2: file_selector IFileDialog never produced a
           // FindWindow-able "Open" after SendKeys a → apps=[] / no tile PNG.
@@ -1236,6 +1251,20 @@ void HomedeckWin32::RequestDartLaunch() {
     return;
   }
   channel_->InvokeMethod("launchFocused", nullptr);
+}
+
+void HomedeckWin32::SetEmptyRescanPeer(bool visible) {
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  empty_rescan_peer_.SetVisible(parent, visible, [this]() {
+    NotifyEmptyRescan();
+  });
+}
+
+void HomedeckWin32::NotifyEmptyRescan() {
+  if (channel_ == nullptr) {
+    return;
+  }
+  channel_->InvokeMethod("emptyRescan", nullptr);
 }
 
 void HomedeckWin32::HandleAddKey() {

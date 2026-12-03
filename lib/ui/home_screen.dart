@@ -210,6 +210,7 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onDismissOverlay = _dismissOverlayFromNative;
       WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
       WindowsNativeBridge.onGameExited = _gameExitedFromNative;
+      WindowsNativeBridge.onEmptyRescan = _emptyRescanFromNative;
       // Ally Enter ShellExecutes natively — mirror Settings prefs so the
       // runner can enter F11 chrome and restore on process exit.
       unawaited(
@@ -364,6 +365,12 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       if (identical(WindowsNativeBridge.onGameExited, _gameExitedFromNative)) {
         WindowsNativeBridge.onGameExited = null;
+      }
+      if (identical(
+        WindowsNativeBridge.onEmptyRescan,
+        _emptyRescanFromNative,
+      )) {
+        WindowsNativeBridge.onEmptyRescan = null;
       }
     }
     _clock?.cancel();
@@ -1387,6 +1394,15 @@ class _HomeScreenState extends State<HomeScreen> {
   /// observe `library-rescanning` (discovery can finish before a single frame
   /// if work is sync / cached).
   static const Duration _kRescanAllMinBusy = Duration(milliseconds: 400);
+
+  /// Native UIA peer Invoke (AutomationId `library-empty-rescan`) — same as
+  /// Empty Library Rescan CTA / menu Rescan all.
+  Future<void> _emptyRescanFromNative() async {
+    if (!mounted) {
+      return;
+    }
+    _onRescanAllPressed();
+  }
 
   /// Empty Library / menu **Rescan all** entry point (sync VoidCallback).
   ///

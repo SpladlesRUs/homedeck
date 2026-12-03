@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "homedeck_win32.cpp"
+  "empty_rescan_uia_peer.cpp"
   "main.cpp"
   "utils.cpp"
   "win32_window.cpp"
@@ -42,6 +43,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE
   "gdi32.lib"
   "comdlg32.lib"
   "windowscodecs.lib"
+  "uiautomationcore.lib"
 )
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 

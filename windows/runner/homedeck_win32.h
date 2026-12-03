@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "empty_rescan_uia_peer.h"
 #include "win32_window.h"
 
 // Custom message: background extractIcon finished; LPARAM owns the payload.
@@ -394,7 +395,13 @@ class HomedeckWin32 {
   // Returns true when the message was handled.
   bool HandleIconDone(LPARAM lparam);
 
+  // Ally M59: show/hide native UIA peer with AutomationId=library-empty-rescan.
+  // Flutter Semantics.identifier never reaches Ally AutomationId (IAccessibleEx
+  // opt-in still empty @ cae5652). Peer Invoke asks Dart `emptyRescan`.
+  void SetEmptyRescanPeer(bool visible);
+
  private:
+  void NotifyEmptyRescan();
   void NotifyFullscreen();
   void NotifyGameExited();
   void NotifyPickedPath(const std::wstring& path);
@@ -438,6 +445,7 @@ class HomedeckWin32 {
   // True after bare Delete/Backspace until Dart clears (Home unpin done, or
   // Library remove confirmed/cancelled). Suppresses Enter→ShellExecute.
   bool remove_armed_ = false;
+  EmptyRescanUiaPeer empty_rescan_peer_;
 
   static HomedeckWin32* instance_;
 };

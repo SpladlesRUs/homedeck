@@ -1525,24 +1525,28 @@ preferred AutomationId `library-empty-rescan` did not hit even after
 FIX3 added `Semantics.identifier`. Busy chrome Name polls worked; Empty
 Rescan AutomationId Invoke did not.
 
-**Root cause (FIX2 after Ally FAIL @ 232aed0 + UIA dump):** Flutter
-Windows maps `Semantics.identifier` → AX `kIdentifier` →
-`GetAuthorUniqueId`, but UIA `AutomationId` is only exposed when the
-runner opts into `AccessibilityMode::IAccessibleEx` (MSAA+IAccessibleEx
-QueryService). Default mode left AutomationId **empty on every node** —
-Ally dump @ 232aed0: Invokable `Rescan all` Button InvokePattern=True
-AutomationId='', `library-empty-rescan_present=False`. Dart-only
-Semantics+GestureDetector (and earlier TextButton wrap) could not surface
-AID; Material dual-node was a red herring once identifier never reached
-UIA.
+**Root cause (FIX3 after Ally FAIL @ cae5652 + dumps):** Stock Flutter
+Windows compiles out pure UIA (`FLUTTER_ENGINE_USE_UIA` off) and serves
+MSAA only. Ally’s .NET `System.Windows.Automation` reads
+`Current.AutomationId` through that MSAA→UIA proxy. `Semantics.identifier`
+reaches AX `kIdentifier` / `GetAuthorUniqueId`, and
+`AccessibilityMode::IAccessibleEx` correctly enables `QueryService`
+(IAccessibleEx), but on Ally X every Flutter node still dumps
+AutomationId='' (Invokable `Rescan all` Button InvokePattern=True,
+`library-empty-rescan_present=False` identical @ 9f376e9 / 232aed0 /
+cae5652). Busy “AutomationId” polls actually pass via Name
+(`Test-UiaLabel` / Contains) first — they never proved Flutter AID works.
+Dart Semantics/Material layout was a red herring; IAccessibleEx opt-in
+alone cannot put a real AutomationId on the Invokable Ally hits.
 
-**Fix:** (1) `project.set_accessibility_mode(IAccessibleEx)` in
-`windows/runner/main.cpp`. (2) Keep Empty **Rescan all** / **Add game**
-as one Semantics Invokable each (`identifier`, `container`, `button`,
-`label`, `onTap`, `excludeSemantics`) over GestureDetector with
-`excludeFromSemantics: true` so no second Name-only Invokable. Keep
-fire-and-forget Rescan + busy chrome. No WH_KEYBOARD_LL / `modifierHeld`.
-Keep ally-smoke-232aed0 until superseded.
+**Fix:** Native child HWND UIA peer (`empty_rescan_uia_peer.cpp`) with
+server-side `IRawElementProviderSimple` + `IInvokeProvider`:
+AutomationId=`library-empty-rescan`, Name=`Rescan all`, Button,
+Invoke → MethodChannel `emptyRescan` → `_onRescanAllPressed`. Dart
+`LibraryEmptyView` shows/hides the peer while the Empty Rescan CTA is
+mounted; keeps Semantics Invokable for Name fallback + widget tests.
+Leave IAccessibleEx opt-in (harmless). No WH_KEYBOARD_LL / `modifierHeld`.
+Keep ally-smoke-cae5652 until superseded.
 
 1. Zero-record Library → AutomationId `library-empty-rescan` found and
    Invoke hits (log `INVOKED_VIA=library-empty-rescan`, not Name
