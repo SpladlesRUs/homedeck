@@ -1001,9 +1001,10 @@ void main() {
       await tester.tap(find.byKey(const Key('menu-rescan-all')));
       await tester.pump();
       expect(find.byKey(const Key('tile-menu')), findsNothing);
-      // Callback fired (menu closed); do not pumpAndSettle — scans are
-      // unawaited best-effort imports that may keep frames busy.
-      await tester.pump(const Duration(milliseconds: 50));
+      // Callback fired (menu closed); flush M58 min-busy timer (fake_async).
+      // Do not pumpAndSettle — CircularProgressIndicator never settles.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
     },
   );
 
@@ -1041,12 +1042,12 @@ void main() {
       await tester.pump();
       await tester.pump(); // second endOfFrame before discovery
       await tester.runAsync(() async {
-        // Import + M58 ~400ms minimum busy hold.
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
+      // Advance fake_async past M58 ~400ms minimum busy hold.
+      await tester.pump(const Duration(milliseconds: 450));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
 
       expect(harness.controller.apps, hasLength(1));
       expect(find.byKey(const Key('library-empty')), findsNothing);
@@ -1105,11 +1106,11 @@ void main() {
       await tester.pump();
       await tester.pump(); // second endOfFrame before discovery
       await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
 
       expect(harness.controller.apps, hasLength(1));
       expect(find.byKey(const Key('folder-interior')), findsOneWidget);
@@ -1167,12 +1168,12 @@ void main() {
 
       gate.complete();
       await tester.runAsync(() async {
-        // Cover scan completion + ~400ms minimum busy hold.
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
+      // Min busy hold is a fake_async timer — advance it with pump(Duration).
+      await tester.pump(const Duration(milliseconds: 450));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
       expect(harness.controller.apps, hasLength(1));
@@ -1230,11 +1231,11 @@ void main() {
 
       gate.complete();
       await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
       expect(harness.controller.apps, hasLength(1));
@@ -1277,11 +1278,14 @@ void main() {
       expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
 
       await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await Future<void>.delayed(const Duration(milliseconds: 40));
       });
       await tester.pump();
+      // Still busy before min hold elapses.
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.byKey(const Key('library-rescanning')), findsNothing);
       expect(harness.controller.apps, hasLength(1));

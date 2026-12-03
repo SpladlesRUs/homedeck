@@ -1397,7 +1397,11 @@ class _HomeScreenState extends State<HomeScreen> {
     // Set busy synchronously before any await so the first frame can paint
     // `library-rescanning` before discovery runs (Ally M58 FAIL @ 59250c7).
     setState(() => _rescanAllBusy = true);
-    final busyStarted = DateTime.now();
+    // Hold busy in parallel with discovery so instant scans still leave
+    // `library-rescanning` up long enough for Ally UIA (fake_async tests
+    // advance this with tester.pump(Duration)). Started with busy so early
+    // returns still await it in finally (no leaked pending timers).
+    final holdBusy = Future<void>.delayed(_kRescanAllMinBusy);
     try {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) {
@@ -1432,10 +1436,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }
     } finally {
-      final elapsed = DateTime.now().difference(busyStarted);
-      if (elapsed < _kRescanAllMinBusy) {
-        await Future<void>.delayed(_kRescanAllMinBusy - elapsed);
-      }
+      await holdBusy;
       if (mounted) {
         setState(() => _rescanAllBusy = false);
       }
