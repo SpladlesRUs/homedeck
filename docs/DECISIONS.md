@@ -2010,6 +2010,46 @@ gates. No Appearance stubs; Scarlett deferred; elevated FG owner-side.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M60 FIX6 defer mid-Invoke SetVisible + force-wake drains
+
+Ally FAIL @ ca77864 (ally-smoke-ca77864): keep
+`INVOKED_VIA=library-empty-rescan` + empty-rest/cold Empty clear + AID —
+do **not** regress. FIX5 recreate/sync/force-wake claims still failed:
+
+1. `sawBusy` FAIL: busy never seen in first 12s
+   (`path=epic sawBusy=False busyGone=True`).
+2. Populate ≤90s FAIL: empty-rescan Invoke did not fill; epic fallback
+   ≈118.286s (`path=epic apps=2`).
+
+**sawBusy root cause:** Kick `DrainFlutterTaskRunner` can mount
+`LibraryRescanningChrome` during nested UIA Invoke. `SetVisible(true)`
+Destroy+CreateWindow'd a ControlView peer on that mid-Invoke stack
+(Ally-blind for 12s — same class as M59 FIX5) and cleared
+`pending_publish_flush_`, so post-Invoke `FlushPublishedPeer` became a
+no-op. Cold Empty dormant gate stayed correct.
+
+**Populate root cause:** PeekMessage-only drains on MessageHandler /
+busy-peer GETOBJECT missed coalesced `WM_NULL` under Ally's SendMessage
+flood, so Epic-first Futures stalled after the Kick turn; bare-`e`
+fallback later found the same `HOMEDECK_EPIC_ROOT` fixture.
+
+**Fix:** (1) `SetVisible(true)` no-ops while `pending_publish_flush_` —
+Flush after Invoke still Destroy+CreateWindow ControlView-born. Triple
+`PostMessage(EMPTY_RESCAN)` so immediate busy poll cannot race a single
+posted flush. (2) Force-wake `DrainFlutterTaskRunner` on frame
+MessageHandler + busy-peer GETOBJECT so Epic-first advances during the
+flood. Keep AID + empty-rest gates, ally-smoke-ca77864 until superseded.
+No Appearance stubs; Scarlett deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke; `library-rescanning` **not** findable at cold
+   Empty / empty rest.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 
 Keyboard:
 

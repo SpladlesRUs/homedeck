@@ -1312,6 +1312,11 @@ void HomedeckWin32::NotifyEmptyRescan() {
   empty_rescan_peer_.SetDeferDestroy(true);
   SendMessageW(hwnd, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
   SendMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
+  // FIX6: queue several post-Invoke flushes. Ally's immediate busy poll is
+  // SendMessage and can race a single PostMessage; chrome SetVisible during
+  // Kick must not clear pending (peer defers) so these still FlushPublishedPeer.
+  PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
+  PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
   PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
 }
 

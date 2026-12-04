@@ -53,12 +53,13 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
-  // M60 FIX4/FIX5: Ally's cross-thread WM_GETOBJECT SendMessage flood
-  // starves FlutterTaskRunnerWindow PostMessage wakes. Drain on every
-  // top-level message so Epic-first async continuations run inside the
-  // populate wait. Also flush ControlView-born busy peer after Invoke
-  // (dormant IsControlElement=false never re-indexed @ 600a555).
-  DrainFlutterTaskRunner(/*force_wake=*/false);
+  // M60 FIX4/FIX6: Ally's cross-thread WM_GETOBJECT SendMessage flood
+  // starves FlutterTaskRunnerWindow PostMessage wakes. Force-wake + drain
+  // on every top-level message so Epic-first async continuations run inside
+  // the populate wait (PeekMessage-only still stalled @ ca77864). Also flush
+  // ControlView-born busy peer after Invoke (dormant IsControlElement=false
+  // never re-indexed @ 600a555; mid-Invoke chrome SetVisible deferred).
+  DrainFlutterTaskRunner(/*force_wake=*/true);
   // Flush ControlView-born busy peer only AFTER Invoke returns. SHOW/KICK
   // are SendMessage'd from inside IInvokeProvider::Invoke — CreateWindow
   // there never appears in Ally's walk (M59 FIX5). GETOBJECT / TIMER /

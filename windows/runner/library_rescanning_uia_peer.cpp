@@ -283,7 +283,16 @@ void LibraryRescanningUiaPeer::SetVisible(HWND parent, bool visible) {
     // Dart LibraryRescanningChrome mount: peer must be Descendants-visible
     // for the busy window (pointer / menu path has no prior Reveal).
     suppress_precreate_ = false;
-    pending_publish_flush_ = false;
+    // FIX6: Kick's DrainFlutterTaskRunner can paint chrome *during* nested
+    // UIA Invoke. CreateWindow there is Ally-blind for the full 12s sawBusy
+    // window (same class as mid-Invoke CreateWindow @ M59 FIX5), and clearing
+    // pending_publish_flush_ made post-Invoke FlushPublishedPeer a no-op —
+    // Ally @ ca77864 sawBusy=False despite FIX5 recreate claims. Defer to
+    // FlushPublishedPeer on the post-Invoke UI path.
+    if (pending_publish_flush_) {
+      AllyM60Breadcrumb("busy_peer_setvisible_deferred_to_flush");
+      return;
+    }
     Destroy();
     CreatePeerWindow(parent, /*publish=*/true);
     return;
@@ -411,9 +420,11 @@ LRESULT CALLBACK LibraryRescanningUiaPeer::WndProc(HWND hwnd, UINT message,
     // FIX3: Ally's busy/empty-rest polls arrive as SendMessage WM_GETOBJECT
     // and can starve SetTimer. Once min-hold elapses, Destroy+suppress here
     // so library-rescanning leaves Descendants even when HoldTimer never runs.
-    // FIX4: also drain FlutterTaskRunnerWindow so Epic-first async work
-    // progresses while Ally is SendMessage-flooding this HWND.
-    DrainFlutterTaskRunner(/*force_wake=*/false);
+    // FIX6: force-wake drain — FIX4/FIX5 PeekMessage-only missed coalesced
+    // WM_NULL under the flood, so Epic-first Futures stalled after the Kick
+    // turn (populate path=epic @ ~118s @ ca77864). Published ControlView
+    // peers receive this flood during Ally's busy/populate wait.
+    DrainFlutterTaskRunner(/*force_wake=*/true);
     if (self != nullptr) {
       self->ClearAfterHoldIfDue();
     }

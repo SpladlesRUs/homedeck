@@ -36,6 +36,11 @@ class LibraryRescanningUiaProvider;
 // path AFTER Invoke returns (MessageHandler / EMPTY_RESCAN flush): Destroy
 // the dormant HWND and CreateWindow a new peer with IsControlElement true
 // from birth (MethodChannel shape Ally already finds).
+//
+// M60 FIX6 @ ca77864 FAIL: Kick drain can mount LibraryRescanningChrome
+// mid-Invoke; SetVisible CreateWindow + clearing pending_publish_flush_
+// made Flush a no-op and left an Ally-blind HWND (sawBusy=False). Defer
+// SetVisible while pending; force-wake drains so Epic-first Futures advance.
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();

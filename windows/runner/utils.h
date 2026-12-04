@@ -16,13 +16,13 @@ std::string Utf8FromUtf16(const wchar_t* utf16_string);
 // encoded as UTF-8. Returns an empty std::vector<std::string> on failure.
 std::vector<std::string> GetCommandLineArguments();
 
-// Ally M60 FIX4/FIX5: Flutter schedules Dart platform tasks by PostMessage
+// Ally M60 FIX4/FIX6: Flutter schedules Dart platform tasks by PostMessage
 // (WM_NULL) to a message-only FlutterTaskRunnerWindow. Cross-thread
 // SendMessage (Ally WM_GETOBJECT) is delivered before posted messages, so
-// that wake is starved and MethodChannel emptyRescan never runs under the
-// flood. Drain the task-runner HWND so Dart Epic-first discovery can
-// progress during Ally polls. When |force_wake| is true, PostMessage WM_NULL
-// first so a coalesced/lost wake still runs ProcessTasks (kick path).
+// that wake is starved and MethodChannel emptyRescan / Epic Futures stall
+// under the flood. Drain the task-runner HWND during Ally polls. When
+// |force_wake| is true, PostMessage WM_NULL first so a coalesced/lost wake
+// still runs ProcessTasks (kick + MessageHandler + busy GETOBJECT).
 void DrainFlutterTaskRunner(bool force_wake = false);
 
 // Append one line to %TEMP%\homedeck-m60-ally-breadcrumb.txt (Ally-readable).
