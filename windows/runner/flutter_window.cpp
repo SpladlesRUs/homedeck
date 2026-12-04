@@ -60,7 +60,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // Flush remains a post-Invoke fallback if Prepare was skipped.
   DrainFlutterTaskRunner(/*force_wake=*/true);
   if (message != WM_HOMEDECK_SHOW_RESCANNING &&
-      message != WM_HOMEDECK_KICK_EMPTY_RESCAN) {
+      message != WM_HOMEDECK_KICK_EMPTY_RESCAN &&
+      message != WM_HOMEDECK_CONFIRM_BUSY_INVOKE) {
     win32_.FlushBusyPeerPublish();
   }
 
@@ -73,7 +74,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // the WH_KEYBOARD_LL hook in HomedeckWin32 handles. Keep this top-level
   // path for PostMessage / real keyboard focus on the frame window.
   if (message == WM_HOMEDECK_SHOW_RESCANNING) {
-    win32_.HandleShowRescanningPeer();
+    // WPARAM 1 = GetPatternProvider probe (no hold); 0 = full busy hold.
+    win32_.HandleShowRescanningPeer(/*arm_hold=*/wparam == 0);
+    return 0;
+  }
+  if (message == WM_HOMEDECK_CONFIRM_BUSY_INVOKE) {
+    win32_.ConfirmBusyPeerInvoke();
     return 0;
   }
   if (message == WM_HOMEDECK_KICK_EMPTY_RESCAN) {

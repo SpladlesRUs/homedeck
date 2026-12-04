@@ -13,6 +13,9 @@
 #ifndef WM_HOMEDECK_SHOW_RESCANNING
 #define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
 #endif
+#ifndef WM_HOMEDECK_CONFIRM_BUSY_INVOKE
+#define WM_HOMEDECK_CONFIRM_BUSY_INVOKE (WM_APP + 0xE8)
+#endif
 
 namespace {
 
@@ -87,6 +90,8 @@ class EmptyRescanUiaProvider : public IRawElementProviderSimple,
       // FIX7: Ally indexes ControlView *before* Invoke. Publish busy chrome
       // here (pre-Invoke) via Sync SendMessage to the UI thread — mid/post-
       // Invoke CreateWindow stayed Ally-blind for 12s @ FIX5/FIX6.
+      // FIX9: probe Reveal (no hold) — Ally dump GetCurrentPattern without
+      // Invoke must not leave library-rescanning; busy GETOBJECT Cancels.
       if (peer_ != nullptr) {
         peer_->PrepareBusyBeforeInvoke();
       }
@@ -160,6 +165,9 @@ class EmptyRescanUiaProvider : public IRawElementProviderSimple,
   // IInvokeProvider
   IFACEMETHODIMP Invoke() override {
     if (peer_ != nullptr) {
+      // FIX9: Confirm probe → hold *before* Notify so busy GETOBJECT cancel
+      // cannot drop the peer between GetPatternProvider and kick.
+      peer_->ConfirmBusyBeforeNotify();
       peer_->NotifyInvoke();
     }
     return S_OK;
@@ -273,9 +281,22 @@ void EmptyRescanUiaPeer::PrepareBusyBeforeInvoke() {
     return;
   }
   AllyM60Breadcrumb("empty_rescan_prepare_busy_before_invoke");
-  // Sync UI-thread Reveal/CreateWindow before Ally's Invoke() call returns
-  // to the client and starts the 12s busy poll.
-  SendMessageW(parent, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
+  // FIX9: WPARAM 1 = probe (awaiting Invoke, no min-hold). Dump-El
+  // GetCurrentPattern hits this without Invoke; busy GETOBJECT Cancels.
+  SendMessageW(parent, WM_HOMEDECK_SHOW_RESCANNING, 1, 0);
+}
+
+void EmptyRescanUiaPeer::ConfirmBusyBeforeNotify() {
+  if (hwnd_ == nullptr || !IsWindow(hwnd_)) {
+    return;
+  }
+  HWND parent = GetParent(hwnd_);
+  if (parent == nullptr || !IsWindow(parent)) {
+    return;
+  }
+  AllyM60Breadcrumb("empty_rescan_confirm_busy_before_notify");
+  // Arm hold on the probe peer before NotifyEmptyRescan's SHOW/KICK.
+  SendMessageW(parent, WM_HOMEDECK_CONFIRM_BUSY_INVOKE, 0, 0);
 }
 
 LRESULT CALLBACK EmptyRescanUiaPeer::WndProc(HWND hwnd, UINT message,

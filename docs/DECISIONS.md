@@ -2132,6 +2132,44 @@ stubs; Scarlett deferred; elevated FG owner-side.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M60 FIX9 empty-rest probe cancel (keep AID + sawBusy + populate)
+
+Ally FAIL @ 12e90cf (ally-smoke-12e90cf): keep
+`INVOKED_VIA=library-empty-rescan` + **immediate sawBusy** + populate
+`path=rescan` ~5s / 57 apps (FIX8 — do **not** regress). Remaining fail:
+
+1. Empty-rest / cold Empty clear FAIL: post-smoke DUMP emptyChrome=True
+   apps=0 but `library-rescanning_id_count=1` /
+   `HomeDeckLibraryRescanningUiaPeer_count=1`.
+
+**Root cause:** (1) Ally `Dump-El` calls `GetCurrentPattern(Invoke)` on
+`library-empty-rescan` without `Invoke` — FIX7 `GetPatternProvider` →
+`Reveal` left a WS_VISIBLE published `library-rescanning` peer that the
+dump's later TrueCondition `NAME_HAS_RESCAN` FindAll counted. FIX8
+`suppress` only helps after an Invoke+hold cycle in-process; cold /
+fresh-pid Empty has suppress=false. (2) Cold `EnsureCreated`
+`WS_CHILD|WS_VISIBLE` dormant HWND was also TrueCondition/ClassName-
+findable (fb5e87f WS_CHILD-only was dump-absent).
+
+**Fix:** (1) Stop `EnsureCreated` on Empty mount — zero busy HWND at rest.
+(2) `GetPatternProvider` SHOW is probe-only (`WPARAM 1`, no min-hold /
+`awaiting_invoke_`); unconfirmed busy `WM_GETOBJECT` refuses provider +
+async `WM_CLOSE` (dump finds nothing). (3) `IInvokeProvider::Invoke`
+Confirms hold before `NotifyEmptyRescan` so sawBusy poll keeps the peer.
+Keep FIX8 suppress on post-hold Reveal, sync Epic fixture populate, AID
+gate. ally-smoke-12e90cf until superseded. No Appearance stubs; Scarlett
+deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (`path=rescan`); `library-rescanning` /
+   `HomeDeckLibraryRescanningUiaPeer` **not** findable at cold Empty /
+   empty rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 
 Keyboard:
 

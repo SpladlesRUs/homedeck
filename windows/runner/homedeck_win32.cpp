@@ -1273,19 +1273,12 @@ void HomedeckWin32::SetEmptyRescanPeer(bool visible) {
   empty_rescan_peer_.SetVisible(parent, visible, [this]() {
     NotifyEmptyRescan();
   });
-  // FIX6b/M60 FIX4b: pre-create busy HWND on the MethodChannel UI path
-  // (WS_CHILD|WS_VISIBLE) so Reveal can Publish without CreateWindow
-  // mid-Invoke (FIX5). IsControlElement stays false until Reveal / Dart
-  // chrome Publish — cold Empty EnsureCreated must not be Descendants-
-  // findable (Ally @ d6f52aa: fresh-pid post-smoke found always-true
-  // ControlView peer; busy_gone already PASS in-session). FIX7: after
-  // Invoke+hide, suppress blocks remount EnsureCreated. Do NOT
-  // ClearSuppress on SetEmptyRescanPeer(false).
-  if (visible) {
-    if (!library_rescanning_peer_.ShouldSuppressPrecreate()) {
-      library_rescanning_peer_.EnsureCreated(parent);
-    }
-  } else {
+  // FIX9: do NOT EnsureCreated busy on Empty mount. Cold WS_VISIBLE
+  // dormant peers were TrueCondition/ClassName-findable at empty rest
+  // (@ 12e90cf) even with IsControlElement=false. FIX7 GetPatternProvider
+  // Reveal creates the ControlView-born HWND for sawBusy; suppress still
+  // blocks remount Reveal after hold clear. Do NOT ClearSuppress on hide.
+  if (!visible) {
     library_rescanning_peer_.DestroyIfDormant();
   }
 }
@@ -1315,9 +1308,13 @@ void HomedeckWin32::NotifyEmptyRescan() {
   PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
 }
 
-void HomedeckWin32::HandleShowRescanningPeer() {
+void HomedeckWin32::HandleShowRescanningPeer(bool arm_hold) {
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
-  library_rescanning_peer_.Reveal(parent);
+  library_rescanning_peer_.Reveal(parent, arm_hold);
+}
+
+void HomedeckWin32::ConfirmBusyPeerInvoke() {
+  library_rescanning_peer_.ConfirmBusyInvoke();
 }
 
 void HomedeckWin32::FlushBusyPeerPublish() {

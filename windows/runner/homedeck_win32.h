@@ -44,6 +44,12 @@
 #define WM_HOMEDECK_KICK_EMPTY_RESCAN (WM_APP + 0xE7)
 #endif
 
+// FIX9: IInvokeProvider::Invoke Confirms GetPatternProvider probe hold
+// before NotifyEmptyRescan (so busy GETOBJECT cancel cannot drop sawBusy).
+#ifndef WM_HOMEDECK_CONFIRM_BUSY_INVOKE
+#define WM_HOMEDECK_CONFIRM_BUSY_INVOKE (WM_APP + 0xE8)
+#endif
+
 // Posted by the WH_KEYBOARD_LL hook when Ally SendKeys `a` (or a real A key)
 // should open the classic FindWindow-able Open dialog on the UI thread.
 #ifndef WM_HOMEDECK_ADD
@@ -426,15 +432,19 @@ class HomedeckWin32 {
   void SetEmptyRescanPeer(bool visible);
 
   // Ally M59/M60 FIX: show/hide native UIA peer with AutomationId=
-  // library-rescanning + Name "Rescanning libraries...". EnsureCreated on
-  // Empty mount is WS_CHILD|WS_VISIBLE (FIX6b) so Ally Descendants hits
-  // AID without mid-Invoke CreateWindow; Destroy+suppress clears empty rest.
+  // library-rescanning + Name "Rescanning libraries...". FIX9: Empty mount
+  // does not EnsureCreated; GetPatternProvider probe Reveal + Invoke Confirm
+  // publish the peer; Destroy+suppress clears empty rest.
   void SetLibraryRescanningPeer(bool visible);
 
   // UI-thread handler for WM_HOMEDECK_SHOW_RESCANNING (SendMessage from
   // GetPatternProvider before Invoke, and from Invoke): publish ControlView-
-  // born busy peer + arm min-hold (FIX7).
-  void HandleShowRescanningPeer();
+  // born busy peer. WPARAM 1 = probe (FIX9 dump GetCurrentPattern); 0 = arm
+  // min-hold (Invoke / Dart chrome).
+  void HandleShowRescanningPeer(bool arm_hold = true);
+
+  // IInvokeProvider::Invoke after GetPatternProvider probe — arm min-hold.
+  void ConfirmBusyPeerInvoke();
 
   // Post-Invoke fallback: replace dormant busy HWND if Reveal was skipped.
   void FlushBusyPeerPublish();

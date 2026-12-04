@@ -48,6 +48,14 @@ class LibraryRescanningUiaProvider;
 // post-clear GetPatternProvider SHOW must not clear suppress / republish.
 // Busy GETOBJECT re-kicks emptyRescan until dart_empty_rescan (retimer
 // starved). Dart sync Epic fixture import completes under the flood.
+//
+// M60 FIX9 @ 12e90cf FAIL: AID+sawBusy+populate PASS; cold empty-rest dump
+// still finds library-rescanning. Ally Dump-El GetCurrentPattern(Invoke) on
+// library-empty-rescan without Invoke — FIX7 Reveal left a WS_VISIBLE
+// published peer; cold EnsureCreated WS_VISIBLE was also TrueCondition-
+// findable. FIX9: no rest EnsureCreated; GetPatternProvider Reveal is
+// probe-only (awaiting Invoke); unconfirmed busy GETOBJECT Cancels the
+// probe so dump NAME_HAS_RESCAN finds nothing; Invoke Confirms hold.
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();
@@ -57,15 +65,20 @@ class LibraryRescanningUiaPeer {
   LibraryRescanningUiaPeer& operator=(const LibraryRescanningUiaPeer&) =
       delete;
 
-  // CreateWindow under |parent| (Empty Library mount): WS_CHILD|WS_VISIBLE
-  // HWND ready for Reveal, but NOT ControlView until published. No-op when
-  // ShouldSuppressPrecreate() (after Invoke clear cycle).
+  // Optional dormant pre-create (WS_CHILD only, no WS_VISIBLE). No-op when
+  // suppressed. FIX9 Empty mount skips this — rest must have zero HWND.
   void EnsureCreated(HWND parent);
 
   // Pre-Invoke / SHOW path: Destroy dormant and CreateWindow with
-  // IsControlElement true from birth; arm min-hold. Called from empty-rescan
-  // GetPatternProvider (before Invoke) so Ally ControlView indexes it.
-  void Reveal(HWND parent);
+  // IsControlElement true from birth. |arm_hold| false = probe (dump
+  // GetCurrentPattern without Invoke); true = real busy cycle.
+  void Reveal(HWND parent, bool arm_hold = true);
+
+  // GetPatternProvider probe → real Invoke: clear awaiting, arm min-hold.
+  void ConfirmBusyInvoke();
+
+  // Dump GetCurrentPattern without Invoke: drop probe HWND (no suppress).
+  void CancelProbeBusy();
 
   // After Invoke fallback: same ControlView replace if still pending.
   // No-op when already published or no pending Reveal.
@@ -90,13 +103,15 @@ class LibraryRescanningUiaPeer {
 
   void ClearSuppressPrecreate() { suppress_precreate_ = false; }
 
-  // True only after FlushPublishedPeer / Dart chrome — cold EnsureCreated
+  // True only after FlushPublishedPeer / Dart chrome — cold Empty EnsureCreated
   // stays false (empty rest).
   bool IsDescendantsPublished() const {
     return descendants_published_.load(std::memory_order_acquire);
   }
 
   bool HasPendingPublishFlush() const { return pending_publish_flush_; }
+
+  bool AwaitingInvoke() const { return awaiting_invoke_; }
 
  private:
   friend class LibraryRescanningUiaProvider;
@@ -113,8 +128,8 @@ class LibraryRescanningUiaPeer {
   void HideIfHoldExpired();
   void ClearAfterHoldIfDue();
   bool HoldElapsed() const;
-  // Create WS_VISIBLE peer; |publish| selects ControlView from birth.
-  void CreatePeerWindow(HWND parent, bool publish);
+  // Create peer; |publish| selects ControlView; |visible| selects WS_VISIBLE.
+  void CreatePeerWindow(HWND parent, bool publish, bool visible = true);
 
   HWND hwnd_ = nullptr;
   LibraryRescanningUiaProvider* provider_ = nullptr;
@@ -126,6 +141,10 @@ class LibraryRescanningUiaPeer {
   // Reveal (mid-Invoke) arms this; FlushPublishedPeer clears after creating
   // a ControlView-born HWND on the post-Invoke UI path.
   bool pending_publish_flush_ = false;
+  // GetPatternProvider Reveal without Invoke yet (Ally dump probe).
+  bool awaiting_invoke_ = false;
+  // Re-entrancy guard: NotifyWinEvent during Reveal must not CancelProbe.
+  bool in_reveal_ = false;
   UINT_PTR hold_timer_ = 0;
   DWORD hold_until_tick_ = 0;
 };
