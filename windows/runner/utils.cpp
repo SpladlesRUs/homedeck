@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <iostream>
+#include <cstdio>
 
 void CreateAndAttachConsole() {
   if (::AllocConsole()) {
@@ -66,4 +67,43 @@ std::string Utf8FromUtf16(const wchar_t* utf16_string) {
     return std::string();
   }
   return utf8_string;
+}
+
+void DrainFlutterTaskRunner() {
+  // HWND_MESSAGE window — FindWindowW will not see it.
+  HWND task_runner =
+      ::FindWindowExW(HWND_MESSAGE, nullptr, L"FlutterTaskRunnerWindow",
+                      nullptr);
+  if (task_runner == nullptr || !::IsWindow(task_runner)) {
+    return;
+  }
+  MSG msg;
+  // Bound: Dart work may post further wakes; Ally's next GETOBJECT drains again.
+  for (int i = 0; i < 64; ++i) {
+    if (!::PeekMessageW(&msg, task_runner, 0, 0, PM_REMOVE)) {
+      break;
+    }
+    ::TranslateMessage(&msg);
+    ::DispatchMessageW(&msg);
+  }
+}
+
+void AllyM60Breadcrumb(const char* event) {
+  if (event == nullptr || event[0] == '\0') {
+    return;
+  }
+  wchar_t temp_dir[MAX_PATH];
+  const DWORD len = ::GetTempPathW(MAX_PATH, temp_dir);
+  if (len == 0 || len >= MAX_PATH) {
+    return;
+  }
+  std::wstring path(temp_dir);
+  path += L"homedeck-m60-ally-breadcrumb.txt";
+  FILE* out = nullptr;
+  if (_wfopen_s(&out, path.c_str(), L"a") != 0 || out == nullptr) {
+    return;
+  }
+  std::fprintf(out, "%lu %s\n", static_cast<unsigned long>(::GetTickCount()),
+               event);
+  std::fclose(out);
 }

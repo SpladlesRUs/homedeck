@@ -16,4 +16,15 @@ std::string Utf8FromUtf16(const wchar_t* utf16_string);
 // encoded in UTF-8. Returns an empty std::vector<std::string> on failure.
 std::vector<std::string> GetCommandLineArguments();
 
+// Ally M60 FIX4: Flutter schedules Dart platform tasks by PostMessage(WM_NULL)
+// to a message-only FlutterTaskRunnerWindow. Cross-thread SendMessage
+// (Ally WM_GETOBJECT) is delivered before posted messages, so that wake is
+// starved and MethodChannel emptyRescan never runs under the flood (FIX3 tip
+// d6f52aa — SendMessage kick only enqueued the platform message). Drain the
+// task-runner HWND so Dart Epic-first discovery can progress during Ally polls.
+void DrainFlutterTaskRunner();
+
+// Append one line to %TEMP%\homedeck-m60-ally-breadcrumb.txt (Ally-readable).
+void AllyM60Breadcrumb(const char* event);
+
 #endif  // RUNNER_UTILS_H_

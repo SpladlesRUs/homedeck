@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "utils.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -52,6 +53,12 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // M60 FIX4: Ally's cross-thread WM_GETOBJECT SendMessage flood starves
+  // FlutterTaskRunnerWindow PostMessage wakes. Drain on every top-level
+  // message (including GETOBJECT) so Epic-first async continuations run
+  // inside the populate wait — not only at the initial emptyRescan kick.
+  DrainFlutterTaskRunner();
+
   // Ally Phase2 primarily uses WScript.SendKeys (Flutter view child), which
   // the WH_KEYBOARD_LL hook in HomedeckWin32 handles. Keep this top-level
   // path for PostMessage / real keyboard focus on the frame window.

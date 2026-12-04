@@ -34,11 +34,11 @@
 #define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
 #endif
 
-// SendMessage'd from empty-rescan Invoke (M60 FIX3): MethodChannel
-// emptyRescan must run under the same sync dispatch as SHOW_RESCANNING.
-// PostMessage-only kick @ 99173e1 was starved by Ally's WM_GETOBJECT
-// SendMessage flood (populate miss; epic fallback ~103s). Dart hide of the
-// Invoked empty-rescan peer is deferred until Invoke returns (SetDeferDestroy).
+// SendMessage'd from empty-rescan Invoke (M60 FIX3/FIX4): MethodChannel
+// emptyRescan under the same sync dispatch as SHOW_RESCANNING, then
+// DrainFlutterTaskRunner so Dart actually runs (FIX3 InvokeMethod-only still
+// starved under Ally WM_GETOBJECT @ d6f52aa). Dart hide of the Invoked
+// empty-rescan peer is deferred until Invoke returns (SetDeferDestroy).
 #ifndef WM_HOMEDECK_KICK_EMPTY_RESCAN
 #define WM_HOMEDECK_KICK_EMPTY_RESCAN (WM_APP + 0xE7)
 #endif

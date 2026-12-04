@@ -1302,14 +1302,15 @@ void HomedeckWin32::NotifyEmptyRescan() {
   if (hwnd == nullptr) {
     return;
   }
-  // M60 FIX3: Ally's post-Invoke UIA SendMessage (WM_GETOBJECT) flood
-  // starves the UI PostMessage queue — FIX2's PostMessage-only kick never
-  // reached Dart inside the ~90s populate wait (99173e1: epic fallback
-  // ~103s). SendMessage KICK with SHOW so Epic-first discovery starts under
-  // the same sync dispatch. Defer DestroyWindow of this Invoked empty-rescan
-  // HWND: Dart setState(busy) → setEmptyRescanPeer(false) must not destroy
-  // it mid-Invoke (fa3b8de wedge). PostMessage EMPTY_RESCAN flushes destroy
-  // after Invoke returns.
+  // M60 FIX4: FIX3 SendMessage(KICK) only ran channel_->InvokeMethod, which
+  // posts to FlutterTaskRunnerWindow — still starved by Ally's cross-thread
+  // WM_GETOBJECT SendMessage flood (same populate miss as FIX2 @ 99173e1 /
+  // d6f52aa). SHOW + KICK stay SendMessage; HandleKickEmptyRescan drains the
+  // task-runner HWND so Dart emptyRescan / Epic-first actually starts under
+  // Invoke. Defer DestroyWindow of this Invoked empty-rescan HWND (fa3b8de
+  // wedge). PostMessage EMPTY_RESCAN only flushes defer — must NOT Reveal
+  // again (late Reveal after ClearAfterHoldIfDue recreated the rest peer).
+  AllyM60Breadcrumb("notify_empty_rescan");
   empty_rescan_peer_.SetDeferDestroy(true);
   SendMessageW(hwnd, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
   SendMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
@@ -1325,16 +1326,22 @@ void HomedeckWin32::HandleKickEmptyRescan() {
   if (channel_ == nullptr) {
     return;
   }
+  AllyM60Breadcrumb("kick_empty_rescan_invoke_method");
   channel_->InvokeMethod("emptyRescan", nullptr);
+  // Run the posted Flutter platform task now — do not wait for the message
+  // loop (Ally SendMessage flood would starve it for the whole ~90s wait).
+  DrainFlutterTaskRunner();
+  AllyM60Breadcrumb("kick_empty_rescan_drained");
 }
 
 void HomedeckWin32::HandleEmptyRescanInvoke() {
-  // Safe now that IInvokeProvider::Invoke has returned. Re-assert busy peer
-  // on the UI thread, flush deferred DestroyWindow of the Invoked
-  // empty-rescan peer, and re-kick if the sync kick was somehow missed
-  // (_rescanAllBusy guards double-start).
-  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
-  library_rescanning_peer_.Reveal(parent);
+  // Safe now that IInvokeProvider::Invoke has returned. Flush deferred
+  // DestroyWindow of the Invoked empty-rescan peer and re-kick if needed
+  // (_rescanAllBusy guards double-start). Do NOT Reveal here: FIX3's late
+  // PostMessage EMPTY_RESCAN → Reveal cleared suppress and re-created
+  // WS_VISIBLE library-rescanning after ClearAfterHoldIfDue had already
+  // Destroy'd it during the busy poll (empty-rest FAIL @ d6f52aa).
+  AllyM60Breadcrumb("empty_rescan_invoke_flush");
   HandleKickEmptyRescan();
   empty_rescan_peer_.SetDeferDestroy(false);
   SetEmptyRescanPeer(false);

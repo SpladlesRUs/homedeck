@@ -4,6 +4,8 @@
 
 #include <atomic>
 
+#include "utils.h"
+
 #pragma comment(lib, "uiautomationcore.lib")
 
 namespace {
@@ -291,6 +293,8 @@ void LibraryRescanningUiaPeer::ClearAfterHoldIfDue() {
   // M60 FIX2/FIX3: min-hold elapsed → leave Descendants + suppress remount.
   // Called from HoldTimer (when the pump is free) and from WM_GETOBJECT
   // (when Ally's SendMessage flood starves WM_TIMER — 99173e1 empty rest).
+  // FIX4: HandleEmptyRescanInvoke must not Reveal after this (recreate).
+  AllyM60Breadcrumb("busy_peer_clear_after_hold");
   hold_armed_.store(false, std::memory_order_release);
   hide_after_hold_ = true;
   clear_after_hold_ = false;
@@ -349,6 +353,9 @@ LRESULT CALLBACK LibraryRescanningUiaPeer::WndProc(HWND hwnd, UINT message,
     // FIX3: Ally's busy/empty-rest polls arrive as SendMessage WM_GETOBJECT
     // and can starve SetTimer. Once min-hold elapses, Destroy+suppress here
     // so library-rescanning leaves Descendants even when HoldTimer never runs.
+    // FIX4: also drain FlutterTaskRunnerWindow so Epic-first async work
+    // progresses while Ally is SendMessage-flooding this HWND.
+    DrainFlutterTaskRunner();
     if (self != nullptr) {
       self->ClearAfterHoldIfDue();
     }

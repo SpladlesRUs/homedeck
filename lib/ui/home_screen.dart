@@ -1400,14 +1400,27 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Native UIA peer Invoke (AutomationId `library-empty-rescan`) — same as
   /// Empty Library Rescan CTA / menu Rescan all.
   ///
-  /// Ally M59 FIX7 / M60 FIX3: native busy peer is already Descendants-
+  /// Ally M59 FIX7 / M60 FIX4: native busy peer is already Descendants-
   /// visible before Invoke returns, so start discovery immediately (no
-  /// post-frame hops). Native SendMessage-kicks `emptyRescan` under Invoke
-  /// (PostMessage-only was starved by Ally WM_GETOBJECT @ 99173e1).
+  /// post-frame hops). Native SendMessage-kicks `emptyRescan` then drains
+  /// FlutterTaskRunnerWindow (FIX3 InvokeMethod-only stayed starved under
+  /// Ally WM_GETOBJECT @ d6f52aa — same populate miss as PostMessage @ 99173e1).
   Future<void> _emptyRescanFromNative() async {
     if (!mounted) {
       return;
     }
+    // Ally-readable proof that MethodChannel emptyRescan reached Dart.
+    try {
+      final dir = Platform.environment['TEMP'] ??
+          Platform.environment['TMP'] ??
+          Directory.systemTemp.path;
+      File('$dir${Platform.pathSeparator}homedeck-m60-ally-breadcrumb.txt')
+          .writeAsStringSync(
+        '${DateTime.now().millisecondsSinceEpoch} dart_empty_rescan\n',
+        mode: FileMode.append,
+        flush: true,
+      );
+    } catch (_) {}
     _onRescanAllPressed(deferDiscovery: false);
   }
 

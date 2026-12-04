@@ -32,6 +32,10 @@ class LibraryRescanningUiaProvider;
 // flood starves the UI thread PostMessage/WM_TIMER queue — HoldTimer never
 // fires while Ally polls, so the peer stayed findable at empty rest. Also
 // clear on WM_GETOBJECT once min-hold elapses (piggyback Ally's own traffic).
+// M60 FIX4 @ d6f52aa: ClearAfterHoldIfDue worked during busy poll, but late
+// EMPTY_RESCAN → Reveal recreated the peer at empty rest; HandleEmptyRescan
+// no longer Reveals. Drain FlutterTaskRunnerWindow on GETOBJECT so discovery
+// continues under the same flood that starved MethodChannel.
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();

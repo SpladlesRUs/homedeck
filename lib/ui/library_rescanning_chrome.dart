@@ -19,10 +19,11 @@ const String kLibraryRescanningHelp =
 /// Not an overlay — Esc / dock stay available.
 ///
 /// On Windows, mount/unmount also shows/hides the native
-/// `library-rescanning` HWND peer (M59 FIX4–FIX6 / M60 FIX3; MethodChannel
+/// `library-rescanning` HWND peer (M59 FIX4–FIX6 / M60 FIX4; MethodChannel
 /// WS_VISIBLE pre-create + native min-hold on Invoke; HoldTimer and
-/// WM_GETOBJECT Destroy+suppress at empty rest) so Ally can see busy even
-/// when Flutter Semantics lags the native empty-rescan Invoke return.
+/// WM_GETOBJECT Destroy+suppress at empty rest; no late EMPTY_RESCAN Reveal)
+/// so Ally can see busy even when Flutter Semantics lags the native
+/// empty-rescan Invoke return.
 class LibraryRescanningChrome extends StatefulWidget {
   const LibraryRescanningChrome({
     super.key,
