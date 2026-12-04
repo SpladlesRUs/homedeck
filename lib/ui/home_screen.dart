@@ -1415,8 +1415,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Directory.systemTemp.path;
       File('$dir${Platform.pathSeparator}homedeck-m60-ally-breadcrumb.txt')
           .writeAsStringSync(
-        '${DateTime.now().millisecondsSinceEpoch} dart_empty_rescan
-',
+        '${DateTime.now().millisecondsSinceEpoch} dart_empty_rescan\n',
         mode: FileMode.append,
         flush: true,
       );
