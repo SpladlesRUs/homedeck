@@ -191,7 +191,7 @@ class EpicLibraryScanner {
       }
     }
 
-    // Ally M60 FIX: HOMEDECK_EPIC_ROOT (via defaultCandidateManifestRoots)
+    // Ally M60 FIX / FIX2: HOMEDECK_EPIC_ROOT (via defaultCandidateManifestRoots)
     // before registry AppDataPath. Registry `reg query` + real Epic trees
     // can burn Ally's ~90s empty-rescan populate wait before the fixture
     // is reached; epic-only fallback then finds the same manifests later.
@@ -199,9 +199,9 @@ class EpicLibraryScanner {
       offer(candidate);
     }
 
-    // If the fixture already has *.item files, skip registry entirely so
-    // empty-rescan Epic-first lands apps without waiting on `reg query`.
-    final fixtureUsable = <String>[];
+    // First *.item hit wins — env fixture roots are ordered first. Do not
+    // keep listing later ProgramData Manifests trees (can be huge) before
+    // returning; that burned populate headroom even after registry skip.
     for (final root in ordered) {
       if (!await _io.directoryExists(root)) {
         continue;
@@ -209,11 +209,8 @@ class EpicLibraryScanner {
       final names = await _io.listDirectory(root);
       final hasItems = names.any((n) => n.toLowerCase().endsWith('.item'));
       if (hasItems) {
-        fixtureUsable.add(root);
+        return <String>[root];
       }
-    }
-    if (fixtureUsable.isNotEmpty) {
-      return fixtureUsable;
     }
 
     final appData = await _registryAppDataPath();

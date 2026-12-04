@@ -23,9 +23,10 @@ class LibraryRescanningUiaProvider;
 // M60 FAIL @ fb5e87f: WS_CHILD-only dormant pre-create + ShowWindow on
 // Reveal never entered Ally ControlView Descendants (sawBusy=False for
 // the full 12s). Restore FIX6b WS_CHILD|WS_VISIBLE + IsControlElement
-// true so the peer is already findable before Invoke. Empty rest after
-// the Invoke cycle stays clear via Destroy + suppress_precreate_ (do not
-// ClearSuppress on Empty peer hide — rebuild dispose/remount race).
+// true so the peer is already findable before Invoke. M60 FIX2 @ fa3b8de:
+// HoldTimer always Destroy+suppress after min-hold (do not wait for Dart
+// hide — populate miss left hide_after_hold_ false and peer stuck at empty
+// rest). Do not ClearSuppress on Empty peer hide (rebuild dispose/remount).
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();

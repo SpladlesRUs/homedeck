@@ -1302,14 +1302,14 @@ void HomedeckWin32::NotifyEmptyRescan() {
   if (hwnd == nullptr) {
     return;
   }
-  // FIX6/FIX7/M60 FIX: no CreateWindow inside Invoke. Sync UI-thread work
-  // before Invoke returns: arm native min-hold + queue Dart emptyRescan.
-  // Also PostMessage the kick — InvokeMethod queued inside nested UIA
-  // SendMessage may not reach Dart until the normal pump; Ally @ fb5e87f
-  // still saw empty Library for ~90s then epic-only fallback. DestroyWindow
-  // of the Invoked empty-rescan peer stays deferred.
+  // M60 FIX2: SendMessage only SHOW_RESCANNING so busy is Descendants-
+  // visible before Invoke returns (sawBusy). Do NOT SendMessage the Dart
+  // emptyRescan kick here — nested UIA Invoke → SendMessage → MethodChannel
+  // → Dart setState → setEmptyRescanPeer(false) can DestroyWindow the peer
+  // still inside IInvokeProvider::Invoke, wedging discovery so Ally's ~90s
+  // populate wait stays emptyChrome (fa3b8de: path=epic fallback ~103s).
+  // PostMessage kick + EMPTY_RESCAN after Invoke returns on the normal pump.
   SendMessageW(hwnd, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
-  SendMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
   PostMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
   PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
 }
@@ -1329,9 +1329,8 @@ void HomedeckWin32::HandleKickEmptyRescan() {
 void HomedeckWin32::HandleEmptyRescanInvoke() {
   // Safe now that IInvokeProvider::Invoke has returned. Re-assert busy peer
   // on the UI thread, re-kick Dart emptyRescan on the normal message pump
-  // (SendMessage kick during UIA Invoke can leave MethodChannel deferred),
-  // then DestroyWindow the Invoked empty-rescan peer. _onRescanAllPressed
-  // guards double-kick via _rescanAllBusy.
+  // (NotifyEmptyRescan also PostMessage'd a kick; _rescanAllBusy guards
+  // double-start), then DestroyWindow the Invoked empty-rescan peer.
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   library_rescanning_peer_.Reveal(parent);
   HandleKickEmptyRescan();

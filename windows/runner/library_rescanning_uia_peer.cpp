@@ -289,10 +289,16 @@ void CALLBACK LibraryRescanningUiaPeer::HoldTimerProc(HWND hwnd, UINT message,
     return;
   }
   self->hold_timer_ = 0;
-  // Min-hold elapsed even if Dart has not yet requested hide — allow
-  // DestroyIfDormant / HideIfHoldExpired to drop the peer.
+  // M60 FIX2: min-hold elapsed → always leave Descendants + suppress
+  // remount EnsureCreated. Relying on Dart setLibraryRescanningPeer(false)
+  // left hide_after_hold_ false when emptyRescan never mounted chrome
+  // (populate miss @ fa3b8de) — WS_VISIBLE peer stayed findable at empty
+  // rest (HomeDeckLibraryRescanningUiaPeer). sawBusy already observed in
+  // the Invoke window; chrome SetVisible(true) can recreate if still busy.
   self->hold_armed_.store(false, std::memory_order_release);
-  self->HideIfHoldExpired();
+  self->hide_after_hold_ = true;
+  self->suppress_precreate_ = true;
+  self->Destroy();
 }
 
 void LibraryRescanningUiaPeer::Destroy() {

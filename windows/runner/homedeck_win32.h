@@ -34,9 +34,9 @@
 #define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
 #endif
 
-// SendMessage'd (sync) with SHOW_RESCANNING: queue MethodChannel emptyRescan
-// on the UI thread before Invoke returns. PostMessage-only kick could sit
-// behind Ally UIA traffic while populate waited (Ally M59 FIX7 @ 59f5dd2).
+// PostMessage'd after empty-rescan Invoke (M60 FIX2): queue MethodChannel
+// emptyRescan on the normal UI pump. SendMessage kick during nested UIA
+// Invoke wedged discovery @ fa3b8de (Dart destroy of Invoked peer).
 #ifndef WM_HOMEDECK_KICK_EMPTY_RESCAN
 #define WM_HOMEDECK_KICK_EMPTY_RESCAN (WM_APP + 0xE7)
 #endif

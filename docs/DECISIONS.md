@@ -1811,6 +1811,52 @@ until superseded. Do not weaken gates.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M60 FIX2 populate kick + empty-rest Destroy
+
+Ally FAIL @ fa3b8de (ally-smoke-fa3b8de): keep
+`INVOKED_VIA=library-empty-rescan` + sawBusy during Invoke (immediate;
+preserved on path=epic; busy_gone PASS) — do **not** regress. Still
+populate + empty-rest FAIL:
+
+1. Populate ≤90s FAIL: preferred empty-rescan Invoke left Library empty;
+   epic fallback ≈103s `path=epic apps=2`.
+2. Post-smoke emptyChrome=True apps=0 but AutomationId=`library-rescanning`
+   Name=`Rescanning libraries...` ClassName=`HomeDeckLibraryRescanningUiaPeer`
+   still findable.
+
+**Root cause (populate miss):** `NotifyEmptyRescan` `SendMessage`'d
+`WM_HOMEDECK_KICK_EMPTY_RESCAN` inside nested UIA Invoke. MethodChannel
+`emptyRescan` → Dart `setState` busy → `setEmptyRescanPeer(false)` could
+`DestroyWindow` the Invoked empty-rescan peer before Invoke returned,
+wedging discovery so Epic-first never started inside Ally's wait (same
+fixture later succeeded via epic-only fallback). PostMessage kick alone
+after Invoke is safe; Keep SendMessage only for SHOW_RESCANNING (sawBusy).
+
+**Root cause (stuck empty-rest busy):** FIX restored `WS_CHILD|WS_VISIBLE`
++ always-true `IsControlElement` for sawBusy. HoldTimer cleared
+`hold_armed_` but only Destroy'd when `hide_after_hold_` (Dart chrome
+dispose). When emptyRescan never mounted chrome, hide was never requested
+— peer stayed Descendants-findable at empty rest.
+
+**Fix:** (1) `NotifyEmptyRescan`: SendMessage SHOW only; PostMessage KICK
++ EMPTY_RESCAN (HandleEmptyRescanInvoke still re-kicks). (2) HoldTimer
+always `Destroy` + `suppress_precreate_` after min-hold; Dart chrome
+`SetVisible(true)` may recreate if discovery still busy. (3) Epic
+`_resolveManifestRoots`: return on first `*.item` hit (env fixture ordered
+first) — do not list later ProgramData trees before short-circuit. Keep
+AID + sawBusy gates, no dual Invokable, ally-smoke-fa3b8de until
+superseded. Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (no epic fallback as sole path);
+   `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` **not**
+   findable at empty rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 Keyboard:
 
 - Arrow keys move focus
