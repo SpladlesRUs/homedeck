@@ -201,11 +201,9 @@ void LibraryRescanningUiaPeer::CreatePeerWindow(HWND parent, bool publish) {
   hide_after_hold_ = false;
   provider_ = new LibraryRescanningUiaProvider(this, hwnd_);
   if (publish) {
+    // EVENT_OBJECT_SHOW is enough for HWND peers; UiaRaiseStructureChangedEvent
+    // needs runtime-id args on this SDK and is unnecessary after CreateWindow.
     NotifyWinEvent(EVENT_OBJECT_SHOW, hwnd_, OBJID_WINDOW, CHILDID_SELF);
-    if (provider_ != nullptr) {
-      UiaRaiseStructureChangedEvent(provider_, StructureChangeType_ChildAdded,
-                                    nullptr);
-    }
     AllyM60Breadcrumb("busy_peer_created_published");
   } else {
     AllyM60Breadcrumb("busy_peer_ensure_dormant");
