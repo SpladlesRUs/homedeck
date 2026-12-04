@@ -8,6 +8,11 @@
 
 #pragma comment(lib, "uiautomationcore.lib")
 
+// Match homedeck_win32.h — avoid including that header from this peer TU.
+#ifndef WM_HOMEDECK_KICK_EMPTY_RESCAN
+#define WM_HOMEDECK_KICK_EMPTY_RESCAN (WM_APP + 0xE7)
+#endif
+
 namespace {
 
 constexpr wchar_t kPeerClassName[] = L"HomeDeckLibraryRescanningUiaPeer";
@@ -238,7 +243,17 @@ void LibraryRescanningUiaPeer::Reveal(HWND parent) {
   // (AID path Ally already finds). Mid/post-Invoke-only Flush stayed
   // Ally-blind for the full 12s sawBusy window @ 600a555/ca77864/d297a97.
   // Cold Empty EnsureCreated stays dormant (publish=false) until this runs.
-  suppress_precreate_ = false;
+  //
+  // FIX8: after ClearAfterHold/Hide sets suppress, do NOT clear it here.
+  // Ally empty-rest dumps re-query Invoke on remounted library-empty-rescan
+  // → GetPatternProvider → SHOW → republished findable busy @ e66e193
+  // (regressed FIX4b–FIX6 clear). First Invoke still works (suppress false
+  // until hold clear). Dart SetVisible(true) clears suppress for pointer /
+  // menu Rescan.
+  if (suppress_precreate_) {
+    AllyM60Breadcrumb("busy_peer_reveal_suppressed");
+    return;
+  }
   pending_publish_flush_ = false;
   if (!IsDescendantsPublished() || hwnd_ == nullptr || !IsWindow(hwnd_) ||
       GetParent(hwnd_) != parent) {
@@ -265,6 +280,10 @@ void LibraryRescanningUiaPeer::Reveal(HWND parent) {
 }
 
 void LibraryRescanningUiaPeer::FlushPublishedPeer(HWND parent) {
+  if (suppress_precreate_) {
+    pending_publish_flush_ = false;
+    return;
+  }
   if (!pending_publish_flush_ && IsDescendantsPublished()) {
     return;
   }
@@ -275,7 +294,6 @@ void LibraryRescanningUiaPeer::FlushPublishedPeer(HWND parent) {
   // CreateWindow affinity as Empty EnsureCreated / MethodChannel, which Ally
   // already finds. Destroy dormant (IsControlElement false from birth) and
   // replace with a ControlView-born peer.
-  suppress_precreate_ = false;
   const bool keep_hold = hold_armed_.load(std::memory_order_acquire);
   const bool keep_clear = clear_after_hold_;
   const DWORD keep_until = hold_until_tick_;
@@ -446,6 +464,16 @@ LRESULT CALLBACK LibraryRescanningUiaPeer::WndProc(HWND hwnd, UINT message,
     DrainFlutterTaskRunner(/*force_wake=*/true);
     if (self != nullptr) {
       self->ClearAfterHoldIfDue();
+      // FIX8: SetTimer emptyRescan retimer is starved under the same flood.
+      // Re-kick MethodChannel until Dart breadcrumb lands so Epic-first can
+      // start on a GETOBJECT turn (populate still ~104s @ e66e193).
+      if (self->IsDescendantsPublished() &&
+          !AllyM60BreadcrumbHas("dart_empty_rescan")) {
+        HWND parent = GetParent(hwnd);
+        if (parent != nullptr && IsWindow(parent)) {
+          SendMessageW(parent, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
+        }
+      }
     }
     const DWORD obj_id =
         static_cast<DWORD>(static_cast<DWORD_PTR>(lparam));

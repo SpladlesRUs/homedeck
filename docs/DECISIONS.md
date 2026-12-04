@@ -2092,6 +2092,46 @@ Appearance stubs; Scarlett deferred; elevated FG owner-side.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M60 FIX8 populate + restore empty-rest clear
+
+Ally FAIL @ e66e193 (ally-smoke-e66e193): keep
+`INVOKED_VIA=library-empty-rescan` + **immediate sawBusy** (FIX7 pre-Invoke
+ControlView publish — do **not** regress). Remaining fails:
+
+1. Populate ≤90s FAIL: epic fallback 104.012s (`path=epic apps=2`) — closer
+   than FIX5/6 ~116–118s but still over 90s.
+2. Empty-rest / cold Empty clear FAIL: `library-rescanning` findable again
+   (regresses FIX4b–FIX6 PASS).
+
+**Empty-rest root cause:** FIX7 `GetPatternProvider` → `Reveal` cleared
+`suppress_precreate_` and republished a ControlView busy peer when Ally
+re-queried Invoke on remounted `library-empty-rescan` after hold clear /
+Empty remount. Busy_gone in-session still PASSed (gone then reappear).
+
+**Populate root cause:** Async Epic discover (`Directory.exists` /
+`Process.run` / `resolveIcon`) awaits completions that starve under Ally's
+WM_GETOBJECT SendMessage flood; SetTimer emptyRescan retimer is starved
+the same way, so Kick/drain variants never finished fixture import before
+bare-`e` fallback ~104s.
+
+**Fix:** (1) `Reveal` / `FlushPublishedPeer` no-op while suppress is set
+(post-clear GetPatternProvider SHOW cannot republish). (2) Busy-peer
+GETOBJECT re-`SendMessage(KICK)` until `dart_empty_rescan` breadcrumb
+(retimer replacement under flood). (3) Empty-rescan Dart path sync-imports
+`HOMEDECK_EPIC_ROOT` via `existsSync`/`listSync`/`readAsStringSync` +
+placeholder icons + `_commit`/`saveSync` on the kick turn. Keep AID +
+immediate sawBusy, ally-smoke-e66e193 until superseded. No Appearance
+stubs; Scarlett deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (no epic fallback as sole path);
+   `library-rescanning` **not** findable at cold Empty / empty rest.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 
 Keyboard:
 

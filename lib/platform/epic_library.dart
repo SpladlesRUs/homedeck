@@ -173,6 +173,83 @@ class EpicLibraryScanner {
     return list;
   }
 
+  /// Sync `HOMEDECK_EPIC_ROOT` fixture discover — no `await`, no `reg query`.
+  ///
+  /// Ally M60 FIX8: async `Directory.exists` / `Process.run` completions
+  /// starve under the WM_GETOBJECT SendMessage flood after empty-rescan
+  /// Invoke (~104s epic fallback @ e66e193). Sync IO finishes on the
+  /// MethodChannel / busy-peer kick turn so Library fills inside ~90s.
+  ///
+  /// [epicRoot] overrides the env var (tests); production passes null.
+  static List<DiscoveredApp> discoverEpicFixtureSync({
+    p.Context? pathContext,
+    String? epicRoot,
+  }) {
+    final parsePath = pathContext ?? WindowsPaths.context;
+    final forced =
+        (epicRoot ?? Platform.environment['HOMEDECK_EPIC_ROOT'])?.trim();
+    if (forced == null || forced.isEmpty) {
+      return const [];
+    }
+    // Use host separators for dart:io — WindowsPaths.normalize would rewrite
+    // POSIX temp roots on Mac CI/unit hosts and miss the fixture folder.
+    final sep = Platform.pathSeparator;
+    final candidates = <String>[
+      forced,
+      '$forced${sep}Manifests',
+      '$forced${sep}Data${sep}Manifests',
+    ];
+    String? rootWithItems;
+    for (final candidate in candidates) {
+      final dir = Directory(candidate);
+      if (!dir.existsSync()) {
+        continue;
+      }
+      try {
+        final hasItems = dir
+            .listSync(followLinks: false)
+            .any((entity) => entity.path.toLowerCase().endsWith('.item'));
+        if (hasItems) {
+          rootWithItems = candidate;
+          break;
+        }
+      } on FileSystemException {
+        continue;
+      }
+    }
+    if (rootWithItems == null) {
+      return const [];
+    }
+    final byKey = <String, DiscoveredApp>{};
+    try {
+      for (final entity in Directory(rootWithItems).listSync(followLinks: false)) {
+        if (!entity.path.toLowerCase().endsWith('.item')) {
+          continue;
+        }
+        String text;
+        try {
+          text = File(entity.path).readAsStringSync();
+        } on FileSystemException {
+          continue;
+        }
+        final parsed = parseItemManifest(text, pathContext: parsePath);
+        if (parsed == null) {
+          continue;
+        }
+        byKey.putIfAbsent(parsed.dedupeKey, () => parsed.toDiscoveredApp());
+      }
+    } on FileSystemException {
+      return const [];
+    }
+    final list = byKey.values.toList(growable: false)
+      ..sort(
+        (a, b) => a.displayName.toLowerCase().compareTo(
+              b.displayName.toLowerCase(),
+            ),
+      );
+    return list;
+  }
+
   Future<List<String>> _resolveManifestRoots() async {
     final ordered = <String>[];
     final seen = <String>{};

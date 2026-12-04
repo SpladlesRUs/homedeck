@@ -43,6 +43,11 @@ class LibraryRescanningUiaProvider;
 // re-enters the walk (same class as M59 FIX5). FIX7: publish ControlView-
 // born busy on empty-rescan GetPatternProvider (pre-Invoke SendMessage),
 // keep cold Empty EnsureCreated dormant, Destroy+suppress after hold.
+//
+// M60 FIX8 @ e66e193 FAIL: FIX7 sawBusy PASS but empty-rest findable again —
+// post-clear GetPatternProvider SHOW must not clear suppress / republish.
+// Busy GETOBJECT re-kicks emptyRescan until dart_empty_rescan (retimer
+// starved). Dart sync Epic fixture import completes under the flood.
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();

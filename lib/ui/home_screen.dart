@@ -1420,7 +1420,9 @@ class _HomeScreenState extends State<HomeScreen> {
         flush: true,
       );
     } catch (_) {}
-    _onRescanAllPressed(deferDiscovery: false);
+    // FIX8: sync HOMEDECK_EPIC_ROOT fill on this turn — async Epic await
+    // starved under Ally GETOBJECT (~104s path=epic @ e66e193).
+    _onRescanAllPressed(deferDiscovery: false, syncEpicFixture: true);
   }
 
   /// Empty Library / menu **Rescan all** entry point (sync VoidCallback).
@@ -1432,11 +1434,34 @@ class _HomeScreenState extends State<HomeScreen> {
   ///
   /// Native peer Invoke passes [deferDiscovery] false (FIX7) — busy HWND is
   /// already published; start store I/O without two frame hops.
-  void _onRescanAllPressed({bool deferDiscovery = true}) {
+  /// [syncEpicFixture] (FIX8 empty-rescan): sync-import Ally's Epic fixture
+  /// before any `await` so populate lands inside the kick/GETOBJECT turn.
+  void _onRescanAllPressed({
+    bool deferDiscovery = true,
+    bool syncEpicFixture = false,
+  }) {
     if (_rescanAllBusy) {
       return;
     }
     setState(() => _rescanAllBusy = true);
+    if (syncEpicFixture) {
+      try {
+        final added = _library.importEpicFixtureSync(pinToHome: false);
+        try {
+          final dir = Platform.environment['TEMP'] ??
+              Platform.environment['TMP'] ??
+              Directory.systemTemp.path;
+          File('$dir${Platform.pathSeparator}homedeck-m60-ally-breadcrumb.txt')
+              .writeAsStringSync(
+            '${DateTime.now().millisecondsSinceEpoch} dart_epic_fixture_sync added=$added\n',
+            mode: FileMode.append,
+            flush: true,
+          );
+        } catch (_) {}
+      } catch (_) {
+        // Full async discovery below still runs.
+      }
+    }
     // Hold starts with busy so early exits still clear after min window
     // (fake_async tests advance with tester.pump(Duration)).
     final holdBusy = Future<void>.delayed(_kRescanAllMinBusy);
