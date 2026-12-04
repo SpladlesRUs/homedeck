@@ -1906,7 +1906,7 @@ until superseded. Do not weaken gates.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
-### Ally M60 FIX4 FlutterTaskRunner drain + no late Reveal
+### Ally M60 FIX4 FlutterTaskRunner drain + dormant ControlView
 
 Ally FAIL @ d6f52aa (ally-smoke-d6f52aa): keep
 `INVOKED_VIA=library-empty-rescan` + sawBusy during Invoke (immediate;
@@ -1914,51 +1914,50 @@ preserved on path=epic; busy_gone PASS) — do **not** regress. Identical
 remaining fails to fa3b8de / 99173e1 after FIX3:
 
 1. Populate ≤90s FAIL: preferred empty-rescan Invoke left Library empty;
-   epic fallback ≈103s `path=epic apps=2`.
+   Invoke return → epic fallback ≈**102.9s** (`path=epic apps=2`) — ~13s
+   past the 90s fill deadline. Kick unproven in harness (no Dart/native
+   emptyRescan lines collected).
 2. Post-smoke emptyChrome=True apps=0 but AutomationId=`library-rescanning`
-   Name=`Rescanning libraries...` ClassName=`HomeDeckLibraryRescanningUiaPeer`
-   still findable.
+   ClassName=`HomeDeckLibraryRescanningUiaPeer` findable.
 
-**Why FIX3 claims failed on Ally (proven root cause — not a repeat of
-FIX2/FIX3 PostMessage theory):** FIX3 correctly diagnosed that Ally's
-cross-thread `SendMessage(WM_GETOBJECT)` is delivered **before** posted
-messages and starves `PostMessage` / `WM_TIMER`. Its fix
-`SendMessage(KICK)` → `channel_->InvokeMethod("emptyRescan")` only
-**enqueues** a Flutter platform task. Flutter wakes Dart by
-`PostMessage(WM_NULL)` to a message-only `FlutterTaskRunnerWindow`
-(`FindWindowW` cannot see it; `FindWindowExW(HWND_MESSAGE, …)` can). That
-wake is starved by the same SendMessage flood, so Dart
-`_emptyRescanFromNative` / Epic-first never ran inside the ~90s wait
-(bare-`e` fallback later found the same `HOMEDECK_EPIC_ROOT` apps=2).
-`FlutterDesktopEngineProcessMessages` is a no-op in current engines
-(tasks run only when the task-runner HWND is dispatched).
+**Populate root cause (proven — not a repeat of FIX2 PostMessage-only
+theory):** FIX3 `SendMessage(KICK)` → `channel_->InvokeMethod("emptyRescan")`
+only **enqueues** a Flutter platform task. Flutter wakes Dart by
+`PostMessage(WM_NULL)` to message-only `FlutterTaskRunnerWindow`
+(`FindWindowExW(HWND_MESSAGE, …)`). Ally cross-thread
+`SendMessage(WM_GETOBJECT)` is delivered before posted messages, so that
+wake is starved and Dart `_emptyRescanFromNative` / Epic-first never ran
+inside ~90s (bare-`e` fallback ~103s found the same fixture).
+`FlutterDesktopEngineProcessMessages` is a no-op in current engines.
 
-**Empty-rest recreate (second fail):** FIX3 `ClearAfterHoldIfDue` on
-busy-peer `WM_GETOBJECT` **did** Destroy+suppress during the busy poll
-(sawBusy immediate + busy_gone PASS). Starved `PostMessage(EMPTY_RESCAN)`
-then ran `HandleEmptyRescanInvoke` → `Reveal` which cleared
-`suppress_precreate_` and re-created a WS_VISIBLE
-`HomeDeckLibraryRescanningUiaPeer` at empty rest — Ally's dump found it.
+**Empty-rest root cause (Ally device logs @ d6f52aa — gone then reappear,
+fresh pid):** Not continuous-from-Invoke leftover. Invoke sawBusy +113ms;
+`library_rescan_busy_gone` **PASS** in-session (Destroy worked). Post-smoke
+dump starts a **fresh HomeDeck** with emptyChrome and finds the peer again
+— **cold Empty `EnsureCreated`** with WS_VISIBLE + always-true
+`IsControlElement` publishes `library-rescanning` into Descendants at rest.
+fb5e87f's WS_CHILD-only + `IsWindowVisible` gate broke sawBusy; do not
+repeat that. Use explicit Publish flag instead.
 
 **Fix:** (1) After `InvokeMethod("emptyRescan")`,
-`DrainFlutterTaskRunner()` — `PeekMessage`/`DispatchMessage` on
-`FlutterTaskRunnerWindow` via `FindWindowExW(HWND_MESSAGE, …)` so Dart
-starts under the sync kick. (2) Drain again on HomeDeck
-`MessageHandler` entry and busy-peer `WM_GETOBJECT` so Epic-first async
-continuations run during Ally's flood. (3) `HandleEmptyRescanInvoke`
-flushes defer Destroy + optional re-kick only — **no** `Reveal`.
-(4) Breadcrumbs `%TEMP%\homedeck-m60-ally-breadcrumb.txt`
-(`kick_empty_rescan_*`, `dart_empty_rescan`, `busy_peer_clear_after_hold`).
+`DrainFlutterTaskRunner()` on `FlutterTaskRunnerWindow` so Dart starts
+under the sync kick; drain again on HomeDeck `MessageHandler` + busy-peer
+`WM_GETOBJECT` for Epic async continuations. (2) `EnsureCreated` keeps
+WS_VISIBLE HWND (Reveal without mid-Invoke CreateWindow) but
+`IsControlElement`/`IsContentElement` stay false until
+`PublishToDescendants` (Reveal / Dart chrome) + property-changed +
+`EVENT_OBJECT_SHOW` — cold Empty has zero Descendants matches.
+(3) `HandleEmptyRescanInvoke` flushes defer Destroy + re-kick only — no
+Reveal. (4) Breadcrumbs `%TEMP%\homedeck-m60-ally-breadcrumb.txt`.
 Keep AID + sawBusy gates, no dual Invokable, ally-smoke-d6f52aa until
 superseded. Do not weaken gates.
 
 1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
    in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
-   from preferred Invoke (no epic fallback as sole path);
+   from preferred Invoke (well inside ~103s epic fallback);
    `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` **not**
-   findable at empty rest / post-smoke dump. Breadcrumb shows
-   `dart_empty_rescan` shortly after kick (proves MethodChannel reached
-   Dart under Invoke — would have been absent @ d6f52aa).
+   findable at empty rest / cold Empty / post-smoke dump. Breadcrumb shows
+   `dart_empty_rescan` shortly after kick.
 2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
    land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product

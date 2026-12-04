@@ -1273,16 +1273,14 @@ void HomedeckWin32::SetEmptyRescanPeer(bool visible) {
   empty_rescan_peer_.SetVisible(parent, visible, [this]() {
     NotifyEmptyRescan();
   });
-  // FIX6b/M60 FIX: pre-create busy HWND on the MethodChannel UI path
-  // (WS_CHILD|WS_VISIBLE) so Ally Descendants already has library-rescanning
-  // when Invoke returns — CreateWindow mid-Invoke never appeared (FIX4/FIX5),
-  // and M60 dormant (no WS_VISIBLE) + Reveal ShowWindow also missed
-  // ControlView (sawBusy=False @ fb5e87f). FIX7/M60: after Invoke+hide,
-  // suppress blocks remount EnsureCreated so empty rest cannot republish.
-  // Do NOT ClearSuppress on SetEmptyRescanPeer(false): Empty Library rebuild
-  // (Column↔body) disposes then remounts and would clear suppress then
-  // EnsureCreated again. Reveal / chrome show clear suppress for the next
-  // busy cycle.
+  // FIX6b/M60 FIX4b: pre-create busy HWND on the MethodChannel UI path
+  // (WS_CHILD|WS_VISIBLE) so Reveal can Publish without CreateWindow
+  // mid-Invoke (FIX5). IsControlElement stays false until Reveal / Dart
+  // chrome Publish — cold Empty EnsureCreated must not be Descendants-
+  // findable (Ally @ d6f52aa: fresh-pid post-smoke found always-true
+  // ControlView peer; busy_gone already PASS in-session). FIX7: after
+  // Invoke+hide, suppress blocks remount EnsureCreated. Do NOT
+  // ClearSuppress on SetEmptyRescanPeer(false).
   if (visible) {
     if (!library_rescanning_peer_.ShouldSuppressPrecreate()) {
       library_rescanning_peer_.EnsureCreated(parent);

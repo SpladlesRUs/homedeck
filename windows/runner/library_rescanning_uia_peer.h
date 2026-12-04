@@ -18,24 +18,22 @@ class LibraryRescanningUiaProvider;
 // / library-rescanning-copy or Name head "Rescanning libraries..." — same
 // path that finds HomeDeckEmptyRescanUiaPeer. Pre-create the busy HWND on
 // the MethodChannel UI path while Empty Library is up so Invoke only
-// arms min-hold (no CreateWindow mid-Invoke).
+// publishes + arms min-hold (no CreateWindow mid-Invoke).
 //
-// M60 FAIL @ fb5e87f: WS_CHILD-only dormant pre-create + ShowWindow on
-// Reveal never entered Ally ControlView Descendants (sawBusy=False for
-// the full 12s). Restore FIX6b WS_CHILD|WS_VISIBLE + IsControlElement
-// true so the peer is already findable before Invoke. M60 FIX2 @ fa3b8de:
-// HoldTimer always Destroy+suppress after min-hold (do not wait for Dart
-// hide — populate miss left hide_after_hold_ false and peer stuck at empty
-// rest). Do not ClearSuppress on Empty peer hide (rebuild dispose/remount).
+// M60 FAIL @ fb5e87f: WS_CHILD-only dormant + IsControlElement gated on
+// IsWindowVisible left sawBusy=False after Reveal ShowWindow. M60 FIX
+// restored always-true IsControlElement + WS_VISIBLE — sawBusy PASS but
+// Ally @ d6f52aa proved post-smoke empty-rest find is a **fresh-pid cold
+// Empty EnsureCreated** peer (busy_gone PASS in-session; gone then
+// reappear), not Invoke leftover. FIX4b: keep WS_VISIBLE HWND pre-create
+// for Reveal-without-CreateWindow, but IsControlElement/Content false
+// until PublishToDescendants (Reveal / Dart chrome) so cold Empty has zero
+// Descendants matches.
 //
-// M60 FIX3 @ 99173e1: Ally's post-Invoke UIA SendMessage (WM_GETOBJECT)
-// flood starves the UI thread PostMessage/WM_TIMER queue — HoldTimer never
-// fires while Ally polls, so the peer stayed findable at empty rest. Also
-// clear on WM_GETOBJECT once min-hold elapses (piggyback Ally's own traffic).
-// M60 FIX4 @ d6f52aa: ClearAfterHoldIfDue worked during busy poll, but late
-// EMPTY_RESCAN → Reveal recreated the peer at empty rest; HandleEmptyRescan
-// no longer Reveals. Drain FlutterTaskRunnerWindow on GETOBJECT so discovery
-// continues under the same flood that starved MethodChannel.
+// M60 FIX3 @ 99173e1: clear on WM_GETOBJECT once min-hold elapses when
+// HoldTimer is starved. FIX4: DrainFlutterTaskRunner on GETOBJECT so
+// Epic-first continues under Ally SendMessage flood; HandleEmptyRescan
+// Invoke no longer Reveals (avoid needless re-publish after clear).
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();
@@ -45,16 +43,17 @@ class LibraryRescanningUiaPeer {
   LibraryRescanningUiaPeer& operator=(const LibraryRescanningUiaPeer&) =
       delete;
 
-  // CreateWindow under |parent| (Empty Library mount): WS_CHILD|WS_VISIBLE,
-  // AutomationId/Name provider already in HomeDeck Descendants ControlView.
-  // No-op when ShouldSuppressPrecreate() (empty rest after Invoke cycle).
+  // CreateWindow under |parent| (Empty Library mount): WS_CHILD|WS_VISIBLE
+  // HWND ready for Reveal, but NOT ControlView until PublishToDescendants.
+  // No-op when ShouldSuppressPrecreate() (after Invoke clear cycle).
   void EnsureCreated(HWND parent);
 
-  // Arm native min-hold at empty-rescan Invoke (peer already WS_VISIBLE).
+  // Publish into Ally Descendants + arm native min-hold (Invoke path).
   void Reveal(HWND parent);
 
-  // Dart chrome: EnsureCreated + Show, or request-hide. Hide after Invoke
-  // is deferred until the native min-hold elapses; then Destroy + suppress.
+  // Dart chrome: EnsureCreated + Publish, or request-hide. Hide after
+  // Invoke is deferred until the native min-hold elapses; then Destroy +
+  // suppress.
   void SetVisible(HWND parent, bool visible);
 
   // Drop peer when Empty Library unmounts and no Invoke hold is active.
@@ -72,6 +71,11 @@ class LibraryRescanningUiaPeer {
 
   void ClearSuppressPrecreate() { suppress_precreate_ = false; }
 
+  // True only after Reveal / Dart chrome Publish — cold EnsureCreated is false.
+  bool IsDescendantsPublished() const {
+    return descendants_published_.load(std::memory_order_acquire);
+  }
+
  private:
   friend class LibraryRescanningUiaProvider;
 
@@ -88,10 +92,13 @@ class LibraryRescanningUiaPeer {
   // Destroy+suppress when min-hold elapsed (HoldTimer or Ally WM_GETOBJECT).
   void ClearAfterHoldIfDue();
   bool HoldElapsed() const;
+  // Flip IsControlElement into ControlView + EVENT_OBJECT_SHOW (sawBusy).
+  void PublishToDescendants();
 
   HWND hwnd_ = nullptr;
   LibraryRescanningUiaProvider* provider_ = nullptr;
   std::atomic<bool> hold_armed_{false};
+  std::atomic<bool> descendants_published_{false};
   bool hide_after_hold_ = false;
   bool suppress_precreate_ = false;
   // Reveal arms this so empty rest clears even when Dart never hid chrome
