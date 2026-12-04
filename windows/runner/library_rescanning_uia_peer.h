@@ -27,6 +27,11 @@ class LibraryRescanningUiaProvider;
 // HoldTimer always Destroy+suppress after min-hold (do not wait for Dart
 // hide — populate miss left hide_after_hold_ false and peer stuck at empty
 // rest). Do not ClearSuppress on Empty peer hide (rebuild dispose/remount).
+//
+// M60 FIX3 @ 99173e1: Ally's post-Invoke UIA SendMessage (WM_GETOBJECT)
+// flood starves the UI thread PostMessage/WM_TIMER queue — HoldTimer never
+// fires while Ally polls, so the peer stayed findable at empty rest. Also
+// clear on WM_GETOBJECT once min-hold elapses (piggyback Ally's own traffic).
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();
@@ -76,12 +81,18 @@ class LibraryRescanningUiaPeer {
   void ArmHoldTimer();
   void ClearHoldTimer();
   void HideIfHoldExpired();
+  // Destroy+suppress when min-hold elapsed (HoldTimer or Ally WM_GETOBJECT).
+  void ClearAfterHoldIfDue();
+  bool HoldElapsed() const;
 
   HWND hwnd_ = nullptr;
   LibraryRescanningUiaProvider* provider_ = nullptr;
   std::atomic<bool> hold_armed_{false};
   bool hide_after_hold_ = false;
   bool suppress_precreate_ = false;
+  // Reveal arms this so empty rest clears even when Dart never hid chrome
+  // and HoldTimer is starved by Ally SendMessage traffic.
+  bool clear_after_hold_ = false;
   UINT_PTR hold_timer_ = 0;
   DWORD hold_until_tick_ = 0;
 };

@@ -1857,6 +1857,55 @@ superseded. Do not weaken gates.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M60 FIX3 sync kick + GETOBJECT rest clear
+
+Ally FAIL @ 99173e1 (ally-smoke-99173e1): keep
+`INVOKED_VIA=library-empty-rescan` + sawBusy during Invoke (immediate;
+preserved on path=epic; busy_gone PASS) — do **not** regress. Identical
+remaining fails to fa3b8de after FIX2:
+
+1. Populate ≤90s FAIL: preferred empty-rescan Invoke left Library empty;
+   epic fallback ≈103s `path=epic apps=2`.
+2. Post-smoke emptyChrome=True apps=0 but AutomationId=`library-rescanning`
+   Name=`Rescanning libraries...` ClassName=`HomeDeckLibraryRescanningUiaPeer`
+   still findable.
+
+**Why FIX2 claims failed on Ally (proven root cause):** FIX2 moved the
+Dart `emptyRescan` kick to `PostMessage` only and made HoldTimer always
+`Destroy`+suppress. Ally's post-Invoke busy/populate polls are
+`SendMessage(WM_GETOBJECT)` floods on the UI thread. Nested `SendMessage`
+dispatches do **not** drain the thread's `PostMessage` / `WM_TIMER` queue,
+so (1) the PostMessage kick never ran `HandleKickEmptyRescan` inside the
+~90s wait (Epic-first never started; bare-`e` fallback later found the
+same `HOMEDECK_EPIC_ROOT` apps=2), and (2) HoldTimer never fired, leaving
+the WS_VISIBLE `HomeDeckLibraryRescanningUiaPeer` findable at empty rest.
+sawBusy still PASSed because `SendMessage(SHOW_RESCANNING)` Reveal'd the
+peer during Invoke. FIX2's "SendMessage kick wedges" half was real for a
+different reason: sync kick → Dart `setEmptyRescanPeer(false)` →
+`DestroyWindow` of the **Invoked** empty-rescan HWND mid-Invoke (fa3b8de);
+PostMessage avoided the wedge but reintroduced FIX7 starvation.
+
+**Fix:** (1) `SetDeferDestroy(true)` on the empty-rescan peer before sync
+work; `SendMessage(SHOW_RESCANNING)` + `SendMessage(KICK_EMPTY_RESCAN)` so
+Epic-first discovery is queued under the Invoke dispatch; `PostMessage
+EMPTY_RESCAN` clears defer and DestroyWindow after Invoke returns.
+(2) Busy peer: keep HoldTimer Destroy+suppress, and also
+`ClearAfterHoldIfDue` on `WM_GETOBJECT` once min-hold elapses — Ally's own
+SendMessage traffic completes the empty-rest clear when WM_TIMER is
+starved. Chrome `SetVisible(true)` may recreate while discovery is still
+busy. Keep AID + sawBusy gates, no dual Invokable, ally-smoke-99173e1
+until superseded. Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (no epic fallback as sole path);
+   `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` **not**
+   findable at empty rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 Keyboard:
 
 - Arrow keys move focus

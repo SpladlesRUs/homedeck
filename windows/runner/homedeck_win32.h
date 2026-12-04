@@ -34,9 +34,11 @@
 #define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
 #endif
 
-// PostMessage'd after empty-rescan Invoke (M60 FIX2): queue MethodChannel
-// emptyRescan on the normal UI pump. SendMessage kick during nested UIA
-// Invoke wedged discovery @ fa3b8de (Dart destroy of Invoked peer).
+// SendMessage'd from empty-rescan Invoke (M60 FIX3): MethodChannel
+// emptyRescan must run under the same sync dispatch as SHOW_RESCANNING.
+// PostMessage-only kick @ 99173e1 was starved by Ally's WM_GETOBJECT
+// SendMessage flood (populate miss; epic fallback ~103s). Dart hide of the
+// Invoked empty-rescan peer is deferred until Invoke returns (SetDeferDestroy).
 #ifndef WM_HOMEDECK_KICK_EMPTY_RESCAN
 #define WM_HOMEDECK_KICK_EMPTY_RESCAN (WM_APP + 0xE7)
 #endif
@@ -433,11 +435,12 @@ class HomedeckWin32 {
   void HandleShowRescanningPeer();
 
   // UI-thread handler for WM_HOMEDECK_KICK_EMPTY_RESCAN (SendMessage from
-  // Invoke): MethodChannel emptyRescan → Dart Rescan all (FIX7).
+  // Invoke, FIX3): MethodChannel emptyRescan → Dart Rescan all while the
+  // Invoked empty-rescan HWND is still alive (destroy deferred).
   void HandleKickEmptyRescan();
 
   // UI-thread handler for WM_HOMEDECK_EMPTY_RESCAN (posted from peer Invoke):
-  // destroy empty-rescan peer after Invoke returned.
+  // clear defer-destroy + DestroyWindow empty-rescan peer after Invoke returned.
   void HandleEmptyRescanInvoke();
 
  private:

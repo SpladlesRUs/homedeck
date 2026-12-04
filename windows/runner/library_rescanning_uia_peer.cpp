@@ -221,6 +221,9 @@ void LibraryRescanningUiaPeer::Reveal(HWND parent) {
   }
   hold_armed_.store(true, std::memory_order_release);
   hide_after_hold_ = false;
+  // FIX3: always leave Descendants after min-hold even if Dart never hid
+  // chrome / HoldTimer is starved — WM_GETOBJECT from Ally clears too.
+  clear_after_hold_ = true;
   ArmHoldTimer();
   NotifyWinEvent(EVENT_OBJECT_SHOW, hwnd_, OBJID_WINDOW, CHILDID_SELF);
 }
@@ -264,15 +267,33 @@ void LibraryRescanningUiaPeer::HideIfHoldExpired() {
   if (!hide_after_hold_) {
     return;
   }
-  if (hold_armed_.load(std::memory_order_acquire)) {
-    const DWORD now = GetTickCount();
-    if (hold_until_tick_ != 0 &&
-        static_cast<LONG>(now - hold_until_tick_) < 0) {
-      return;
-    }
+  if (hold_armed_.load(std::memory_order_acquire) && !HoldElapsed()) {
+    return;
   }
   // FIX7: empty rest / chrome dispose — leave Descendants; block remount
   // EnsureCreated from recreating library-rescanning under Empty.
+  clear_after_hold_ = false;
+  suppress_precreate_ = true;
+  Destroy();
+}
+
+bool LibraryRescanningUiaPeer::HoldElapsed() const {
+  if (hold_until_tick_ == 0) {
+    return true;
+  }
+  return static_cast<LONG>(GetTickCount() - hold_until_tick_) >= 0;
+}
+
+void LibraryRescanningUiaPeer::ClearAfterHoldIfDue() {
+  if (!clear_after_hold_ || !HoldElapsed()) {
+    return;
+  }
+  // M60 FIX2/FIX3: min-hold elapsed → leave Descendants + suppress remount.
+  // Called from HoldTimer (when the pump is free) and from WM_GETOBJECT
+  // (when Ally's SendMessage flood starves WM_TIMER — 99173e1 empty rest).
+  hold_armed_.store(false, std::memory_order_release);
+  hide_after_hold_ = true;
+  clear_after_hold_ = false;
   suppress_precreate_ = true;
   Destroy();
 }
@@ -289,22 +310,14 @@ void CALLBACK LibraryRescanningUiaPeer::HoldTimerProc(HWND hwnd, UINT message,
     return;
   }
   self->hold_timer_ = 0;
-  // M60 FIX2: min-hold elapsed → always leave Descendants + suppress
-  // remount EnsureCreated. Relying on Dart setLibraryRescanningPeer(false)
-  // left hide_after_hold_ false when emptyRescan never mounted chrome
-  // (populate miss @ fa3b8de) — WS_VISIBLE peer stayed findable at empty
-  // rest (HomeDeckLibraryRescanningUiaPeer). sawBusy already observed in
-  // the Invoke window; chrome SetVisible(true) can recreate if still busy.
-  self->hold_armed_.store(false, std::memory_order_release);
-  self->hide_after_hold_ = true;
-  self->suppress_precreate_ = true;
-  self->Destroy();
+  self->ClearAfterHoldIfDue();
 }
 
 void LibraryRescanningUiaPeer::Destroy() {
   ClearHoldTimer();
   hold_armed_.store(false, std::memory_order_release);
   hide_after_hold_ = false;
+  clear_after_hold_ = false;
   hold_until_tick_ = 0;
   if (hwnd_ != nullptr) {
     HWND doomed = hwnd_;
@@ -333,6 +346,12 @@ LRESULT CALLBACK LibraryRescanningUiaPeer::WndProc(HWND hwnd, UINT message,
   }
 
   if (message == WM_GETOBJECT) {
+    // FIX3: Ally's busy/empty-rest polls arrive as SendMessage WM_GETOBJECT
+    // and can starve SetTimer. Once min-hold elapses, Destroy+suppress here
+    // so library-rescanning leaves Descendants even when HoldTimer never runs.
+    if (self != nullptr) {
+      self->ClearAfterHoldIfDue();
+    }
     const DWORD obj_id =
         static_cast<DWORD>(static_cast<DWORD_PTR>(lparam));
     if (obj_id == static_cast<DWORD>(UiaRootObjectId) && self != nullptr &&

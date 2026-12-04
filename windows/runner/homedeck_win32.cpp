@@ -1302,15 +1302,17 @@ void HomedeckWin32::NotifyEmptyRescan() {
   if (hwnd == nullptr) {
     return;
   }
-  // M60 FIX2: SendMessage only SHOW_RESCANNING so busy is Descendants-
-  // visible before Invoke returns (sawBusy). Do NOT SendMessage the Dart
-  // emptyRescan kick here — nested UIA Invoke → SendMessage → MethodChannel
-  // → Dart setState → setEmptyRescanPeer(false) can DestroyWindow the peer
-  // still inside IInvokeProvider::Invoke, wedging discovery so Ally's ~90s
-  // populate wait stays emptyChrome (fa3b8de: path=epic fallback ~103s).
-  // PostMessage kick + EMPTY_RESCAN after Invoke returns on the normal pump.
+  // M60 FIX3: Ally's post-Invoke UIA SendMessage (WM_GETOBJECT) flood
+  // starves the UI PostMessage queue — FIX2's PostMessage-only kick never
+  // reached Dart inside the ~90s populate wait (99173e1: epic fallback
+  // ~103s). SendMessage KICK with SHOW so Epic-first discovery starts under
+  // the same sync dispatch. Defer DestroyWindow of this Invoked empty-rescan
+  // HWND: Dart setState(busy) → setEmptyRescanPeer(false) must not destroy
+  // it mid-Invoke (fa3b8de wedge). PostMessage EMPTY_RESCAN flushes destroy
+  // after Invoke returns.
+  empty_rescan_peer_.SetDeferDestroy(true);
   SendMessageW(hwnd, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
-  PostMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
+  SendMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
   PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
 }
 
@@ -1328,12 +1330,13 @@ void HomedeckWin32::HandleKickEmptyRescan() {
 
 void HomedeckWin32::HandleEmptyRescanInvoke() {
   // Safe now that IInvokeProvider::Invoke has returned. Re-assert busy peer
-  // on the UI thread, re-kick Dart emptyRescan on the normal message pump
-  // (NotifyEmptyRescan also PostMessage'd a kick; _rescanAllBusy guards
-  // double-start), then DestroyWindow the Invoked empty-rescan peer.
+  // on the UI thread, flush deferred DestroyWindow of the Invoked
+  // empty-rescan peer, and re-kick if the sync kick was somehow missed
+  // (_rescanAllBusy guards double-start).
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   library_rescanning_peer_.Reveal(parent);
   HandleKickEmptyRescan();
+  empty_rescan_peer_.SetDeferDestroy(false);
   SetEmptyRescanPeer(false);
 }
 

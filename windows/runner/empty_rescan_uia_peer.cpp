@@ -180,6 +180,14 @@ ATOM EmptyRescanUiaPeer::RegisterClassIfNeeded() {
   return atom;
 }
 
+void EmptyRescanUiaPeer::SetDeferDestroy(bool defer) {
+  defer_destroy_ = defer;
+  if (!defer && destroy_pending_) {
+    destroy_pending_ = false;
+    Destroy();
+  }
+}
+
 void EmptyRescanUiaPeer::SetVisible(HWND parent, bool visible,
                                     std::function<void()> on_invoke) {
   on_invoke_ = std::move(on_invoke);
@@ -187,10 +195,14 @@ void EmptyRescanUiaPeer::SetVisible(HWND parent, bool visible,
     Destroy();
     return;
   }
+  destroy_pending_ = false;
   if (hwnd_ != nullptr && IsWindow(hwnd_) && GetParent(hwnd_) == parent) {
     ShowWindow(hwnd_, SW_SHOWNA);
     return;
   }
+  // Force destroy even when defer is armed — remount replaces the HWND.
+  defer_destroy_ = false;
+  destroy_pending_ = false;
   Destroy();
   if (RegisterClassIfNeeded() == 0) {
     return;
@@ -211,6 +223,13 @@ void EmptyRescanUiaPeer::SetVisible(HWND parent, bool visible,
 }
 
 void EmptyRescanUiaPeer::Destroy() {
+  if (defer_destroy_ && hwnd_ != nullptr) {
+    // Keep the Invoked HWND alive until SetDeferDestroy(false).
+    destroy_pending_ = true;
+    on_invoke_ = nullptr;
+    return;
+  }
+  destroy_pending_ = false;
   on_invoke_ = nullptr;
   if (hwnd_ != nullptr) {
     // WM_DESTROY detaches + Releases the provider (UIA may still hold refs).

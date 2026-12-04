@@ -1400,10 +1400,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Native UIA peer Invoke (AutomationId `library-empty-rescan`) — same as
   /// Empty Library Rescan CTA / menu Rescan all.
   ///
-  /// Ally M59 FIX7: native busy peer is already Descendants-visible before
-  /// Invoke returns, so start discovery immediately (no post-frame hops).
-  /// Hops delayed store I/O while Ally's ~90s populate wait was already
-  /// running — and PostMessage-only MethodChannel kick could lag further.
+  /// Ally M59 FIX7 / M60 FIX3: native busy peer is already Descendants-
+  /// visible before Invoke returns, so start discovery immediately (no
+  /// post-frame hops). Native SendMessage-kicks `emptyRescan` under Invoke
+  /// (PostMessage-only was starved by Ally WM_GETOBJECT @ 99173e1).
   Future<void> _emptyRescanFromNative() async {
     if (!mounted) {
       return;
