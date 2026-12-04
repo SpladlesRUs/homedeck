@@ -27,13 +27,15 @@ class LibraryRescanningUiaProvider;
 // Empty EnsureCreated** peer (busy_gone PASS in-session; gone then
 // reappear), not Invoke leftover. FIX4b: keep WS_VISIBLE HWND pre-create
 // for Reveal-without-CreateWindow, but IsControlElement/Content false
-// until PublishToDescendants (Reveal / Dart chrome) so cold Empty has zero
-// Descendants matches.
+// until Publish — cold Empty has zero Descendants matches.
 //
-// M60 FIX3 @ 99173e1: clear on WM_GETOBJECT once min-hold elapses when
-// HoldTimer is starved. FIX4: DrainFlutterTaskRunner on GETOBJECT so
-// Epic-first continues under Ally SendMessage flood; HandleEmptyRescan
-// Invoke no longer Reveals (avoid needless re-publish after clear).
+// M60 FIX5 @ 600a555 FAIL: FIX4b Publish (property-changed on the same
+// dormant HWND) left sawBusy=False for the full 12s — Ally ControlView
+// never re-indexed a node that started IsControlElement=false. Mid-Invoke
+// CreateWindow also fails (FIX5/M59). FlushPublishedPeer runs on the UI
+// path AFTER Invoke returns (MessageHandler / EMPTY_RESCAN flush): Destroy
+// the dormant HWND and CreateWindow a new peer with IsControlElement true
+// from birth (MethodChannel shape Ally already finds).
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();
@@ -44,16 +46,20 @@ class LibraryRescanningUiaPeer {
       delete;
 
   // CreateWindow under |parent| (Empty Library mount): WS_CHILD|WS_VISIBLE
-  // HWND ready for Reveal, but NOT ControlView until PublishToDescendants.
-  // No-op when ShouldSuppressPrecreate() (after Invoke clear cycle).
+  // HWND ready for Reveal, but NOT ControlView until published. No-op when
+  // ShouldSuppressPrecreate() (after Invoke clear cycle).
   void EnsureCreated(HWND parent);
 
-  // Publish into Ally Descendants + arm native min-hold (Invoke path).
+  // Arm min-hold + mark pending flush (Invoke path). Real ControlView peer
+  // is created by FlushPublishedPeer after Invoke returns.
   void Reveal(HWND parent);
 
-  // Dart chrome: EnsureCreated + Publish, or request-hide. Hide after
-  // Invoke is deferred until the native min-hold elapses; then Destroy +
-  // suppress.
+  // After Invoke: Destroy dormant HWND and CreateWindow with
+  // IsControlElement true from birth so Ally Descendants Find hits.
+  // No-op when already published or no pending Reveal.
+  void FlushPublishedPeer(HWND parent);
+
+  // Dart chrome: EnsureCreated + published CreateWindow, or request-hide.
   void SetVisible(HWND parent, bool visible);
 
   // Drop peer when Empty Library unmounts and no Invoke hold is active.
@@ -71,10 +77,13 @@ class LibraryRescanningUiaPeer {
 
   void ClearSuppressPrecreate() { suppress_precreate_ = false; }
 
-  // True only after Reveal / Dart chrome Publish — cold EnsureCreated is false.
+  // True only after FlushPublishedPeer / Dart chrome — cold EnsureCreated
+  // stays false (empty rest).
   bool IsDescendantsPublished() const {
     return descendants_published_.load(std::memory_order_acquire);
   }
+
+  bool HasPendingPublishFlush() const { return pending_publish_flush_; }
 
  private:
   friend class LibraryRescanningUiaProvider;
@@ -89,11 +98,10 @@ class LibraryRescanningUiaPeer {
   void ArmHoldTimer();
   void ClearHoldTimer();
   void HideIfHoldExpired();
-  // Destroy+suppress when min-hold elapsed (HoldTimer or Ally WM_GETOBJECT).
   void ClearAfterHoldIfDue();
   bool HoldElapsed() const;
-  // Flip IsControlElement into ControlView + EVENT_OBJECT_SHOW (sawBusy).
-  void PublishToDescendants();
+  // Create WS_VISIBLE peer; |publish| selects ControlView from birth.
+  void CreatePeerWindow(HWND parent, bool publish);
 
   HWND hwnd_ = nullptr;
   LibraryRescanningUiaProvider* provider_ = nullptr;
@@ -101,9 +109,10 @@ class LibraryRescanningUiaPeer {
   std::atomic<bool> descendants_published_{false};
   bool hide_after_hold_ = false;
   bool suppress_precreate_ = false;
-  // Reveal arms this so empty rest clears even when Dart never hid chrome
-  // and HoldTimer is starved by Ally SendMessage traffic.
   bool clear_after_hold_ = false;
+  // Reveal (mid-Invoke) arms this; FlushPublishedPeer clears after creating
+  // a ControlView-born HWND on the post-Invoke UI path.
+  bool pending_publish_flush_ = false;
   UINT_PTR hold_timer_ = 0;
   DWORD hold_until_tick_ = 0;
 };

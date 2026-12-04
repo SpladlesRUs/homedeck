@@ -13,18 +13,22 @@ void CreateAndAttachConsole();
 std::string Utf8FromUtf16(const wchar_t* utf16_string);
 
 // Gets the command line arguments passed in as a std::vector<std::string>,
-// encoded in UTF-8. Returns an empty std::vector<std::string> on failure.
+// encoded as UTF-8. Returns an empty std::vector<std::string> on failure.
 std::vector<std::string> GetCommandLineArguments();
 
-// Ally M60 FIX4: Flutter schedules Dart platform tasks by PostMessage(WM_NULL)
-// to a message-only FlutterTaskRunnerWindow. Cross-thread SendMessage
-// (Ally WM_GETOBJECT) is delivered before posted messages, so that wake is
-// starved and MethodChannel emptyRescan never runs under the flood (FIX3 tip
-// d6f52aa — SendMessage kick only enqueued the platform message). Drain the
-// task-runner HWND so Dart Epic-first discovery can progress during Ally polls.
-void DrainFlutterTaskRunner();
+// Ally M60 FIX4/FIX5: Flutter schedules Dart platform tasks by PostMessage
+// (WM_NULL) to a message-only FlutterTaskRunnerWindow. Cross-thread
+// SendMessage (Ally WM_GETOBJECT) is delivered before posted messages, so
+// that wake is starved and MethodChannel emptyRescan never runs under the
+// flood. Drain the task-runner HWND so Dart Epic-first discovery can
+// progress during Ally polls. When |force_wake| is true, PostMessage WM_NULL
+// first so a coalesced/lost wake still runs ProcessTasks (kick path).
+void DrainFlutterTaskRunner(bool force_wake = false);
 
 // Append one line to %TEMP%\homedeck-m60-ally-breadcrumb.txt (Ally-readable).
 void AllyM60Breadcrumb(const char* event);
+
+// True when breadcrumb file contains the given event token (Dart ack).
+bool AllyM60BreadcrumbHas(const char* event);
 
 #endif  // RUNNER_UTILS_H_

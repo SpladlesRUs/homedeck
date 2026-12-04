@@ -1320,26 +1320,80 @@ void HomedeckWin32::HandleShowRescanningPeer() {
   library_rescanning_peer_.Reveal(parent);
 }
 
-void HomedeckWin32::HandleKickEmptyRescan() {
+void HomedeckWin32::FlushBusyPeerPublish() {
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (parent == nullptr) {
+    return;
+  }
+  library_rescanning_peer_.FlushPublishedPeer(parent);
+}
+
+void HomedeckWin32::KickEmptyRescanChannel() {
   if (channel_ == nullptr) {
     return;
   }
   AllyM60Breadcrumb("kick_empty_rescan_invoke_method");
   channel_->InvokeMethod("emptyRescan", nullptr);
-  // Run the posted Flutter platform task now — do not wait for the message
-  // loop (Ally SendMessage flood would starve it for the whole ~90s wait).
-  DrainFlutterTaskRunner();
+  // Force-wake + drain FlutterTaskRunnerWindow so Dart emptyRescan runs
+  // under Ally's SendMessage flood (FIX3 InvokeMethod-only / FIX4 drain
+  // without force_wake still missed dart_empty_rescan @ 600a555).
+  DrainFlutterTaskRunner(/*force_wake=*/true);
   AllyM60Breadcrumb("kick_empty_rescan_drained");
 }
 
+void HomedeckWin32::ArmEmptyRescanRetimer() {
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (hwnd == nullptr) {
+    return;
+  }
+  if (AllyM60BreadcrumbHas("dart_empty_rescan")) {
+    StopEmptyRescanRetimer();
+    return;
+  }
+  if (empty_rescan_retimer_armed_) {
+    return;
+  }
+  empty_rescan_retimer_armed_ = true;
+  empty_rescan_retimer_ticks_ = 0;
+  // 100ms × 40 = 4s of re-kick/drain while Ally floods GETOBJECT.
+  SetTimer(hwnd, 0x4552 /* 'ER' */, 100, nullptr);
+  AllyM60Breadcrumb("empty_rescan_retimer_armed");
+}
+
+void HomedeckWin32::StopEmptyRescanRetimer() {
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (hwnd != nullptr && empty_rescan_retimer_armed_) {
+    KillTimer(hwnd, 0x4552);
+  }
+  empty_rescan_retimer_armed_ = false;
+}
+
+void HomedeckWin32::HandleEmptyRescanRetimer() {
+  empty_rescan_retimer_ticks_ += 1;
+  FlushBusyPeerPublish();
+  KickEmptyRescanChannel();
+  if (AllyM60BreadcrumbHas("dart_empty_rescan") ||
+      empty_rescan_retimer_ticks_ >= 40) {
+    AllyM60Breadcrumb(AllyM60BreadcrumbHas("dart_empty_rescan")
+                          ? "empty_rescan_retimer_acked"
+                          : "empty_rescan_retimer_exhausted");
+    StopEmptyRescanRetimer();
+  }
+}
+
+void HomedeckWin32::HandleKickEmptyRescan() {
+  KickEmptyRescanChannel();
+  ArmEmptyRescanRetimer();
+}
+
 void HomedeckWin32::HandleEmptyRescanInvoke() {
-  // Safe now that IInvokeProvider::Invoke has returned. Flush deferred
-  // DestroyWindow of the Invoked empty-rescan peer and re-kick if needed
-  // (_rescanAllBusy guards double-start). Do NOT Reveal here: FIX3's late
-  // PostMessage EMPTY_RESCAN → Reveal cleared suppress and re-created
-  // WS_VISIBLE library-rescanning after ClearAfterHoldIfDue had already
-  // Destroy'd it during the busy poll (empty-rest FAIL @ d6f52aa).
+  // Safe now that IInvokeProvider::Invoke has returned. Flush ControlView
+  // busy peer (CreateWindow after Invoke — Ally finds this shape) and
+  // re-kick Dart. Do NOT mid-Invoke CreateWindow / property-only Publish
+  // (sawBusy miss @ 600a555). Then flush deferred DestroyWindow of the
+  // Invoked empty-rescan peer.
   AllyM60Breadcrumb("empty_rescan_invoke_flush");
+  FlushBusyPeerPublish();
   HandleKickEmptyRescan();
   empty_rescan_peer_.SetDeferDestroy(false);
   SetEmptyRescanPeer(false);

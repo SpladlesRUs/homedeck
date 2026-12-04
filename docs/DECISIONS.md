@@ -1963,6 +1963,54 @@ superseded. Do not weaken gates.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M60 FIX5 post-Invoke ControlView busy + sync emptyRescan
+
+Ally FAIL @ 600a555 (ally-smoke-600a555): keep
+`INVOKED_VIA=library-empty-rescan` + **no** `library-rescanning` at cold
+Empty / empty rest (FIX4b dormant `IsControlElement=false` until Publish —
+do **not** regress). Remaining fails:
+
+1. `sawBusy` FAIL: busy chrome never seen in first 12s
+   (`sawBusy=False busyGone=True`).
+2. Populate ≤90s FAIL: empty-rescan Invoke did not fill; epic fallback
+   ≈114s (`path=epic apps=2`). Kick/drain breadcrumbs claimed native kick
+   without proving Dart `dart_empty_rescan`.
+
+**sawBusy root cause:** FIX4b `PublishToDescendants` flipped
+`IsControlElement` on the **same** dormant HWND via property-changed.
+Ally ControlView never re-indexed a node that started
+`IsControlElement=false` — same class of miss as mid-Invoke CreateWindow
+(M59 FIX5). Empty-rest PASS proved the dormant gate is correct; Publish
+must create a **new** ControlView-born HWND on the **post-Invoke** UI
+path (MessageHandler GETOBJECT / EMPTY_RESCAN flush / retimer), not
+during `IInvokeProvider::Invoke` SendMessage.
+
+**Populate root cause:** `channel_->InvokeMethod("emptyRescan")` +
+`DrainFlutterTaskRunner` ran, but Dart `onEmptyRescan` was
+`Future`/`unawaited` — the body (`_onRescanAllPressed`) was a microtask
+that Ally's SendMessage flood starved. Epic-first never started inside
+~90s; bare-`e` fallback ~114s still found the fixture.
+
+**Fix:** (1) Reveal only arms pending flush + min-hold; `FlushPublishedPeer`
+Destroy+CreateWindow with `IsControlElement` true from birth after Invoke
+returns. Cold Empty EnsureCreated stays unpublished. (2) Sync
+`void Function()? onEmptyRescan` so discovery starts inside drain
+ProcessTasks; force-wake `PostMessage(WM_NULL)` on kick; 100ms retimer
+re-kick/drain until `dart_empty_rescan` breadcrumb or ~4s. Keep AID gate,
+ExcludeSemantics, ally-smoke-600a555 until superseded. Do not weaken
+gates. No Appearance stubs; Scarlett deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke; `library-rescanning` **not** findable at cold
+   Empty / empty rest. Breadcrumb shows `dart_empty_rescan` shortly after
+   kick.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+
 Keyboard:
 
 - Arrow keys move focus

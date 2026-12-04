@@ -431,8 +431,12 @@ class HomedeckWin32 {
   void SetLibraryRescanningPeer(bool visible);
 
   // UI-thread handler for WM_HOMEDECK_SHOW_RESCANNING (SendMessage from
-  // Invoke): arm native min-hold on pre-created busy peer — no CreateWindow.
+  // Invoke): arm native min-hold + pending ControlView flush (no mid-Invoke
+  // CreateWindow — FIX5/M59; FIX4b property-flip missed sawBusy @ 600a555).
   void HandleShowRescanningPeer();
+
+  // Post-Invoke UI path: replace dormant busy HWND with ControlView-born peer.
+  void FlushBusyPeerPublish();
 
   // UI-thread handler for WM_HOMEDECK_KICK_EMPTY_RESCAN (SendMessage from
   // Invoke, FIX3): MethodChannel emptyRescan → Dart Rescan all while the
@@ -440,8 +444,12 @@ class HomedeckWin32 {
   void HandleKickEmptyRescan();
 
   // UI-thread handler for WM_HOMEDECK_EMPTY_RESCAN (posted from peer Invoke):
-  // clear defer-destroy + DestroyWindow empty-rescan peer after Invoke returned.
+  // flush busy publish + clear defer-destroy + DestroyWindow empty-rescan.
   void HandleEmptyRescanInvoke();
+
+  // WM_TIMER retimer: re-kick emptyRescan + drain until Dart breadcrumb or
+  // budget exhausted (Ally SendMessage flood can starve a single drain).
+  void HandleEmptyRescanRetimer();
 
  private:
   void NotifyEmptyRescan();
@@ -490,6 +498,11 @@ class HomedeckWin32 {
   bool remove_armed_ = false;
   EmptyRescanUiaPeer empty_rescan_peer_;
   LibraryRescanningUiaPeer library_rescanning_peer_;
+  bool empty_rescan_retimer_armed_ = false;
+  int empty_rescan_retimer_ticks_ = 0;
+  void ArmEmptyRescanRetimer();
+  void StopEmptyRescanRetimer();
+  void KickEmptyRescanChannel();
 
   static HomedeckWin32* instance_;
 };

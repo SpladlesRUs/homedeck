@@ -1400,12 +1400,11 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Native UIA peer Invoke (AutomationId `library-empty-rescan`) — same as
   /// Empty Library Rescan CTA / menu Rescan all.
   ///
-  /// Ally M59 FIX7 / M60 FIX4: native busy peer is already Descendants-
-  /// visible before Invoke returns, so start discovery immediately (no
-  /// post-frame hops). Native SendMessage-kicks `emptyRescan` then drains
-  /// FlutterTaskRunnerWindow (FIX3 InvokeMethod-only stayed starved under
-  /// Ally WM_GETOBJECT @ d6f52aa — same populate miss as PostMessage @ 99173e1).
-  Future<void> _emptyRescanFromNative() async {
+  /// Ally M59 FIX7 / M60 FIX5: sync handler so `_onRescanAllPressed` runs on
+  /// the FlutterTaskRunner ProcessTasks turn during native drain (async
+  /// `Future` + unawaited microtask never started under Ally flood @
+  /// 600a555 — kick/drain breadcrumbs without `dart_empty_rescan`).
+  void _emptyRescanFromNative() {
     if (!mounted) {
       return;
     }
@@ -1416,7 +1415,8 @@ class _HomeScreenState extends State<HomeScreen> {
           Directory.systemTemp.path;
       File('$dir${Platform.pathSeparator}homedeck-m60-ally-breadcrumb.txt')
           .writeAsStringSync(
-        '${DateTime.now().millisecondsSinceEpoch} dart_empty_rescan\n',
+        '${DateTime.now().millisecondsSinceEpoch} dart_empty_rescan
+',
         mode: FileMode.append,
         flush: true,
       );

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <windows.h>
 
+#include <cstring>
 #include <iostream>
 #include <cstdio>
 
@@ -69,13 +70,18 @@ std::string Utf8FromUtf16(const wchar_t* utf16_string) {
   return utf8_string;
 }
 
-void DrainFlutterTaskRunner() {
+void DrainFlutterTaskRunner(bool force_wake) {
   // HWND_MESSAGE window — FindWindowW will not see it.
   HWND task_runner =
       ::FindWindowExW(HWND_MESSAGE, nullptr, L"FlutterTaskRunnerWindow",
                       nullptr);
   if (task_runner == nullptr || !::IsWindow(task_runner)) {
     return;
+  }
+  if (force_wake) {
+    // TaskRunnerWindow::WakeUp coalesces WM_NULL; under nested SendMessage
+    // the posted wake can be lost relative to Ally traffic. Force one.
+    ::PostMessageW(task_runner, WM_NULL, 0, 0);
   }
   MSG msg;
   // Bound: Dart work may post further wakes; Ally's next GETOBJECT drains again.
@@ -106,4 +112,31 @@ void AllyM60Breadcrumb(const char* event) {
   std::fprintf(out, "%lu %s\n", static_cast<unsigned long>(::GetTickCount()),
                event);
   std::fclose(out);
+}
+
+bool AllyM60BreadcrumbHas(const char* event) {
+  if (event == nullptr || event[0] == '\0') {
+    return false;
+  }
+  wchar_t temp_dir[MAX_PATH];
+  const DWORD len = ::GetTempPathW(MAX_PATH, temp_dir);
+  if (len == 0 || len >= MAX_PATH) {
+    return false;
+  }
+  std::wstring path(temp_dir);
+  path += L"homedeck-m60-ally-breadcrumb.txt";
+  FILE* in = nullptr;
+  if (_wfopen_s(&in, path.c_str(), L"r") != 0 || in == nullptr) {
+    return false;
+  }
+  char line[512];
+  bool found = false;
+  while (std::fgets(line, sizeof(line), in) != nullptr) {
+    if (std::strstr(line, event) != nullptr) {
+      found = true;
+      break;
+    }
+  }
+  std::fclose(in);
+  return found;
 }

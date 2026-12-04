@@ -53,11 +53,25 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
-  // M60 FIX4: Ally's cross-thread WM_GETOBJECT SendMessage flood starves
-  // FlutterTaskRunnerWindow PostMessage wakes. Drain on every top-level
-  // message (including GETOBJECT) so Epic-first async continuations run
-  // inside the populate wait — not only at the initial emptyRescan kick.
-  DrainFlutterTaskRunner();
+  // M60 FIX4/FIX5: Ally's cross-thread WM_GETOBJECT SendMessage flood
+  // starves FlutterTaskRunnerWindow PostMessage wakes. Drain on every
+  // top-level message so Epic-first async continuations run inside the
+  // populate wait. Also flush ControlView-born busy peer after Invoke
+  // (dormant IsControlElement=false never re-indexed @ 600a555).
+  DrainFlutterTaskRunner(/*force_wake=*/false);
+  // Flush ControlView-born busy peer only AFTER Invoke returns. SHOW/KICK
+  // are SendMessage'd from inside IInvokeProvider::Invoke — CreateWindow
+  // there never appears in Ally's walk (M59 FIX5). GETOBJECT / TIMER /
+  // EMPTY_RESCAN run post-Invoke and Ally finds that HWND.
+  if (message != WM_HOMEDECK_SHOW_RESCANNING &&
+      message != WM_HOMEDECK_KICK_EMPTY_RESCAN) {
+    win32_.FlushBusyPeerPublish();
+  }
+
+  if (message == WM_TIMER && wparam == 0x4552) {
+    win32_.HandleEmptyRescanRetimer();
+    return 0;
+  }
 
   // Ally Phase2 primarily uses WScript.SendKeys (Flutter view child), which
   // the WH_KEYBOARD_LL hook in HomedeckWin32 handles. Keep this top-level
