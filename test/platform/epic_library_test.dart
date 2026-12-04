@@ -289,7 +289,6 @@ HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Epic Games\EpicGamesLauncher
         candidateManifestRoots: () => [fixture, programData],
         registryAppDataPath: () async {
           fail('registry should not run after fixture *.item hit');
-          return null;
         },
       );
 
