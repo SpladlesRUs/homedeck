@@ -1300,21 +1300,16 @@ void HomedeckWin32::NotifyEmptyRescan() {
   if (hwnd == nullptr) {
     return;
   }
-  // M60 FIX4: FIX3 SendMessage(KICK) only ran channel_->InvokeMethod, which
-  // posts to FlutterTaskRunnerWindow — still starved by Ally's cross-thread
-  // WM_GETOBJECT SendMessage flood (same populate miss as FIX2 @ 99173e1 /
-  // d6f52aa). SHOW + KICK stay SendMessage; HandleKickEmptyRescan drains the
-  // task-runner HWND so Dart emptyRescan / Epic-first actually starts under
-  // Invoke. Defer DestroyWindow of this Invoked empty-rescan HWND (fa3b8de
-  // wedge). PostMessage EMPTY_RESCAN only flushes defer — must NOT Reveal
-  // again (late Reveal after ClearAfterHoldIfDue recreated the rest peer).
+  // FIX7: GetPatternProvider already SendMessage'd SHOW (ControlView busy
+  // before Invoke). SHOW here re-arms hold if Prepare ran; still needed when
+  // Ally Invokes without a fresh GetPatternProvider. KICK + drain starts
+  // Epic-first; published busy GETOBJECT flood keeps draining Futures.
+  // Defer DestroyWindow of this Invoked empty-rescan HWND (fa3b8de wedge).
   AllyM60Breadcrumb("notify_empty_rescan");
   empty_rescan_peer_.SetDeferDestroy(true);
   SendMessageW(hwnd, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
   SendMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
-  // FIX6: queue several post-Invoke flushes. Ally's immediate busy poll is
-  // SendMessage and can race a single PostMessage; chrome SetVisible during
-  // Kick must not clear pending (peer defers) so these still FlushPublishedPeer.
+  // Post-Invoke defer flush + re-kick (HandleEmptyRescanInvoke).
   PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
   PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
   PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);

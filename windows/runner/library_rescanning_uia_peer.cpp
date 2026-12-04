@@ -232,20 +232,36 @@ void LibraryRescanningUiaPeer::EnsureCreated(HWND parent) {
 }
 
 void LibraryRescanningUiaPeer::Reveal(HWND parent) {
-  // Mid-Invoke: do NOT CreateWindow a ControlView peer here (FIX5/M59 —
-  // mid-Invoke CreateWindow never appeared in Ally's walk; FIX4b property
-  // flip on dormant also missed sawBusy for 12s @ 600a555). Arm hold +
-  // pending flush; FlushPublishedPeer runs on the post-Invoke UI path.
+  // FIX7: create ControlView-born peer immediately on the UI thread.
+  // Empty-rescan GetPatternProvider SendMessage's SHOW *before* Ally calls
+  // Invoke — same CreateWindow affinity as MethodChannel EnsureCreated
+  // (AID path Ally already finds). Mid/post-Invoke-only Flush stayed
+  // Ally-blind for the full 12s sawBusy window @ 600a555/ca77864/d297a97.
+  // Cold Empty EnsureCreated stays dormant (publish=false) until this runs.
   suppress_precreate_ = false;
-  pending_publish_flush_ = true;
-  if (hwnd_ == nullptr || !IsWindow(hwnd_) || GetParent(hwnd_) != parent) {
-    EnsureCreated(parent);
+  pending_publish_flush_ = false;
+  if (!IsDescendantsPublished() || hwnd_ == nullptr || !IsWindow(hwnd_) ||
+      GetParent(hwnd_) != parent) {
+    const bool keep_hold = hold_armed_.load(std::memory_order_acquire);
+    const bool keep_clear = clear_after_hold_;
+    const DWORD keep_until = hold_until_tick_;
+    Destroy();
+    CreatePeerWindow(parent, /*publish=*/true);
+    if (keep_hold) {
+      hold_armed_.store(true, std::memory_order_release);
+      clear_after_hold_ = keep_clear;
+      hold_until_tick_ =
+          keep_until != 0 ? keep_until : (GetTickCount() + kMinHoldMs);
+    }
   }
   hold_armed_.store(true, std::memory_order_release);
   hide_after_hold_ = false;
   clear_after_hold_ = true;
+  if (hold_until_tick_ == 0) {
+    hold_until_tick_ = GetTickCount() + kMinHoldMs;
+  }
   ArmHoldTimer();
-  AllyM60Breadcrumb("busy_peer_reveal_pending_flush");
+  AllyM60Breadcrumb("busy_peer_reveal_published");
 }
 
 void LibraryRescanningUiaPeer::FlushPublishedPeer(HWND parent) {
@@ -283,14 +299,17 @@ void LibraryRescanningUiaPeer::SetVisible(HWND parent, bool visible) {
     // Dart LibraryRescanningChrome mount: peer must be Descendants-visible
     // for the busy window (pointer / menu path has no prior Reveal).
     suppress_precreate_ = false;
-    // FIX6: Kick's DrainFlutterTaskRunner can paint chrome *during* nested
-    // UIA Invoke. CreateWindow there is Ally-blind for the full 12s sawBusy
-    // window (same class as mid-Invoke CreateWindow @ M59 FIX5), and clearing
-    // pending_publish_flush_ made post-Invoke FlushPublishedPeer a no-op —
-    // Ally @ ca77864 sawBusy=False despite FIX5 recreate claims. Defer to
-    // FlushPublishedPeer on the post-Invoke UI path.
+    // FIX6/FIX7: Kick drain can paint chrome during nested UIA Invoke.
+    // Never Destroy+CreateWindow a ControlView peer on that stack — Ally
+    // stays blind for the full 12s sawBusy window. Pre-Invoke Reveal already
+    // published; pending flush still defers to FlushPublishedPeer.
     if (pending_publish_flush_) {
       AllyM60Breadcrumb("busy_peer_setvisible_deferred_to_flush");
+      return;
+    }
+    if (IsDescendantsPublished() && hwnd_ != nullptr && IsWindow(hwnd_) &&
+        GetParent(hwnd_) == parent) {
+      AllyM60Breadcrumb("busy_peer_setvisible_already_published");
       return;
     }
     Destroy();

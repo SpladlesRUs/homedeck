@@ -37,10 +37,12 @@ class LibraryRescanningUiaProvider;
 // the dormant HWND and CreateWindow a new peer with IsControlElement true
 // from birth (MethodChannel shape Ally already finds).
 //
-// M60 FIX6 @ ca77864 FAIL: Kick drain can mount LibraryRescanningChrome
-// mid-Invoke; SetVisible CreateWindow + clearing pending_publish_flush_
-// made Flush a no-op and left an Ally-blind HWND (sawBusy=False). Defer
-// SetVisible while pending; force-wake drains so Epic-first Futures advance.
+// M60 FIX6 @ ca77864 / d297a97 FAIL: post-Invoke Flush + kick/drain variants
+// still Ally-blind for sawBusy (12s) and Epic-first (~116s fallback). Ally
+// indexes ControlView before Invoke — mid/post-Invoke CreateWindow never
+// re-enters the walk (same class as M59 FIX5). FIX7: publish ControlView-
+// born busy on empty-rescan GetPatternProvider (pre-Invoke SendMessage),
+// keep cold Empty EnsureCreated dormant, Destroy+suppress after hold.
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();
@@ -55,16 +57,17 @@ class LibraryRescanningUiaPeer {
   // ShouldSuppressPrecreate() (after Invoke clear cycle).
   void EnsureCreated(HWND parent);
 
-  // Arm min-hold + mark pending flush (Invoke path). Real ControlView peer
-  // is created by FlushPublishedPeer after Invoke returns.
+  // Pre-Invoke / SHOW path: Destroy dormant and CreateWindow with
+  // IsControlElement true from birth; arm min-hold. Called from empty-rescan
+  // GetPatternProvider (before Invoke) so Ally ControlView indexes it.
   void Reveal(HWND parent);
 
-  // After Invoke: Destroy dormant HWND and CreateWindow with
-  // IsControlElement true from birth so Ally Descendants Find hits.
+  // After Invoke fallback: same ControlView replace if still pending.
   // No-op when already published or no pending Reveal.
   void FlushPublishedPeer(HWND parent);
 
-  // Dart chrome: EnsureCreated + published CreateWindow, or request-hide.
+  // Dart chrome: published CreateWindow, or request-hide. No-ops recreate
+  // when already ControlView-born (avoid Ally-blind mid-Invoke replace).
   void SetVisible(HWND parent, bool visible);
 
   // Drop peer when Empty Library unmounts and no Invoke hold is active.

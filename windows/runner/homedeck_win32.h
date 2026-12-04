@@ -27,9 +27,10 @@
 #define WM_HOMEDECK_EMPTY_RESCAN (WM_APP + 0xE5)
 #endif
 
-// SendMessage'd (sync) from Empty Rescan UIA peer Invoke on the UIA COM
-// thread: arm library-rescanning min-hold on the UI thread before Invoke
-// returns. CreateWindow mid-Invoke never yields a Descendants AID (FIX4–6).
+// SendMessage'd (sync) from Empty Rescan GetPatternProvider (FIX7, before
+// Invoke) and again from Invoke: publish ControlView-born library-rescanning
+// on the UI thread. Mid/post-Invoke-only CreateWindow stayed Ally-blind
+// (FIX4–6 @ 600a555/ca77864/d297a97).
 #ifndef WM_HOMEDECK_SHOW_RESCANNING
 #define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
 #endif
@@ -431,11 +432,11 @@ class HomedeckWin32 {
   void SetLibraryRescanningPeer(bool visible);
 
   // UI-thread handler for WM_HOMEDECK_SHOW_RESCANNING (SendMessage from
-  // Invoke): arm native min-hold + pending ControlView flush (no mid-Invoke
-  // CreateWindow — FIX5/M59; FIX4b property-flip missed sawBusy @ 600a555).
+  // GetPatternProvider before Invoke, and from Invoke): publish ControlView-
+  // born busy peer + arm min-hold (FIX7).
   void HandleShowRescanningPeer();
 
-  // Post-Invoke UI path: replace dormant busy HWND with ControlView-born peer.
+  // Post-Invoke fallback: replace dormant busy HWND if Reveal was skipped.
   void FlushBusyPeerPublish();
 
   // UI-thread handler for WM_HOMEDECK_KICK_EMPTY_RESCAN (SendMessage from

@@ -2050,6 +2050,48 @@ No Appearance stubs; Scarlett deferred; elevated FG owner-side.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M60 FIX7 pre-Invoke ControlView busy (GetPatternProvider)
+
+Ally FAIL @ d297a97 (ally-smoke-d297a97): keep
+`INVOKED_VIA=library-empty-rescan` + empty-rest/cold Empty clear + AID —
+do **not** regress. FIX6 defer-SetVisible + force-wake drains still failed
+the same pattern as FIX5 @ ca77864:
+
+1. `sawBusy` FAIL: busy never seen in first 12s
+   (`path=epic sawBusy=False busyGone=True`).
+2. Populate ≤90s FAIL: empty-rescan Invoke did not fill; epic fallback
+   ≈116.039s (`path=epic apps=2`).
+
+**Root cause (proven path — not another kick/drain variant):** Ally
+ControlView indexes HWND peers **before** `IInvokeProvider::Invoke`.
+Cold Empty dormant `EnsureCreated` (`IsControlElement=false`) is correct
+for empty rest, but mid-Invoke / post-Invoke `FlushPublishedPeer`
+CreateWindow (FIX5/FIX6) never re-enters that walk for the full 12s
+sawBusy window — same class of miss as M59 FIX5 mid-Invoke CreateWindow
+and FIX4b property-flip. Without a ControlView busy HWND, Ally's poll
+also never GETOBJECT-floods the busy peer drain path, so Epic-first
+Futures stall until bare-`e` fallback (~116s).
+
+**Fix:** (1) `GetPatternProvider(Invoke)` on `library-empty-rescan`
+`SendMessage(SHOW_RESCANNING)` **before** Ally calls `Invoke` — Reveal
+Destroy+CreateWindow with `IsControlElement` true from birth on the UI
+thread (MethodChannel / empty-rescan affinity Ally already finds).
+(2) Cold Empty `EnsureCreated` stays dormant; Destroy+suppress after
+min-hold clears empty rest. (3) Dart chrome `SetVisible` no-ops when
+already published (no Ally-blind mid-Invoke recreate). (4) Keep Kick +
+force-wake drains so Epic-first advances under the busy GETOBJECT flood.
+Keep AID + empty-rest gates, ally-smoke-d297a97 until superseded. No
+Appearance stubs; Scarlett deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (no epic fallback as sole path);
+   `library-rescanning` **not** findable at cold Empty / empty rest.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 
 Keyboard:
 

@@ -1,11 +1,18 @@
 #include "empty_rescan_uia_peer.h"
 
+#include "utils.h"
+
 #include <UIAutomation.h>
 
 #include <atomic>
 #include <string>
 
 #pragma comment(lib, "uiautomationcore.lib")
+
+// Match homedeck_win32.h — avoid including that header from this peer TU.
+#ifndef WM_HOMEDECK_SHOW_RESCANNING
+#define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
+#endif
 
 namespace {
 
@@ -77,6 +84,12 @@ class EmptyRescanUiaProvider : public IRawElementProviderSimple,
     }
     *result = nullptr;
     if (pattern_id == UIA_InvokePatternId) {
+      // FIX7: Ally indexes ControlView *before* Invoke. Publish busy chrome
+      // here (pre-Invoke) via Sync SendMessage to the UI thread — mid/post-
+      // Invoke CreateWindow stayed Ally-blind for 12s @ FIX5/FIX6.
+      if (peer_ != nullptr) {
+        peer_->PrepareBusyBeforeInvoke();
+      }
       *result = static_cast<IInvokeProvider*>(this);
       AddRef();
     }
@@ -251,6 +264,20 @@ void EmptyRescanUiaPeer::NotifyInvoke() {
   }
 }
 
+void EmptyRescanUiaPeer::PrepareBusyBeforeInvoke() {
+  if (hwnd_ == nullptr || !IsWindow(hwnd_)) {
+    return;
+  }
+  HWND parent = GetParent(hwnd_);
+  if (parent == nullptr || !IsWindow(parent)) {
+    return;
+  }
+  AllyM60Breadcrumb("empty_rescan_prepare_busy_before_invoke");
+  // Sync UI-thread Reveal/CreateWindow before Ally's Invoke() call returns
+  // to the client and starts the 12s busy poll.
+  SendMessageW(parent, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
+}
+
 LRESULT CALLBACK EmptyRescanUiaPeer::WndProc(HWND hwnd, UINT message,
                                              WPARAM wparam, LPARAM lparam) {
   EmptyRescanUiaPeer* self = nullptr;
@@ -264,6 +291,9 @@ LRESULT CALLBACK EmptyRescanUiaPeer::WndProc(HWND hwnd, UINT message,
   }
 
   if (message == WM_GETOBJECT) {
+    // Ally Find/Invoke floods GETOBJECT on this peer; force-wake Dart tasks
+    // so Epic-first can advance even before the busy peer is published.
+    DrainFlutterTaskRunner(/*force_wake=*/true);
     const DWORD obj_id =
         static_cast<DWORD>(static_cast<DWORD_PTR>(lparam));
     if (obj_id == static_cast<DWORD>(UiaRootObjectId) && self != nullptr &&

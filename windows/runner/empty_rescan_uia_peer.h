@@ -42,6 +42,9 @@ class EmptyRescanUiaPeer {
 
   void Destroy();
   void NotifyInvoke();
+  // M60 FIX7: GetPatternProvider(Invoke) → SendMessage SHOW so busy
+  // ControlView peer exists before Ally calls IInvokeProvider::Invoke.
+  void PrepareBusyBeforeInvoke();
 
   HWND hwnd_ = nullptr;
   EmptyRescanUiaProvider* provider_ = nullptr;
