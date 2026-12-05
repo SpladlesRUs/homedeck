@@ -2408,6 +2408,104 @@ bare `e`, then UIA Invoke through the peers and SendKeys arrows, checking
 the `library-folder-page` Name at each step. Checklist:
 `docs/proof/m64-ally-checklist.md`.
 
+### M65-core Real game hero and cover art
+
+Parity gap 2: tiles showed exe icons or a generated initial, and the hero
+was a colour gradient. M65 resolves real art per game from local files only.
+No network, no API key, and no scraper.
+
+- Sources, in order (`lib/core/game_art.dart`). **custom**:
+  `%AppData%\Horton Press\HomeDeck\art\<title-slug>\cover.*` / `hero.*`,
+  a user override for any store. **steam**: `userdata\<user>\config\grid`
+  (`<appid>p.*` cover, `<appid>_hero.*` hero), then `appcache\librarycache`
+  in both layouts: flat `<appid>_library_600x900[_2x].jpg` /
+  `_library_hero.jpg` / `_header.jpg`, and the newer `<appid>\` folder
+  (also one hashed subfolder deeper). The header is the cover of last
+  resort. **gog**: Galaxy `%ProgramData%\GOG.com\Galaxy\webcache\<user>\gog\<productId>\`
+  (`*vertical_cover*` cover, `*background*` hero). The product id comes from
+  `goggalaxy://openGameView/<id>` or a `goggame-<id>.info` near the exe.
+  **icon**: an exe / `.lnk` / emulator target that exists, with the extracted
+  tile PNG (not the 1×1 scan placeholder). Otherwise **placeholder**.
+  Steam roots are the same ones the Steam scanner uses
+  (`HOMEDECK_STEAM_ROOT`, registry, Program Files).
+- Epic has no local art. The launcher keeps only remote `keyImages` URLs
+  (`catcache.bin`), and its image cache is a Chromium web cache, not
+  addressable files. So Epic titles get the icon or the placeholder, or a
+  custom folder. The optional online source (SteamGridDB) is skipped: it
+  needs a per-user API key, and nothing in this slice should talk to the
+  network.
+- Off the UI thread (M63 rule). `GameArtCache` (`lib/core/game_art_cache.dart`)
+  never does IO in `lookup`. A miss queues the game and returns null, and
+  queued games are resolved in batches of 32 per `runInIsolate` hop with
+  one notify per batch. Only built tiles look art up, and folders and Home
+  are paged, so a big library resolves about one page at a time. Images
+  decode on the engine's decode threads through `ResizeImage` (tile 360 px,
+  folder portrait 720 px, backdrop hero 1920 px), so 4K Steam heroes never
+  sit full-size in the image cache.
+- Cache. Memory map plus `%AppData%\…\HomeDeck\art_index.json` (paths +
+  source per game, keyed by a fingerprint of name, target and icon). The
+  index is read in the first drain's single off-thread hop, together with
+  roots discovery (sync `reg` only when no Program Files Steam is found) and
+  the first batch. That hop then paints indexed art for games outside the
+  first batch at once. Each game is still re-resolved once per session in
+  the background, so new or deleted art files are picked up without a
+  rescan. Every batch notifies, even when nothing changed, so a pending
+  game always hears its answer, including the case where it equals the
+  index entry.
+- UI. Home and Library tiles draw the cover over the generated face, and
+  the placeholder stays underneath as the fallback and on decode errors.
+  The Home backdrop draws the focused game's hero full-bleed. Inside a
+  folder it draws behind the grid too. It crossfades in the existing 280 ms
+  `AnimatedSwitcher`, keyed on game + hero path, so art that arrives late
+  also fades in. The folder's portrait panel shows the cover after the
+  existing 350 ms settle. Appearance → Heroes now does something: off
+  (default) gives a dimmed, lightly blurred hero; on gives a brighter,
+  sharp hero.
+- UIA. A new native Text peer `game-art-state` (x=10, same
+  `SettingsUiaPeer` as M64) is visible while a game is focused on Home or
+  inside a Library folder with no overlay open. Its Name is
+  `art=<custom|steam|gog|icon|placeholder|pending> hero=<yes|no> game=<name>`.
+  Dart sends `setGameArtPeer` on change, both after a frame and directly
+  from the cache listener. The direct path matters on the Ally: under the
+  UIA poll flood a frame can wait until the next input, which left the
+  initially focused game at `art=pending` (Ally FAIL @ 07a6eb3: Other /
+  Standalone, Access stuck >5s; focus away and back fixed it at once).
+  The peer starts hidden and no call is made until a game is focused.
+  That alone was not enough. CI's new initial-focus gate (50ms `FindFirst`
+  polls, no key) still caught Alpha at `pending` for 25s on about half the
+  runs. A Dart and runner trace showed the cause: Dart sent `pending` from
+  the post-frame sync and then, 10–30ms later, `art=steam` from the cache
+  listener, but the runner applied `steam` first and `pending` last.
+  Platform-channel calls from different Dart contexts are not ordered here.
+  `setGameArtPeer` now carries a rising `seq`, and the runner ignores any
+  call not newer than the last one it applied. The art gate, hop and
+  active changes stay in `%TEMP%\homedeck-m63-scan-trace.txt` (`art_*`).
+- The runner force-wake drain, the empty-rescan kick chain and the M60–M64
+  peers are untouched. Art is strictly lazy and after commit:
+  `GameArtCache.active` is false while the library is empty or any scan
+  (bare key or Rescan all) is busy, and nothing runs at startup (no index
+  isolate, no peer call). Ally FAIL @ 07a6eb3: the M60 harness never
+  populated via rescan (Epic fallback at 107s; main @ e0f1a9a took 5.7s).
+  CI with the art pipeline live on that code passed (populate 137ms), so
+  the gap is Ally starvation. The 07a6eb3 code loaded the index in an
+  isolate at startup. A Rescan all that committed its Steam step mid-chain
+  also built tiles whose lookups ran three async `reg` `Process.run` calls
+  plus resolver isolates, all competing with the rest of the chain under
+  the UIA flood. Both are gone now. The key smoke's empty rescan runs with a
+  Steam librarycache fixture and a stale `art_index.json`. It asserts
+  populate within 90s and the breadcrumb order `dart_empty_rescan` then
+  `dart_epic_fixture_sync added>0` (`rescan_path_rescan`).
+
+CI adds `tool/windows_game_art_smoke.ps1`: a `HOMEDECK_STEAM_ROOT` fixture
+with generated JPGs (Alpha uses the flat layout, Bravo the `<appid>\` +
+hashed subfolder layout, Charlie has no art, and 21 fillers have 4K heroes).
+It runs bare `s`, then Library → folder, and checks `game-art-state` for
+steam / steam / placeholder. It D-pads every page and back with a WM_NULL
+probe after each key and poll (hung must be 0). Then it pins Alpha and
+Charlie with `h`, relaunches, and checks the Home peer and `art_index.json`.
+Screenshots are uploaded as the `smoke-art` artifact. Checklist:
+`docs/proof/m65-ally-checklist.md`.
+
 
 Keyboard:
 

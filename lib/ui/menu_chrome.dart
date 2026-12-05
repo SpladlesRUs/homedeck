@@ -5,17 +5,29 @@ import 'package:homedeck/core/generated_icon.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Decode width for the full-bleed hero (Steam heroes are 3840 px wide).
+const backdropHeroDecodeWidth = 1920;
+
 class ArtBackdrop extends StatelessWidget {
   const ArtBackdrop({
     super.key,
     required this.color,
     this.imageFile,
     this.assetPath,
+    this.heroFile,
+    this.heroStrong = false,
   });
 
   final Color color;
   final File? imageFile;
   final String? assetPath;
+
+  /// Focused game's real hero art (M65). Drawn full-bleed instead of the
+  /// blurred [imageFile].
+  final File? heroFile;
+
+  /// Appearance → Heroes on: sharper, brighter hero.
+  final bool heroStrong;
 
   @override
   Widget build(BuildContext context) {
@@ -54,7 +66,33 @@ class ArtBackdrop extends StatelessWidget {
       children: [
         const ColoredBox(color: HomeDeckColors.canvasDeep),
         gradient,
-        if (photo != null)
+        if (heroFile != null)
+          Opacity(
+            opacity: heroStrong ? 0.82 : 0.55,
+            child: ImageFiltered(
+              enabled: !heroStrong,
+              imageFilter: ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+              child: Image(
+                key: const Key('backdrop-hero-art'),
+                image: ResizeImage(
+                  FileImage(heroFile!),
+                  width: backdropHeroDecodeWidth,
+                  policy: ResizeImagePolicy.fit,
+                ),
+                fit: BoxFit.cover,
+                alignment: Alignment.topCenter,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                frameBuilder: (context, child, frame, sync) {
+                  if (frame == null && !sync) {
+                    return const SizedBox.shrink();
+                  }
+                  return child;
+                },
+              ),
+            ),
+          )
+        else if (photo != null)
           Opacity(
             opacity: 0.42,
             child: ImageFiltered(

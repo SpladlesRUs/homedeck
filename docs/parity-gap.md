@@ -22,7 +22,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Console-style Home: paged WiiSU desktop, pinned tiles, now-playing widget, page dots, neighbour peeks | done | `lib/ui/home_pager.dart`, `lib/ui/home_grid.dart`, `lib/ui/now_playing_tile.dart` |
 | Library root: 5×3 grid of console / store folders (By console / By app) | done (≤14 folders; more are cut off, same root cause as the next row) | `lib/ui/library_view.dart` `_FolderGrid` |
 | Console folder: 3-column game grid that scrolls through every game | **partial, blocker** — only the first 9 games (3×3) are drawn. D-pad focus walks the full list, so focus moves onto tiles that are not on screen and A launches a game the user cannot see | `lib/ui/library_view.dart` `FolderInterior._tile`, `lib/ui/home_screen.dart` `_moveSelection` |
-| Hero / cover art (full-bleed hero of the focused game, box-art tiles) | partial — 350 ms settle + crossfade is real, but the hero is a colour gradient with the game's initial. Tiles use exe/`.lnk` icons or generated tiles. No local store art (Steam `librarycache`, Epic, GOG) and no scraper. Heroes panel is still a stub (`kHeroesHelpCopy`) | `lib/ui/library_view.dart` `_HeroPortrait`, `lib/ui/heroes_panel.dart` |
+| Hero / cover art (full-bleed hero of the focused game, box-art tiles) | done for local art (M65): Steam (`librarycache`, both layouts, plus custom grids), GOG Galaxy webcache, a user `art\<slug>\` override, exe icons, placeholder fallback. Home and folder backdrops show the hero with a crossfade. Tiles and the folder portrait show box art. Heroes toggles soft/sharp. Gaps: Epic has no local art (icon / placeholder), and there is no online scraper | `lib/core/game_art.dart`, `lib/core/game_art_cache.dart`, `lib/ui/app_tile.dart`, `lib/ui/menu_chrome.dart` `ArtBackdrop`, `lib/ui/library_view.dart` `_HeroPortrait` |
 | Game detail page (Details / − menu: art, Manage Media, Settings, achievements, Add to home) | partial — Details is a small card (title, kind, Add to Home, Remove). Manage Media is a help stub. No art, play time, last played or per-game settings | `lib/ui/home_screen.dart` `_DetailsSheet`, `lib/ui/manage_media_panel.dart` |
 | Launch + return to home (music ducks, fullscreen, back to launcher on exit) | done — native ShellExecute, fullscreen on launch, restore when a tracked `.exe`/`.lnk` exits. Store URIs (`steam://`) are not waited on | `lib/platform/windows_adapter.dart`, `windows/runner/homedeck_win32.cpp` |
 | Controller-only navigation everywhere | partial — D-pad / A / B / LB / RB / Start / Back drive Home, Library, dock and overlays through XInput. Gaps: folder grids (above); Global Search has no D-pad selection (only the first hit opens) and no on-screen keyboard | `lib/core/gamepad.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/search_sheet.dart` |
@@ -41,7 +41,8 @@ surface exists but a controller user hits a wall or a placeholder.
 
 Previously out-of-scope stubs, rechecked on `134f23f`: **game hero art is
 still a stub** (gradient + initial) and **every Appearance panel is still a
-stub**.
+stub**. M65 replaced the hero stub with real local art and made Heroes
+control it. The other Appearance panels are still stubs.
 
 ## Ranked gaps
 
@@ -77,3 +78,13 @@ M64 closes gap 1: Library folders and the Library root page through every
 title with the D-pad, with a visible page indicator and native UIA peers for
 the Ally harness. See `docs/DECISIONS.md` ("M64-core") and
 `docs/proof/m64-ally-checklist.md`.
+
+## M65 build
+
+M65 closes gap 2 for local art. Steam and GOG Galaxy art (and a per-game
+user override) show on Home and Library tiles. The focused game's hero sits
+behind Home and folder grids with a crossfade. A `game-art-state` UIA peer
+reports the source for the Ally harness. Resolution and decoding stay off
+the UI thread. Epic has no local art source and keeps the icon or the
+placeholder. See `docs/DECISIONS.md` ("M65-core") and
+`docs/proof/m65-ally-checklist.md`.

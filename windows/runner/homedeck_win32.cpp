@@ -891,6 +891,31 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setGameArtPeer") {
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetGameArtPeer(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "pickOpenFile") {
           // Ally Phase2: file_selector IFileDialog never produced a
           // FindWindow-able "Open" after SendKeys a → apps=[] / no tile PNG.
@@ -1509,6 +1534,20 @@ void HomedeckWin32::SetLibraryPeers(bool library_tab,
                                [this]() { NotifyLibraryPeer("next"); });
   folder_back_peer_.SetVisible(parent, in_folder,
                                [this]() { NotifyLibraryPeer("back"); });
+}
+
+void HomedeckWin32::SetGameArtPeer(int64_t seq, const std::wstring& status) {
+  // Calls from different Dart contexts can arrive out of order (CI caught
+  // `art=steam` applied before an older `pending`); keep only the newest.
+  if (seq <= game_art_seq_) {
+    return;
+  }
+  game_art_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (!status.empty()) {
+    game_art_peer_.SetName(status);
+  }
+  game_art_peer_.SetVisible(parent, !status.empty(), nullptr);
 }
 
 void HomedeckWin32::NotifyLibraryPeer(const char* action) {

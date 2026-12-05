@@ -242,11 +242,38 @@ function Test-EmptyRescanPopulate() {
     [IO.File]::WriteAllText((Join-Path $fixture "smoke$n.item"),
       ('{{"AppName":"SmokeEpic{0}","DisplayName":"Smoke Epic {0}","CatalogNamespace":"ns{0}","CatalogItemId":"item{0}"}}' -f $n))
   }
-  Remove-Item -Recurse -Force (Join-Path $env:APPDATA 'Horton Press\HomeDeck') -ErrorAction SilentlyContinue
+  # M65: run with the art pipeline live, like the Ally: a Steam root whose
+  # librarycache has art (Rescan all imports these games, so tiles look art
+  # up while the batch runs) and a pre-existing art_index.json.
+  $steam = Join-Path $env:TEMP 'homedeck-smoke-rescan-steam\Steam'
+  $steamapps = Join-Path $steam 'steamapps'
+  $cache = Join-Path $steam 'appcache\librarycache'
+  New-Item -ItemType Directory -Force -Path $steamapps, (Join-Path $cache '9200002\ab12') | Out-Null
+  Add-Type -AssemblyName System.Drawing
+  foreach ($n in 1..3) {
+    $id = 9200000 + $n
+    [IO.File]::WriteAllText((Join-Path $steamapps "appmanifest_$id.acf"),
+      ("`"AppState`"`n{{`n`t`"appid`"`t`t`"{0}`"`n`t`"name`"`t`t`"Rescan Art {0}`"`n`t`"StateFlags`"`t`t`"4`"`n}}`n" -f $id))
+    if ($n -eq 3) { continue }
+    $bmp = New-Object Drawing.Bitmap 600, 900
+    [Drawing.Graphics]::FromImage($bmp).Clear([Drawing.Color]::DarkRed)
+    $cover = if ($n -eq 1) { Join-Path $cache "${id}_library_600x900.jpg" } else { Join-Path $cache "$id\ab12\library_600x900.jpg" }
+    $bmp.Save($cover, [Drawing.Imaging.ImageFormat]::Jpeg)
+    $bmp.Save((Join-Path $cache $(if ($n -eq 1) { "${id}_library_hero.jpg" } else { "$id\library_hero.jpg" })), [Drawing.Imaging.ImageFormat]::Jpeg)
+    $bmp.Dispose()
+  }
+  $profileDir = Join-Path $env:APPDATA 'Horton Press\HomeDeck'
+  Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+  $staleCover = (Join-Path $cache '9200001_library_600x900.jpg') -replace '\\', '\\'
+  [IO.File]::WriteAllText((Join-Path $profileDir 'art_index.json'),
+    ('{{"version":1,"entries":{{"stale-1":{{"fp":"x","source":"steam","cover":"{0}"}},"stale-2":{{"fp":"y","source":"placeholder"}}}}}}' -f $staleCover))
   Remove-Item -Force (Join-Path $env:TEMP 'homedeck-m60-ally-breadcrumb.txt') -ErrorAction SilentlyContinue
   $env:HOMEDECK_EPIC_ROOT = Split-Path $fixture
+  $env:HOMEDECK_STEAM_ROOT = $steam
   Start-HomeDeck
   Remove-Item Env:HOMEDECK_EPIC_ROOT
+  Remove-Item Env:HOMEDECK_STEAM_ROOT
   Check 'rescan_zero_before' ((AppCount) -eq 0) ("apps={0}" -f (AppCount))
 
   # Empty Home's centred "Open Library" CTA sits ~59% down the client area
@@ -291,13 +318,22 @@ function Test-EmptyRescanPopulate() {
   }
   Check 'rescan_populate_90s' ($apps -gt 0) ("apps={0} after {1:N0}ms sawBusy={2}" -f $apps, $sw.ElapsedMilliseconds, $sawBusy)
   $crumb = Join-Path $env:TEMP 'homedeck-m60-ally-breadcrumb.txt'
-  if (Test-Path $crumb) { Log ("  breadcrumbs: {0}" -f ((Get-Content $crumb | ForEach-Object { ($_ -split ' ', 2)[1] }) -join ', ')) }
+  $crumbs = if (Test-Path $crumb) { @(Get-Content $crumb | ForEach-Object { ($_ -split ' ', 2)[1] }) } else { @() }
+  Log ("  breadcrumbs: {0}" -f ($crumbs -join ', '))
+  # path=rescan: the Invoke reached Dart (dart_empty_rescan) and its sync
+  # Epic import filled the library (dart_epic_fixture_sync added>0) — not a
+  # later async scan or the harness fallback.
+  $iRescan = [Array]::FindIndex([string[]]$crumbs, [Predicate[string]]{ param($c) $c -eq 'dart_empty_rescan' })
+  $iSync = [Array]::FindIndex([string[]]$crumbs, [Predicate[string]]{ param($c) $c -match '^dart_epic_fixture_sync added=[1-9]' })
+  Check 'rescan_path_rescan' ($iRescan -ge 0 -and $iSync -gt $iRescan) ("dart_empty_rescan@{0} dart_epic_fixture_sync(added>0)@{1}" -f $iRescan, $iSync)
   # Rescan all keeps going after the Epic populate (Steam … Start Menu);
   # probe the window thread for the whole batch.
   $done = Wait-Trace 'scan_end rescan_all' 150
   Check 'rescan_all_done' $done ("rescan_all finished after {0:N0}ms" -f $sw.ElapsedMilliseconds)
   Stop-Probe 'rescan_all'
   Show-Trace 'rescan_all'
+  $artIndex = Join-Path $profileDir 'art_index.json'
+  Log ("  art_index.json: {0}" -f $(if (Test-Path $artIndex) { (Get-Item $artIndex).Length } else { 'missing' }))
   Wait-Idle 'after_rescan' 60
   Test-OpenDialog 'after_rescan'
 }

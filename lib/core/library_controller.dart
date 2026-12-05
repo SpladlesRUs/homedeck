@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:homedeck/core/game_art.dart';
+import 'package:homedeck/core/game_art_cache.dart';
 import 'package:homedeck/core/generated_icon.dart';
 import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/library_groups.dart';
@@ -36,7 +38,9 @@ class LibraryController extends ChangeNotifier {
     IdFactory? idFactory,
     this.seedDemo = false,
     OffThreadRunner offThread = runInline,
-  }) : _adapter = adapter,
+    GameArtCache? art,
+  }) : art = art ?? GameArtCache.disabled(),
+       _adapter = adapter,
        _preferences = preferences,
        _icons = icons,
        _offThread = offThread,
@@ -52,6 +56,9 @@ class LibraryController extends ChangeNotifier {
   final IconCache _icons;
   final IdFactory _idFactory;
   final OffThreadRunner _offThread;
+
+  /// Cover / hero art per game (M65). Disabled unless the app passes one.
+  final GameArtCache art;
   bool _importSaveQueued = false;
   Future<void> _iconQueue = Future<void>.value();
 
@@ -988,6 +995,11 @@ class LibraryController extends ChangeNotifier {
   }
 
   File? iconFile(AppRecord app) => _icons.absoluteFile(app.iconRef);
+
+  /// Resolved art for [app], or null while it is first being resolved
+  /// (never does IO here; see [GameArtCache.lookup]).
+  GameArt? artFor(AppRecord app) =>
+      art.lookup(ArtQuery.forApp(app, iconPath: _icons.pathFor(app.iconRef)));
 
   Future<HomeDeckState> _buildDemoState() async {
     final records = <AppRecord>[];

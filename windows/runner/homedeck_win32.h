@@ -494,6 +494,11 @@ class HomedeckWin32 {
   void SetLibraryPeers(bool library_tab, const std::wstring& open_folder,
                        const std::wstring& folder_status);
 
+  // M65: `game-art-state` Text peer. Non-empty |status| shows it with that
+  // Name (`art=<source> hero=<yes|no> game=<name>`); empty hides it. Calls
+  // with |seq| not above the last applied one are stale and ignored.
+  void SetGameArtPeer(int64_t seq, const std::wstring& status);
+
   // Called once after the first frame shows the window. With --autostart,
   // claims foreground only from the shell / desktop (never from another
   // app), plus one delayed retry while the sign-in shell settles.
@@ -587,6 +592,10 @@ class HomedeckWin32 {
                                     L"HomeDeckFolderBackUiaPeer",
                                     L"library-folder-back", L"Back to Library",
                                     9};
+  SettingsUiaPeer game_art_peer_{SettingsUiaPeer::Kind::kText,
+                                 L"HomeDeckGameArtUiaPeer", L"game-art-state",
+                                 L"", 10};
+  int64_t game_art_seq_ = 0;
   std::wstring autostart_command_;
   bool autostart_launch_ = false;
 
