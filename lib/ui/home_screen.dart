@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
+import 'package:homedeck/core/autostart.dart';
 import 'package:homedeck/core/device_status.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/library_controller.dart';
@@ -223,6 +224,19 @@ class _HomeScreenState extends State<HomeScreen> {
           _library.state.window.restoreOnExit,
         ),
       );
+      WindowsNativeBridge.onOpenSettings = _openSettingsFromNative;
+      WindowsNativeBridge.onAutostartChanged = _autostartChangedFromNative;
+      final startAtSignIn = _library.state.window.startAtSignIn;
+      unawaited(
+        WindowsNativeBridge.setSettingsPeers(
+          settingsOpen: false,
+          autostart: startAtSignIn,
+        ),
+      );
+      // Re-sync the Run value every launch so a redeployed exe path is
+      // picked up while the toggle is on (and a stale value is cleared
+      // while it is off).
+      unawaited(_applyStartAtSignIn(startAtSignIn));
     }
     _gamepad.start(_onGamepad);
     _status.start(_onLibrary);
@@ -371,6 +385,18 @@ class _HomeScreenState extends State<HomeScreen> {
         _emptyRescanFromNative,
       )) {
         WindowsNativeBridge.onEmptyRescan = null;
+      }
+      if (identical(
+        WindowsNativeBridge.onOpenSettings,
+        _openSettingsFromNative,
+      )) {
+        WindowsNativeBridge.onOpenSettings = null;
+      }
+      if (identical(
+        WindowsNativeBridge.onAutostartChanged,
+        _autostartChangedFromNative,
+      )) {
+        WindowsNativeBridge.onAutostartChanged = null;
       }
     }
     _clock?.cancel();
@@ -1546,6 +1572,7 @@ class _HomeScreenState extends State<HomeScreen> {
   WindowPrefs _chromeWindowPrefs({
     bool? fullscreenOnLaunch,
     bool? restoreOnExit,
+    bool? startAtSignIn,
   }) {
     return WindowPrefs(
       fullscreen: _window.isFullscreen,
@@ -1553,6 +1580,7 @@ class _HomeScreenState extends State<HomeScreen> {
       fullscreenOnLaunch:
           fullscreenOnLaunch ?? _library.state.window.fullscreenOnLaunch,
       restoreOnExit: restoreOnExit ?? _library.state.window.restoreOnExit,
+      startAtSignIn: startAtSignIn ?? _library.state.window.startAtSignIn,
     );
   }
 
@@ -2215,6 +2243,43 @@ class _HomeScreenState extends State<HomeScreen> {
     await _library.setWindowPrefs(_chromeWindowPrefs(restoreOnExit: enabled));
     if (Platform.isWindows) {
       await WindowsNativeBridge.setRestoreOnExit(enabled);
+    }
+  }
+
+  Future<void> _setStartAtSignIn(bool enabled) async {
+    await _library.setWindowPrefs(_chromeWindowPrefs(startAtSignIn: enabled));
+    if (Platform.isWindows) {
+      await _applyStartAtSignIn(enabled);
+    }
+  }
+
+  Future<bool> _applyStartAtSignIn(bool enabled) {
+    return WindowsNativeBridge.setAutostart(
+      enabled: enabled,
+      command: autostartCommand(Platform.resolvedExecutable),
+    );
+  }
+
+  /// Native `settings-open` UIA peer Invoked (harness Settings reachability).
+  Future<void> _openSettingsFromNative() async {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _markMenuClosed();
+      _settingsOpen = true;
+    });
+  }
+
+  /// Native `settings-autostart` peer Toggled; the runner already updated
+  /// the Run value, so only persist the pref here.
+  Future<void> _autostartChangedFromNative(bool enabled) async {
+    if (!mounted) {
+      return;
+    }
+    await _library.setWindowPrefs(_chromeWindowPrefs(startAtSignIn: enabled));
+    if (mounted) {
+      setState(() {});
     }
   }
 
@@ -3841,6 +3906,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         restoreOnExit: _library.state.window.restoreOnExit,
                         onRestoreOnExit: (enabled) {
                           unawaited(_setRestoreOnExit(enabled));
+                        },
+                        startAtSignIn: _library.state.window.startAtSignIn,
+                        onStartAtSignIn: (enabled) {
+                          unawaited(_setStartAtSignIn(enabled));
                         },
                         musicEnabled:
                             widget.music?.musicEnabled ??

@@ -31,6 +31,7 @@ bool FlutterWindow::OnCreate() {
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
+    win32_.HandleFirstFrameShown();
   });
 
   // Flutter can complete the first frame before the "show window" callback is

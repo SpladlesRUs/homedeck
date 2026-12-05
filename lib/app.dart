@@ -17,6 +17,7 @@ class HomeDeckApp extends StatefulWidget {
     this.gamepad,
     this.deviceStatus,
     this.music,
+    this.autostart = false,
   });
 
   final LibraryController controller;
@@ -24,6 +25,10 @@ class HomeDeckApp extends StatefulWidget {
   final GamepadSource? gamepad;
   final DeviceStatus? deviceStatus;
   final MenuMusicController? music;
+
+  /// Launched by the sign-in Run key (`--autostart`): always open in
+  /// fullscreen console mode on Home, whatever the saved chrome.
+  final bool autostart;
 
   @override
   State<HomeDeckApp> createState() => _HomeDeckAppState();
@@ -38,8 +43,9 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await widget.windowMode.prepareInitialFrame();
       final prefs = widget.controller.state.window;
-      if (prefs.fullscreen || prefs.borderless) {
-        await widget.windowMode.apply(prefs.fullscreen, prefs.borderless);
+      final fullscreen = widget.autostart || prefs.fullscreen;
+      if (fullscreen || prefs.borderless) {
+        await widget.windowMode.apply(fullscreen, prefs.borderless);
       }
       await widget.music?.start();
     });

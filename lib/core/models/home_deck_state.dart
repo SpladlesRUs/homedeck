@@ -10,6 +10,7 @@ class WindowPrefs {
     this.borderless = false,
     this.fullscreenOnLaunch = true,
     this.restoreOnExit = true,
+    this.startAtSignIn = false,
   });
 
   final bool fullscreen;
@@ -24,17 +25,23 @@ class WindowPrefs {
   /// Store URIs (steam://) are best-effort launch only — no process wait.
   final bool restoreOnExit;
 
+  /// When true, HomeDeck is registered in the per-user Run key and starts
+  /// (with `--autostart`) at Windows sign-in. Default off.
+  final bool startAtSignIn;
+
   WindowPrefs copyWith({
     bool? fullscreen,
     bool? borderless,
     bool? fullscreenOnLaunch,
     bool? restoreOnExit,
+    bool? startAtSignIn,
   }) {
     return WindowPrefs(
       fullscreen: fullscreen ?? this.fullscreen,
       borderless: borderless ?? this.borderless,
       fullscreenOnLaunch: fullscreenOnLaunch ?? this.fullscreenOnLaunch,
       restoreOnExit: restoreOnExit ?? this.restoreOnExit,
+      startAtSignIn: startAtSignIn ?? this.startAtSignIn,
     );
   }
 
@@ -43,6 +50,7 @@ class WindowPrefs {
     'borderless': borderless,
     'fullscreenOnLaunch': fullscreenOnLaunch,
     'restoreOnExit': restoreOnExit,
+    'startAtSignIn': startAtSignIn,
   };
 
   factory WindowPrefs.fromJson(Map<String, Object?> json) {
@@ -52,6 +60,7 @@ class WindowPrefs {
       // Missing key → console-feel default ON.
       fullscreenOnLaunch: json['fullscreenOnLaunch'] as bool? ?? true,
       restoreOnExit: json['restoreOnExit'] as bool? ?? true,
+      startAtSignIn: json['startAtSignIn'] as bool? ?? false,
     );
   }
 
@@ -61,7 +70,8 @@ class WindowPrefs {
         other.fullscreen == fullscreen &&
         other.borderless == borderless &&
         other.fullscreenOnLaunch == fullscreenOnLaunch &&
-        other.restoreOnExit == restoreOnExit;
+        other.restoreOnExit == restoreOnExit &&
+        other.startAtSignIn == startAtSignIn;
   }
 
   @override
@@ -70,6 +80,7 @@ class WindowPrefs {
     borderless,
     fullscreenOnLaunch,
     restoreOnExit,
+    startAtSignIn,
   );
 }
 

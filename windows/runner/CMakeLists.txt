@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME} WIN32
   "homedeck_win32.cpp"
   "empty_rescan_uia_peer.cpp"
   "library_rescanning_uia_peer.cpp"
+  "settings_uia_peer.cpp"
   "main.cpp"
   "utils.cpp"
   "win32_window.cpp"
@@ -37,6 +38,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE
+  "advapi32.lib"
   "dwmapi.lib"
   "shell32.lib"
   "ole32.lib"

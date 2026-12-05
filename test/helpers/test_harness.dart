@@ -203,7 +203,11 @@ Future<void> addSampleAppsForWidgets(
   );
 }
 
-Future<void> pumpHomeDeck(WidgetTester tester, Harness harness) async {
+Future<void> pumpHomeDeck(
+  WidgetTester tester,
+  Harness harness, {
+  bool autostart = false,
+}) async {
   HomeScreen.tickClock = false;
   FolderHero.settle = Duration.zero;
   addTearDown(() {
@@ -217,6 +221,7 @@ Future<void> pumpHomeDeck(WidgetTester tester, Harness harness) async {
       gamepad: harness.gamepad,
       deviceStatus: harness.deviceStatus,
       music: harness.music,
+      autostart: autostart,
     ),
   );
   await tester.pump();

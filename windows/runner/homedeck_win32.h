@@ -13,6 +13,7 @@
 
 #include "empty_rescan_uia_peer.h"
 #include "library_rescanning_uia_peer.h"
+#include "settings_uia_peer.h"
 #include "win32_window.h"
 
 // Custom message: background extractIcon finished; LPARAM owns the payload.
@@ -476,7 +477,26 @@ class HomedeckWin32 {
   // True while classic GetOpenFileName is modal (bare A / pickOpenFile).
   bool PickingFile() const { return picking_file_; }
 
+  // M62: write (|enabled|) or remove the per-user Run value
+  // HKCU\Software\Microsoft\Windows\CurrentVersion\Run\HomeDeck. |command|
+  // empty → `"<this exe>" --autostart`. Returns true when the key matches.
+  bool SetAutostart(bool enabled, const std::wstring& command);
+
+  // M62: `settings-open` (Settings closed) / `settings-autostart` (Settings
+  // open) UIA peers. |autostart| is the persisted toggle value.
+  void SetSettingsPeers(bool settings_open, bool autostart);
+
+  // Called once after the first frame shows the window. With --autostart,
+  // claims foreground only from the shell / desktop (never from another
+  // app), plus one delayed retry while the sign-in shell settles.
+  void HandleFirstFrameShown();
+
  private:
+  void HandleSettingsOpenInvoke();
+  void HandleAutostartToggle();
+  void ClaimAutostartForeground();
+  static void CALLBACK AutostartForegroundTimerProc(HWND hwnd, UINT message,
+                                                    UINT_PTR id, DWORD time);
   void NotifyEmptyRescan();
   void NotifyFullscreen();
   void NotifyGameExited();
@@ -530,6 +550,15 @@ class HomedeckWin32 {
   void KickEmptyRescanChannel(const char* source = "kick");
   // Sync kick+drain loop until dart_empty_rescan or |max_attempts|.
   void KickEmptyRescanUntilAck(const char* source, int max_attempts = 8);
+  SettingsUiaPeer settings_open_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckSettingsOpenUiaPeer",
+                                      L"settings-open", L"Settings", 2};
+  SettingsUiaPeer autostart_peer_{SettingsUiaPeer::Kind::kToggle,
+                                  L"HomeDeckSettingsAutostartUiaPeer",
+                                  L"settings-autostart",
+                                  L"Start HomeDeck at sign-in", 3};
+  std::wstring autostart_command_;
+  bool autostart_launch_ = false;
 
   static HomedeckWin32* instance_;
 };

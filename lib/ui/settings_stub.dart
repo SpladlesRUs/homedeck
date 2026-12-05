@@ -1,7 +1,18 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:homedeck/core/window_mode.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/intents.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// Key, Semantics identifier, and native UIA AutomationId of the
+/// "Start HomeDeck at sign-in" toggle.
+const String kSettingsAutostartId = 'settings-autostart';
+
+/// Label of the autostart toggle (also the native peer's UIA Name).
+const String kSettingsAutostartLabel = 'Start HomeDeck at sign-in';
 
 /// Settings: window chrome, audio, Steam / Start Menu / ROM / Epic / GOG /
 /// Ubisoft / EA / Battle.net / Xbox scan, open questions.
@@ -17,6 +28,8 @@ class SettingsStub extends StatelessWidget {
     this.onFullscreenOnLaunch,
     this.restoreOnExit = true,
     this.onRestoreOnExit,
+    this.startAtSignIn = false,
+    this.onStartAtSignIn,
     this.musicEnabled = true,
     this.musicVolume = 0.35,
     this.uiClicksEnabled = true,
@@ -64,6 +77,8 @@ class SettingsStub extends StatelessWidget {
   final ValueChanged<bool>? onFullscreenOnLaunch;
   final bool restoreOnExit;
   final ValueChanged<bool>? onRestoreOnExit;
+  final bool startAtSignIn;
+  final ValueChanged<bool>? onStartAtSignIn;
   final bool musicEnabled;
   final double musicVolume;
   final bool uiClicksEnabled;
@@ -103,6 +118,13 @@ class SettingsStub extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return _SettingsPeerSync(
+      startAtSignIn: startAtSignIn,
+      child: _buildPanel(context),
+    );
+  }
+
+  Widget _buildPanel(BuildContext context) {
     return Actions(
       actions: {
         DismissOverlayIntent: CallbackAction<DismissOverlayIntent>(
@@ -187,6 +209,15 @@ class SettingsStub extends StatelessWidget {
                                 'Leave launch fullscreen and foreground HomeDeck when a local .exe/.lnk exits (store URIs best-effort only)',
                             value: restoreOnExit,
                             onChanged: onRestoreOnExit ?? (_) {},
+                          ),
+                          _ToggleRow(
+                            key: const Key(kSettingsAutostartId),
+                            identifier: kSettingsAutostartId,
+                            label: kSettingsAutostartLabel,
+                            hint:
+                                'Open HomeDeck as your home screen when you sign in to Windows (per-user, no admin)',
+                            value: startAtSignIn,
+                            onChanged: onStartAtSignIn ?? (_) {},
                           ),
                           _ToggleRow(
                             key: const Key('settings-music-enabled'),
@@ -788,6 +819,55 @@ class SettingsStub extends StatelessWidget {
   }
 }
 
+/// Mirrors Settings open/closed and the autostart value into the runner's
+/// native UIA peers (`settings-open` / `settings-autostart`).
+class _SettingsPeerSync extends StatefulWidget {
+  const _SettingsPeerSync({required this.startAtSignIn, required this.child});
+
+  final bool startAtSignIn;
+  final Widget child;
+
+  @override
+  State<_SettingsPeerSync> createState() => _SettingsPeerSyncState();
+}
+
+class _SettingsPeerSyncState extends State<_SettingsPeerSync> {
+  @override
+  void initState() {
+    super.initState();
+    _sync(settingsOpen: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SettingsPeerSync oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.startAtSignIn != widget.startAtSignIn) {
+      _sync(settingsOpen: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _sync(settingsOpen: false);
+    super.dispose();
+  }
+
+  void _sync({required bool settingsOpen}) {
+    if (!Platform.isWindows) {
+      return;
+    }
+    unawaited(
+      WindowsNativeBridge.setSettingsPeers(
+        settingsOpen: settingsOpen,
+        autostart: widget.startAtSignIn,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class _ToggleRow extends StatelessWidget {
   const _ToggleRow({
     super.key,
@@ -795,6 +875,7 @@ class _ToggleRow extends StatelessWidget {
     required this.hint,
     required this.value,
     required this.onChanged,
+    this.identifier,
   });
 
   final String label;
@@ -802,8 +883,19 @@ class _ToggleRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
 
+  /// Stable Semantics identifier (UIA AutomationId where the engine maps it).
+  final String? identifier;
+
   @override
   Widget build(BuildContext context) {
+    final tile = _buildTile();
+    if (identifier == null) {
+      return tile;
+    }
+    return Semantics(identifier: identifier, child: tile);
+  }
+
+  Widget _buildTile() {
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(

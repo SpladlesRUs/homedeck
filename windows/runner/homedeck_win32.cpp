@@ -27,6 +27,97 @@ namespace {
 constexpr char kChannel[] = "homedeck/win32";
 constexpr int kDefaultIconSize = 256;
 
+constexpr wchar_t kRunKey[] =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kRunValueName[] = L"HomeDeck";
+constexpr char kAutostartFlag[] = "--autostart";
+constexpr UINT_PTR kAutostartForegroundTimerId = 0x4D62;
+constexpr UINT kAutostartForegroundRetryMs = 3000;
+
+std::wstring CurrentExePath() {
+  std::wstring path(MAX_PATH, L'\0');
+  while (true) {
+    const DWORD len = GetModuleFileNameW(nullptr, path.data(),
+                                         static_cast<DWORD>(path.size()));
+    if (len == 0) {
+      return std::wstring();
+    }
+    if (len < path.size()) {
+      path.resize(len);
+      return path;
+    }
+    if (path.size() >= 32768) {
+      return std::wstring();
+    }
+    path.resize(path.size() * 2);
+  }
+}
+
+std::wstring DefaultAutostartCommand() {
+  const std::wstring exe = CurrentExePath();
+  if (exe.empty()) {
+    return std::wstring();
+  }
+  return L"\"" + exe + L"\" --autostart";
+}
+
+std::optional<std::wstring> ReadRunValue() {
+  DWORD bytes = 0;
+  if (RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunValueName, RRF_RT_REG_SZ,
+                   nullptr, nullptr, &bytes) != ERROR_SUCCESS ||
+      bytes == 0) {
+    return std::nullopt;
+  }
+  std::wstring value(bytes / sizeof(wchar_t), L'\0');
+  if (RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunValueName, RRF_RT_REG_SZ,
+                   nullptr, value.data(), &bytes) != ERROR_SUCCESS) {
+    return std::nullopt;
+  }
+  value.resize(wcsnlen(value.c_str(), value.size()));
+  return value;
+}
+
+bool WriteRunValue(const std::wstring& command) {
+  if (command.empty()) {
+    return false;
+  }
+  const auto existing = ReadRunValue();
+  if (existing.has_value() && *existing == command) {
+    return true;
+  }
+  HKEY key = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0,
+                      KEY_SET_VALUE, nullptr, &key,
+                      nullptr) != ERROR_SUCCESS) {
+    return false;
+  }
+  const LSTATUS status = RegSetValueExW(
+      key, kRunValueName, 0, REG_SZ,
+      reinterpret_cast<const BYTE*>(command.c_str()),
+      static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
+  RegCloseKey(key);
+  return status == ERROR_SUCCESS;
+}
+
+bool DeleteRunValue() {
+  const LSTATUS status =
+      RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kRunValueName);
+  return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND;
+}
+
+bool IsShellWindow(HWND hwnd) {
+  if (hwnd == nullptr || hwnd == GetShellWindow() ||
+      hwnd == GetDesktopWindow()) {
+    return true;
+  }
+  wchar_t class_name[64] = {};
+  GetClassNameW(hwnd, class_name, 64);
+  return wcscmp(class_name, L"Progman") == 0 ||
+         wcscmp(class_name, L"WorkerW") == 0 ||
+         wcscmp(class_name, L"Shell_TrayWnd") == 0 ||
+         wcscmp(class_name, L"Shell_SecondaryTrayWnd") == 0;
+}
+
 struct IconDonePayload {
   std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result;
   std::optional<std::vector<uint8_t>> png;
@@ -432,6 +523,11 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
                              Win32Window* window) {
   window_ = window;
   instance_ = this;
+  for (const auto& arg : GetCommandLineArguments()) {
+    if (arg == kAutostartFlag) {
+      autostart_launch_ = true;
+    }
+  }
   channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       messenger, kChannel, &flutter::StandardMethodCodec::GetInstance());
   channel_->SetMethodCallHandler(
@@ -714,6 +810,51 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
             }
           }
           SetLibraryRescanningPeer(visible);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "setAutostart") {
+          bool enabled = false;
+          std::string command;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("enabled"));
+            if (it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&it->second)) {
+                enabled = *flag;
+              }
+            }
+            auto cmd_it = args->find(flutter::EncodableValue("command"));
+            if (cmd_it != args->end()) {
+              if (const auto* value =
+                      std::get_if<std::string>(&cmd_it->second)) {
+                command = *value;
+              }
+            }
+          }
+          const bool ok = SetAutostart(enabled, Utf8ToWide(command));
+          result->Success(flutter::EncodableValue(ok));
+          return;
+        }
+        if (method == "setSettingsPeers") {
+          bool settings_open = false;
+          bool autostart = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto open_it = args->find(flutter::EncodableValue("settingsOpen"));
+            if (open_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&open_it->second)) {
+                settings_open = *flag;
+              }
+            }
+            auto auto_it = args->find(flutter::EncodableValue("autostart"));
+            if (auto_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&auto_it->second)) {
+                autostart = *flag;
+              }
+            }
+          }
+          SetSettingsPeers(settings_open, autostart);
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -1287,6 +1428,83 @@ void HomedeckWin32::SetEmptyRescanPeer(bool visible) {
 void HomedeckWin32::SetLibraryRescanningPeer(bool visible) {
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   library_rescanning_peer_.SetVisible(parent, visible);
+}
+
+bool HomedeckWin32::SetAutostart(bool enabled, const std::wstring& command) {
+  if (!command.empty()) {
+    autostart_command_ = command;
+  }
+  bool ok = false;
+  if (enabled) {
+    ok = WriteRunValue(autostart_command_.empty() ? DefaultAutostartCommand()
+                                                  : autostart_command_);
+  } else {
+    ok = DeleteRunValue();
+  }
+  autostart_peer_.SetToggleState(enabled);
+  return ok;
+}
+
+void HomedeckWin32::SetSettingsPeers(bool settings_open, bool autostart) {
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  autostart_peer_.SetToggleState(autostart);
+  settings_open_peer_.SetVisible(parent, !settings_open,
+                                 [this]() { HandleSettingsOpenInvoke(); });
+  autostart_peer_.SetVisible(parent, settings_open,
+                             [this]() { HandleAutostartToggle(); });
+}
+
+void HomedeckWin32::HandleSettingsOpenInvoke() {
+  // Publish the toggle now so the harness does not wait on a Dart round-trip;
+  // Dart's setSettingsPeers(settingsOpen: true) then hides settings-open
+  // (never DestroyWindow the Invoked peer inside Invoke()).
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  autostart_peer_.SetVisible(parent, true,
+                             [this]() { HandleAutostartToggle(); });
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod("openSettings", nullptr);
+  }
+}
+
+void HomedeckWin32::HandleAutostartToggle() {
+  // Registry write happens here, not after a Dart round-trip, so the Run
+  // value tracks the UIA Toggle even if Dart is slow to persist.
+  const bool next = !autostart_peer_.toggle_on();
+  SetAutostart(next, std::wstring());
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod("autostartChanged",
+                           std::make_unique<flutter::EncodableValue>(next));
+  }
+}
+
+void HomedeckWin32::HandleFirstFrameShown() {
+  if (!autostart_launch_) {
+    return;
+  }
+  ClaimAutostartForeground();
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (hwnd != nullptr) {
+    SetTimer(hwnd, kAutostartForegroundTimerId, kAutostartForegroundRetryMs,
+             AutostartForegroundTimerProc);
+  }
+}
+
+void CALLBACK HomedeckWin32::AutostartForegroundTimerProc(HWND hwnd, UINT,
+                                                          UINT_PTR id, DWORD) {
+  KillTimer(hwnd, id);
+  if (instance_ != nullptr) {
+    instance_->ClaimAutostartForeground();
+  }
+}
+
+void HomedeckWin32::ClaimAutostartForeground() {
+  if (IsOurForeground()) {
+    return;
+  }
+  if (!IsShellWindow(GetForegroundWindow())) {
+    return;
+  }
+  BringHomeDeckToForeground();
 }
 
 void HomedeckWin32::NotifyEmptyRescan() {

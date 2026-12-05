@@ -2279,6 +2279,37 @@ populate `library.json` within 90s, and `a` → Open after. Process-wide CPU is 
 gated: shell file-dialog worker threads can stay busy after Open closes. No new controls or AutomationIds. Checklist:
 `docs/proof/m61-ally-checklist.md`.
 
+### M62-core Start HomeDeck at sign-in (iisu-style default home)
+
+Settings → **Start HomeDeck at sign-in** (default off) is persisted as
+`window.startAtSignIn` in `library.json`. On registers the per-user Run value
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\HomeDeck` =
+`"<homedeck.exe>" --autostart`; off deletes it. Per-user Run key, not a
+scheduled task or HKLM: no admin, no elevation, and Windows Settings →
+Startup apps can still disable it. Every launch re-applies the pref
+(write when on, delete when off), so a redeployed exe path is re-synced and
+the toggle stays the single source of truth.
+
+A `--autostart` launch opens fullscreen (console mode) on Home whatever the
+saved chrome, via the same `WindowModeController.apply` path as a normal
+launch. After the first frame the runner claims foreground once, plus one
+retry 3s later, and only if the foreground is the shell/desktop (Progman,
+WorkerW, taskbar, or none). It never takes focus from an app the user
+already opened, and it never retries again.
+
+Settings reachability: Flutter Semantics identifiers do not surface as UIA
+AutomationIds (see M59), so the runner hosts two more 1x1 HWND UIA peers
+(`settings_uia_peer.cpp`, no task-runner drain): `settings-open` (Button,
+Invoke → Dart opens Settings) while Settings is closed, and
+`settings-autostart` (CheckBox, Toggle/Invoke, ToggleState mirrors the pref)
+while Settings is open. The toggle peer writes/removes the Run value natively
+and then tells Dart (`autostartChanged`) to persist, so the registry tracks
+the UIA Toggle without waiting on Dart. The Flutter row also carries Key and
+Semantics identifier `settings-autostart`; keyboard/controller users reach it
+via Ctrl+, or Start → Settings. No changes to the force-wake drain, message
+loop, or WH_KEYBOARD_LL hook. CI adds `tool/windows_autostart_smoke.ps1`.
+Checklist: `docs/proof/m62-ally-checklist.md`.
+
 
 Keyboard:
 
