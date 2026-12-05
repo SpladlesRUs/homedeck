@@ -2472,8 +2472,20 @@ No network, no API key, and no scraper.
   Standalone, Access stuck >5s; focus away and back fixed it at once).
   The peer starts hidden and no call is made until a game is focused.
 - The runner force-wake drain, the empty-rescan kick chain and the M60–M64
-  peers are untouched. Art lookups only start once tiles exist, so empty
-  rescan populate does not wait on them.
+  peers are untouched. Art is strictly lazy and after commit:
+  `GameArtCache.active` is false while the library is empty or any scan
+  (bare key or Rescan all) is busy, and nothing runs at startup (no index
+  isolate, no peer call). Ally FAIL @ 07a6eb3: the M60 harness never
+  populated via rescan (Epic fallback at 107s; main @ e0f1a9a took 5.7s).
+  CI with the art pipeline live on that code passed (populate 137ms), so
+  the gap is Ally starvation. The 07a6eb3 code loaded the index in an
+  isolate at startup. A Rescan all that committed its Steam step mid-chain
+  also built tiles whose lookups ran three async `reg` `Process.run` calls
+  plus resolver isolates, all competing with the rest of the chain under
+  the UIA flood. Both are gone now. The key smoke's empty rescan runs with a
+  Steam librarycache fixture and a stale `art_index.json`. It asserts
+  populate within 90s and the breadcrumb order `dart_empty_rescan` then
+  `dart_epic_fixture_sync added>0` (`rescan_path_rescan`).
 
 CI adds `tool/windows_game_art_smoke.ps1`: a `HOMEDECK_STEAM_ROOT` fixture
 with generated JPGs (Alpha uses the flat layout, Bravo the `<appid>\` +
