@@ -58,7 +58,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // on every top-level message so Epic-first async continuations run inside
   // the populate wait. FIX7 publishes busy on GetPatternProvider (SHOW);
   // Flush remains a post-Invoke fallback if Prepare was skipped.
-  DrainFlutterTaskRunner(/*force_wake=*/true);
+  // M61: never while classic Open is modal (or on WM_ENTERIDLE). Inside
+  // OFN's modal loop the owner gets WM_ENTERIDLE whenever the dialog queue
+  // is empty → post WM_NULL → drain → idle again: Open took ~35s to appear.
+  // Gate on modal state, not time — a post-Invoke time window starved the
+  // M60 populate kick (Epic fallback 102.8s @ 0f1c16b).
+  if (message != WM_ENTERIDLE && !win32_.PickingFile()) {
+    DrainFlutterTaskRunner(/*force_wake=*/true);
+  }
   if (message != WM_HOMEDECK_SHOW_RESCANNING &&
       message != WM_HOMEDECK_KICK_EMPTY_RESCAN &&
       message != WM_HOMEDECK_CONFIRM_BUSY_INVOKE &&

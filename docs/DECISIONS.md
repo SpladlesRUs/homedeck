@@ -2244,6 +2244,41 @@ Appearance stubs; Scarlett deferred; elevated FG owner-side.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M61-core Bare A opens Open again (scope M60 drain)
+
+`spotcheck_a` ("Open dialog missing") failed on every M60 smoke from FIX4
+`21c6981` on; it last passed at FIX3 `d6f52aa`. It was a real product
+regression, not harness flake. A Windows CI diag (SendKeys on the release
+build, HomeDeck foreground) on `main` @ `723aa66`: bare **A** showed no
+`Open` within 10s (it surfaced ~35s later), bare **P** imported 0 apps,
+and HomeDeck burned ~7s CPU per 2s with `IsHungAppWindow` true. Same
+script @ `d6f52aa`: Open in <1s every time, P imported 117 apps.
+
+**Root cause:** M60 FIX4/FIX6 made `FlutterWindow::MessageHandler`
+force-wake (`PostMessage(WM_NULL)`) and drain FlutterTaskRunnerWindow on
+**every** top-level message. Inside GetOpenFileName's modal loop the owner
+gets WM_ENTERIDLE whenever the dialog queue is empty → post WM_NULL →
+drain → idle again, so the dialog never finished initializing. Removing the
+per-message drain alone restored Open; a re-entrancy guard did not.
+
+**Fix (runner only; no Dart, no hook changes):** the top-level force-wake
+drain is gated on **modal state, not time**: it runs on every top-level
+message exactly as at the M60 FIX11 PASS, except while classic Open is
+modal (`HomedeckWin32::PickingFile()`, set before GetOpenFileNameW) and on
+WM_ENTERIDLE. A first cut @ `0f1c16b` gated it on a 120s window after
+native Invoke / kick / busy Reveal; Ally kept A green but the M60 populate
+fell back to Epic at 102.8s (FIX11: path=rescan ~4.3s) — drains before the
+first arm and between re-arms starved the kick chain. Peer WM_GETOBJECT
+drains are unchanged. CI now runs
+`tool/windows_key_smoke.ps1` after the release build: SendKeys `a` → a
+visible window titled exactly `Open` within 8s, `p` grows `library.json`
+apps, `a` → Open again after the scan, and the HomeDeck UI thread idle
+(answers WM_NULL, <1s CPU / 2s) between steps; then a fresh profile with a
+`HOMEDECK_EPIC_ROOT` fixture, UIA Invoke of `library-empty-rescan` must
+populate `library.json` within 90s, and `a` → Open after. Process-wide CPU is not
+gated: shell file-dialog worker threads can stay busy after Open closes. No new controls or AutomationIds. Checklist:
+`docs/proof/m61-ally-checklist.md`.
+
 
 Keyboard:
 

@@ -473,6 +473,9 @@ class HomedeckWin32 {
   // budget exhausted (Ally SendMessage flood can starve a single drain).
   void HandleEmptyRescanRetimer();
 
+  // True while classic GetOpenFileName is modal (bare A / pickOpenFile).
+  bool PickingFile() const { return picking_file_; }
+
  private:
   void NotifyEmptyRescan();
   void NotifyFullscreen();
