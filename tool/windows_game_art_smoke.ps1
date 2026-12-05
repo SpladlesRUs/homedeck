@@ -147,6 +147,10 @@ function Dump-Diag([string]$label) {
       [Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
     Log ("  uia: {0}" -f (($all | Select-Object -First 40 | ForEach-Object { "[{0}|{1}]" -f $_.Current.AutomationId, $_.Current.Name }) -join ' '))
   } catch { Log "  uia dump failed: $_" }
+  $trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (Test-Path $trace) {
+    Get-Content $trace | Select-String -Pattern '(art_|scan_)' | Select-Object -Last 60 | ForEach-Object { Log "  trace: $_" }
+  }
   Shot "diag_$label"
 }
 # Polls the game-art-state Name until it contains $expected.
@@ -236,6 +240,7 @@ try {
   }
   $games = 3 + $Fillers
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+  Remove-Item -Force (Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt') -ErrorAction SilentlyContinue
   $env:HOMEDECK_STEAM_ROOT = $steam
   Start-HomeDeck
   Remove-Item Env:HOMEDECK_STEAM_ROOT

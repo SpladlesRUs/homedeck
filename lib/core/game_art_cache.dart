@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/off_thread.dart';
+import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/platform/steam_library.dart';
 import 'package:path/path.dart' as p;
 
@@ -81,6 +82,7 @@ class GameArtCache extends ChangeNotifier {
       return;
     }
     _active = value;
+    ScanTrace.write('art_active $value queued=${_queue.length}');
     if (value && _queue.isNotEmpty) {
       _startDrain();
     }
@@ -116,6 +118,7 @@ class GameArtCache extends ChangeNotifier {
     try {
       while (_queue.isNotEmpty && _active) {
         final batch = _queue.values.take(batchSize).toList(growable: false);
+        ScanTrace.write('art_hop_begin n=${batch.length} first=${_roots == null}');
         for (final query in batch) {
           _queue.remove(query.id);
         }
@@ -160,6 +163,7 @@ class GameArtCache extends ChangeNotifier {
           // Always notify after a batch: a game that was pending (looked up
           // before resolving) must refresh even if its art equals a cached
           // entry from the disk index.
+          ScanTrace.write('art_hop_end n=${batch.length} queued=${_queue.length}');
           notifyListeners();
         }
       }

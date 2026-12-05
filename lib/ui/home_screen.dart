@@ -2460,6 +2460,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!Platform.isWindows || status == _sentGameArtPeer) {
       return;
     }
+    ScanTrace.write('art_peer $status');
     _sentGameArtPeer = status;
     unawaited(WindowsNativeBridge.setGameArtPeer(status));
   }
@@ -3409,7 +3410,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final pages = _pageCount(metrics);
     final page = _displayPage(metrics);
     // Art IO only after scans have committed and finished (M60 populate).
-    _library.art.active = !_anyScanBusy && _library.apps.isNotEmpty;
+    final artActive = !_anyScanBusy && _library.apps.isNotEmpty;
+    if (artActive != _library.art.active) {
+      ScanTrace.write(
+        'art_gate busy=$_anyScanBusy apps=${_library.apps.length}',
+      );
+    }
+    _library.art.active = artActive;
     final focused = _focusedRecord;
     final focusedArt = focused == null ? null : _library.artFor(focused);
     final File? artFile = focused == null
