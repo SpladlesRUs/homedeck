@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/autostart.dart';
 import 'package:homedeck/core/device_status.dart';
+import 'package:homedeck/core/empty_rescan_requests.dart';
 import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/grid_pager.dart';
@@ -130,6 +131,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// M58-core: Rescan all batch busy (Library chrome; not an Esc overlay).
   bool _rescanAllBusy = false;
+  final EmptyRescanRequests _emptyRescanRequests = EmptyRescanRequests();
   bool _detailsOpen = false;
   bool _addOpen = false;
   bool _menuOpen = false;
@@ -1453,25 +1455,51 @@ class _HomeScreenState extends State<HomeScreen> {
   /// the FlutterTaskRunner ProcessTasks turn during native drain (async
   /// `Future` + unawaited microtask never started under Ally flood @
   /// 600a555 — kick/drain breadcrumbs without `dart_empty_rescan`).
-  void _emptyRescanFromNative() {
+  ///
+  /// M66: the runner re-sends request [seq] until `ackEmptyRescan` lands;
+  /// only the first delivery starts Rescan all.
+  /// Unmounted → no ack, so the runner keeps trying.
+  void _emptyRescanFromNative(int seq) {
     if (!mounted) {
       return;
     }
-    // Ally-readable proof that MethodChannel emptyRescan reached Dart.
+    final fresh = _emptyRescanRequests.accept(seq);
+    if (fresh) {
+      // Ally-readable proof that MethodChannel emptyRescan reached Dart.
+      _writeAllyBreadcrumb('dart_empty_rescan');
+    }
+    if (seq > 0) {
+      unawaited(WindowsNativeBridge.ackEmptyRescan(seq));
+    }
+    if (!fresh) {
+      return;
+    }
+    // FIX8: sync HOMEDECK_EPIC_ROOT fill on this turn — async Epic await
+    // starved under Ally GETOBJECT (~104s path=epic @ e66e193).
+    _onRescanAllPressed(deferDiscovery: false, syncEpicFixture: true);
+  }
+
+  void _writeAllyBreadcrumb(String event) {
     try {
       final dir = Platform.environment['TEMP'] ??
           Platform.environment['TMP'] ??
           Directory.systemTemp.path;
       File('$dir${Platform.pathSeparator}homedeck-m60-ally-breadcrumb.txt')
           .writeAsStringSync(
-        '${DateTime.now().millisecondsSinceEpoch} dart_empty_rescan\n',
+        '${DateTime.now().millisecondsSinceEpoch} $event\n',
         mode: FileMode.append,
         flush: true,
       );
     } catch (_) {}
-    // FIX8: sync HOMEDECK_EPIC_ROOT fill on this turn — async Epic await
-    // starved under Ally GETOBJECT (~104s path=epic @ e66e193).
-    _onRescanAllPressed(deferDiscovery: false, syncEpicFixture: true);
+  }
+
+  void _importEpicFixtureSync() {
+    try {
+      final added = _library.importEpicFixtureSync(pinToHome: false);
+      _writeAllyBreadcrumb('dart_epic_fixture_sync added=$added');
+    } catch (_) {
+      // Full async discovery still runs.
+    }
   }
 
   /// Empty Library / menu **Rescan all** entry point (sync VoidCallback).
@@ -1490,26 +1518,16 @@ class _HomeScreenState extends State<HomeScreen> {
     bool syncEpicFixture = false,
   }) {
     if (_rescanAllBusy) {
+      // M66: an empty-rescan request that lands while another Rescan all is
+      // still running must still populate on this turn.
+      if (syncEpicFixture) {
+        _importEpicFixtureSync();
+      }
       return;
     }
     setState(() => _rescanAllBusy = true);
     if (syncEpicFixture) {
-      try {
-        final added = _library.importEpicFixtureSync(pinToHome: false);
-        try {
-          final dir = Platform.environment['TEMP'] ??
-              Platform.environment['TMP'] ??
-              Directory.systemTemp.path;
-          File('$dir${Platform.pathSeparator}homedeck-m60-ally-breadcrumb.txt')
-              .writeAsStringSync(
-            '${DateTime.now().millisecondsSinceEpoch} dart_epic_fixture_sync added=$added\n',
-            mode: FileMode.append,
-            flush: true,
-          );
-        } catch (_) {}
-      } catch (_) {
-        // Full async discovery below still runs.
-      }
+      _importEpicFixtureSync();
     }
     // Hold starts with busy so early exits still clear after min window
     // (fake_async tests advance with tester.pump(Duration)).

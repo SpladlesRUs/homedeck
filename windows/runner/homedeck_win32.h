@@ -36,14 +36,21 @@
 #define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
 #endif
 
-// SendMessage'd from empty-rescan Invoke (M60 FIX3/FIX4): MethodChannel
-// emptyRescan under the same sync dispatch as SHOW_RESCANNING, then
-// DrainFlutterTaskRunner so Dart actually runs (FIX3 InvokeMethod-only still
-// starved under Ally WM_GETOBJECT @ d6f52aa). Dart hide of the Invoked
-// empty-rescan peer is deferred until Invoke returns (SetDeferDestroy).
+// M66: one kick of the pending empty-rescan request (MethodChannel
+// emptyRescan + drain). WPARAM = kEmptyRescanKick* source, LPARAM = request
+// seq (0 = current). Sources that cannot reach Dart log why they skipped.
 #ifndef WM_HOMEDECK_KICK_EMPTY_RESCAN
 #define WM_HOMEDECK_KICK_EMPTY_RESCAN (WM_APP + 0xE7)
 #endif
+
+// WPARAM values for WM_HOMEDECK_KICK_EMPTY_RESCAN.
+constexpr WPARAM kEmptyRescanKickLegacy = 0;
+constexpr WPARAM kEmptyRescanKickGetObject = 1;  // busy peer WM_GETOBJECT
+constexpr WPARAM kEmptyRescanKickRequest = 2;    // first kick, posted at arm
+constexpr WPARAM kEmptyRescanKickWatchdog = 3;   // posted by watchdog thread
+constexpr WPARAM kEmptyRescanKickNotify = 4;     // SendMessage from Invoke
+constexpr WPARAM kEmptyRescanKickRetimer = 5;    // WM_TIMER (not posted)
+constexpr WPARAM kEmptyRescanKickPump = 6;       // any top-level message
 
 // FIX9: IInvokeProvider::Invoke Confirms GetPatternProvider probe hold
 // before NotifyEmptyRescan (so busy GETOBJECT cancel cannot drop sawBusy).
@@ -451,7 +458,7 @@ class HomedeckWin32 {
   void HandleShowRescanningPeer(bool arm_hold = true);
 
   // IInvokeProvider::Invoke after GetPatternProvider — mark confirmed so
-  // deferred dump-cancel no-ops and GETOBJECT may re-kick emptyRescan.
+  // deferred dump-cancel no-ops, then arm the empty-rescan request.
   void ConfirmBusyPeerInvoke();
 
   // UI-thread handler for WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY.
@@ -460,18 +467,27 @@ class HomedeckWin32 {
   // Post-Invoke fallback: replace dormant busy HWND if Reveal was skipped.
   void FlushBusyPeerPublish();
 
-  // UI-thread handler for WM_HOMEDECK_KICK_EMPTY_RESCAN (SendMessage from
-  // Invoke, FIX3): MethodChannel emptyRescan → Dart Rescan all while the
-  // Invoked empty-rescan HWND is still alive (destroy deferred).
-  // |source| is appended to the kick breadcrumb (notify/getobject/retimer/…).
-  void HandleKickEmptyRescan(const char* source = "kick");
+  // M66 empty-rescan request. A real Invoke arms one request (seq); it is
+  // kicked by a posted message right after Invoke returns, a 100ms UI timer,
+  // a watchdog thread that posts kicks, every top-level message, and busy
+  // peer WM_GETOBJECT — until Dart acks that seq or kEmptyRescanGiveUpMs.
+  // None of these need a UIA client to call back.
+  void BeginEmptyRescanRequest(const char* source);
+
+  // UI-thread handler for WM_HOMEDECK_KICK_EMPTY_RESCAN (|wparam| source).
+  void HandleKickEmptyRescan(WPARAM source, LPARAM seq);
+
+  // Kick from the top-level message pump when a request is due.
+  void PumpEmptyRescanRequest(UINT message);
+
+  // Dart `emptyRescanAck(seq)` (or its breadcrumb) — stop kicking.
+  void HandleEmptyRescanAck(int64_t seq, const char* via);
 
   // UI-thread handler for WM_HOMEDECK_EMPTY_RESCAN (posted from peer Invoke):
-  // flush busy publish + clear defer-destroy + DestroyWindow empty-rescan.
+  // flush busy publish + clear defer-destroy of the Invoked peer.
   void HandleEmptyRescanInvoke();
 
-  // WM_TIMER retimer: re-kick emptyRescan + drain until Dart breadcrumb or
-  // budget exhausted (Ally SendMessage flood can starve a single drain).
+  // WM_TIMER retimer tick for the pending request.
   void HandleEmptyRescanRetimer();
 
   // True while classic GetOpenFileName is modal (bare A / pickOpenFile).
@@ -557,13 +573,30 @@ class HomedeckWin32 {
   bool remove_armed_ = false;
   EmptyRescanUiaPeer empty_rescan_peer_;
   LibraryRescanningUiaPeer library_rescanning_peer_;
+  // Shared with the watchdog thread (outlives this object if detached).
+  struct EmptyRescanWatch {
+    std::atomic<int64_t> current_seq{0};
+    std::atomic<int64_t> acked_seq{0};
+    std::atomic<bool> stop{false};
+  };
+  std::shared_ptr<EmptyRescanWatch> empty_rescan_watch_ =
+      std::make_shared<EmptyRescanWatch>();
+  int64_t empty_rescan_seq_ = 0;
+  bool empty_rescan_pending_ = false;
+  DWORD empty_rescan_begin_tick_ = 0;
+  DWORD empty_rescan_last_kick_tick_ = 0;
+  int empty_rescan_attempts_ = 0;
+  // One breadcrumb per skip reason per request (GETOBJECT floods).
+  unsigned empty_rescan_skip_logged_ = 0;
+  bool in_empty_rescan_kick_ = false;
   bool empty_rescan_retimer_armed_ = false;
-  int empty_rescan_retimer_ticks_ = 0;
   void ArmEmptyRescanRetimer();
   void StopEmptyRescanRetimer();
-  void KickEmptyRescanChannel(const char* source = "kick");
-  // Sync kick+drain loop until dart_empty_rescan or |max_attempts|.
-  void KickEmptyRescanUntilAck(const char* source, int max_attempts = 8);
+  void StartEmptyRescanWatchdog(int64_t seq);
+  void KickEmptyRescanChannel(const char* source);
+  void LogEmptyRescanSkipOnce(unsigned bit, const char* reason,
+                              const char* source);
+  bool EmptyRescanRequestExpired();
   SettingsUiaPeer settings_open_peer_{SettingsUiaPeer::Kind::kButton,
                                       L"HomeDeckSettingsOpenUiaPeer",
                                       L"settings-open", L"Settings", 2};

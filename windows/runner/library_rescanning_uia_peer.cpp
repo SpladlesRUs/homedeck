@@ -535,16 +535,14 @@ LRESULT CALLBACK LibraryRescanningUiaPeer::WndProc(HWND hwnd, UINT message,
       // and starved FIX8 re-kick. Dump-cancel is deferred via
       // WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY after GetPatternProvider Reveal.
       self->ClearAfterHoldIfDue();
-      // FIX8/FIX11: re-kick only after Invoke Confirm — otherwise Dump-El
-      // GetCurrentPattern would start a rescan. Session breadcrumb truncate
-      // on Notify keeps AllyM60BreadcrumbHas honest.
-      if (self->invoke_confirmed_ &&
-          (self->IsDescendantsPublished() ||
-           self->hold_armed_.load(std::memory_order_acquire)) &&
-          !AllyM60BreadcrumbHas("dart_empty_rescan")) {
+      // M66: one more kick source for the armed request (the runner owns
+      // pending/ack/seq; Dump-El GetCurrentPattern never arms one). Not the
+      // only source any more — see HomedeckWin32::BeginEmptyRescanRequest.
+      if (self->invoke_confirmed_) {
         HWND parent = GetParent(hwnd);
         if (parent != nullptr && IsWindow(parent)) {
-          SendMessageW(parent, WM_HOMEDECK_KICK_EMPTY_RESCAN, 1, 0);
+          SendMessageW(parent, WM_HOMEDECK_KICK_EMPTY_RESCAN,
+                       /*kEmptyRescanKickGetObject=*/1, 0);
         }
       }
     }
