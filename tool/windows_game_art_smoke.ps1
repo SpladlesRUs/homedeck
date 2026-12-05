@@ -274,9 +274,14 @@ try {
   Check 'art_pinned_two' (WaitFor { (HomePins) -ge 2 } 10) ("home pins={0}" -f (HomePins))
   Check 'art_index_written' (WaitFor { Test-Path $artIndex } 10) $artIndex
 
+  # Same Steam root on relaunch (a real install is found via the registry
+  # every launch); without it the once-per-session revalidation would
+  # correctly drop Alpha's art.
   Stop-Process -Id $proc.Id -Force
   Start-Sleep -Seconds 1
+  $env:HOMEDECK_STEAM_ROOT = $steam
   Start-HomeDeck
+  Remove-Item Env:HOMEDECK_STEAM_ROOT
   [void](Wait-Uia 'library-open' 30)
   Start-Sleep -Milliseconds 800
   Check 'art_peer_hidden_on_now_playing' ($null -eq (Find-Uia 'game-art-state')) 'Now Playing focused, no game'
