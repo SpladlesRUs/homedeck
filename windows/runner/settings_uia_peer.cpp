@@ -218,6 +218,27 @@ ATOM SettingsUiaPeer::RegisterClassIfNeeded() {
 void SettingsUiaPeer::SetVisible(HWND parent, bool visible,
                                  std::function<void()> on_activate,
                                  UINT hide_delay_ms) {
+  // CreateWindowEx / DestroyWindow / UIA calls can dispatch messages that
+  // land back here; a nested create would orphan a visible HWND. Apply the
+  // newest nested request once the outer call is done.
+  if (in_set_visible_) {
+    deferred_ = Request{parent, visible, std::move(on_activate), hide_delay_ms};
+    return;
+  }
+  in_set_visible_ = true;
+  ApplyVisible(parent, visible, std::move(on_activate), hide_delay_ms);
+  in_set_visible_ = false;
+  if (deferred_.has_value()) {
+    Request next = std::move(*deferred_);
+    deferred_.reset();
+    SetVisible(next.parent, next.visible, std::move(next.on_activate),
+               next.hide_delay_ms);
+  }
+}
+
+void SettingsUiaPeer::ApplyVisible(HWND parent, bool visible,
+                                   std::function<void()> on_activate,
+                                   UINT hide_delay_ms) {
   const bool alive = hwnd_ != nullptr && IsWindow(hwnd_);
   if (!visible || parent == nullptr || !IsWindow(parent)) {
     // Hide, never destroy: a UIA client may be mid-FindAll over this HWND.

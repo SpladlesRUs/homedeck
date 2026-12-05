@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <functional>
+#include <optional>
 #include <string>
 
 class SettingsUiaProvider;
@@ -54,6 +55,15 @@ class SettingsUiaPeer {
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam,
                                   LPARAM lparam);
   ATOM RegisterClassIfNeeded();
+  struct Request {
+    HWND parent;
+    bool visible;
+    std::function<void()> on_activate;
+    UINT hide_delay_ms;
+  };
+
+  void ApplyVisible(HWND parent, bool visible,
+                    std::function<void()> on_activate, UINT hide_delay_ms);
   void Destroy();
   void CancelPendingHide();
   void PostActivate();
@@ -71,6 +81,8 @@ class SettingsUiaPeer {
   bool toggle_on_ = false;
   bool activating_ = false;
   bool hide_pending_ = false;
+  bool in_set_visible_ = false;
+  std::optional<Request> deferred_;
 };
 
 #endif  // RUNNER_SETTINGS_UIA_PEER_H_
