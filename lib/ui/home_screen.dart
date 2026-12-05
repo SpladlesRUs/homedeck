@@ -13,6 +13,7 @@ import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/core/models/home_deck_state.dart';
 import 'package:homedeck/core/models/launch_outcome.dart';
+import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/ui_clicks.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/core/models/app_platform.dart';
@@ -1521,6 +1522,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _runRescanAllDiscovery({
     required Future<void> holdBusy,
   }) async {
+    final trace = ScanTrace.begin('rescan_all');
     try {
       final scans = <Future<void> Function()>[
         _scanEpicLibrary,
@@ -1544,7 +1546,9 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }
     } finally {
+      trace.phase('scans');
       await holdBusy;
+      trace.end(added: _library.apps.length);
       if (mounted) {
         setState(() => _rescanAllBusy = false);
       }

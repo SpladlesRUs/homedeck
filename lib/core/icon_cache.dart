@@ -3,15 +3,22 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:homedeck/core/app_paths.dart';
+import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/placeholder_png.dart';
 import 'package:path/path.dart' as p;
 
 /// PNG tiles stored under the support directory and referenced relatively.
 class IconCache {
-  IconCache(this.paths, {Future<bool> Function(String path, Uint8List bytes)? nativeWrite})
-    : _nativeWrite = nativeWrite;
+  IconCache(
+    this.paths, {
+    Future<bool> Function(String path, Uint8List bytes)? nativeWrite,
+    this.offThread = runInline,
+  }) : _nativeWrite = nativeWrite;
 
   final AppPaths paths;
+
+  /// Where scan-time PNG writes run ([runInIsolate] in the app).
+  final OffThreadRunner offThread;
 
   /// Optional Win32 CreateFile write (set on Windows). Best-effort only —
   /// never awaited on the add critical path (Ally saw ready-marker via
@@ -61,9 +68,60 @@ class IconCache {
 
   /// Single durable write used by ready seed and every tile PNG.
   void writeBytesSync(File file, Uint8List bytes) {
-    file.parent.createSync(recursive: true);
     final payload = Uint8List.fromList(bytes);
-    final temp = File('${file.path}.tmp');
+    writeBytesToPathSync(file.path, payload);
+    _kickNativeWrite(file.path, payload);
+  }
+
+  /// Same durable write as [writeBytesSync] for `icons/<appId>.png`, run via
+  /// [offThread] so library scans never flush PNGs on the UI isolate.
+  /// Returns the relative icon ref. Skips the native channel write (it runs
+  /// on the platform thread, which is the UI thread).
+  Future<String> writePngOffThread(String appId, Uint8List bytes) async {
+    if (bytes.isEmpty) {
+      throw ArgumentError.value(bytes, 'bytes', 'icon PNG bytes must be non-empty');
+    }
+    final relative = paths.iconRelativeRef(appId);
+    await writePngsOffThread({appId: bytes});
+    return relative;
+  }
+
+  /// Batch form of [writePngOffThread]: one off-thread hop for many tiles.
+  Future<void> writePngsOffThread(Map<String, Uint8List> byAppId) {
+    final files = <String, Uint8List>{
+      for (final entry in byAppId.entries)
+        fileInIconsDir(p.posix.basename(paths.iconRelativeRef(entry.key)))
+            .path: entry.value,
+    };
+    final probe = fileInIconsDir(readyProbeName).path;
+    return offThread(_writeAllTask(files, probe));
+  }
+
+  static void Function() _writeAllTask(
+    Map<String, Uint8List> files,
+    String readyProbe,
+  ) =>
+      () => _writeAllSync(files, readyProbe);
+
+  static void _writeAllSync(Map<String, Uint8List> files, String readyProbe) {
+    final probe = File(readyProbe);
+    if (!probe.existsSync() || probe.lengthSync() <= 0) {
+      writeBytesToPathSync(readyProbe, placeholderPng);
+    }
+    for (final entry in files.entries) {
+      writeBytesToPathSync(entry.key, entry.value);
+      final file = File(entry.key);
+      if (!file.existsSync() || file.lengthSync() <= 0) {
+        throw FileSystemException('icon PNG was not present after write', entry.key);
+      }
+    }
+  }
+
+  /// Temp + copy + final flushed overwrite. Isolate-safe (no instance state).
+  static void writeBytesToPathSync(String path, Uint8List payload) {
+    final file = File(path);
+    file.parent.createSync(recursive: true);
+    final temp = File('$path.tmp');
     temp.writeAsBytesSync(payload, flush: true);
     try {
       temp.copySync(file.path);
@@ -78,7 +136,6 @@ class IconCache {
       }
     }
     file.writeAsBytesSync(payload, flush: true);
-    _kickNativeWrite(file.path, payload);
   }
 
   void _kickNativeWrite(String absolutePath, Uint8List bytes) {

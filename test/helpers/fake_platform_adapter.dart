@@ -217,6 +217,21 @@ class FakePlatformAdapter implements PlatformAdapter {
     return relative;
   }
 
+  final upgradedIcons = <String>[];
+
+  @override
+  Future<void> upgradeIcon({
+    required LaunchTarget target,
+    required IconCache cache,
+    required String appId,
+    required String displayName,
+  }) async {
+    upgradedIcons.add(appId);
+    final file = cache.paths.iconFile(cache.paths.iconRelativeRef(appId));
+    file.parent.createSync(recursive: true);
+    file.writeAsBytesSync(fakePng, flush: true);
+  }
+
   @override
   Future<LaunchFailure?> validateTarget(LaunchTarget target) async {
     validateCount++;
