@@ -207,16 +207,18 @@ ATOM SettingsUiaPeer::RegisterClassIfNeeded() {
 
 void SettingsUiaPeer::SetVisible(HWND parent, bool visible,
                                  std::function<void()> on_activate) {
-  on_activate_ = std::move(on_activate);
   if (!visible || parent == nullptr || !IsWindow(parent)) {
     Destroy();
     return;
   }
   if (hwnd_ != nullptr && IsWindow(hwnd_) && GetParent(hwnd_) == parent) {
+    on_activate_ = std::move(on_activate);
     ShowWindow(hwnd_, SW_SHOWNA);
     return;
   }
   Destroy();
+  // After Destroy(), which clears the callback.
+  on_activate_ = std::move(on_activate);
   if (RegisterClassIfNeeded() == 0) {
     return;
   }
