@@ -1,11 +1,24 @@
 #include "empty_rescan_uia_peer.h"
 
+#include "utils.h"
+
 #include <UIAutomation.h>
 
 #include <atomic>
 #include <string>
 
 #pragma comment(lib, "uiautomationcore.lib")
+
+// Match homedeck_win32.h — avoid including that header from this peer TU.
+#ifndef WM_HOMEDECK_SHOW_RESCANNING
+#define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
+#endif
+#ifndef WM_HOMEDECK_CONFIRM_BUSY_INVOKE
+#define WM_HOMEDECK_CONFIRM_BUSY_INVOKE (WM_APP + 0xE8)
+#endif
+#ifndef WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY
+#define WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY (WM_APP + 0xE9)
+#endif
 
 namespace {
 
@@ -77,6 +90,14 @@ class EmptyRescanUiaProvider : public IRawElementProviderSimple,
     }
     *result = nullptr;
     if (pattern_id == UIA_InvokePatternId) {
+      // FIX7: Ally indexes ControlView *before* Invoke. Publish busy chrome
+      // here (pre-Invoke) via Sync SendMessage to the UI thread — mid/post-
+      // Invoke CreateWindow stayed Ally-blind for 12s @ FIX5/FIX6.
+      // FIX11: FIX8 hold Reveal (not FIX9 probe). Dump-cancel is deferred so
+      // sync GETOBJECT cancel cannot starve kick/drain before Confirm.
+      if (peer_ != nullptr) {
+        peer_->PrepareBusyBeforeInvoke();
+      }
       *result = static_cast<IInvokeProvider*>(this);
       AddRef();
     }
@@ -147,6 +168,9 @@ class EmptyRescanUiaProvider : public IRawElementProviderSimple,
   // IInvokeProvider
   IFACEMETHODIMP Invoke() override {
     if (peer_ != nullptr) {
+      // FIX11: Confirm before Notify so deferred dump-cancel no-ops and
+      // GETOBJECT re-kick is armed for FIX8 sync Epic populate.
+      peer_->ConfirmBusyBeforeNotify();
       peer_->NotifyInvoke();
     }
     return S_OK;
@@ -180,6 +204,14 @@ ATOM EmptyRescanUiaPeer::RegisterClassIfNeeded() {
   return atom;
 }
 
+void EmptyRescanUiaPeer::SetDeferDestroy(bool defer) {
+  defer_destroy_ = defer;
+  if (!defer && destroy_pending_) {
+    destroy_pending_ = false;
+    Destroy();
+  }
+}
+
 void EmptyRescanUiaPeer::SetVisible(HWND parent, bool visible,
                                     std::function<void()> on_invoke) {
   on_invoke_ = std::move(on_invoke);
@@ -187,10 +219,14 @@ void EmptyRescanUiaPeer::SetVisible(HWND parent, bool visible,
     Destroy();
     return;
   }
+  destroy_pending_ = false;
   if (hwnd_ != nullptr && IsWindow(hwnd_) && GetParent(hwnd_) == parent) {
     ShowWindow(hwnd_, SW_SHOWNA);
     return;
   }
+  // Force destroy even when defer is armed — remount replaces the HWND.
+  defer_destroy_ = false;
+  destroy_pending_ = false;
   Destroy();
   if (RegisterClassIfNeeded() == 0) {
     return;
@@ -211,6 +247,13 @@ void EmptyRescanUiaPeer::SetVisible(HWND parent, bool visible,
 }
 
 void EmptyRescanUiaPeer::Destroy() {
+  if (defer_destroy_ && hwnd_ != nullptr) {
+    // Keep the Invoked HWND alive until SetDeferDestroy(false).
+    destroy_pending_ = true;
+    on_invoke_ = nullptr;
+    return;
+  }
+  destroy_pending_ = false;
   on_invoke_ = nullptr;
   if (hwnd_ != nullptr) {
     // WM_DESTROY detaches + Releases the provider (UIA may still hold refs).
@@ -232,6 +275,36 @@ void EmptyRescanUiaPeer::NotifyInvoke() {
   }
 }
 
+void EmptyRescanUiaPeer::PrepareBusyBeforeInvoke() {
+  if (hwnd_ == nullptr || !IsWindow(hwnd_)) {
+    return;
+  }
+  HWND parent = GetParent(hwnd_);
+  if (parent == nullptr || !IsWindow(parent)) {
+    return;
+  }
+  AllyM60Breadcrumb("empty_rescan_prepare_busy_before_invoke");
+  // FIX11/FIX8: WPARAM 0 = hold Reveal for sawBusy. Dump GetCurrentPattern
+  // without Invoke is cleared by deferred CANCEL_UNCONFIRMED_BUSY (not
+  // sync GETOBJECT cancel — that starved populate @ FIX9/10).
+  SendMessageW(parent, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
+  PostMessageW(parent, WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY, 0, 0);
+}
+
+void EmptyRescanUiaPeer::ConfirmBusyBeforeNotify() {
+  if (hwnd_ == nullptr || !IsWindow(hwnd_)) {
+    return;
+  }
+  HWND parent = GetParent(hwnd_);
+  if (parent == nullptr || !IsWindow(parent)) {
+    return;
+  }
+  AllyM60Breadcrumb("empty_rescan_confirm_busy_before_notify");
+  // Mark confirmed before NotifyEmptyRescan's SHOW/KICK so deferred cancel
+  // no-ops and busy GETOBJECT may re-kick.
+  SendMessageW(parent, WM_HOMEDECK_CONFIRM_BUSY_INVOKE, 0, 0);
+}
+
 LRESULT CALLBACK EmptyRescanUiaPeer::WndProc(HWND hwnd, UINT message,
                                              WPARAM wparam, LPARAM lparam) {
   EmptyRescanUiaPeer* self = nullptr;
@@ -245,6 +318,9 @@ LRESULT CALLBACK EmptyRescanUiaPeer::WndProc(HWND hwnd, UINT message,
   }
 
   if (message == WM_GETOBJECT) {
+    // Ally Find/Invoke floods GETOBJECT on this peer; force-wake Dart tasks
+    // so Epic-first can advance even before the busy peer is published.
+    DrainFlutterTaskRunner(/*force_wake=*/true);
     const DWORD obj_id =
         static_cast<DWORD>(static_cast<DWORD_PTR>(lparam));
     if (obj_id == static_cast<DWORD>(UiaRootObjectId) && self != nullptr &&

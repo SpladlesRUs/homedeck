@@ -27,18 +27,33 @@
 #define WM_HOMEDECK_EMPTY_RESCAN (WM_APP + 0xE5)
 #endif
 
-// SendMessage'd (sync) from Empty Rescan UIA peer Invoke on the UIA COM
-// thread: arm library-rescanning min-hold on the UI thread before Invoke
-// returns. CreateWindow mid-Invoke never yields a Descendants AID (FIX4–6).
+// SendMessage'd (sync) from Empty Rescan GetPatternProvider (FIX7, before
+// Invoke) and again from Invoke: publish ControlView-born library-rescanning
+// on the UI thread. Mid/post-Invoke-only CreateWindow stayed Ally-blind
+// (FIX4–6 @ 600a555/ca77864/d297a97).
 #ifndef WM_HOMEDECK_SHOW_RESCANNING
 #define WM_HOMEDECK_SHOW_RESCANNING (WM_APP + 0xE6)
 #endif
 
-// SendMessage'd (sync) with SHOW_RESCANNING: queue MethodChannel emptyRescan
-// on the UI thread before Invoke returns. PostMessage-only kick could sit
-// behind Ally UIA traffic while populate waited (Ally M59 FIX7 @ 59f5dd2).
+// SendMessage'd from empty-rescan Invoke (M60 FIX3/FIX4): MethodChannel
+// emptyRescan under the same sync dispatch as SHOW_RESCANNING, then
+// DrainFlutterTaskRunner so Dart actually runs (FIX3 InvokeMethod-only still
+// starved under Ally WM_GETOBJECT @ d6f52aa). Dart hide of the Invoked
+// empty-rescan peer is deferred until Invoke returns (SetDeferDestroy).
 #ifndef WM_HOMEDECK_KICK_EMPTY_RESCAN
 #define WM_HOMEDECK_KICK_EMPTY_RESCAN (WM_APP + 0xE7)
+#endif
+
+// FIX9: IInvokeProvider::Invoke Confirms GetPatternProvider probe hold
+// before NotifyEmptyRescan (so busy GETOBJECT cancel cannot drop sawBusy).
+#ifndef WM_HOMEDECK_CONFIRM_BUSY_INVOKE
+#define WM_HOMEDECK_CONFIRM_BUSY_INVOKE (WM_APP + 0xE8)
+#endif
+// FIX11: deferred dump-cancel after GetPatternProvider Reveal. Sync FIX9
+// cancel on the first busy GETOBJECT killed FIX8 re-kick / NotifyWinEvent
+// follow-ups before Invoke Confirm; PostMessage lets Confirm win the race.
+#ifndef WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY
+#define WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY (WM_APP + 0xE9)
 #endif
 
 // Posted by the WH_KEYBOARD_LL hook when Ally SendKeys `a` (or a real A key)
@@ -422,23 +437,41 @@ class HomedeckWin32 {
   // opt-in still empty @ cae5652). Peer Invoke asks Dart `emptyRescan`.
   void SetEmptyRescanPeer(bool visible);
 
-  // Ally M59 FIX4–FIX6: show/hide native UIA peer with AutomationId=
-  // library-rescanning + Name "Rescanning libraries...". CreateWindow must
-  // run on the UI/MethodChannel path (EnsureCreated with Empty Rescan) so
-  // Ally Descendants already has the AID before Invoke returns.
+  // Ally M59/M60 FIX: show/hide native UIA peer with AutomationId=
+  // library-rescanning + Name "Rescanning libraries...". FIX9: Empty mount
+  // does not EnsureCreated; GetPatternProvider probe Reveal + Invoke Confirm
+  // publish the peer; Destroy+suppress clears empty rest.
   void SetLibraryRescanningPeer(bool visible);
 
   // UI-thread handler for WM_HOMEDECK_SHOW_RESCANNING (SendMessage from
-  // Invoke): arm native min-hold on pre-created busy peer — no CreateWindow.
-  void HandleShowRescanningPeer();
+  // GetPatternProvider before Invoke, and from Invoke): publish ControlView-
+  // born busy peer. WPARAM 1 = probe (FIX9 dump GetCurrentPattern); 0 = arm
+  // min-hold (Invoke / Dart chrome).
+  void HandleShowRescanningPeer(bool arm_hold = true);
+
+  // IInvokeProvider::Invoke after GetPatternProvider — mark confirmed so
+  // deferred dump-cancel no-ops and GETOBJECT may re-kick emptyRescan.
+  void ConfirmBusyPeerInvoke();
+
+  // UI-thread handler for WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY.
+  void HandleCancelUnconfirmedBusy();
+
+  // Post-Invoke fallback: replace dormant busy HWND if Reveal was skipped.
+  void FlushBusyPeerPublish();
 
   // UI-thread handler for WM_HOMEDECK_KICK_EMPTY_RESCAN (SendMessage from
-  // Invoke): MethodChannel emptyRescan → Dart Rescan all (FIX7).
-  void HandleKickEmptyRescan();
+  // Invoke, FIX3): MethodChannel emptyRescan → Dart Rescan all while the
+  // Invoked empty-rescan HWND is still alive (destroy deferred).
+  // |source| is appended to the kick breadcrumb (notify/getobject/retimer/…).
+  void HandleKickEmptyRescan(const char* source = "kick");
 
   // UI-thread handler for WM_HOMEDECK_EMPTY_RESCAN (posted from peer Invoke):
-  // destroy empty-rescan peer after Invoke returned.
+  // flush busy publish + clear defer-destroy + DestroyWindow empty-rescan.
   void HandleEmptyRescanInvoke();
+
+  // WM_TIMER retimer: re-kick emptyRescan + drain until Dart breadcrumb or
+  // budget exhausted (Ally SendMessage flood can starve a single drain).
+  void HandleEmptyRescanRetimer();
 
  private:
   void NotifyEmptyRescan();
@@ -487,6 +520,13 @@ class HomedeckWin32 {
   bool remove_armed_ = false;
   EmptyRescanUiaPeer empty_rescan_peer_;
   LibraryRescanningUiaPeer library_rescanning_peer_;
+  bool empty_rescan_retimer_armed_ = false;
+  int empty_rescan_retimer_ticks_ = 0;
+  void ArmEmptyRescanRetimer();
+  void StopEmptyRescanRetimer();
+  void KickEmptyRescanChannel(const char* source = "kick");
+  // Sync kick+drain loop until dart_empty_rescan or |max_attempts|.
+  void KickEmptyRescanUntilAck(const char* source, int max_attempts = 8);
 
   static HomedeckWin32* instance_;
 };

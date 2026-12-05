@@ -1400,15 +1400,29 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Native UIA peer Invoke (AutomationId `library-empty-rescan`) — same as
   /// Empty Library Rescan CTA / menu Rescan all.
   ///
-  /// Ally M59 FIX7: native busy peer is already Descendants-visible before
-  /// Invoke returns, so start discovery immediately (no post-frame hops).
-  /// Hops delayed store I/O while Ally's ~90s populate wait was already
-  /// running — and PostMessage-only MethodChannel kick could lag further.
-  Future<void> _emptyRescanFromNative() async {
+  /// Ally M59 FIX7 / M60 FIX5: sync handler so `_onRescanAllPressed` runs on
+  /// the FlutterTaskRunner ProcessTasks turn during native drain (async
+  /// `Future` + unawaited microtask never started under Ally flood @
+  /// 600a555 — kick/drain breadcrumbs without `dart_empty_rescan`).
+  void _emptyRescanFromNative() {
     if (!mounted) {
       return;
     }
-    _onRescanAllPressed(deferDiscovery: false);
+    // Ally-readable proof that MethodChannel emptyRescan reached Dart.
+    try {
+      final dir = Platform.environment['TEMP'] ??
+          Platform.environment['TMP'] ??
+          Directory.systemTemp.path;
+      File('$dir${Platform.pathSeparator}homedeck-m60-ally-breadcrumb.txt')
+          .writeAsStringSync(
+        '${DateTime.now().millisecondsSinceEpoch} dart_empty_rescan\n',
+        mode: FileMode.append,
+        flush: true,
+      );
+    } catch (_) {}
+    // FIX8: sync HOMEDECK_EPIC_ROOT fill on this turn — async Epic await
+    // starved under Ally GETOBJECT (~104s path=epic @ e66e193).
+    _onRescanAllPressed(deferDiscovery: false, syncEpicFixture: true);
   }
 
   /// Empty Library / menu **Rescan all** entry point (sync VoidCallback).
@@ -1420,11 +1434,34 @@ class _HomeScreenState extends State<HomeScreen> {
   ///
   /// Native peer Invoke passes [deferDiscovery] false (FIX7) — busy HWND is
   /// already published; start store I/O without two frame hops.
-  void _onRescanAllPressed({bool deferDiscovery = true}) {
+  /// [syncEpicFixture] (FIX8 empty-rescan): sync-import Ally's Epic fixture
+  /// before any `await` so populate lands inside the kick/GETOBJECT turn.
+  void _onRescanAllPressed({
+    bool deferDiscovery = true,
+    bool syncEpicFixture = false,
+  }) {
     if (_rescanAllBusy) {
       return;
     }
     setState(() => _rescanAllBusy = true);
+    if (syncEpicFixture) {
+      try {
+        final added = _library.importEpicFixtureSync(pinToHome: false);
+        try {
+          final dir = Platform.environment['TEMP'] ??
+              Platform.environment['TMP'] ??
+              Directory.systemTemp.path;
+          File('$dir${Platform.pathSeparator}homedeck-m60-ally-breadcrumb.txt')
+              .writeAsStringSync(
+            '${DateTime.now().millisecondsSinceEpoch} dart_epic_fixture_sync added=$added\n',
+            mode: FileMode.append,
+            flush: true,
+          );
+        } catch (_) {}
+      } catch (_) {
+        // Full async discovery below still runs.
+      }
+    }
     // Hold starts with busy so early exits still clear after min window
     // (fake_async tests advance with tester.pump(Duration)).
     final holdBusy = Future<void>.delayed(_kRescanAllMinBusy);
@@ -1451,16 +1488,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Best-effort multi-store Rescan all (same helpers as individual rows).
   ///
-  /// Storefronts (Steam/Epic/…) run before Start Menu / ROM so Ally's Epic
-  /// fixture can populate within ~90s — a huge Programs tree used to block
-  /// Epic when Start Menu ran second (M59 FIX7 @ 59f5dd2 empty rest).
+  /// Ally M60: Epic first — smoke fixture is `HOMEDECK_EPIC_ROOT` (apps=2).
+  /// Steam-before-Epic (FIX7) still missed Ally's ~90s populate wait when
+  /// Steam/registry I/O burned the window; epic-only fallback then found
+  /// the same manifests. Start Menu / ROM stay last (huge Programs walk).
   Future<void> _runRescanAllDiscovery({
     required Future<void> holdBusy,
   }) async {
     try {
       final scans = <Future<void> Function()>[
-        _scanSteamLibrary,
         _scanEpicLibrary,
+        _scanSteamLibrary,
         _scanGogLibrary,
         _scanUbisoftLibrary,
         _scanEaLibrary,

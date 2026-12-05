@@ -5,7 +5,9 @@
 #include <stdio.h>
 #include <windows.h>
 
+#include <cstring>
 #include <iostream>
+#include <cstdio>
 
 void CreateAndAttachConsole() {
   if (::AllocConsole()) {
@@ -66,4 +68,100 @@ std::string Utf8FromUtf16(const wchar_t* utf16_string) {
     return std::string();
   }
   return utf8_string;
+}
+
+void DrainFlutterTaskRunner(bool force_wake) {
+  // HWND_MESSAGE window — FindWindowW will not see it.
+  HWND task_runner =
+      ::FindWindowExW(HWND_MESSAGE, nullptr, L"FlutterTaskRunnerWindow",
+                      nullptr);
+  if (task_runner == nullptr || !::IsWindow(task_runner)) {
+    return;
+  }
+  if (force_wake) {
+    // TaskRunnerWindow::WakeUp coalesces WM_NULL; under nested SendMessage
+    // the posted wake can be lost relative to Ally traffic. Force one.
+    ::PostMessageW(task_runner, WM_NULL, 0, 0);
+  }
+  MSG msg;
+  // Bound: Dart work may post further wakes; Ally's next GETOBJECT drains again.
+  for (int i = 0; i < 64; ++i) {
+    if (!::PeekMessageW(&msg, task_runner, 0, 0, PM_REMOVE)) {
+      break;
+    }
+    ::TranslateMessage(&msg);
+    ::DispatchMessageW(&msg);
+  }
+}
+
+namespace {
+
+std::wstring AllyM60BreadcrumbPath() {
+  wchar_t temp_dir[MAX_PATH];
+  const DWORD len = ::GetTempPathW(MAX_PATH, temp_dir);
+  if (len == 0 || len >= MAX_PATH) {
+    return std::wstring();
+  }
+  std::wstring path(temp_dir);
+  path += L"homedeck-m60-ally-breadcrumb.txt";
+  return path;
+}
+
+}  // namespace
+
+void AllyM60Breadcrumb(const char* event) {
+  if (event == nullptr || event[0] == '\0') {
+    return;
+  }
+  const std::wstring path = AllyM60BreadcrumbPath();
+  if (path.empty()) {
+    return;
+  }
+  FILE* out = nullptr;
+  if (_wfopen_s(&out, path.c_str(), L"a") != 0 || out == nullptr) {
+    return;
+  }
+  std::fprintf(out, "%lu %s\n", static_cast<unsigned long>(::GetTickCount()),
+               event);
+  std::fclose(out);
+}
+
+void AllyM60BreadcrumbSessionBegin(const char* marker) {
+  const std::wstring path = AllyM60BreadcrumbPath();
+  if (path.empty()) {
+    return;
+  }
+  FILE* out = nullptr;
+  if (_wfopen_s(&out, path.c_str(), L"w") != 0 || out == nullptr) {
+    return;
+  }
+  const char* event =
+      (marker != nullptr && marker[0] != '\0') ? marker : "kick_session_begin";
+  std::fprintf(out, "%lu %s\n", static_cast<unsigned long>(::GetTickCount()),
+               event);
+  std::fclose(out);
+}
+
+bool AllyM60BreadcrumbHas(const char* event) {
+  if (event == nullptr || event[0] == '\0') {
+    return false;
+  }
+  const std::wstring path = AllyM60BreadcrumbPath();
+  if (path.empty()) {
+    return false;
+  }
+  FILE* in = nullptr;
+  if (_wfopen_s(&in, path.c_str(), L"r") != 0 || in == nullptr) {
+    return false;
+  }
+  char line[512];
+  bool found = false;
+  while (std::fgets(line, sizeof(line), in) != nullptr) {
+    if (std::strstr(line, event) != nullptr) {
+      found = true;
+      break;
+    }
+  }
+  std::fclose(in);
+  return found;
 }

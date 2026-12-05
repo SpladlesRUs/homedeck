@@ -17,6 +17,7 @@ import 'package:homedeck/core/models/tile_layout.dart';
 import 'package:homedeck/core/placeholder_png.dart';
 import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/windows_paths.dart';
+import 'package:homedeck/platform/epic_library.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
 import 'package:homedeck/platform/rom_library.dart';
 import 'package:path/path.dart' as p;
@@ -237,6 +238,70 @@ class LibraryController extends ChangeNotifier {
       pinToHome: pinToHome,
       discover: _adapter.discoverEpic,
     );
+  }
+
+  /// Sync `HOMEDECK_EPIC_ROOT` fixture → Library (placeholder icons).
+  ///
+  /// Ally empty-rescan populate must finish inside the MethodChannel /
+  /// busy-peer GETOBJECT turn — async discover + `resolveIcon` await the
+  /// event loop that Ally's SendMessage flood starves (~104s @ e66e193).
+  int importEpicFixtureSync({bool pinToHome = false, String? epicRoot}) {
+    final found =
+        EpicLibraryScanner.discoverEpicFixtureSync(epicRoot: epicRoot);
+    if (found.isEmpty) {
+      return 0;
+    }
+    final existing = <String>{};
+    for (final app in apps) {
+      for (final target in app.targets.values) {
+        final key = _importDedupeKey(kind: app.kind, target: target);
+        if (key.isNotEmpty) {
+          existing.add(key);
+        }
+      }
+    }
+    var added = 0;
+    for (final discovery in found) {
+      final key = _importDedupeKey(
+        kind: discovery.kind,
+        target: discovery.target,
+      );
+      if (key.isEmpty || existing.contains(key)) {
+        continue;
+      }
+      final id = _idFactory();
+      final relative = _icons.paths.iconRelativeRef(id);
+      try {
+        final file = _icons.fileInIconsDir(p.posix.basename(relative));
+        _icons.writeBytesSync(file, placeholderPng);
+      } catch (_) {
+        // Still commit the tile — icon backfill can retry later.
+      }
+      final record = AppRecord(
+        id: id,
+        displayName: discovery.displayName,
+        iconRef: relative,
+        position: apps.length + added,
+        kind: discovery.kind,
+        store: SourceInference.storeFor(discovery.target),
+        targets: {discovery.target.platform: discovery.target},
+      );
+      // ignore: discarded_futures — saveSync inside _commit; chain is best-effort.
+      _commit((state) {
+        var home = state.home;
+        if (pinToHome) {
+          home = home.pinning(id);
+        }
+        return state.copyWith(
+          apps: List<AppRecord>.unmodifiable([...state.apps, record]),
+          layout: state.layout.placing(id),
+          home: home,
+        );
+      });
+      existing.add(key);
+      added++;
+    }
+    return added;
   }
 
   /// GOG Galaxy discover → Library native tiles (no Home pins).

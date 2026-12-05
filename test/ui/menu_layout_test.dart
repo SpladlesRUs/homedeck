@@ -1380,6 +1380,125 @@ void main() {
   );
 
   testWidgets(
+    'Empty Rescan imports Epic fixture before Steam gate (M60)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // Ally soft debt: Steam-before-Epic burned the populate wait. Epic
+      // fixture must land while Steam is still blocked.
+      final steamGate = Completer<void>();
+      final adapter = FakePlatformAdapter(
+        discoverGate: steamGate,
+        discoverResult: [
+          DiscoveredApp(
+            displayName: 'Portal',
+            target: const LaunchTarget(
+              platform: AppPlatform.windows,
+              kind: LaunchTargetKind.windowsUri,
+              value: 'steam://rungameid/400',
+            ),
+          ),
+        ],
+        discoverEpicResult: [
+          DiscoveredApp(
+            displayName: 'Epic One',
+            target: const LaunchTarget(
+              platform: AppPlatform.windows,
+              kind: LaunchTargetKind.windowsUri,
+              value: 'com.epicgames.launcher://apps/One?action=launch',
+            ),
+          ),
+          DiscoveredApp(
+            displayName: 'Epic Two',
+            target: const LaunchTarget(
+              platform: AppPlatform.windows,
+              kind: LaunchTargetKind.windowsUri,
+              value: 'com.epicgames.launcher://apps/Two?action=launch',
+            ),
+          ),
+        ],
+      );
+      final harness = await createHarnessForWidgets(tester, adapter: adapter);
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('home-empty-cta')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('library-empty-rescan')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+      // Post-frame hops start discovery (pointer path).
+      await tester.pump();
+
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      });
+      await tester.pump();
+
+      // Epic-first: Library non-empty while Steam discover is still gated.
+      expect(steamGate.isCompleted, isFalse);
+      expect(harness.controller.apps, hasLength(2));
+      expect(
+        harness.controller.apps.map((a) => a.displayName),
+        containsAll(<String>['Epic One', 'Epic Two']),
+      );
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+
+      steamGate.complete();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 2600));
+      await tester.pump();
+
+      expect(find.byKey(const Key('library-rescanning')), findsNothing);
+      expect(harness.controller.apps, hasLength(3));
+    },
+  );
+
+  testWidgets(
+    'Empty Rescan clears busy chrome when discovery stays empty (M60)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('home-empty-cta')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-empty')), findsOneWidget);
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
+      expect(find.byKey(const Key('library-rescanning')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('library-empty-rescan')));
+      await tester.pump();
+      expect(find.byKey(const Key('library-rescanning')), findsOneWidget);
+      await tester.pump();
+
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 2600));
+      await tester.pump();
+
+      // Empty rest: busy chrome gone; Empty CTAs back (no stuck banner).
+      expect(find.byKey(const Key('library-rescanning')), findsNothing);
+      expect(find.byKey(const Key('library-empty')), findsOneWidget);
+      expect(find.byKey(const Key('library-empty-rescan')), findsOneWidget);
+      expect(harness.controller.apps, isEmpty);
+    },
+  );
+
+  testWidgets(
     'Home + Library Theme editor opens panel',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);

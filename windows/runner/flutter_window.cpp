@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "utils.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -52,15 +53,43 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // M60 FIX4/FIX6/FIX7: Ally's cross-thread WM_GETOBJECT SendMessage flood
+  // starves FlutterTaskRunnerWindow PostMessage wakes. Force-wake + drain
+  // on every top-level message so Epic-first async continuations run inside
+  // the populate wait. FIX7 publishes busy on GetPatternProvider (SHOW);
+  // Flush remains a post-Invoke fallback if Prepare was skipped.
+  DrainFlutterTaskRunner(/*force_wake=*/true);
+  if (message != WM_HOMEDECK_SHOW_RESCANNING &&
+      message != WM_HOMEDECK_KICK_EMPTY_RESCAN &&
+      message != WM_HOMEDECK_CONFIRM_BUSY_INVOKE &&
+      message != WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY) {
+    win32_.FlushBusyPeerPublish();
+  }
+
+  if (message == WM_TIMER && wparam == 0x4552) {
+    win32_.HandleEmptyRescanRetimer();
+    return 0;
+  }
+
   // Ally Phase2 primarily uses WScript.SendKeys (Flutter view child), which
   // the WH_KEYBOARD_LL hook in HomedeckWin32 handles. Keep this top-level
   // path for PostMessage / real keyboard focus on the frame window.
   if (message == WM_HOMEDECK_SHOW_RESCANNING) {
-    win32_.HandleShowRescanningPeer();
+    // WPARAM 1 = rare probe (no hold); 0 = FIX8/FIX11 hold Reveal.
+    win32_.HandleShowRescanningPeer(/*arm_hold=*/wparam == 0);
+    return 0;
+  }
+  if (message == WM_HOMEDECK_CONFIRM_BUSY_INVOKE) {
+    win32_.ConfirmBusyPeerInvoke();
+    return 0;
+  }
+  if (message == WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY) {
+    win32_.HandleCancelUnconfirmedBusy();
     return 0;
   }
   if (message == WM_HOMEDECK_KICK_EMPTY_RESCAN) {
-    win32_.HandleKickEmptyRescan();
+    // WPARAM 1 = busy GETOBJECT re-kick; 0 = notify/retimer/flush.
+    win32_.HandleKickEmptyRescan(wparam == 1 ? "getobject" : "kick");
     return 0;
   }
   if (message == WM_HOMEDECK_EMPTY_RESCAN) {

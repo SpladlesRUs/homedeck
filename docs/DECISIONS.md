@@ -1708,13 +1708,13 @@ left `hold_armed_` true when Dart had not yet requested hide, so
 SHOW_RESCANNING so Dart `emptyRescan` is queued on the UI thread before
 Invoke returns; PostMessage only DestroyWindows the Invoked empty-rescan
 peer. (2) Native Invoke path starts `_runRescanAllDiscovery` immediately
-(`deferDiscovery: false`). (3) Rescan-all order: Steam → Epic → other
-storefronts → ROM → Start Menu last. (4) After hide/hold Destroy, set
-`suppress_precreate_` so Empty remount does not EnsureCreated busy;
-clear suppress when Empty fully unmounts with no hold; HoldTimer clears
-`hold_armed_` when min-hold elapses. Keep AID gate, ExcludeSemantics
-(no dual Invokable), Descendants-visible busy during Invoke window,
-ally-smoke-59f5dd2 until superseded. Do not weaken gates.
+(`deferDiscovery: false`). (3) Rescan-all order: storefronts before
+Start Menu / ROM (M60 moves Epic first — see Ally M60). (4) After
+hide/hold Destroy, set `suppress_precreate_` so Empty remount does not
+EnsureCreated busy; HoldTimer clears `hold_armed_` when min-hold
+elapses. Keep AID gate, ExcludeSemantics (no dual Invokable),
+Descendants-visible busy during Invoke window. Soft follow-ups after
+PASS → Ally M60.
 
 1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; immediate
    busy visible; Library non-empty within Ally wait (no epic overwrite);
@@ -1723,6 +1723,527 @@ ally-smoke-59f5dd2 until superseded. Do not weaken gates.
    land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
+
+### Ally M60 Empty Rescan populate + busy peer rest clear
+
+M59 Ally PASS @ f16d246 / merge `1a78c7b` still soft-debted:
+
+1. Preferred `library-empty-rescan` Invoke fell through `path=epic apps=2`
+   without filling Library within ~90s (`emptyChrome=True apps=0`).
+2. Post-PASS dump still showed pre-create `library-rescanning` at empty
+   rest (dormant peer stayed findable / WS_VISIBLE).
+
+**Root cause (populate miss):** Rescan-all order was Steam → Epic. Ally’s
+fixture is `HOMEDECK_EPIC_ROOT` (epic-only fallback finds apps=2). Steam
+registry/FS I/O can burn the ~90s wait before Epic runs, so empty-rescan
+Invoke never lands apps while the epic fallback path does.
+
+**Root cause (stuck rest busy):** FIX6 EnsureCreated used
+`WS_CHILD|WS_VISIBLE` and EnsureCreated’s existing-hwnd path called
+`ShowWindow`. FIX7 `suppress_precreate_` was cleared on every
+`SetEmptyRescanPeer(false)` — Empty Library rebuild (busy Column ↔ body)
+disposes then remounts, clearing suppress and republishing a visible
+`library-rescanning` peer at empty rest.
+
+**Fix:** (1) Rescan-all order: Epic → Steam → other storefronts → ROM →
+Start Menu last. (2) Dormant pre-create is `WS_CHILD` only (no
+`WS_VISIBLE`); `IsControlElement`/`IsContentElement` follow visibility;
+`Reveal` / Dart `setLibraryRescanningPeer(true)` ShowWindow for the busy
+window. (3) Do not `ClearSuppressPrecreate` on Empty peer hide — Reveal /
+chrome show clear suppress for the next busy cycle. Keep
+`INVOKED_VIA=library-empty-rescan`, no dual Invokable, Descendants-visible
+busy during Invoke window (immediate+12s). Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window; Library non-empty within Ally wait from preferred
+   Invoke (no epic fallback as sole path); `library-rescanning` /
+   `library-rescanning-copy` **not** in HomeDeck Descendants at empty rest.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 FIX busy Reveal + emptyRescan kick
+
+Ally FAIL @ fb5e87f (ally-smoke-fb5e87f): keep
+`INVOKED_VIA=library-empty-rescan` + empty-rest busy clear
+(post-dump emptyChrome / no `HomeDeckLibraryRescanningUiaPeer`) — do
+**not** regress. Still `M59_EXIT=1` / M60 gates:
+
+1. `library_rescan_busy_chrome` FAIL: busy never seen (WARN first 12s);
+   import `path=epic sawBusy=False busyGone=True` (preserve-sawBusy
+   carried — true miss, not overwrite).
+2. Populate ≤90s FAIL: preferred empty-rescan Invoke left Library empty;
+   epic fallback at ~116s `apps=2`.
+
+**Root cause (`sawBusy=False`):** M60 dormant EnsureCreated used
+`WS_CHILD` without `WS_VISIBLE` and gated `IsControlElement` on
+`IsWindowVisible`. Ally's HomeDeck Descendants ControlView walk never
+includes that HWND; Reveal `ShowWindow` during Invoke does not republish
+it into the walk (same class of miss as FIX5 mid-Invoke CreateWindow).
+Empty-rest clear was correct; busy during Invoke was not.
+
+**Root cause (populate miss):** Dart `emptyRescan` was only
+`SendMessage`'d inside nested UIA Invoke — MethodChannel may stay queued
+until the normal UI pump, so Epic-first discovery never started in time
+(Ally then found the same `HOMEDECK_EPIC_ROOT` via epic-only fallback).
+Epic `_resolveManifestRoots` also queried registry AppDataPath before
+fixture candidates, adding avoidable latency when the fixture already
+has `*.item` files.
+
+**Fix:** (1) Restore FIX6b `WS_CHILD|WS_VISIBLE` EnsureCreated +
+`IsControlElement`/`IsContentElement` always true while HWND exists so
+busy is Descendants-findable before Invoke returns. Keep Destroy +
+`suppress_precreate_` and do **not** ClearSuppress on Empty peer hide
+(empty rest stays clear). (2) `PostMessage(WM_HOMEDECK_KICK_EMPTY_RESCAN)`
+alongside SendMessage; `HandleEmptyRescanInvoke` re-kicks on the post-
+Invoke pump (`_rescanAllBusy` guards double-start). (3) Epic roots:
+fixture/`HOMEDECK_EPIC_ROOT` first; short-circuit registry when fixture
+lists `*.item`. Keep AID gate, no dual Invokable, ally-smoke-fb5e87f
+until superseded. Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally wait
+   from preferred Invoke; `library-rescanning` **not** findable at empty
+   rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 FIX2 populate kick + empty-rest Destroy
+
+Ally FAIL @ fa3b8de (ally-smoke-fa3b8de): keep
+`INVOKED_VIA=library-empty-rescan` + sawBusy during Invoke (immediate;
+preserved on path=epic; busy_gone PASS) — do **not** regress. Still
+populate + empty-rest FAIL:
+
+1. Populate ≤90s FAIL: preferred empty-rescan Invoke left Library empty;
+   epic fallback ≈103s `path=epic apps=2`.
+2. Post-smoke emptyChrome=True apps=0 but AutomationId=`library-rescanning`
+   Name=`Rescanning libraries...` ClassName=`HomeDeckLibraryRescanningUiaPeer`
+   still findable.
+
+**Root cause (populate miss):** `NotifyEmptyRescan` `SendMessage`'d
+`WM_HOMEDECK_KICK_EMPTY_RESCAN` inside nested UIA Invoke. MethodChannel
+`emptyRescan` → Dart `setState` busy → `setEmptyRescanPeer(false)` could
+`DestroyWindow` the Invoked empty-rescan peer before Invoke returned,
+wedging discovery so Epic-first never started inside Ally's wait (same
+fixture later succeeded via epic-only fallback). PostMessage kick alone
+after Invoke is safe; Keep SendMessage only for SHOW_RESCANNING (sawBusy).
+
+**Root cause (stuck empty-rest busy):** FIX restored `WS_CHILD|WS_VISIBLE`
++ always-true `IsControlElement` for sawBusy. HoldTimer cleared
+`hold_armed_` but only Destroy'd when `hide_after_hold_` (Dart chrome
+dispose). When emptyRescan never mounted chrome, hide was never requested
+— peer stayed Descendants-findable at empty rest.
+
+**Fix:** (1) `NotifyEmptyRescan`: SendMessage SHOW only; PostMessage KICK
++ EMPTY_RESCAN (HandleEmptyRescanInvoke still re-kicks). (2) HoldTimer
+always `Destroy` + `suppress_precreate_` after min-hold; Dart chrome
+`SetVisible(true)` may recreate if discovery still busy. (3) Epic
+`_resolveManifestRoots`: return on first `*.item` hit (env fixture ordered
+first) — do not list later ProgramData trees before short-circuit. Keep
+AID + sawBusy gates, no dual Invokable, ally-smoke-fa3b8de until
+superseded. Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (no epic fallback as sole path);
+   `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` **not**
+   findable at empty rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 FIX3 sync kick + GETOBJECT rest clear
+
+Ally FAIL @ 99173e1 (ally-smoke-99173e1): keep
+`INVOKED_VIA=library-empty-rescan` + sawBusy during Invoke (immediate;
+preserved on path=epic; busy_gone PASS) — do **not** regress. Identical
+remaining fails to fa3b8de after FIX2:
+
+1. Populate ≤90s FAIL: preferred empty-rescan Invoke left Library empty;
+   epic fallback ≈103s `path=epic apps=2`.
+2. Post-smoke emptyChrome=True apps=0 but AutomationId=`library-rescanning`
+   Name=`Rescanning libraries...` ClassName=`HomeDeckLibraryRescanningUiaPeer`
+   still findable.
+
+**Why FIX2 claims failed on Ally (proven root cause):** FIX2 moved the
+Dart `emptyRescan` kick to `PostMessage` only and made HoldTimer always
+`Destroy`+suppress. Ally's post-Invoke busy/populate polls are
+`SendMessage(WM_GETOBJECT)` floods on the UI thread. Nested `SendMessage`
+dispatches do **not** drain the thread's `PostMessage` / `WM_TIMER` queue,
+so (1) the PostMessage kick never ran `HandleKickEmptyRescan` inside the
+~90s wait (Epic-first never started; bare-`e` fallback later found the
+same `HOMEDECK_EPIC_ROOT` apps=2), and (2) HoldTimer never fired, leaving
+the WS_VISIBLE `HomeDeckLibraryRescanningUiaPeer` findable at empty rest.
+sawBusy still PASSed because `SendMessage(SHOW_RESCANNING)` Reveal'd the
+peer during Invoke. FIX2's "SendMessage kick wedges" half was real for a
+different reason: sync kick → Dart `setEmptyRescanPeer(false)` →
+`DestroyWindow` of the **Invoked** empty-rescan HWND mid-Invoke (fa3b8de);
+PostMessage avoided the wedge but reintroduced FIX7 starvation.
+
+**Fix:** (1) `SetDeferDestroy(true)` on the empty-rescan peer before sync
+work; `SendMessage(SHOW_RESCANNING)` + `SendMessage(KICK_EMPTY_RESCAN)` so
+Epic-first discovery is queued under the Invoke dispatch; `PostMessage
+EMPTY_RESCAN` clears defer and DestroyWindow after Invoke returns.
+(2) Busy peer: keep HoldTimer Destroy+suppress, and also
+`ClearAfterHoldIfDue` on `WM_GETOBJECT` once min-hold elapses — Ally's own
+SendMessage traffic completes the empty-rest clear when WM_TIMER is
+starved. Chrome `SetVisible(true)` may recreate while discovery is still
+busy. Keep AID + sawBusy gates, no dual Invokable, ally-smoke-99173e1
+until superseded. Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (no epic fallback as sole path);
+   `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` **not**
+   findable at empty rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 FIX4 FlutterTaskRunner drain + dormant ControlView
+
+Ally FAIL @ d6f52aa (ally-smoke-d6f52aa): keep
+`INVOKED_VIA=library-empty-rescan` + sawBusy during Invoke (immediate;
+preserved on path=epic; busy_gone PASS) — do **not** regress. Identical
+remaining fails to fa3b8de / 99173e1 after FIX3:
+
+1. Populate ≤90s FAIL: preferred empty-rescan Invoke left Library empty;
+   Invoke return → epic fallback ≈**102.9s** (`path=epic apps=2`) — ~13s
+   past the 90s fill deadline. Kick unproven in harness (no Dart/native
+   emptyRescan lines collected).
+2. Post-smoke emptyChrome=True apps=0 but AutomationId=`library-rescanning`
+   ClassName=`HomeDeckLibraryRescanningUiaPeer` findable.
+
+**Populate root cause (proven — not a repeat of FIX2 PostMessage-only
+theory):** FIX3 `SendMessage(KICK)` → `channel_->InvokeMethod("emptyRescan")`
+only **enqueues** a Flutter platform task. Flutter wakes Dart by
+`PostMessage(WM_NULL)` to message-only `FlutterTaskRunnerWindow`
+(`FindWindowExW(HWND_MESSAGE, …)`). Ally cross-thread
+`SendMessage(WM_GETOBJECT)` is delivered before posted messages, so that
+wake is starved and Dart `_emptyRescanFromNative` / Epic-first never ran
+inside ~90s (bare-`e` fallback ~103s found the same fixture).
+`FlutterDesktopEngineProcessMessages` is a no-op in current engines.
+
+**Empty-rest root cause (Ally device logs @ d6f52aa — gone then reappear,
+fresh pid):** Not continuous-from-Invoke leftover. Invoke sawBusy +113ms;
+`library_rescan_busy_gone` **PASS** in-session (Destroy worked). Post-smoke
+dump starts a **fresh HomeDeck** with emptyChrome and finds the peer again
+— **cold Empty `EnsureCreated`** with WS_VISIBLE + always-true
+`IsControlElement` publishes `library-rescanning` into Descendants at rest.
+fb5e87f's WS_CHILD-only + `IsWindowVisible` gate broke sawBusy; do not
+repeat that. Use explicit Publish flag instead.
+
+**Fix:** (1) After `InvokeMethod("emptyRescan")`,
+`DrainFlutterTaskRunner()` on `FlutterTaskRunnerWindow` so Dart starts
+under the sync kick; drain again on HomeDeck `MessageHandler` + busy-peer
+`WM_GETOBJECT` for Epic async continuations. (2) `EnsureCreated` keeps
+WS_VISIBLE HWND (Reveal without mid-Invoke CreateWindow) but
+`IsControlElement`/`IsContentElement` stay false until
+`PublishToDescendants` (Reveal / Dart chrome) + property-changed +
+`EVENT_OBJECT_SHOW` — cold Empty has zero Descendants matches.
+(3) `HandleEmptyRescanInvoke` flushes defer Destroy + re-kick only — no
+Reveal. (4) Breadcrumbs `%TEMP%\homedeck-m60-ally-breadcrumb.txt`.
+Keep AID + sawBusy gates, no dual Invokable, ally-smoke-d6f52aa until
+superseded. Do not weaken gates.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (well inside ~103s epic fallback);
+   `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` **not**
+   findable at empty rest / cold Empty / post-smoke dump. Breadcrumb shows
+   `dart_empty_rescan` shortly after kick.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 FIX5 post-Invoke ControlView busy + sync emptyRescan
+
+Ally FAIL @ 600a555 (ally-smoke-600a555): keep
+`INVOKED_VIA=library-empty-rescan` + **no** `library-rescanning` at cold
+Empty / empty rest (FIX4b dormant `IsControlElement=false` until Publish —
+do **not** regress). Remaining fails:
+
+1. `sawBusy` FAIL: busy chrome never seen in first 12s
+   (`sawBusy=False busyGone=True`).
+2. Populate ≤90s FAIL: empty-rescan Invoke did not fill; epic fallback
+   ≈114s (`path=epic apps=2`). Kick/drain breadcrumbs claimed native kick
+   without proving Dart `dart_empty_rescan`.
+
+**sawBusy root cause:** FIX4b `PublishToDescendants` flipped
+`IsControlElement` on the **same** dormant HWND via property-changed.
+Ally ControlView never re-indexed a node that started
+`IsControlElement=false` — same class of miss as mid-Invoke CreateWindow
+(M59 FIX5). Empty-rest PASS proved the dormant gate is correct; Publish
+must create a **new** ControlView-born HWND on the **post-Invoke** UI
+path (MessageHandler GETOBJECT / EMPTY_RESCAN flush / retimer), not
+during `IInvokeProvider::Invoke` SendMessage.
+
+**Populate root cause:** `channel_->InvokeMethod("emptyRescan")` +
+`DrainFlutterTaskRunner` ran, but Dart `onEmptyRescan` was
+`Future`/`unawaited` — the body (`_onRescanAllPressed`) was a microtask
+that Ally's SendMessage flood starved. Epic-first never started inside
+~90s; bare-`e` fallback ~114s still found the fixture.
+
+**Fix:** (1) Reveal only arms pending flush + min-hold; `FlushPublishedPeer`
+Destroy+CreateWindow with `IsControlElement` true from birth after Invoke
+returns. Cold Empty EnsureCreated stays unpublished. (2) Sync
+`void Function()? onEmptyRescan` so discovery starts inside drain
+ProcessTasks; force-wake `PostMessage(WM_NULL)` on kick; 100ms retimer
+re-kick/drain until `dart_empty_rescan` breadcrumb or ~4s. Keep AID gate,
+ExcludeSemantics, ally-smoke-600a555 until superseded. Do not weaken
+gates. No Appearance stubs; Scarlett deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke; `library-rescanning` **not** findable at cold
+   Empty / empty rest. Breadcrumb shows `dart_empty_rescan` shortly after
+   kick.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 FIX6 defer mid-Invoke SetVisible + force-wake drains
+
+Ally FAIL @ ca77864 (ally-smoke-ca77864): keep
+`INVOKED_VIA=library-empty-rescan` + empty-rest/cold Empty clear + AID —
+do **not** regress. FIX5 recreate/sync/force-wake claims still failed:
+
+1. `sawBusy` FAIL: busy never seen in first 12s
+   (`path=epic sawBusy=False busyGone=True`).
+2. Populate ≤90s FAIL: empty-rescan Invoke did not fill; epic fallback
+   ≈118.286s (`path=epic apps=2`).
+
+**sawBusy root cause:** Kick `DrainFlutterTaskRunner` can mount
+`LibraryRescanningChrome` during nested UIA Invoke. `SetVisible(true)`
+Destroy+CreateWindow'd a ControlView peer on that mid-Invoke stack
+(Ally-blind for 12s — same class as M59 FIX5) and cleared
+`pending_publish_flush_`, so post-Invoke `FlushPublishedPeer` became a
+no-op. Cold Empty dormant gate stayed correct.
+
+**Populate root cause:** PeekMessage-only drains on MessageHandler /
+busy-peer GETOBJECT missed coalesced `WM_NULL` under Ally's SendMessage
+flood, so Epic-first Futures stalled after the Kick turn; bare-`e`
+fallback later found the same `HOMEDECK_EPIC_ROOT` fixture.
+
+**Fix:** (1) `SetVisible(true)` no-ops while `pending_publish_flush_` —
+Flush after Invoke still Destroy+CreateWindow ControlView-born. Triple
+`PostMessage(EMPTY_RESCAN)` so immediate busy poll cannot race a single
+posted flush. (2) Force-wake `DrainFlutterTaskRunner` on frame
+MessageHandler + busy-peer GETOBJECT so Epic-first advances during the
+flood. Keep AID + empty-rest gates, ally-smoke-ca77864 until superseded.
+No Appearance stubs; Scarlett deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke; `library-rescanning` **not** findable at cold
+   Empty / empty rest.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 FIX7 pre-Invoke ControlView busy (GetPatternProvider)
+
+Ally FAIL @ d297a97 (ally-smoke-d297a97): keep
+`INVOKED_VIA=library-empty-rescan` + empty-rest/cold Empty clear + AID —
+do **not** regress. FIX6 defer-SetVisible + force-wake drains still failed
+the same pattern as FIX5 @ ca77864:
+
+1. `sawBusy` FAIL: busy never seen in first 12s
+   (`path=epic sawBusy=False busyGone=True`).
+2. Populate ≤90s FAIL: empty-rescan Invoke did not fill; epic fallback
+   ≈116.039s (`path=epic apps=2`).
+
+**Root cause (proven path — not another kick/drain variant):** Ally
+ControlView indexes HWND peers **before** `IInvokeProvider::Invoke`.
+Cold Empty dormant `EnsureCreated` (`IsControlElement=false`) is correct
+for empty rest, but mid-Invoke / post-Invoke `FlushPublishedPeer`
+CreateWindow (FIX5/FIX6) never re-enters that walk for the full 12s
+sawBusy window — same class of miss as M59 FIX5 mid-Invoke CreateWindow
+and FIX4b property-flip. Without a ControlView busy HWND, Ally's poll
+also never GETOBJECT-floods the busy peer drain path, so Epic-first
+Futures stall until bare-`e` fallback (~116s).
+
+**Fix:** (1) `GetPatternProvider(Invoke)` on `library-empty-rescan`
+`SendMessage(SHOW_RESCANNING)` **before** Ally calls `Invoke` — Reveal
+Destroy+CreateWindow with `IsControlElement` true from birth on the UI
+thread (MethodChannel / empty-rescan affinity Ally already finds).
+(2) Cold Empty `EnsureCreated` stays dormant; Destroy+suppress after
+min-hold clears empty rest. (3) Dart chrome `SetVisible` no-ops when
+already published (no Ally-blind mid-Invoke recreate). (4) Keep Kick +
+force-wake drains so Epic-first advances under the busy GETOBJECT flood.
+Keep AID + empty-rest gates, ally-smoke-d297a97 until superseded. No
+Appearance stubs; Scarlett deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (no epic fallback as sole path);
+   `library-rescanning` **not** findable at cold Empty / empty rest.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 FIX8 populate + restore empty-rest clear
+
+Ally FAIL @ e66e193 (ally-smoke-e66e193): keep
+`INVOKED_VIA=library-empty-rescan` + **immediate sawBusy** (FIX7 pre-Invoke
+ControlView publish — do **not** regress). Remaining fails:
+
+1. Populate ≤90s FAIL: epic fallback 104.012s (`path=epic apps=2`) — closer
+   than FIX5/6 ~116–118s but still over 90s.
+2. Empty-rest / cold Empty clear FAIL: `library-rescanning` findable again
+   (regresses FIX4b–FIX6 PASS).
+
+**Empty-rest root cause:** FIX7 `GetPatternProvider` → `Reveal` cleared
+`suppress_precreate_` and republished a ControlView busy peer when Ally
+re-queried Invoke on remounted `library-empty-rescan` after hold clear /
+Empty remount. Busy_gone in-session still PASSed (gone then reappear).
+
+**Populate root cause:** Async Epic discover (`Directory.exists` /
+`Process.run` / `resolveIcon`) awaits completions that starve under Ally's
+WM_GETOBJECT SendMessage flood; SetTimer emptyRescan retimer is starved
+the same way, so Kick/drain variants never finished fixture import before
+bare-`e` fallback ~104s.
+
+**Fix:** (1) `Reveal` / `FlushPublishedPeer` no-op while suppress is set
+(post-clear GetPatternProvider SHOW cannot republish). (2) Busy-peer
+GETOBJECT re-`SendMessage(KICK)` until `dart_empty_rescan` breadcrumb
+(retimer replacement under flood). (3) Empty-rescan Dart path sync-imports
+`HOMEDECK_EPIC_ROOT` via `existsSync`/`listSync`/`readAsStringSync` +
+placeholder icons + `_commit`/`saveSync` on the kick turn. Keep AID +
+immediate sawBusy, ally-smoke-e66e193 until superseded. No Appearance
+stubs; Scarlett deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (no epic fallback as sole path);
+   `library-rescanning` **not** findable at cold Empty / empty rest.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 FIX9 empty-rest probe cancel (keep AID + sawBusy + populate)
+
+Ally FAIL @ 12e90cf (ally-smoke-12e90cf): keep
+`INVOKED_VIA=library-empty-rescan` + **immediate sawBusy** + populate
+`path=rescan` ~5s / 57 apps (FIX8 — do **not** regress). Remaining fail:
+
+1. Empty-rest / cold Empty clear FAIL: post-smoke DUMP emptyChrome=True
+   apps=0 but `library-rescanning_id_count=1` /
+   `HomeDeckLibraryRescanningUiaPeer_count=1`.
+
+**Root cause:** (1) Ally `Dump-El` calls `GetCurrentPattern(Invoke)` on
+`library-empty-rescan` without `Invoke` — FIX7 `GetPatternProvider` →
+`Reveal` left a WS_VISIBLE published `library-rescanning` peer that the
+dump's later TrueCondition `NAME_HAS_RESCAN` FindAll counted. FIX8
+`suppress` only helps after an Invoke+hold cycle in-process; cold /
+fresh-pid Empty has suppress=false. (2) Cold `EnsureCreated`
+`WS_CHILD|WS_VISIBLE` dormant HWND was also TrueCondition/ClassName-
+findable (fb5e87f WS_CHILD-only was dump-absent).
+
+**Fix:** (1) Stop `EnsureCreated` on Empty mount — zero busy HWND at rest.
+(2) `GetPatternProvider` SHOW is probe-only (`WPARAM 1`, no min-hold /
+`awaiting_invoke_`); unconfirmed busy `WM_GETOBJECT` refuses provider +
+async `WM_CLOSE` (dump finds nothing). (3) `IInvokeProvider::Invoke`
+Confirms hold before `NotifyEmptyRescan` so sawBusy poll keeps the peer.
+Keep FIX8 suppress on post-hold Reveal, sync Epic fixture populate, AID
+gate. ally-smoke-12e90cf until superseded. No Appearance stubs; Scarlett
+deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (`path=rescan`); `library-rescanning` /
+   `HomeDeckLibraryRescanningUiaPeer` **not** findable at cold Empty /
+   empty rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 FIX10 restore populate (keep AID + sawBusy + empty-rest)
+
+Ally FAIL @ 92b4ced (ally-smoke-92b4ced): keep
+`INVOKED_VIA=library-empty-rescan` + **immediate sawBusy** + empty-rest
+clear (id/peer 0/0 — do **not** regress). Remaining fail:
+
+1. Populate ≤90s FAIL: Invoke → `path=epic apps=2` at ≈102.9s (regress vs
+   FIX8 `path=rescan` ~5.1s / 57 apps).
+
+**Root cause:** FIX9 probe-cancel `PostMessage(WM_CLOSE)` after nulling
+`hwnd_` races the real Invoke Confirm+SHOW replacement HWND on the same
+C++ peer. Stale `WM_DESTROY` cleared `hold_armed_` /
+`descendants_published_` / `provider_` for the live peer, so FIX8 busy
+GETOBJECT re-kick stopped and sync `HOMEDECK_EPIC_ROOT` /
+`dart_empty_rescan` never completed on the emptyRescan turn (Ally epic
+fallback ~103s).
+
+**Fix:** (1) `WM_DESTROY` only clears shared hold/publish/provider when
+`hwnd_` still equals the dying HWND; `Destroy()` releases provider before
+`DestroyWindow`. (2) Busy GETOBJECT re-kicks while hold is armed even if
+published was briefly cleared. Keep FIX9 probe-cancel + no rest
+EnsureCreated, FIX8 suppress + sync Epic, AID gate. ally-smoke-92b4ced
+until superseded. No Appearance stubs; Scarlett deferred; elevated FG
+owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (`path=rescan`, not epic-only fallback);
+   `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` **not**
+   findable at cold Empty / empty rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
+### Ally M60 FIX11 restore populate (keep AID + sawBusy + empty-rest)
+
+Ally FAIL @ c1ad021 (ally-smoke-c1ad021): keep
+`INVOKED_VIA=library-empty-rescan` + **immediate sawBusy** + empty-rest
+clear (id/peer 0/0 — do **not** regress). Remaining fail:
+
+1. Populate ≤90s FAIL again: apps=2 via late Epic at **+103.0s** (same
+   miss as FIX9; FIX8 had `path=rescan` ~5.1s / 57 apps @ `12e90cf`).
+
+**Root cause (diff FIX8→tip + gate evidence):** Dart sync
+`HOMEDECK_EPIC_ROOT` / `dart_empty_rescan` path is unchanged since FIX8.
+FIX9 sync busy GETOBJECT cancel (probe Reveal without hold) destroyed the
+ControlView peer / blocked FIX8 GETOBJECT re-kick before Invoke Confirm;
+stale `%TEMP%\homedeck-m60-ally-breadcrumb.txt` lines from a prior smoke
+could also make `AllyM60BreadcrumbHas("dart_empty_rescan")` true and
+suppress retimer/re-kick. FIX10 WM_DESTROY/hold matching did not restore
+Ally `path=rescan`.
+
+**Fix:** (1) GetPatternProvider uses FIX8 hold Reveal again for sawBusy.
+(2) Dump-cancel is **deferred** (`WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY`)
+so Confirm wins the race; GETOBJECT re-kick only after Invoke Confirm
+(dump GetCurrentPattern must not start a rescan). (3) Truncate breadcrumb
+file on Notify (`kick_session_begin`) and sync kick+drain loop until
+`dart_empty_rescan` / post Invoke KICK posts. Keep no Empty EnsureCreated,
+FIX8 suppress + sync Epic, AID gate. Instrument kick source breadcrumbs
+(`kick_empty_rescan_invoke_method_{notify,getobject,retimer,flush}` +
+`dart_epic_fixture_sync_acked`). ally-smoke-c1ad021 until superseded. No
+Appearance stubs; Scarlett deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (`path=rescan`, not epic-only fallback);
+   `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` **not**
+   findable at cold Empty / empty rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 
 Keyboard:
 

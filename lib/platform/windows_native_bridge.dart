@@ -169,7 +169,9 @@ class WindowsNativeBridge {
 
   /// Native Empty Library Rescan UIA peer Invoked (AutomationId
   /// `library-empty-rescan`). Same as tapping the Empty Rescan CTA.
-  static Future<void> Function()? onEmptyRescan;
+  /// Sync void — async Future gap deferred `_onRescanAllPressed` past the
+  /// FlutterTaskRunner ProcessTasks turn (populate miss @ 600a555).
+  static void Function()? onEmptyRescan;
 
   /// Ensure the platform method handler is registered. Call from HomeScreen
   /// init on Windows.
@@ -370,11 +372,12 @@ class WindowsNativeBridge {
         return;
       }
       if (call.method == 'emptyRescan') {
-        // Fire-and-forget: Rescan all must not block the platform channel
-        // (native peer already showed busy; discovery is long-running).
+        // Sync: start Rescan all on this platform-message turn so Epic-first
+        // begins inside DrainFlutterTaskRunner (async unawaited deferred the
+        // body to a microtask that Ally's flood starved @ 600a555).
         final handler = onEmptyRescan;
         if (handler != null) {
-          unawaited(handler());
+          handler();
         }
         return;
       }

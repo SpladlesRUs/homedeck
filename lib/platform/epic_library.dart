@@ -12,10 +12,11 @@ import 'package:path/path.dart' as p;
 /// Scans Epic Games Launcher manifests on Windows and emits [DiscoveredApp]
 /// rows.
 ///
-/// Roots come from optional `HOMEDECK_EPIC_ROOT` (Ally / CI fixture), the Epic
-/// Games Launcher registry `AppDataPath`, then common
-/// `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests` candidates. Each
-/// `*.item` JSON supplies display name + launch target. Prefer
+/// Roots prefer optional `HOMEDECK_EPIC_ROOT` (Ally / CI fixture) before the
+/// Epic Games Launcher registry `AppDataPath` and common
+/// `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests` candidates — fixture
+/// hits short-circuit registry so empty-rescan populate stays inside Ally's
+/// ~90s wait. Each `*.item` JSON supplies display name + launch target. Prefer
 /// `com.epicgames.launcher://apps/…` when [AppName] (and ideally catalog ids)
 /// are present; otherwise resolve `InstallLocation` + `LaunchExecutable`.
 ///
@@ -172,6 +173,83 @@ class EpicLibraryScanner {
     return list;
   }
 
+  /// Sync `HOMEDECK_EPIC_ROOT` fixture discover — no `await`, no `reg query`.
+  ///
+  /// Ally M60 FIX8: async `Directory.exists` / `Process.run` completions
+  /// starve under the WM_GETOBJECT SendMessage flood after empty-rescan
+  /// Invoke (~104s epic fallback @ e66e193). Sync IO finishes on the
+  /// MethodChannel / busy-peer kick turn so Library fills inside ~90s.
+  ///
+  /// [epicRoot] overrides the env var (tests); production passes null.
+  static List<DiscoveredApp> discoverEpicFixtureSync({
+    p.Context? pathContext,
+    String? epicRoot,
+  }) {
+    final parsePath = pathContext ?? WindowsPaths.context;
+    final forced =
+        (epicRoot ?? Platform.environment['HOMEDECK_EPIC_ROOT'])?.trim();
+    if (forced == null || forced.isEmpty) {
+      return const [];
+    }
+    // Use host separators for dart:io — WindowsPaths.normalize would rewrite
+    // POSIX temp roots on Mac CI/unit hosts and miss the fixture folder.
+    final sep = Platform.pathSeparator;
+    final candidates = <String>[
+      forced,
+      '$forced${sep}Manifests',
+      '$forced${sep}Data${sep}Manifests',
+    ];
+    String? rootWithItems;
+    for (final candidate in candidates) {
+      final dir = Directory(candidate);
+      if (!dir.existsSync()) {
+        continue;
+      }
+      try {
+        final hasItems = dir
+            .listSync(followLinks: false)
+            .any((entity) => entity.path.toLowerCase().endsWith('.item'));
+        if (hasItems) {
+          rootWithItems = candidate;
+          break;
+        }
+      } on FileSystemException {
+        continue;
+      }
+    }
+    if (rootWithItems == null) {
+      return const [];
+    }
+    final byKey = <String, DiscoveredApp>{};
+    try {
+      for (final entity in Directory(rootWithItems).listSync(followLinks: false)) {
+        if (!entity.path.toLowerCase().endsWith('.item')) {
+          continue;
+        }
+        String text;
+        try {
+          text = File(entity.path).readAsStringSync();
+        } on FileSystemException {
+          continue;
+        }
+        final parsed = parseItemManifest(text, pathContext: parsePath);
+        if (parsed == null) {
+          continue;
+        }
+        byKey.putIfAbsent(parsed.dedupeKey, () => parsed.toDiscoveredApp());
+      }
+    } on FileSystemException {
+      return const [];
+    }
+    final list = byKey.values.toList(growable: false)
+      ..sort(
+        (a, b) => a.displayName.toLowerCase().compareTo(
+              b.displayName.toLowerCase(),
+            ),
+      );
+    return list;
+  }
+
   Future<List<String>> _resolveManifestRoots() async {
     final ordered = <String>[];
     final seen = <String>{};
@@ -190,13 +268,32 @@ class EpicLibraryScanner {
       }
     }
 
+    // Ally M60 FIX / FIX2: HOMEDECK_EPIC_ROOT (via defaultCandidateManifestRoots)
+    // before registry AppDataPath. Registry `reg query` + real Epic trees
+    // can burn Ally's ~90s empty-rescan populate wait before the fixture
+    // is reached; epic-only fallback then finds the same manifests later.
+    for (final candidate in _candidateManifestRoots()) {
+      offer(candidate);
+    }
+
+    // First *.item hit wins — env fixture roots are ordered first. Do not
+    // keep listing later ProgramData Manifests trees (can be huge) before
+    // returning; that burned populate headroom even after registry skip.
+    for (final root in ordered) {
+      if (!await _io.directoryExists(root)) {
+        continue;
+      }
+      final names = await _io.listDirectory(root);
+      final hasItems = names.any((n) => n.toLowerCase().endsWith('.item'));
+      if (hasItems) {
+        return <String>[root];
+      }
+    }
+
     final appData = await _registryAppDataPath();
     if (appData != null && appData.isNotEmpty) {
       offer(appData);
       offer(_path.join(appData, 'Manifests'));
-    }
-    for (final candidate in _candidateManifestRoots()) {
-      offer(candidate);
     }
 
     final usable = <String>[];

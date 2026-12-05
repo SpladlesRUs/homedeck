@@ -27,6 +27,12 @@ class EmptyRescanUiaPeer {
 
   bool IsVisible() const { return hwnd_ != nullptr && IsWindowVisible(hwnd_); }
 
+  // M60 FIX3: while Ally's IInvokeProvider::Invoke is in flight, Dart
+  // emptyRescan → setState(busy) → setEmptyRescanPeer(false) must NOT
+  // DestroyWindow this HWND (wedged discovery @ fa3b8de). Defer Destroy
+  // until Invoke returns (HandleEmptyRescanInvoke clears defer).
+  void SetDeferDestroy(bool defer);
+
  private:
   friend class EmptyRescanUiaProvider;
 
@@ -36,10 +42,20 @@ class EmptyRescanUiaPeer {
 
   void Destroy();
   void NotifyInvoke();
+  // M60 FIX7/FIX11: GetPatternProvider(Invoke) → FIX8 hold SHOW so busy
+  // ControlView peer exists before Ally calls IInvokeProvider::Invoke.
+  // Dump-cancel is deferred (CANCEL_UNCONFIRMED_BUSY) when Invoke never
+  // comes — sync GETOBJECT cancel starved populate @ FIX9/10.
+  void PrepareBusyBeforeInvoke();
+  // M60 FIX9/FIX11: IInvokeProvider::Invoke → Confirm before Notify so
+  // deferred dump-cancel no-ops and GETOBJECT re-kick is armed.
+  void ConfirmBusyBeforeNotify();
 
   HWND hwnd_ = nullptr;
   EmptyRescanUiaProvider* provider_ = nullptr;
   std::function<void()> on_invoke_;
+  bool defer_destroy_ = false;
+  bool destroy_pending_ = false;
 };
 
 #endif  // RUNNER_EMPTY_RESCAN_UIA_PEER_H_
