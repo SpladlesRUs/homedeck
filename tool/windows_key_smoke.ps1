@@ -26,6 +26,13 @@ public static class HdWin {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
   public static string Title(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  public static string Children(IntPtr p) {
+    var sb = new StringBuilder();
+    EnumChildWindows(p, (h, l) => { var c = new StringBuilder(256); GetClassName(h, c, 256); sb.AppendFormat("[{0}|{1}|v={2}] ", c, Title(h), IsWindowVisible(h)); return true; }, IntPtr.Zero);
+    return sb.ToString();
+  }
   public static IntPtr FindTitle(string t) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, l) => { if (IsWindowVisible(h) && Title(h) == t) { found = h; return false; } return true; }, IntPtr.Zero);
@@ -176,6 +183,15 @@ function Test-EmptyRescanPopulate() {
   if ($null -eq $peer) {
     $all = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll(
       [Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    Log ("  children: {0}" -f [HdWin]::Children($hwnd))
+    try {
+      Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+      $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+      $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+      [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+      New-Item -ItemType Directory -Force -Path smoke-diag | Out-Null
+      $bmp.Save((Join-Path $PWD 'smoke-diag\rescan_miss.png'))
+    } catch { Log "  screenshot failed: $_" }
     Log ("  uia: {0}" -f (($all | Select-Object -First 40 | ForEach-Object { "[{0}|{1}]" -f $_.Current.AutomationId, $_.Current.Name }) -join ' '))
     return
   }

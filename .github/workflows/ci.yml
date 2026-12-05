@@ -26,6 +26,13 @@ jobs:
       - name: Bare-key + empty-rescan smoke (A opens Open, P imports, Invoke populates)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_key_smoke.ps1
+      - name: Upload smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-diag
+          path: smoke-diag
+          if-no-files-found: ignore
       - name: Upload Windows build
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
