@@ -40,10 +40,13 @@ then launch `homedeck.exe` and wait for the window titled `HomeDeck`.
    `C:\Windows\System32\notepad.exe` in the File name box and press Enter.
    Within **5s** `library.json` `apps` gains a record whose target is that
    path, and `home.slots` contains its id (Manual Add pins to Home).
-6. **Not spinning.** Between gates, HomeDeck must not be hung:
-   `IsHungAppWindow(hwnd)` false, and less than 1000ms CPU over a 2s sample
-   after a 10s settle. (`main` @ `723aa66` showed about 7000ms per 2s and
-   hung=true right after `a`.)
+6. **UI thread not spinning.** Between gates, the HomeDeck window thread
+   (`GetWindowThreadProcessId(hwnd)`) must answer
+   `SendMessageTimeout(WM_NULL, SMTO_ABORTIFHUNG, 2000ms)`, and that thread
+   must use less than 1000ms CPU over a 2s sample (settle up to 30s).
+   (`main` @ `723aa66` was hung right after `a`.) Total process CPU may stay
+   high for a while after an Open dialog closes because the shell's
+   file-dialog worker threads keep running. That is not a FAIL.
 
 ## M60 gates must still pass (no regression)
 

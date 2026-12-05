@@ -2270,8 +2270,9 @@ which re-arm) keeps the same drain it had at the FIX11 PASS; peer
 WM_GETOBJECT drains are unchanged. CI now runs
 `tool/windows_key_smoke.ps1` after the release build: SendKeys `a` → a
 visible window titled exactly `Open` within 8s, `p` grows `library.json`
-apps, `a` → Open again after the scan, and HomeDeck idle (not hung, <1s
-CPU / 2s) between steps. No new controls or AutomationIds. Checklist:
+apps, `a` → Open again after the scan, and the HomeDeck UI thread idle
+(answers WM_NULL, <1s CPU / 2s) between steps. Process-wide CPU is not
+gated: shell file-dialog worker threads can stay busy after Open closes. No new controls or AutomationIds. Checklist:
 `docs/proof/m61-ally-checklist.md`.
 
 

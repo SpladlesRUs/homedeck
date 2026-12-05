@@ -20,6 +20,8 @@ public static class HdWin {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
   public static string Title(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
   public static IntPtr FindTitle(string t) {
     IntPtr found = IntPtr.Zero;
@@ -64,18 +66,38 @@ function Focus-HomeDeck() {
   Log ("warn: foreground is '{0}'" -f [HdWin]::Title([HdWin]::GetForegroundWindow()))
 }
 
+$uiPid = 0
+$uiTid = [HdWin]::GetWindowThreadProcessId($hwnd, [ref]$uiPid)
+function UiThreadCpuMs() {
+  $proc.Refresh()
+  $t = $proc.Threads | Where-Object { $_.Id -eq $uiTid } | Select-Object -First 1
+  if ($null -eq $t) { return 0 }
+  return $t.TotalProcessorTime.TotalMilliseconds
+}
+
 function Wait-Idle($label, [int]$timeoutSec = 30) {
-  # Idle = not hung and < 1s CPU over 2s (main @723aa66 burned ~7s / 2s).
+  # Idle = UI thread answers WM_NULL within 2s and uses < 1s CPU over 2s
+  # (main @723aa66 spun the UI thread: hung=true). Shell file-dialog worker
+  # threads may stay busy after Open closes; they are not the UI thread.
   $deadline = (Get-Date).AddSeconds($timeoutSec)
-  $cpu = 0; $hung = $true
+  $cpu = 0; $answered = $false
   while ((Get-Date) -lt $deadline) {
-    $proc.Refresh(); $c0 = $proc.TotalProcessorTime.TotalMilliseconds
+    $c0 = UiThreadCpuMs
     Start-Sleep 2
-    $proc.Refresh(); $cpu = $proc.TotalProcessorTime.TotalMilliseconds - $c0
-    $hung = [HdWin]::IsHungAppWindow($hwnd)
-    if (-not $hung -and $cpu -lt 1000) { break }
+    $cpu = (UiThreadCpuMs) - $c0
+    $r = [IntPtr]::Zero
+    $answered = [HdWin]::SendMessageTimeout($hwnd, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$r) -ne [IntPtr]::Zero
+    if ($answered -and $cpu -lt 1000) { break }
   }
-  Check "idle_$label" (-not $hung -and $cpu -lt 1000) ("cpuMs/2s={0:N0} hung={1}" -f $cpu, $hung)
+  Check "idle_$label" ($answered -and $cpu -lt 1000) ("uiThreadCpuMs/2s={0:N0} answered={1}" -f $cpu, $answered)
+  $proc.Refresh(); $before = @{}
+  foreach ($t in $proc.Threads) { $before[$t.Id] = $t.TotalProcessorTime.TotalMilliseconds }
+  Start-Sleep 2
+  $proc.Refresh()
+  $top = $proc.Threads | ForEach-Object {
+    [pscustomobject]@{ Id = $_.Id; Ms = $_.TotalProcessorTime.TotalMilliseconds - [double]$before[$_.Id] }
+  } | Sort-Object Ms -Descending | Select-Object -First 3
+  Log ("  busiest threads/2s: {0} (ui={1})" -f (($top | ForEach-Object { '{0}:{1:N0}' -f $_.Id, $_.Ms }) -join ' '), $uiTid)
 }
 
 function Test-OpenDialog($label) {
