@@ -37,4 +37,8 @@ void AllyM60BreadcrumbSessionBegin(const char* marker = "kick_session_begin");
 // True when breadcrumb file contains the given event token (Dart ack).
 bool AllyM60BreadcrumbHas(const char* event);
 
+// M65: append "<epoch ms> <event>" to %TEMP%\homedeck-m63-scan-trace.txt,
+// the file Dart's ScanTrace writes (art_* lines).
+void ScanTraceAppend(const std::string& event);
+
 #endif  // RUNNER_UTILS_H_

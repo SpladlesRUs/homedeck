@@ -2,6 +2,8 @@
 
 #include <UIAutomation.h>
 
+#include "utils.h"
+
 #include <atomic>
 
 #pragma comment(lib, "uiautomationcore.lib")
@@ -96,6 +98,12 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
         result->bstrVal = AllocBstr(peer_->automation_id_);
         return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
       case UIA_NamePropertyId:
+        if (peer_->kind_ == SettingsUiaPeer::Kind::kText &&
+            peer_->x_ == 10 && last_name_read_ != peer_->name_) {
+          last_name_read_ = peer_->name_;
+          ScanTraceAppend("native_art_read " +
+                          Utf8FromUtf16(last_name_read_.c_str()));
+        }
         result->vt = VT_BSTR;
         result->bstrVal = AllocBstr(peer_->name_.c_str());
         return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
@@ -182,6 +190,7 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
   SettingsUiaPeer* peer_ = nullptr;
   HWND hwnd_ = nullptr;
   std::atomic<ULONG> ref_count_{1};
+  std::wstring last_name_read_;
 };
 
 SettingsUiaPeer::SettingsUiaPeer(Kind kind, const wchar_t* class_name,

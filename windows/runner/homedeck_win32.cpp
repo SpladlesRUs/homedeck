@@ -1528,10 +1528,17 @@ void HomedeckWin32::SetLibraryPeers(bool library_tab,
 
 void HomedeckWin32::SetGameArtPeer(const std::wstring& status) {
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  static int depth = 0;
+  ++depth;
+  ScanTraceAppend("native_art_set depth=" + std::to_string(depth) + " " +
+                  Utf8FromUtf16(status.c_str()));
   if (!status.empty()) {
     game_art_peer_.SetName(status);
   }
   game_art_peer_.SetVisible(parent, !status.empty(), nullptr);
+  ScanTraceAppend("native_art_done depth=" + std::to_string(depth) +
+                  " visible=" + (game_art_peer_.IsVisible() ? "1" : "0"));
+  --depth;
 }
 
 void HomedeckWin32::NotifyLibraryPeer(const char* action) {
