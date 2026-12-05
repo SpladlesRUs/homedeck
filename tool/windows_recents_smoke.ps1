@@ -320,6 +320,9 @@ try {
   Start-Sleep -Milliseconds 800
   Shot 'drawer_open'
   Focus-HomeDeck
+  # Two rows: selection clamps at Alpha, so a second {DOWN} only guards
+  # against a dropped key.
+  Key '{DOWN}'
   Key '{DOWN}'
   Shot 'drawer_second'
   $shell.SendKeys('{ENTER}')
