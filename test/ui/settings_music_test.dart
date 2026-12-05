@@ -47,6 +47,8 @@ void main() {
     await tester.pump();
     expect(harness.music.musicEnabled, isTrue);
 
+    await tester.ensureVisible(slider);
+    await tester.pump();
     await tester.tap(slider);
     await tester.pump();
     expect(harness.music.musicVolume, isNot(AudioPrefs.defaultMusicVolume));

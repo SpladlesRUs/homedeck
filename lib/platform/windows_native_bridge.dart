@@ -173,6 +173,13 @@ class WindowsNativeBridge {
   /// FlutterTaskRunner ProcessTasks turn (populate miss @ 600a555).
   static void Function()? onEmptyRescan;
 
+  /// Native UIA peer `settings-open` Invoked: open Settings.
+  static Future<void> Function()? onOpenSettings;
+
+  /// Native UIA peer `settings-autostart` Toggled. The runner has already
+  /// written/removed the Run value; Dart persists the pref.
+  static Future<void> Function(bool enabled)? onAutostartChanged;
+
   /// Ensure the platform method handler is registered. Call from HomeScreen
   /// init on Windows.
   static void ensureInitialized() => _ensureListening();
@@ -381,7 +388,69 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'openSettings') {
+        final handler = onOpenSettings;
+        if (handler != null) {
+          await handler();
+        }
+        return;
+      }
+      if (call.method == 'autostartChanged') {
+        final value = call.arguments;
+        final handler = onAutostartChanged;
+        if (handler != null && value is bool) {
+          await handler(value);
+        }
+        return;
+      }
     });
+  }
+
+  /// Register (`enabled`) or remove HomeDeck in the per-user Run key
+  /// (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\HomeDeck`).
+  /// [command] is the full Run value; the runner falls back to
+  /// `"<exe>" --autostart`. Returns false when unavailable or the write failed.
+  static Future<bool> setAutostart({
+    required bool enabled,
+    String? command,
+  }) async {
+    if (!Platform.isWindows) {
+      return false;
+    }
+    _ensureListening();
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'setAutostart',
+        <String, Object?>{'enabled': enabled, 'command': command ?? ''},
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Show `settings-open` (Settings closed) or `settings-autostart`
+  /// (Settings open) native UIA peers; [autostart] is the toggle state.
+  static Future<void> setSettingsPeers({
+    required bool settingsOpen,
+    required bool autostart,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setSettingsPeers',
+        <String, Object?>{'settingsOpen': settingsOpen, 'autostart': autostart},
+      );
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
   }
 
   /// Show/hide the native UIA peer with AutomationId `library-empty-rescan`.

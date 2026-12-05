@@ -1,0 +1,203 @@
+# CI smoke for M62 "Start HomeDeck at sign-in".
+# Drives the release build only through UIA (same as the Ally harness):
+#   1. Invoke AutomationId settings-open → AutomationId settings-autostart
+#      appears (Settings reachability).
+#   2. Toggle settings-autostart on → HKCU\...\Run\HomeDeck is
+#      "<exe>" --autostart and library.json startAtSignIn=true.
+#   3. Toggle off → the Run value is removed and startAtSignIn=false.
+#   4. Toggle on, plant a stale exe path, relaunch → the Run value is
+#      re-synced to the current exe (redeploy).
+#   5. Launch with --autostart → foreground, fullscreen, Home (Settings
+#      closed: settings-open present) without the harness focusing it.
+param(
+  [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
+)
+$ErrorActionPreference = 'Stop'
+Add-Type @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class HdAuto {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  public static string Children(IntPtr p) {
+    var sb = new StringBuilder();
+    EnumChildWindows(p, (h, l) => { var c = new StringBuilder(256); GetClassName(h, c, 256); sb.AppendFormat("[{0}|v={1}] ", c, IsWindowVisible(h)); return true; }, IntPtr.Zero);
+    return sb.ToString();
+  }
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+}
+"@
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+
+$Exe = (Resolve-Path $Exe).Path
+$expected = '"{0}" --autostart' -f $Exe
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runName = 'HomeDeck'
+$lib = Join-Path $env:APPDATA 'Horton Press\HomeDeck\library.json'
+
+$failures = New-Object System.Collections.Generic.List[string]
+function Log($m) { Write-Host ("[{0}] {1}" -f (Get-Date).ToString('HH:mm:ss.fff'), $m) }
+function Check($name, [bool]$ok, $detail) {
+  Log ("CHECK {0}: {1} -- {2}" -f $name, $(if ($ok) { 'PASS' } else { 'FAIL' }), $detail)
+  if (-not $ok) { $failures.Add($name) }
+}
+
+function RunValue() {
+  $item = Get-ItemProperty -Path $runKey -Name $runName -ErrorAction SilentlyContinue
+  if ($null -eq $item) { return $null }
+  return [string]$item.$runName
+}
+function StartAtSignInPref() {
+  if (-not (Test-Path $lib)) { return $null }
+  try { return [bool](Get-Content $lib -Raw | ConvertFrom-Json).window.startAtSignIn } catch { return $null }
+}
+function WaitFor([scriptblock]$cond, [int]$timeoutSec) {
+  $deadline = (Get-Date).AddSeconds($timeoutSec)
+  while ((Get-Date) -lt $deadline) {
+    if (& $cond) { return $true }
+    Start-Sleep -Milliseconds 250
+  }
+  return [bool](& $cond)
+}
+
+$proc = $null
+$hwnd = [IntPtr]::Zero
+function Start-HomeDeck([string[]]$arguments) {
+  if ($arguments) { $script:proc = Start-Process $Exe -ArgumentList $arguments -PassThru }
+  else { $script:proc = Start-Process $Exe -PassThru }
+  $script:hwnd = [IntPtr]::Zero
+  $deadline = (Get-Date).AddSeconds(60)
+  while ((Get-Date) -lt $deadline -and $script:hwnd -eq [IntPtr]::Zero) {
+    Start-Sleep -Milliseconds 250
+    $script:proc.Refresh()
+    $script:hwnd = $script:proc.MainWindowHandle
+  }
+  if ($script:hwnd -eq [IntPtr]::Zero) { throw 'HomeDeck window never appeared' }
+}
+function Stop-HomeDeck() {
+  if ($script:proc) { Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
+  $script:proc = $null
+}
+
+function Find-Uia([string]$automationId) {
+  $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+  $cond = New-Object Windows.Automation.PropertyCondition(
+    [Windows.Automation.AutomationElement]::AutomationIdProperty, $automationId)
+  try { return $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond) } catch { return $null }
+}
+function Wait-Uia([string]$automationId, [int]$timeoutSec) {
+  $el = $null
+  $deadline = (Get-Date).AddSeconds($timeoutSec)
+  while ((Get-Date) -lt $deadline) {
+    $el = Find-Uia $automationId
+    if ($null -ne $el) { return $el }
+    Start-Sleep -Milliseconds 250
+  }
+  return $null
+}
+function ToggleState($el) {
+  $pattern = $null
+  if ($el -and $el.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+    return [string]$pattern.Current.ToggleState
+  }
+  return 'none'
+}
+function Toggle-Uia($el) {
+  $pattern = $null
+  if ($el -and $el.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+    $pattern.Toggle(); return $true
+  }
+  return $false
+}
+function Dump-Diag([string]$label) {
+  Log ("  children: {0}" -f [HdAuto]::Children($hwnd))
+  try {
+    $all = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll(
+      [Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    Log ("  uia: {0}" -f (($all | Select-Object -First 40 | ForEach-Object { "[{0}|{1}]" -f $_.Current.AutomationId, $_.Current.Name }) -join ' '))
+  } catch { Log "  uia dump failed: $_" }
+  try {
+    $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+    [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+    New-Item -ItemType Directory -Force -Path smoke-diag | Out-Null
+    $bmp.Save((Join-Path $PWD "smoke-diag\$label.png"))
+  } catch { Log "  screenshot failed: $_" }
+}
+
+function Open-SettingsAutostart() {
+  $open = Wait-Uia 'settings-open' 30
+  Check 'settings_open_found' ($null -ne $open) 'AutomationId settings-open'
+  if ($null -eq $open) { return $null }
+  $pattern = $null
+  $invoked = $open.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)
+  if ($invoked) { $pattern.Invoke() }
+  Check 'settings_open_invoked' $invoked 'InvokePattern'
+  $toggle = Wait-Uia 'settings-autostart' 15
+  Check 'autostart_found' ($null -ne $toggle) ("AutomationId settings-autostart name='{0}'" -f $(if ($toggle) { $toggle.Current.Name } else { '' }))
+  if ($null -eq $toggle) { Dump-Diag 'autostart_miss' }
+  return $toggle
+}
+
+try {
+  Remove-ItemProperty -Path $runKey -Name $runName -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force (Join-Path $env:APPDATA 'Horton Press\HomeDeck') -ErrorAction SilentlyContinue
+
+  # 1-3: toggle on/off through UIA.
+  Start-HomeDeck @()
+  $toggle = Open-SettingsAutostart
+  if ($null -ne $toggle) {
+    Check 'autostart_default_off' ((ToggleState $toggle) -eq 'Off' -and $null -eq (RunValue)) ("state={0} run='{1}'" -f (ToggleState $toggle), (RunValue))
+
+    Check 'autostart_toggle_on' (Toggle-Uia $toggle) 'TogglePattern.Toggle'
+    $on = WaitFor { (RunValue) -ieq $expected } 10
+    Check 'run_key_present' $on ("run='{0}' expected='{1}'" -f (RunValue), $expected)
+    Check 'toggle_state_on' ((ToggleState $toggle) -eq 'On') ("state={0}" -f (ToggleState $toggle))
+    Check 'pref_persisted_on' (WaitFor { (StartAtSignInPref) -eq $true } 10) ("startAtSignIn={0}" -f (StartAtSignInPref))
+
+    Check 'autostart_toggle_off' (Toggle-Uia $toggle) 'TogglePattern.Toggle'
+    $off = WaitFor { $null -eq (RunValue) } 10
+    Check 'run_key_removed' $off ("run='{0}'" -f (RunValue))
+    Check 'pref_persisted_off' (WaitFor { (StartAtSignInPref) -eq $false } 10) ("startAtSignIn={0}" -f (StartAtSignInPref))
+
+    # 4: on again, then plant a stale path to simulate a redeploy.
+    [void](Toggle-Uia $toggle)
+    [void](WaitFor { (StartAtSignInPref) -eq $true -and (RunValue) -ieq $expected } 10)
+  }
+  Stop-HomeDeck
+  Set-ItemProperty -Path $runKey -Name $runName -Value '"C:\old-homedeck\homedeck.exe" --autostart'
+  Start-HomeDeck @()
+  $resynced = WaitFor { (RunValue) -ieq $expected } 30
+  Check 'run_key_resynced' $resynced ("run='{0}'" -f (RunValue))
+  Stop-HomeDeck
+
+  # 5: flagged launch — no harness focus calls.
+  Start-HomeDeck @('--autostart')
+  $fg = WaitFor { [HdAuto]::GetForegroundWindow() -eq $hwnd } 15
+  Check 'autostart_foreground' $fg ("fg=0x{0:X} hwnd=0x{1:X}" -f [int64][HdAuto]::GetForegroundWindow(), [int64]$hwnd)
+  $screen = [Windows.Forms.Screen]::FromHandle($hwnd).Bounds
+  $full = WaitFor {
+    $r = New-Object HdAuto+RECT
+    [void][HdAuto]::GetWindowRect($hwnd, [ref]$r)
+    ($r.L -le $screen.Left) -and ($r.T -le $screen.Top) -and ($r.R -ge $screen.Right) -and ($r.B -ge $screen.Bottom)
+  } 15
+  Check 'autostart_fullscreen' $full ("screen={0}" -f $screen)
+  Check 'autostart_home' ($null -ne (Wait-Uia 'settings-open' 15) -and $null -eq (Find-Uia 'settings-autostart')) 'Home (Settings closed)'
+  Start-Sleep 4
+  Check 'autostart_foreground_stable' ([HdAuto]::GetForegroundWindow() -eq $hwnd) 'still foreground after retry window'
+} finally {
+  Stop-HomeDeck
+  Remove-ItemProperty -Path $runKey -Name $runName -ErrorAction SilentlyContinue
+}
+
+if ($failures.Count -gt 0) {
+  Log ("AUTOSTART_SMOKE FAIL: {0}" -f ($failures -join ', '))
+  exit 1
+}
+Log 'AUTOSTART_SMOKE PASS'
+exit 0

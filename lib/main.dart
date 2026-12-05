@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 import 'package:homedeck/app.dart';
 import 'package:homedeck/core/app_paths.dart';
+import 'package:homedeck/core/autostart.dart';
 import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/menu_music.dart';
@@ -17,7 +18,7 @@ import 'package:path_provider/path_provider.dart';
 /// Off in release. Pass `--dart-define=HOMEDECK_SEED_DEMO=true` in debug/tests.
 const seedDemo = bool.fromEnvironment('HOMEDECK_SEED_DEMO');
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final support = await getApplicationSupportDirectory();
   final paths = AppPaths(support);
@@ -49,6 +50,7 @@ Future<void> main() async {
       gamepad: selectGamepadSource(),
       deviceStatus: selectDeviceStatus(),
       music: music,
+      autostart: isAutostartLaunch(args),
     ),
   );
 }

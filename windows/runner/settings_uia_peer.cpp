@@ -1,0 +1,314 @@
+#include "settings_uia_peer.h"
+
+#include <UIAutomation.h>
+
+#include <atomic>
+
+#pragma comment(lib, "uiautomationcore.lib")
+
+namespace {
+
+BSTR AllocBstr(const wchar_t* value) {
+  return value == nullptr ? nullptr : ::SysAllocString(value);
+}
+
+}  // namespace
+
+class SettingsUiaProvider : public IRawElementProviderSimple,
+                            public IInvokeProvider,
+                            public IToggleProvider {
+ public:
+  SettingsUiaProvider(SettingsUiaPeer* peer, HWND hwnd)
+      : peer_(peer), hwnd_(hwnd) {}
+
+  virtual ~SettingsUiaProvider() = default;
+
+  // IUnknown
+  IFACEMETHODIMP QueryInterface(REFIID riid, void** object) override {
+    if (object == nullptr) {
+      return E_POINTER;
+    }
+    if (riid == IID_IUnknown || riid == IID_IRawElementProviderSimple) {
+      *object = static_cast<IRawElementProviderSimple*>(this);
+    } else if (riid == IID_IInvokeProvider) {
+      *object = static_cast<IInvokeProvider*>(this);
+    } else if (riid == IID_IToggleProvider && IsToggle()) {
+      *object = static_cast<IToggleProvider*>(this);
+    } else {
+      *object = nullptr;
+      return E_NOINTERFACE;
+    }
+    AddRef();
+    return S_OK;
+  }
+
+  IFACEMETHODIMP_(ULONG) AddRef() override {
+    return ref_count_.fetch_add(1, std::memory_order_relaxed) + 1;
+  }
+
+  IFACEMETHODIMP_(ULONG) Release() override {
+    const ULONG count =
+        ref_count_.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    if (count == 0) {
+      delete this;
+    }
+    return count;
+  }
+
+  // IRawElementProviderSimple
+  IFACEMETHODIMP get_ProviderOptions(ProviderOptions* options) override {
+    if (options == nullptr) {
+      return E_POINTER;
+    }
+    *options = static_cast<ProviderOptions>(
+        ProviderOptions_ServerSideProvider | ProviderOptions_UseComThreading);
+    return S_OK;
+  }
+
+  IFACEMETHODIMP GetPatternProvider(PATTERNID pattern_id,
+                                    IUnknown** result) override {
+    if (result == nullptr) {
+      return E_POINTER;
+    }
+    *result = nullptr;
+    if (pattern_id == UIA_InvokePatternId) {
+      *result = static_cast<IInvokeProvider*>(this);
+      AddRef();
+    } else if (pattern_id == UIA_TogglePatternId && IsToggle()) {
+      *result = static_cast<IToggleProvider*>(this);
+      AddRef();
+    }
+    return S_OK;
+  }
+
+  IFACEMETHODIMP GetPropertyValue(PROPERTYID property_id,
+                                  VARIANT* result) override {
+    if (result == nullptr) {
+      return E_POINTER;
+    }
+    VariantInit(result);
+    if (peer_ == nullptr) {
+      return S_OK;
+    }
+    switch (property_id) {
+      case UIA_AutomationIdPropertyId:
+        result->vt = VT_BSTR;
+        result->bstrVal = AllocBstr(peer_->automation_id_);
+        return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
+      case UIA_NamePropertyId:
+        result->vt = VT_BSTR;
+        result->bstrVal = AllocBstr(peer_->name_);
+        return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
+      case UIA_ControlTypePropertyId:
+        result->vt = VT_I4;
+        result->lVal =
+            IsToggle() ? UIA_CheckBoxControlTypeId : UIA_ButtonControlTypeId;
+        return S_OK;
+      case UIA_LocalizedControlTypePropertyId:
+        result->vt = VT_BSTR;
+        result->bstrVal = AllocBstr(IsToggle() ? L"check box" : L"button");
+        return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
+      case UIA_IsEnabledPropertyId:
+      case UIA_IsControlElementPropertyId:
+      case UIA_IsContentElementPropertyId:
+        result->vt = VT_BOOL;
+        result->boolVal = VARIANT_TRUE;
+        return S_OK;
+      case UIA_IsKeyboardFocusablePropertyId:
+      case UIA_IsOffscreenPropertyId:
+      case UIA_HasKeyboardFocusPropertyId:
+        result->vt = VT_BOOL;
+        result->boolVal = VARIANT_FALSE;
+        return S_OK;
+      default:
+        return S_OK;
+    }
+  }
+
+  IFACEMETHODIMP get_HostRawElementProvider(
+      IRawElementProviderSimple** provider) override {
+    if (provider == nullptr) {
+      return E_POINTER;
+    }
+    *provider = nullptr;
+    if (hwnd_ == nullptr) {
+      return S_OK;
+    }
+    return UiaHostProviderFromHwnd(hwnd_, provider);
+  }
+
+  // IInvokeProvider
+  IFACEMETHODIMP Invoke() override {
+    if (peer_ != nullptr) {
+      peer_->Activate();
+    }
+    return S_OK;
+  }
+
+  // IToggleProvider
+  IFACEMETHODIMP Toggle() override {
+    if (peer_ != nullptr) {
+      peer_->Activate();
+    }
+    return S_OK;
+  }
+
+  IFACEMETHODIMP get_ToggleState(enum ToggleState* state) override {
+    if (state == nullptr) {
+      return E_POINTER;
+    }
+    *state = peer_ != nullptr && peer_->toggle_on_ ? ToggleState_On
+                                                   : ToggleState_Off;
+    return S_OK;
+  }
+
+  void Detach() {
+    peer_ = nullptr;
+    hwnd_ = nullptr;
+  }
+
+ private:
+  bool IsToggle() const {
+    return peer_ != nullptr && peer_->kind_ == SettingsUiaPeer::Kind::kToggle;
+  }
+
+  SettingsUiaPeer* peer_ = nullptr;
+  HWND hwnd_ = nullptr;
+  std::atomic<ULONG> ref_count_{1};
+};
+
+SettingsUiaPeer::SettingsUiaPeer(Kind kind, const wchar_t* class_name,
+                                 const wchar_t* automation_id,
+                                 const wchar_t* name, int x)
+    : kind_(kind),
+      class_name_(class_name),
+      automation_id_(automation_id),
+      name_(name),
+      x_(x) {}
+
+SettingsUiaPeer::~SettingsUiaPeer() { Destroy(); }
+
+ATOM SettingsUiaPeer::RegisterClassIfNeeded() {
+  if (atom_ != 0) {
+    return atom_;
+  }
+  WNDCLASSW wc{};
+  wc.lpfnWndProc = SettingsUiaPeer::WndProc;
+  wc.hInstance = GetModuleHandle(nullptr);
+  wc.lpszClassName = class_name_;
+  atom_ = RegisterClassW(&wc);
+  if (atom_ == 0 && GetLastError() == ERROR_CLASS_ALREADY_EXISTS) {
+    WNDCLASSW existing{};
+    atom_ = static_cast<ATOM>(
+        GetClassInfoW(GetModuleHandle(nullptr), class_name_, &existing));
+  }
+  return atom_;
+}
+
+void SettingsUiaPeer::SetVisible(HWND parent, bool visible,
+                                 std::function<void()> on_activate) {
+  if (!visible || parent == nullptr || !IsWindow(parent)) {
+    Destroy();
+    return;
+  }
+  if (hwnd_ != nullptr && IsWindow(hwnd_) && GetParent(hwnd_) == parent) {
+    on_activate_ = std::move(on_activate);
+    ShowWindow(hwnd_, SW_SHOWNA);
+    return;
+  }
+  Destroy();
+  // After Destroy(), which clears the callback.
+  on_activate_ = std::move(on_activate);
+  if (RegisterClassIfNeeded() == 0) {
+    return;
+  }
+  hwnd_ = CreateWindowExW(
+      WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, class_name_, name_,
+      WS_CHILD | WS_VISIBLE, x_, 0, 1, 1, parent, nullptr,
+      GetModuleHandle(nullptr), this);
+  if (hwnd_ == nullptr) {
+    return;
+  }
+  SetLayeredWindowAttributes(hwnd_, 0, 1, LWA_ALPHA);
+  provider_ = new SettingsUiaProvider(this, hwnd_);
+  NotifyWinEvent(EVENT_OBJECT_SHOW, hwnd_, OBJID_WINDOW, CHILDID_SELF);
+}
+
+void SettingsUiaPeer::SetToggleState(bool on) {
+  if (toggle_on_ == on) {
+    return;
+  }
+  toggle_on_ = on;
+  if (kind_ != Kind::kToggle || provider_ == nullptr || hwnd_ == nullptr) {
+    return;
+  }
+  VARIANT old_value;
+  VARIANT new_value;
+  VariantInit(&old_value);
+  VariantInit(&new_value);
+  old_value.vt = VT_I4;
+  old_value.lVal = on ? ToggleState_Off : ToggleState_On;
+  new_value.vt = VT_I4;
+  new_value.lVal = on ? ToggleState_On : ToggleState_Off;
+  UiaRaiseAutomationPropertyChangedEvent(
+      provider_, UIA_ToggleToggleStatePropertyId, old_value, new_value);
+}
+
+void SettingsUiaPeer::Activate() {
+  // Copy: the callback may re-enter SetVisible and replace on_activate_.
+  std::function<void()> callback = on_activate_;
+  if (callback) {
+    callback();
+  }
+}
+
+void SettingsUiaPeer::Destroy() {
+  on_activate_ = nullptr;
+  if (hwnd_ != nullptr) {
+    // WM_DESTROY detaches + Releases the provider (UIA may still hold refs).
+    HWND doomed = hwnd_;
+    hwnd_ = nullptr;
+    DestroyWindow(doomed);
+    return;
+  }
+  if (provider_ != nullptr) {
+    provider_->Detach();
+    provider_->Release();
+    provider_ = nullptr;
+  }
+}
+
+LRESULT CALLBACK SettingsUiaPeer::WndProc(HWND hwnd, UINT message,
+                                          WPARAM wparam, LPARAM lparam) {
+  SettingsUiaPeer* self = nullptr;
+  if (message == WM_NCCREATE) {
+    auto* cs = reinterpret_cast<CREATESTRUCTW*>(lparam);
+    self = static_cast<SettingsUiaPeer*>(cs->lpCreateParams);
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+  } else {
+    self = reinterpret_cast<SettingsUiaPeer*>(
+        GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  }
+
+  if (message == WM_GETOBJECT) {
+    const DWORD obj_id = static_cast<DWORD>(static_cast<DWORD_PTR>(lparam));
+    if (obj_id == static_cast<DWORD>(UiaRootObjectId) && self != nullptr &&
+        self->provider_ != nullptr) {
+      return UiaReturnRawElementProvider(hwnd, wparam, lparam, self->provider_);
+    }
+  }
+
+  if (message == WM_DESTROY && self != nullptr) {
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+    if (self->hwnd_ == hwnd) {
+      self->hwnd_ = nullptr;
+    }
+    if (self->provider_ != nullptr) {
+      self->provider_->Detach();
+      self->provider_->Release();
+      self->provider_ = nullptr;
+    }
+  }
+
+  return DefWindowProcW(hwnd, message, wparam, lparam);
+}
