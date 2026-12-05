@@ -157,6 +157,22 @@ function Wait-Art([string]$label, [string]$expected, [int]$timeoutSec = 15) {
   if (-not $ok) { Dump-Diag $label }
   return $ok
 }
+# Ally M65 FAIL @ 07a6eb3: the initially focused tile of a freshly opened
+# folder stayed art=pending. Poll UIA hard (the Ally harness flood) with no
+# key or focus move; the focused game must leave pending within 5s.
+function Wait-LeavesPending([string]$label, [int]$timeoutSec = 5) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $name = ''
+  $ok = $false
+  while ($sw.Elapsed.TotalSeconds -lt $timeoutSec) {
+    $name = UiaName 'game-art-state'
+    if ($name -match 'game=' -and $name -notmatch 'art=pending') { $ok = $true; break }
+    Start-Sleep -Milliseconds 50
+  }
+  Check $label $ok ("after {0:N0}ms name='{1}' (no focus move)" -f $sw.ElapsedMilliseconds, $name)
+  if (-not $ok) { Dump-Diag $label }
+  return $ok
+}
 function Key([string]$keys) {
   $shell.SendKeys($keys)
   Start-Sleep -Milliseconds 350
@@ -234,6 +250,7 @@ try {
   Check 'art_folder_open_found' ($null -ne $open) ("name='{0}'" -f $(if ($open) { $open.Current.Name } else { '' }))
   if ($null -eq $open) { Dump-Diag 'folder_open_miss' }
   Check 'art_folder_open_invoked' (Invoke-Id 'library-folder-open') 'InvokePattern'
+  [void](Wait-LeavesPending 'art_initial_focus_left_pending_5s')
   [void](Wait-Art 'art_alpha_steam' 'art=steam hero=yes game=Art Game Alpha' 20)
   Start-Sleep -Milliseconds 800
   Shot 'folder_alpha'
@@ -265,6 +282,7 @@ try {
   [void](Wait-Art 'art_home_after_pin' 'art=placeholder hero=no game=Art Game Charlie' 10)
   Check 'art_reopen_library' (Invoke-Id 'library-open') 'InvokePattern'
   Check 'art_reopen_folder' (Invoke-Id 'library-folder-open') 'InvokePattern'
+  [void](Wait-LeavesPending 'art_reopen_cached_left_pending_5s')
   Focus-HomeDeck
   foreach ($i in 1..3) {
     if (WaitFor { (UiaName 'game-art-state').Contains('game=Art Game Alpha') } 3) { break }

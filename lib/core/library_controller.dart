@@ -105,7 +105,6 @@ class LibraryController extends ChangeNotifier {
   Future<void> load() async {
     await _icons.ensureReady();
     _state = await _preferences.load();
-    await art.loadIndex();
     if (seedDemo && _state.apps.isEmpty) {
       _state = await _buildDemoState();
       await _preferences.save(_state);

@@ -6,6 +6,7 @@ import 'package:homedeck/core/game_art_cache.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/placeholder_png.dart';
+import 'package:homedeck/ui/home_screen.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -35,7 +36,7 @@ void main() {
         ..writeAsBytesSync(placeholderPng);
     }
     final art = GameArtCache(
-      discoverRoots: () async => discoverArtRootsSync(
+      discoverRoots: () => discoverArtRootsSync(
         steamRoots: [p.join(tmp.path, 'Steam')],
         gogWebcacheRoots: const [],
       ),
@@ -108,7 +109,7 @@ void main() {
       ..parent.createSync(recursive: true)
       ..writeAsBytesSync(placeholderPng);
     final art = GameArtCache(
-      discoverRoots: () async => discoverArtRootsSync(
+      discoverRoots: () => discoverArtRootsSync(
         steamRoots: [p.join(tmp.path, 'Steam')],
         gogWebcacheRoots: const [],
       ),
@@ -137,6 +138,9 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+    // The initially focused game leaves pending with no focus move.
+    await tester.runAsync(() => art.idle);
+    expect(HomeScreen.gameArtPeerStatus, 'art=steam hero=no game=Portal 2');
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byKey(const Key('folder-hero-cover-art')), findsOneWidget);
     expect(

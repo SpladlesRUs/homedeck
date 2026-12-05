@@ -12,18 +12,25 @@ import 'package:path/path.dart' as p;
 /// Per-game art lookups for tiles, the folder hero and the Home backdrop.
 ///
 /// [lookup] never does IO on the caller's isolate: a miss queues the game and
-/// returns null (placeholder), and batches of queued games are resolved via
-/// [offThread]. Results live in memory and in a small JSON index on disk so a
-/// cold start paints known art at once; every game is still re-resolved once
-/// per session in the background (stale-while-revalidate), so art that
-/// appears or disappears on disk is picked up without a rescan.
+/// returns null (pending), and queued games are resolved in batches via
+/// [offThread]. Nothing runs while [active] is false: the app keeps it false
+/// while the library is empty or any scan is busy, so art never competes
+/// with a scan, its commits, or the empty-rescan chain (M60).
+///
+/// The first drain of a session does everything in one off-thread hop: find
+/// the Steam / GOG roots (registry via `reg query` run synchronously in the
+/// worker), read the disk index and resolve the first batch. Results live in
+/// memory and in a small JSON index; each game is still re-resolved once per
+/// session (stale-while-revalidate).
 class GameArtCache extends ChangeNotifier {
   GameArtCache({
     this.indexPath,
     this.customRoot,
     OffThreadRunner offThread = runInline,
-    Future<ArtRoots> Function()? discoverRoots,
+    ArtRoots Function()? discoverRoots,
+    bool active = true,
   }) : enabled = true,
+       _active = active,
        _offThread = offThread,
        _discoverRoots = discoverRoots;
 
@@ -33,6 +40,7 @@ class GameArtCache extends ChangeNotifier {
     : enabled = false,
       indexPath = null,
       customRoot = null,
+      _active = false,
       _offThread = runInline,
       _discoverRoots = null;
 
@@ -48,18 +56,35 @@ class GameArtCache extends ChangeNotifier {
   final String? customRoot;
 
   final OffThreadRunner _offThread;
-  final Future<ArtRoots> Function()? _discoverRoots;
+
+  /// Sync root discovery for tests; runs inside the off-thread hop.
+  final ArtRoots Function()? _discoverRoots;
 
   final Map<String, _Entry> _memory = {};
   final Set<String> _resolvedThisSession = {};
   final LinkedHashMap<String, ArtQuery> _queue = LinkedHashMap();
-  Future<ArtRoots>? _roots;
+  ArtRoots? _roots;
+  bool _active;
   bool _draining = false;
   bool _dirty = false;
   Completer<void>? _idle;
 
-  /// Completes when nothing is queued or resolving (tests / proof).
+  /// Completes when nothing is queued or resolving (tests / proof). While
+  /// inactive with work queued it waits for [active].
   Future<void> get idle => _idle?.future ?? Future<void>.value();
+
+  bool get active => _active;
+
+  /// Gate for all art IO. Turning it on starts any queued work.
+  set active(bool value) {
+    if (_active == value) {
+      return;
+    }
+    _active = value;
+    if (value && _queue.isNotEmpty) {
+      _startDrain();
+    }
+  }
 
   /// Art for [query]: the known result (possibly from the disk index), or
   /// null while it is first being resolved.
@@ -70,52 +95,52 @@ class GameArtCache extends ChangeNotifier {
     final entry = _memory[query.id];
     final known = entry != null && entry.fingerprint == query.fingerprint;
     if (!known || !_resolvedThisSession.contains(query.id)) {
-      _enqueue(query);
+      _queue[query.id] = query;
+      _idle ??= Completer<void>();
+      if (_active) {
+        _startDrain();
+      }
     }
     return known ? entry.art : null;
   }
 
-  /// Reads the disk index off the caller's isolate.
-  Future<void> loadIndex() async {
-    final path = indexPath;
-    if (!enabled || path == null) {
-      return;
-    }
-    try {
-      final raw = await _offThread(_readIndexTask(path));
-      raw.forEach((id, value) {
-        _memory.putIfAbsent(
-          id,
-          () => _Entry(value.fingerprint, value.art),
-        );
-      });
-    } catch (_) {
-      // Corrupt / unreadable index: resolve from scratch.
-    }
-  }
-
-  void _enqueue(ArtQuery query) {
-    _queue[query.id] = query;
+  void _startDrain() {
     if (_draining) {
       return;
     }
     _draining = true;
-    _idle ??= Completer<void>();
     scheduleMicrotask(_drain);
   }
 
   Future<void> _drain() async {
     try {
-      final roots = await (_roots ??= _loadRoots());
-      while (_queue.isNotEmpty) {
+      while (_queue.isNotEmpty && _active) {
         final batch = _queue.values.take(batchSize).toList(growable: false);
         for (final query in batch) {
           _queue.remove(query.id);
         }
         Map<String, GameArt> results;
         try {
-          results = await _offThread(_resolveTask(batch, roots));
+          final roots = _roots;
+          if (roots == null) {
+            final first = await _offThread(
+              _firstHopTask(
+                batch,
+                indexPath,
+                customRoot,
+                _discoverRoots,
+              ),
+            );
+            _roots = first.roots;
+            first.index.forEach((id, value) {
+              _memory.putIfAbsent(id, () => _Entry(value.fingerprint, value.art));
+            });
+            results = first.results;
+          } else {
+            results = await _offThread(_resolveTask(batch, roots));
+          }
         } catch (_) {
+          _roots ??= ArtRoots(customRoot: customRoot);
           results = {for (final query in batch) query.id: GameArt.placeholder};
         }
         var changed = false;
@@ -127,36 +152,29 @@ class GameArtCache extends ChangeNotifier {
               prior.fingerprint != query.fingerprint ||
               prior.art != art) {
             _memory[query.id] = _Entry(query.fingerprint, art);
-            changed = true;
+            _dirty = true;
           }
+          changed = true;
         }
         if (changed) {
-          _dirty = true;
+          // Always notify after a batch: a game that was pending (looked up
+          // before resolving) must refresh even if its art equals a cached
+          // entry from the disk index.
           notifyListeners();
         }
       }
-      await _saveIndex();
+      if (_queue.isEmpty) {
+        unawaited(_saveIndex());
+      }
     } finally {
       _draining = false;
-      if (_queue.isNotEmpty) {
-        _enqueue(_queue.values.first);
-      } else {
+      if (_queue.isNotEmpty && _active) {
+        _startDrain();
+      } else if (_queue.isEmpty) {
         final idle = _idle;
         _idle = null;
         idle?.complete();
       }
-    }
-  }
-
-  Future<ArtRoots> _loadRoots() async {
-    try {
-      final discover = _discoverRoots;
-      if (discover != null) {
-        return await discover();
-      }
-      return await defaultArtRoots(customRoot: customRoot, offThread: _offThread);
-    } catch (_) {
-      return ArtRoots(customRoot: customRoot);
     }
   }
 
@@ -180,15 +198,32 @@ class GameArtCache extends ChangeNotifier {
     }
   }
 
+  static _FirstHop Function() _firstHopTask(
+    List<ArtQuery> batch,
+    String? indexPath,
+    String? customRoot,
+    ArtRoots Function()? discoverRoots,
+  ) =>
+      () {
+        final roots = discoverRoots != null
+            ? discoverRoots()
+            : defaultArtRootsSync(customRoot: customRoot);
+        Map<String, ({String fingerprint, GameArt art})> index = const {};
+        if (indexPath != null) {
+          try {
+            index = _readIndexSync(indexPath);
+          } catch (_) {
+            // Corrupt / unreadable index: resolve from scratch.
+          }
+        }
+        return _FirstHop(roots, index, resolveGameArtBatchSync(batch, roots));
+      };
+
   static Map<String, GameArt> Function() _resolveTask(
     List<ArtQuery> batch,
     ArtRoots roots,
   ) =>
       () => resolveGameArtBatchSync(batch, roots);
-
-  static Map<String, ({String fingerprint, GameArt art})> Function()
-  _readIndexTask(String path) =>
-      () => _readIndexSync(path);
 
   static void Function() _writeIndexTask(String path, String json) =>
       () {
@@ -200,35 +235,65 @@ class GameArtCache extends ChangeNotifier {
       };
 }
 
-/// Steam roots (`HOMEDECK_STEAM_ROOT`, registry, Program Files guesses) and
-/// the GOG Galaxy webcache, listed off the caller's isolate.
-Future<ArtRoots> defaultArtRoots({
-  String? customRoot,
-  OffThreadRunner offThread = runInline,
-}) async {
+class _FirstHop {
+  const _FirstHop(this.roots, this.index, this.results);
+
+  final ArtRoots roots;
+  final Map<String, ({String fingerprint, GameArt art})> index;
+  final Map<String, GameArt> results;
+}
+
+/// Steam roots (`HOMEDECK_STEAM_ROOT`, Program Files guesses, then the
+/// registry only when no guess has a librarycache) and the GOG Galaxy
+/// webcache. Blocking IO and a blocking `reg query` — run off the UI isolate.
+ArtRoots defaultArtRootsSync({String? customRoot}) {
   final steam = <String>[...SteamLibraryScanner.defaultCandidateRoots()];
-  final registry = await SteamLibraryScanner.querySteamPathFromRegistry();
-  if (registry != null) {
-    steam.add(registry);
-  }
   final programData = Platform.environment['ProgramData'];
   final gog = <String>[
     if (programData != null && programData.isNotEmpty)
       p.join(programData, 'GOG.com', 'Galaxy', 'webcache'),
   ];
-  return offThread(_discoverTask(steam, gog, customRoot));
+  var roots = discoverArtRootsSync(
+    steamRoots: steam,
+    gogWebcacheRoots: gog,
+    customRoot: customRoot,
+  );
+  if (roots.steamLibraryCaches.isEmpty && Platform.isWindows) {
+    final registry = _registrySteamPathSync();
+    if (registry != null) {
+      roots = discoverArtRootsSync(
+        steamRoots: [registry],
+        gogWebcacheRoots: gog,
+        customRoot: customRoot,
+      );
+    }
+  }
+  return roots;
 }
 
-ArtRoots Function() _discoverTask(
-  List<String> steam,
-  List<String> gog,
-  String? customRoot,
-) =>
-    () => discoverArtRootsSync(
-      steamRoots: steam,
-      gogWebcacheRoots: gog,
-      customRoot: customRoot,
-    );
+String? _registrySteamPathSync() {
+  const queries = <List<String>>[
+    ['query', r'HKCU\Software\Valve\Steam', '/v', 'SteamPath'],
+    ['query', r'HKLM\SOFTWARE\WOW6432Node\Valve\Steam', '/v', 'InstallPath'],
+  ];
+  for (final args in queries) {
+    try {
+      final result = Process.runSync('reg', args);
+      if (result.exitCode != 0) {
+        continue;
+      }
+      final parsed = SteamLibraryScanner.parseRegQuerySteamPath(
+        '${result.stdout}',
+      );
+      if (parsed != null) {
+        return parsed;
+      }
+    } catch (_) {
+      // Missing reg.exe / access denied.
+    }
+  }
+  return null;
+}
 
 Map<String, ({String fingerprint, GameArt art})> _readIndexSync(String path) {
   final file = File(path);

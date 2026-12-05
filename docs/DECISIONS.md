@@ -2443,10 +2443,15 @@ No network, no API key, and no scraper.
   folder portrait 720 px, backdrop hero 1920 px), so 4K Steam heroes never
   sit full-size in the image cache.
 - Cache. Memory map plus `%AppData%\…\HomeDeck\art_index.json` (paths +
-  source per game, keyed by a fingerprint of name, target and icon). A cold
-  start paints known art at once. Each game is still re-resolved once per
-  session in the background, so new or deleted art files are picked up
-  without a rescan.
+  source per game, keyed by a fingerprint of name, target and icon). The
+  index is read in the first drain's single off-thread hop, together with
+  roots discovery (sync `reg` only when no Program Files Steam is found) and
+  the first batch. That hop then paints indexed art for games outside the
+  first batch at once. Each game is still re-resolved once per session in
+  the background, so new or deleted art files are picked up without a
+  rescan. Every batch notifies, even when nothing changed, so a pending
+  game always hears its answer, including the case where it equals the
+  index entry.
 - UI. Home and Library tiles draw the cover over the generated face, and
   the placeholder stays underneath as the fallback and on decode errors.
   The Home backdrop draws the focused game's hero full-bleed. Inside a
@@ -2460,7 +2465,12 @@ No network, no API key, and no scraper.
   `SettingsUiaPeer` as M64) is visible while a game is focused on Home or
   inside a Library folder with no overlay open. Its Name is
   `art=<custom|steam|gog|icon|placeholder|pending> hero=<yes|no> game=<name>`.
-  Dart sends `setGameArtPeer` after a frame, only on change.
+  Dart sends `setGameArtPeer` on change, both after a frame and directly
+  from the cache listener. The direct path matters on the Ally: under the
+  UIA poll flood a frame can wait until the next input, which left the
+  initially focused game at `art=pending` (Ally FAIL @ 07a6eb3: Other /
+  Standalone, Access stuck >5s; focus away and back fixed it at once).
+  The peer starts hidden and no call is made until a game is focused.
 - The runner force-wake drain, the empty-rescan kick chain and the M60–M64
   peers are untouched. Art lookups only start once tiles exist, so empty
   rescan populate does not wait on them.

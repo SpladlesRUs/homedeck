@@ -67,6 +67,9 @@ class HomeScreen extends StatefulWidget {
   /// Widget tests disable the clock so `pumpAndSettle` can finish.
   static bool tickClock = true;
 
+  /// Last `game-art-state` Name computed (empty = hidden); read by tests.
+  static String gameArtPeerStatus = '';
+
   /// Tests freeze the clock for screenshots.
   static DateTime Function() clock = DateTime.now;
 
@@ -412,7 +415,9 @@ class _HomeScreenState extends State<HomeScreen> {
       unawaited(
         WindowsNativeBridge.setLibraryPeers(const LibraryPeerState()),
       );
-      unawaited(WindowsNativeBridge.setGameArtPeer(''));
+      if (_sentGameArtPeer.isNotEmpty) {
+        unawaited(WindowsNativeBridge.setGameArtPeer(''));
+      }
     }
     _clock?.cancel();
     _gamepad.stop();
@@ -1582,8 +1587,23 @@ class _HomeScreenState extends State<HomeScreen> {
   void _onArt() {
     if (mounted) {
       setState(() {});
+      // Refresh the peer now, not on the next frame: under the Ally's UIA
+      // poll flood a frame may not come until input arrives.
+      _syncGameArtPeer();
     }
   }
+
+  bool get _anyScanBusy =>
+      _rescanAllBusy ||
+      _steamScanBusy ||
+      _startMenuScanBusy ||
+      _romScanBusy ||
+      _epicScanBusy ||
+      _gogScanBusy ||
+      _ubisoftScanBusy ||
+      _eaScanBusy ||
+      _battlenetScanBusy ||
+      _xboxScanBusy;
 
   void _onWindowMode() {
     if (!mounted) {
@@ -2431,14 +2451,13 @@ class _HomeScreenState extends State<HomeScreen> {
     return gameArtStatus(focused.displayName, _library.artFor(focused));
   }
 
-  String? _sentGameArtPeer;
+  /// Starts as hidden so an empty library never calls the runner for art.
+  String _sentGameArtPeer = '';
 
   void _syncGameArtPeer() {
-    if (!Platform.isWindows) {
-      return;
-    }
     final status = _gameArtPeerStatus();
-    if (status == _sentGameArtPeer) {
+    HomeScreen.gameArtPeerStatus = status;
+    if (!Platform.isWindows || status == _sentGameArtPeer) {
       return;
     }
     _sentGameArtPeer = status;
@@ -3389,6 +3408,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final metrics = HomeDeckMetrics.of(size);
     final pages = _pageCount(metrics);
     final page = _displayPage(metrics);
+    // Art IO only after scans have committed and finished (M60 populate).
+    _library.art.active = !_anyScanBusy && _library.apps.isNotEmpty;
     final focused = _focusedRecord;
     final focusedArt = focused == null ? null : _library.artFor(focused);
     final File? artFile = focused == null

@@ -56,6 +56,12 @@ and the slow (≥100ms) list.
    mismatch against the librarycache listing. Take a screenshot of page 1.
    On screen, the tiles show box art and the right-hand portrait shows the
    focused game's cover.
+1b. **Initial focus leaves pending with no focus move.** From the Library
+   root, Invoke `library-folder-open` on a folder not opened yet this
+   session (for example Other / Standalone), then press nothing. Poll
+   `game-art-state` with a fresh `FindFirst` every 50ms. PASS: within
+   **5s** the Name has `game=` and no `art=pending`. Repeat on a folder
+   that was already open earlier (art cached): same 5s PASS.
 2. **Count real art vs placeholder (Library folder).** Walk every game in
    that folder (Down through every page; `library-folder-page` gives
    T). Tally the sources from `game-art-state`. Report
@@ -91,7 +97,7 @@ and the slow (≥100ms) list.
    `settings-open`. `game-art-state` must be gone while Settings is open.
    Close it with `{ESC}`, and the peer comes back.
 
-CI (`tool/windows_game_art_smoke.ps1`) runs gates 1, 3, 5 and 6 on a
+CI (`tool/windows_game_art_smoke.ps1`) runs gates 1, 1b, 3, 5 and 6 on a
 fixture (two Steam games with art in each librarycache layout, one without,
 and 21 fillers with 4K heroes) on every push. Its screenshots are in the
 `smoke-art` artifact.

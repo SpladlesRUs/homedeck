@@ -185,7 +185,7 @@ void main() {
   group('GameArtCache', () {
     GameArtCache cacheFor(String indexPath) => GameArtCache(
       indexPath: indexPath,
-      discoverRoots: () async => roots(),
+      discoverRoots: () => roots(),
     );
 
     test('miss → null, then resolved art and one notify per batch', () async {
@@ -203,20 +203,63 @@ void main() {
       expect(notified, 1, reason: 'resolved games are not re-queued');
     });
 
-    test('disk index paints at once next session, then revalidates', () async {
+    test('disk index fills games not yet resolved, then revalidates', () async {
       final index = p.join(tmp.path, 'art_index.json');
       _touch(p.join(cache, '620_library_600x900.jpg'));
+      _touch(p.join(cache, '440_library_600x900.jpg'));
       final first = cacheFor(index);
       first.lookup(_steam('620', id: 'a'));
+      first.lookup(_steam('440', id: 'b'));
       await first.idle;
       expect(File(index).existsSync(), isTrue);
 
-      File(p.join(cache, '620_library_600x900.jpg')).deleteSync();
+      File(p.join(cache, '440_library_600x900.jpg')).deleteSync();
       final second = cacheFor(index);
-      await second.loadIndex();
-      expect(second.lookup(_steam('620', id: 'a'))!.source, ArtSource.steam);
+      expect(second.lookup(_steam('620', id: 'a')), isNull);
       await second.idle;
-      expect(second.lookup(_steam('620', id: 'a')), GameArt.placeholder);
+      // The first hop read the index: b paints from it at once…
+      expect(second.lookup(_steam('440', id: 'b'))!.source, ArtSource.steam);
+      await second.idle;
+      // …and the per-session revalidation drops the deleted art.
+      expect(second.lookup(_steam('440', id: 'b')), GameArt.placeholder);
+    });
+
+    test('inactive cache queues without IO until activated', () async {
+      _touch(p.join(cache, '620_library_600x900.jpg'));
+      var discovered = 0;
+      final art = GameArtCache(
+        discoverRoots: () {
+          discovered++;
+          return roots();
+        },
+        active: false,
+      );
+      var notified = 0;
+      art.addListener(() => notified++);
+      expect(art.lookup(_steam('620', id: 'a')), isNull);
+      await Future<void>.delayed(Duration.zero);
+      expect(discovered, 0);
+      expect(notified, 0);
+      art.active = true;
+      await art.idle;
+      expect(discovered, 1);
+      expect(notified, 1);
+      expect(art.lookup(_steam('620', id: 'a'))!.source, ArtSource.steam);
+    });
+
+    test('a pending game is notified even when its art matches the index',
+        () async {
+      final index = p.join(tmp.path, 'art_index.json');
+      final first = cacheFor(index);
+      first.lookup(_steam('999', id: 'a'));
+      await first.idle;
+      final second = cacheFor(index);
+      var notified = 0;
+      second.addListener(() => notified++);
+      expect(second.lookup(_steam('999', id: 'a')), isNull);
+      await second.idle;
+      expect(notified, 1);
+      expect(second.lookup(_steam('999', id: 'a')), GameArt.placeholder);
     });
 
     test('changed launch target re-resolves', () async {
