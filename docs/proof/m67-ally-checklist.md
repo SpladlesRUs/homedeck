@@ -124,11 +124,14 @@ Per `docs/proof/m65-ally-checklist.md` gates 1, 1b (initial focus leaves
    - Invoke `library-empty-rescan`. It populates via path=rescan.
    - Wait for `scan_end rescan_all`.
    - Invoke `library-open` and `library-folder-open`, then send
-     `{DELETE}` `{ENTER}` until `library.json` has no apps.
-   - `library-empty-rescan` comes back. Invoke it again in the same
-     process.
+     `{DELETE}` `{ENTER}` (with `{LEFT}` before each later one) until
+     `library-folder-page` reads `of 0`. `library.json` keeps the last
+     non-empty apps on disk by design, so do not wait for it to empty.
+   - `library-empty-rescan` comes back (`{ESC}` to the Library root if
+     needed). Invoke it again in the same process.
    - PASS:
-     - The second Invoke populates within 90s via path=rescan.
+     - The second Invoke populates within 90s via path=rescan, and
+       `library.json` gets back to 2 apps.
      - Its `kick_session_begin` seq is higher than the first's.
      - Both acks are `via=channel`.
    - Remove the fixture env afterwards and relaunch normally.

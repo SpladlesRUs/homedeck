@@ -257,7 +257,9 @@ function Launch-WithRoots() {
 
 # One M60 Invoke: populate within the timeout via path=rescan. Returns the
 # request seq (kick_session_begin) and the ack line of this Invoke.
-function Invoke-EmptyRescan([string]$label, $peer, [bool]$silent) {
+# $minApps: library.json keeps its last non-empty apps after the library is
+# emptied in-process, so a second Invoke must reach the fixture count.
+function Invoke-EmptyRescan([string]$label, $peer, [bool]$silent, [int]$minApps = 1) {
   $before = @(CrumbLines).Count
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $invoked = Invoke-El $peer
@@ -265,7 +267,7 @@ function Invoke-EmptyRescan([string]$label, $peer, [bool]$silent) {
   while ($sw.Elapsed.TotalSeconds -lt $PopulateTimeoutSec) {
     if (-not $silent -and -not $sawBusy -and $null -ne (Find-Uia 'library-rescanning')) { $sawBusy = $true }
     $apps = AppCount
-    if ($apps -gt 0) { break }
+    if ($apps -ge $minApps) { break }
     Start-Sleep -Milliseconds 100
   }
   $ms = $sw.ElapsedMilliseconds
@@ -285,7 +287,7 @@ function Invoke-EmptyRescan([string]$label, $peer, [bool]$silent) {
   $seq = 0
   $begin = ($chain | Where-Object { $_ -match '^kick_session_begin seq=\d+' } | Select-Object -First 1)
   if ($begin -match 'seq=(\d+)') { $seq = [int]$Matches[1] }
-  $ok = $invoked -and $apps -gt 0 -and $ms -le ($PopulateTimeoutSec * 1000) -and $pathRescan
+  $ok = $invoked -and $apps -ge $minApps -and $ms -le ($PopulateTimeoutSec * 1000) -and $pathRescan
   Check "stress_${label}_populate" $ok ("invoked={0} apps={1} after {2:N0}ms path={3} seq={4} firstKick='{5}' ack='{6}'" -f $invoked, $apps, $ms, $(if ($pathRescan) { 'rescan' } else { 'MISS' }), $seq, $firstKick, $ack)
   if ($silent) {
     # No UIA client touched HomeDeck after Invoke, so no GETOBJECT kick.
@@ -320,9 +322,11 @@ function Remove-AllGames([string]$label) {
   if ($null -ne $folder) { [void](Invoke-El $folder) }
   [void](Wait-Uia 'library-folder-page' 5)
   Start-Sleep 1
-  for ($i = 0; $i -lt 6 -and (AppCount) -gt 0; $i++) {
+  # library.json never drops to apps=[] (saveSync keeps the last non-empty
+  # apps, Ally @9800850), so count games from the folder page Name.
+  for ($i = 0; $i -lt 6 -and (FolderGames) -ne 0; $i++) {
     [void](Focus-HomeDeck)
-    $was = AppCount
+    $was = FolderGames
     # A remove leaves nothing focused in the folder; the D-pad refocuses.
     if ($i -gt 0) {
       $shell.SendKeys('{LEFT}')
@@ -331,14 +335,27 @@ function Remove-AllGames([string]$label) {
     $shell.SendKeys('{DELETE}')
     Start-Sleep -Milliseconds 700
     $shell.SendKeys('{ENTER}')
-    [void](WaitFor { (AppCount) -lt $was } 5)
-    $page = Find-Uia 'library-folder-page'
-    Log ("  remove #{0}: apps {1} -> {2} page='{3}'" -f $i, $was, (AppCount), $(if ($page) { $page.Current.Name } else { '' }))
+    [void](WaitFor { (FolderGames) -lt $was } 5)
+    Log ("  remove #{0}: games {1} -> {2} page='{3}'" -f $i, $was, (FolderGames), (FolderPageName))
   }
-  $empty = (AppCount) -eq 0
-  Check "stress_${label}_removed_all" $empty ("apps={0}" -f (AppCount))
-  if (-not $empty) { Dump-Diag "stress_${label}_remove_miss" }
-  return $empty
+  $empty = (FolderGames) -eq 0 -or $null -ne (Find-Uia 'library-empty-rescan')
+  Check "stress_${label}_removed_all" $empty ("page='{0}'" -f (FolderPageName))
+  if (-not $empty) { Dump-Diag "stress_${label}_remove_miss"; return $false }
+  if ($null -eq (Wait-Uia 'library-empty-rescan' 5)) {
+    [void](Focus-HomeDeck)
+    $shell.SendKeys('{ESC}')
+  }
+  return $true
+}
+function FolderPageName() {
+  $page = Find-Uia 'library-folder-page'
+  if ($null -eq $page) { return '' }
+  try { return [string]$page.Current.Name } catch { return '' }
+}
+# Games in the open folder per library-folder-page ("... of N"); -1 unknown.
+function FolderGames() {
+  if ((FolderPageName) -match 'of (\d+)$') { return [int]$Matches[1] }
+  return -1
 }
 
 $results = New-Object System.Collections.Generic.List[string]
@@ -387,7 +404,7 @@ try {
     $peer2 = Open-EmptyLibrary "${label}r"
     Check "stress_${label}r_aid_found" ($null -ne $peer2) 'library-empty-rescan after removing every game'
     if ($null -eq $peer2) { $results.Add("${label}r=no_peer"); continue }
-    $second = Invoke-EmptyRescan "${label}r" $peer2 $silent
+    $second = Invoke-EmptyRescan "${label}r" $peer2 $silent 2
     Check "stress_${label}r_new_seq" ($second.seq -gt $first.seq -and $first.seq -gt 0) ("first seq={0} second seq={1}" -f $first.seq, $second.seq)
     Check "stress_${label}r_channel_ack" ($first.ack -like '*via=channel*' -and $second.ack -like '*via=channel*') ("first='{0}' second='{1}'" -f $first.ack, $second.ack)
     $results.Add(("{0}r={1}ms/{2}/seq{3}" -f $label, $second.ms, $second.path, $second.seq))
