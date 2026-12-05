@@ -262,6 +262,11 @@ try {
   if ($null -eq $open) { Dump-Diag 'folder_open_miss' }
   Check 'art_folder_open_invoked' (Invoke-Id 'library-folder-open') 'InvokePattern'
   [void](Wait-LeavesPending 'art_initial_focus_left_pending_5s')
+  $trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (Test-Path $trace) {
+    Get-Content $trace | Select-String -Pattern '(art_|scan_)' | Select-Object -Last 40 | ForEach-Object { Log "  trace0: $_" }
+  }
+  Log ("  smoke clock: {0}" -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
   [void](Wait-Art 'art_alpha_steam' 'art=steam hero=yes game=Art Game Alpha' 20)
   Start-Sleep -Milliseconds 800
   Shot 'folder_alpha'
