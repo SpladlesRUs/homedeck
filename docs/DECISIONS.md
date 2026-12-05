@@ -2170,6 +2170,41 @@ deferred; elevated FG owner-side.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M60 FIX10 restore populate (keep AID + sawBusy + empty-rest)
+
+Ally FAIL @ 92b4ced (ally-smoke-92b4ced): keep
+`INVOKED_VIA=library-empty-rescan` + **immediate sawBusy** + empty-rest
+clear (id/peer 0/0 — do **not** regress). Remaining fail:
+
+1. Populate ≤90s FAIL: Invoke → `path=epic apps=2` at ≈102.9s (regress vs
+   FIX8 `path=rescan` ~5.1s / 57 apps).
+
+**Root cause:** FIX9 probe-cancel `PostMessage(WM_CLOSE)` after nulling
+`hwnd_` races the real Invoke Confirm+SHOW replacement HWND on the same
+C++ peer. Stale `WM_DESTROY` cleared `hold_armed_` /
+`descendants_published_` / `provider_` for the live peer, so FIX8 busy
+GETOBJECT re-kick stopped and sync `HOMEDECK_EPIC_ROOT` /
+`dart_empty_rescan` never completed on the emptyRescan turn (Ally epic
+fallback ~103s).
+
+**Fix:** (1) `WM_DESTROY` only clears shared hold/publish/provider when
+`hwnd_` still equals the dying HWND; `Destroy()` releases provider before
+`DestroyWindow`. (2) Busy GETOBJECT re-kicks while hold is armed even if
+published was briefly cleared. Keep FIX9 probe-cancel + no rest
+EnsureCreated, FIX8 suppress + sync Epic, AID gate. ally-smoke-92b4ced
+until superseded. No Appearance stubs; Scarlett deferred; elevated FG
+owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (`path=rescan`, not epic-only fallback);
+   `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` **not**
+   findable at cold Empty / empty rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 
 Keyboard:
 

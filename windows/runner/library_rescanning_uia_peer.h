@@ -56,6 +56,14 @@ class LibraryRescanningUiaProvider;
 // findable. FIX9: no rest EnsureCreated; GetPatternProvider Reveal is
 // probe-only (awaiting Invoke); unconfirmed busy GETOBJECT Cancels the
 // probe so dump NAME_HAS_RESCAN finds nothing; Invoke Confirms hold.
+//
+// M60 FIX10 @ 92b4ced FAIL: AID+sawBusy+empty-rest PASS; populate regress
+// path=epic ~103s (FIX8 was path=rescan ~5s). Probe-cancel Posts WM_CLOSE
+// after nulling hwnd_; Invoke Confirm+SHOW recreates a replacement HWND on
+// the same C++ peer; stale WM_DESTROY cleared hold/publish/provider and
+// starved FIX8 GETOBJECT re-kick / sync Epic. FIX10: WM_DESTROY only clears
+// shared state when hwnd_ still equals the dying HWND; re-kick while hold
+// armed even if published was briefly cleared.
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();

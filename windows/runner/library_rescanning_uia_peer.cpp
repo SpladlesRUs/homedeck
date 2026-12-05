@@ -480,16 +480,18 @@ void LibraryRescanningUiaPeer::Destroy() {
   // awaiting_invoke_ preserved across Destroy only when Reveal rebuilds;
   // CancelProbeBusy / hold-clear paths clear it before calling Destroy.
   hold_until_tick_ = 0;
-  if (hwnd_ != nullptr) {
-    HWND doomed = hwnd_;
-    hwnd_ = nullptr;
-    DestroyWindow(doomed);
-    return;
-  }
+  // Release provider before DestroyWindow: WM_DESTROY only clears shared
+  // state when hwnd_ still equals the dying HWND (FIX10). Nulling hwnd_
+  // first means the destroy handler must not be the sole cleanup path.
   if (provider_ != nullptr) {
     provider_->Detach();
     provider_->Release();
     provider_ = nullptr;
+  }
+  if (hwnd_ != nullptr) {
+    HWND doomed = hwnd_;
+    hwnd_ = nullptr;
+    DestroyWindow(doomed);
   }
 }
 
@@ -540,7 +542,10 @@ LRESULT CALLBACK LibraryRescanningUiaPeer::WndProc(HWND hwnd, UINT message,
       // FIX8: SetTimer emptyRescan retimer is starved under the same flood.
       // Re-kick MethodChannel until Dart breadcrumb lands so Epic-first can
       // start on a GETOBJECT turn (populate still ~104s @ e66e193).
-      if (self->IsDescendantsPublished() &&
+      // FIX10: also re-kick while hold is armed (real Invoke) even if a
+      // stale probe-cancel WM_DESTROY briefly cleared descendants_published_.
+      if ((self->IsDescendantsPublished() ||
+           self->hold_armed_.load(std::memory_order_acquire)) &&
           !AllyM60BreadcrumbHas("dart_empty_rescan")) {
         HWND parent = GetParent(hwnd);
         if (parent != nullptr && IsWindow(parent)) {
@@ -551,23 +556,28 @@ LRESULT CALLBACK LibraryRescanningUiaPeer::WndProc(HWND hwnd, UINT message,
     const DWORD obj_id =
         static_cast<DWORD>(static_cast<DWORD_PTR>(lparam));
     if (obj_id == static_cast<DWORD>(UiaRootObjectId) && self != nullptr &&
-        self->provider_ != nullptr) {
+        self->provider_ != nullptr && self->hwnd_ == hwnd) {
       return UiaReturnRawElementProvider(hwnd, wparam, lparam, self->provider_);
     }
   }
 
   if (message == WM_DESTROY && self != nullptr) {
-    self->ClearHoldTimer();
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+    // FIX10: probe-cancel Posts WM_CLOSE after nulling hwnd_; Invoke may
+    // already have Reveal'd a replacement HWND that shares this C++ peer.
+    // Only clear hold/publish/provider when this HWND is still current —
+    // otherwise the stale close poisons the busy peer and starves FIX8
+    // GETOBJECT re-kick (populate fell back to path=epic @ ~103s @ 92b4ced).
     if (self->hwnd_ == hwnd) {
+      self->ClearHoldTimer();
       self->hwnd_ = nullptr;
-    }
-    self->hold_armed_.store(false, std::memory_order_release);
-    self->descendants_published_.store(false, std::memory_order_release);
-    if (self->provider_ != nullptr) {
-      self->provider_->Detach();
-      self->provider_->Release();
-      self->provider_ = nullptr;
+      self->hold_armed_.store(false, std::memory_order_release);
+      self->descendants_published_.store(false, std::memory_order_release);
+      if (self->provider_ != nullptr) {
+        self->provider_->Detach();
+        self->provider_->Release();
+        self->provider_ = nullptr;
+      }
     }
   }
 
