@@ -832,33 +832,39 @@ class _SettingsPeerSync extends StatefulWidget {
 }
 
 class _SettingsPeerSyncState extends State<_SettingsPeerSync> {
+  /// Mounted instances. A remount runs the new initState before the old
+  /// dispose, so a plain open/close pair would leave the peers "closed".
+  static int _mounted = 0;
+
   @override
   void initState() {
     super.initState();
-    _sync(settingsOpen: true);
+    _mounted++;
+    _sync();
   }
 
   @override
   void didUpdateWidget(covariant _SettingsPeerSync oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.startAtSignIn != widget.startAtSignIn) {
-      _sync(settingsOpen: true);
+      _sync();
     }
   }
 
   @override
   void dispose() {
-    _sync(settingsOpen: false);
+    _mounted--;
+    _sync();
     super.dispose();
   }
 
-  void _sync({required bool settingsOpen}) {
+  void _sync() {
     if (!Platform.isWindows) {
       return;
     }
     unawaited(
       WindowsNativeBridge.setSettingsPeers(
-        settingsOpen: settingsOpen,
+        settingsOpen: _mounted > 0,
         autostart: widget.startAtSignIn,
       ),
     );

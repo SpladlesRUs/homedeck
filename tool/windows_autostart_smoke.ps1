@@ -15,14 +15,24 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type @"
 using System;
+using System.Text;
 using System.Runtime.InteropServices;
 public static class HdAuto {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  public static string Children(IntPtr p) {
+    var sb = new StringBuilder();
+    EnumChildWindows(p, (h, l) => { var c = new StringBuilder(256); GetClassName(h, c, 256); sb.AppendFormat("[{0}|v={1}] ", c, IsWindowVisible(h)); return true; }, IntPtr.Zero);
+    return sb.ToString();
+  }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
 }
 "@
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 
 $Exe = (Resolve-Path $Exe).Path
 $expected = '"{0}" --autostart' -f $Exe
@@ -104,6 +114,22 @@ function Toggle-Uia($el) {
   }
   return $false
 }
+function Dump-Diag([string]$label) {
+  Log ("  children: {0}" -f [HdAuto]::Children($hwnd))
+  try {
+    $all = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll(
+      [Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    Log ("  uia: {0}" -f (($all | Select-Object -First 40 | ForEach-Object { "[{0}|{1}]" -f $_.Current.AutomationId, $_.Current.Name }) -join ' '))
+  } catch { Log "  uia dump failed: $_" }
+  try {
+    $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+    [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+    New-Item -ItemType Directory -Force -Path smoke-diag | Out-Null
+    $bmp.Save((Join-Path $PWD "smoke-diag\$label.png"))
+  } catch { Log "  screenshot failed: $_" }
+}
+
 function Open-SettingsAutostart() {
   $open = Wait-Uia 'settings-open' 30
   Check 'settings_open_found' ($null -ne $open) 'AutomationId settings-open'
@@ -114,6 +140,7 @@ function Open-SettingsAutostart() {
   Check 'settings_open_invoked' $invoked 'InvokePattern'
   $toggle = Wait-Uia 'settings-autostart' 15
   Check 'autostart_found' ($null -ne $toggle) ("AutomationId settings-autostart name='{0}'" -f $(if ($toggle) { $toggle.Current.Name } else { '' }))
+  if ($null -eq $toggle) { Dump-Diag 'autostart_miss' }
   return $toggle
 }
 
