@@ -78,6 +78,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     win32_.HandleEmptyRescanRetimer();
     return 0;
   }
+  // M66: any top-level traffic also kicks a pending empty-rescan request.
+  win32_.PumpEmptyRescanRequest(message);
 
   // Ally Phase2 primarily uses WScript.SendKeys (Flutter view child), which
   // the WH_KEYBOARD_LL hook in HomedeckWin32 handles. Keep this top-level
@@ -96,8 +98,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
   if (message == WM_HOMEDECK_KICK_EMPTY_RESCAN) {
-    // WPARAM 1 = busy GETOBJECT re-kick; 0 = notify/retimer/flush.
-    win32_.HandleKickEmptyRescan(wparam == 1 ? "getobject" : "kick");
+    win32_.HandleKickEmptyRescan(wparam, lparam);
     return 0;
   }
   if (message == WM_HOMEDECK_EMPTY_RESCAN) {

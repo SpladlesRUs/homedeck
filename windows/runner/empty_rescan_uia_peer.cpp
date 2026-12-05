@@ -214,13 +214,13 @@ void EmptyRescanUiaPeer::SetDeferDestroy(bool defer) {
 
 void EmptyRescanUiaPeer::SetVisible(HWND parent, bool visible,
                                     std::function<void()> on_invoke) {
-  on_invoke_ = std::move(on_invoke);
   if (!visible || parent == nullptr || !IsWindow(parent)) {
     Destroy();
     return;
   }
   destroy_pending_ = false;
   if (hwnd_ != nullptr && IsWindow(hwnd_) && GetParent(hwnd_) == parent) {
+    on_invoke_ = std::move(on_invoke);
     ShowWindow(hwnd_, SW_SHOWNA);
     return;
   }
@@ -228,6 +228,10 @@ void EmptyRescanUiaPeer::SetVisible(HWND parent, bool visible,
   defer_destroy_ = false;
   destroy_pending_ = false;
   Destroy();
+  // M66: assign after Destroy() (which clears it). Assigning first left
+  // every freshly created peer without a callback, so Invoke never reached
+  // NotifyEmptyRescan.
+  on_invoke_ = std::move(on_invoke);
   if (RegisterClassIfNeeded() == 0) {
     return;
   }
@@ -272,6 +276,8 @@ void EmptyRescanUiaPeer::Destroy() {
 void EmptyRescanUiaPeer::NotifyInvoke() {
   if (on_invoke_) {
     on_invoke_();
+  } else {
+    AllyM60Breadcrumb("empty_rescan_invoke_no_callback");
   }
 }
 
@@ -293,10 +299,12 @@ void EmptyRescanUiaPeer::PrepareBusyBeforeInvoke() {
 
 void EmptyRescanUiaPeer::ConfirmBusyBeforeNotify() {
   if (hwnd_ == nullptr || !IsWindow(hwnd_)) {
+    AllyM60Breadcrumb("empty_rescan_confirm_skipped_no_hwnd");
     return;
   }
   HWND parent = GetParent(hwnd_);
   if (parent == nullptr || !IsWindow(parent)) {
+    AllyM60Breadcrumb("empty_rescan_confirm_skipped_no_parent");
     return;
   }
   AllyM60Breadcrumb("empty_rescan_confirm_busy_before_notify");

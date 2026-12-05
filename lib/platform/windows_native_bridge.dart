@@ -171,7 +171,10 @@ class WindowsNativeBridge {
   /// `library-empty-rescan`). Same as tapping the Empty Rescan CTA.
   /// Sync void — async Future gap deferred `_onRescanAllPressed` past the
   /// FlutterTaskRunner ProcessTasks turn (populate miss @ 600a555).
-  static void Function()? onEmptyRescan;
+  ///
+  /// M66: the runner re-sends the same request [seq] until
+  /// [ackEmptyRescan] reaches it, so handlers must treat repeats as one.
+  static void Function(int seq)? onEmptyRescan;
 
   /// Native UIA peer `settings-open` Invoked: open Settings.
   static Future<void> Function()? onOpenSettings;
@@ -387,8 +390,9 @@ class WindowsNativeBridge {
         // begins inside DrainFlutterTaskRunner (async unawaited deferred the
         // body to a microtask that Ally's flood starved @ 600a555).
         final handler = onEmptyRescan;
+        final seq = call.arguments;
         if (handler != null) {
-          handler();
+          handler(seq is int ? seq : 0);
         }
         return;
       }
@@ -503,6 +507,21 @@ class WindowsNativeBridge {
       // Tests / non-runner hosts.
     } on PlatformException {
       // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M66: tell the runner empty-rescan request [seq] reached Dart so it
+  /// stops re-sending it.
+  static Future<void> ackEmptyRescan(int seq) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>('emptyRescanAck', seq);
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Runner keeps re-sending; the breadcrumb ack still lands.
     }
   }
 

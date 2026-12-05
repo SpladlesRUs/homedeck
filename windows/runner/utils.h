@@ -28,13 +28,13 @@ void DrainFlutterTaskRunner(bool force_wake = false);
 // Append one line to %TEMP%\homedeck-m60-ally-breadcrumb.txt (Ally-readable).
 void AllyM60Breadcrumb(const char* event);
 
-// Truncate the breadcrumb file and write a session marker. Call at the
-// start of a real empty-rescan Invoke so AllyM60BreadcrumbHas cannot see
-// a stale dart_empty_rescan from a prior smoke (which suppressed FIX8
-// GETOBJECT re-kick / retimer under FIX9/FIX10).
-void AllyM60BreadcrumbSessionBegin(const char* marker = "kick_session_begin");
+// Append a `kick_session_begin…` marker (M66: appended, not truncated, so
+// the pre-Invoke chain stays readable). |marker| must start with
+// `kick_session_begin`; anything else writes the bare marker.
+void AllyM60BreadcrumbSessionMark(const char* marker);
 
-// True when breadcrumb file contains the given event token (Dart ack).
-bool AllyM60BreadcrumbHas(const char* event);
+// True when |event| appears after the last session marker. A file left by
+// an earlier run (the %TEMP% file outlives processes) cannot satisfy it.
+bool AllyM60BreadcrumbHasSinceSession(const char* event);
 
 #endif  // RUNNER_UTILS_H_

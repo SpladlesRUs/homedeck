@@ -2506,6 +2506,60 @@ Charlie with `h`, relaunches, and checks the Home peer and `art_index.json`.
 Screenshots are uploaded as the `smoke-art` artifact. Checklist:
 `docs/proof/m65-ally-checklist.md`.
 
+### M66 Empty-rescan kick must not depend on a UIA client
+
+M60 flake: after `busy_peer_invoke_confirmed`, the kick that makes Dart run
+the empty rescan sometimes never fired, and the harness's Epic fallback
+filled the library at ~104–107s.
+
+- Root cause. `NotifyEmptyRescan` (the Invoke-time kick) never ran.
+  `EmptyRescanUiaPeer::SetVisible` stored the Invoke callback and then
+  called `Destroy()` (which clears it) before creating a new HWND, so every
+  freshly created peer had no callback. Proof: the CI breadcrumb chain on
+  main has no `notify_empty_rescan` and no `kick_session_begin`. The only
+  kick left was the busy peer's WM_GETOBJECT re-kick, and that needed all of:
+  a UIA client querying the busy HWND after Invoke; no `dart_empty_rescan`
+  anywhere in the `%TEMP%` breadcrumb file (it is never truncated, because
+  the truncate lived in Notify, so an earlier run's line blocked the kick
+  for every later run); `invoke_confirmed_` still set (cleared after the
+  2.5s hold); and a busy HWND at all (none on a second Invoke in the same
+  process, where `suppress_precreate_` blocks the Reveal). A long session
+  makes the last three likely.
+- Fix. Invoke's Confirm (which the failing runs did log) arms a request
+  with a seq (`empty_rescan_request_armed seq=N`). It is kicked by a message
+  posted at arm time, so it runs right after Invoke returns. Retries come
+  from a 100ms UI timer, a watchdog thread that posts a kick every 150ms
+  (WM_TIMER can be starved by posted wakes), every top-level message, and
+  busy-peer WM_GETOBJECT. Kicking stops when Dart acks that seq
+  (`emptyRescanAck`, or `dart_empty_rescan` after this request's
+  `kick_session_begin` marker), and gives up after 60s. Kicks never run
+  inside Invoke. Every skip logs its reason once per request
+  (`kick_empty_rescan_skipped_<reason>`). The callback ordering is fixed
+  too, so `notify_empty_rescan` now appears, but it only re-arms (it is
+  idempotent).
+- Dart dedupes by seq (`EmptyRescanRequests`), so a re-sent kick never
+  starts a second Rescan all. A request that lands while Rescan all is
+  already busy still runs the sync Epic fixture import.
+- Breadcrumbs are opened shared (`_wfsopen`, `_SH_DENYNO`). `_wfopen_s` denied
+  writers while another reader or writer had the file open. The session marker
+  is now appended instead of truncating, so the pre-Invoke chain stays in the
+  file.
+- Unchanged: the busy-peer sequence (GetPatternProvider Reveal, deferred
+  dump-cancel, Confirm hold, post-Invoke Flush). The M61 PickingFile drain
+  gate is kept: while Open is modal, a kick sends the request without a
+  forced drain, and WM_ENTERIDLE never kicks.
+
+CI adds `tool/windows_empty_rescan_stress.ps1`: 10 iterations, without
+resetting the breadcrumb file. Each iteration runs a noise process (Settings
+open and close, a launch and return, and a full Rescan all through the same
+peer). Then it relaunches on a fresh empty profile with the Epic fixture,
+repeats Settings and launch-and-return, and Invokes. An empty Rescan all
+cannot stay empty on the runner, because the Xbox scanner imports its AppX
+packages, so the same-process second Invoke is an Ally checklist gate only. Each iteration must populate within 90s with
+path=rescan. Every third iteration makes no UIA call after Invoke and must
+show a non-GETOBJECT first kick. The others must see `library-rescanning`.
+Checklist: `docs/proof/m66-ally-checklist.md`.
+
 
 Keyboard:
 

@@ -2,6 +2,7 @@
 
 #include <flutter_windows.h>
 #include <io.h>
+#include <share.h>
 #include <stdio.h>
 #include <windows.h>
 
@@ -107,18 +108,26 @@ std::wstring AllyM60BreadcrumbPath() {
   return path;
 }
 
+// Shared open: _wfopen_s denies writers while the harness, Dart or another
+// writer has the file open, which silently dropped breadcrumbs.
+FILE* OpenBreadcrumbFile(const wchar_t* mode) {
+  const std::wstring path = AllyM60BreadcrumbPath();
+  if (path.empty()) {
+    return nullptr;
+  }
+  return ::_wfsopen(path.c_str(), mode, _SH_DENYNO);
+}
+
+constexpr char kSessionMarker[] = "kick_session_begin";
+
 }  // namespace
 
 void AllyM60Breadcrumb(const char* event) {
   if (event == nullptr || event[0] == '\0') {
     return;
   }
-  const std::wstring path = AllyM60BreadcrumbPath();
-  if (path.empty()) {
-    return;
-  }
-  FILE* out = nullptr;
-  if (_wfopen_s(&out, path.c_str(), L"a") != 0 || out == nullptr) {
+  FILE* out = OpenBreadcrumbFile(L"a");
+  if (out == nullptr) {
     return;
   }
   std::fprintf(out, "%lu %s\n", static_cast<unsigned long>(::GetTickCount()),
@@ -126,40 +135,29 @@ void AllyM60Breadcrumb(const char* event) {
   std::fclose(out);
 }
 
-void AllyM60BreadcrumbSessionBegin(const char* marker) {
-  const std::wstring path = AllyM60BreadcrumbPath();
-  if (path.empty()) {
-    return;
-  }
-  FILE* out = nullptr;
-  if (_wfopen_s(&out, path.c_str(), L"w") != 0 || out == nullptr) {
-    return;
-  }
+void AllyM60BreadcrumbSessionMark(const char* marker) {
   const char* event =
-      (marker != nullptr && marker[0] != '\0') ? marker : "kick_session_begin";
-  std::fprintf(out, "%lu %s\n", static_cast<unsigned long>(::GetTickCount()),
-               event);
-  std::fclose(out);
+      (marker != nullptr && std::strstr(marker, kSessionMarker) == marker)
+          ? marker
+          : kSessionMarker;
+  AllyM60Breadcrumb(event);
 }
 
-bool AllyM60BreadcrumbHas(const char* event) {
+bool AllyM60BreadcrumbHasSinceSession(const char* event) {
   if (event == nullptr || event[0] == '\0') {
     return false;
   }
-  const std::wstring path = AllyM60BreadcrumbPath();
-  if (path.empty()) {
-    return false;
-  }
-  FILE* in = nullptr;
-  if (_wfopen_s(&in, path.c_str(), L"r") != 0 || in == nullptr) {
+  FILE* in = OpenBreadcrumbFile(L"r");
+  if (in == nullptr) {
     return false;
   }
   char line[512];
   bool found = false;
   while (std::fgets(line, sizeof(line), in) != nullptr) {
-    if (std::strstr(line, event) != nullptr) {
+    if (std::strstr(line, kSessionMarker) != nullptr) {
+      found = false;
+    } else if (std::strstr(line, event) != nullptr) {
       found = true;
-      break;
     }
   }
   std::fclose(in);

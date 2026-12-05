@@ -34,6 +34,41 @@ constexpr char kAutostartFlag[] = "--autostart";
 constexpr UINT_PTR kAutostartForegroundTimerId = 0x4D62;
 constexpr UINT kAutostartForegroundRetryMs = 3000;
 
+// M66 empty-rescan request: timer id shared with FlutterWindow WM_TIMER.
+constexpr UINT_PTR kEmptyRescanRetimerId = 0x4552;  // 'ER'
+constexpr UINT kEmptyRescanRetimerMs = 100;
+constexpr DWORD kEmptyRescanWatchdogMs = 150;
+// Kicks closer together than this are coalesced (except the first).
+constexpr DWORD kEmptyRescanMinKickGapMs = 40;
+// Populate gate is 90s; stop kicking well before.
+constexpr DWORD kEmptyRescanGiveUpMs = 60000;
+
+constexpr unsigned kSkipNoRequest = 1u << 0;
+constexpr unsigned kSkipAcked = 1u << 1;
+constexpr unsigned kSkipNoChannel = 1u << 2;
+constexpr unsigned kSkipReentrant = 1u << 3;
+constexpr unsigned kSkipStaleSeq = 1u << 4;
+constexpr unsigned kSkipPickingFile = 1u << 5;
+
+const char* EmptyRescanKickSourceName(WPARAM source) {
+  switch (source) {
+    case kEmptyRescanKickGetObject:
+      return "getobject";
+    case kEmptyRescanKickRequest:
+      return "request";
+    case kEmptyRescanKickWatchdog:
+      return "watchdog";
+    case kEmptyRescanKickNotify:
+      return "notify";
+    case kEmptyRescanKickRetimer:
+      return "retimer";
+    case kEmptyRescanKickPump:
+      return "pump";
+    default:
+      return "kick";
+  }
+}
+
 std::wstring CurrentExePath() {
   std::wstring path(MAX_PATH, L'\0');
   while (true) {
@@ -514,6 +549,7 @@ HomedeckWin32::~HomedeckWin32() {
   RemoveHook();
   // Invalidate any in-flight WaitForSingleObject → PostMessage restore.
   watch_generation_.fetch_add(1);
+  empty_rescan_watch_->stop.store(true);
   if (instance_ == this) {
     instance_ = nullptr;
   }
@@ -795,6 +831,18 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
             }
           }
           SetEmptyRescanPeer(visible);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "emptyRescanAck") {
+          int64_t seq = 0;
+          if (const auto* v32 = std::get_if<int32_t>(call.arguments())) {
+            seq = *v32;
+          } else if (const auto* v64 =
+                         std::get_if<int64_t>(call.arguments())) {
+            seq = *v64;
+          }
+          HandleEmptyRescanAck(seq, "channel");
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -1614,29 +1662,13 @@ void HomedeckWin32::ClaimAutostartForeground() {
 void HomedeckWin32::NotifyEmptyRescan() {
   HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
   if (hwnd == nullptr) {
+    AllyM60Breadcrumb("notify_empty_rescan_skipped_no_hwnd");
     return;
   }
-  // FIX11: truncate breadcrumbs so a prior smoke's dart_empty_rescan cannot
-  // suppress GETOBJECT re-kick / retimer (FIX9/10 populate miss).
-  AllyM60BreadcrumbSessionBegin("kick_session_begin");
-  // FIX7: GetPatternProvider already SendMessage'd SHOW (ControlView busy
-  // before Invoke). SHOW here re-arms hold if Prepare ran; still needed when
-  // Ally Invokes without a fresh GetPatternProvider. KICK + drain starts
-  // Epic-first; published busy GETOBJECT flood keeps draining Futures.
-  // Defer DestroyWindow of this Invoked empty-rescan HWND (fa3b8de wedge).
+  // Runs inside IInvokeProvider::Invoke: hand off to the UI thread and do no
+  // Dart work here (the request kicks after Invoke returns).
   AllyM60Breadcrumb("notify_empty_rescan");
-  empty_rescan_peer_.SetDeferDestroy(true);
-  SendMessageW(hwnd, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
-  KickEmptyRescanUntilAck("notify", 8);
-  // Post-Invoke defer flush + re-kick (HandleEmptyRescanInvoke) and extra
-  // KICKs that run after IInvokeProvider::Invoke returns (nested drain may
-  // miss Dart; GETOBJECT flood + these posts restore FIX8 path=rescan).
-  PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
-  PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
-  PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
-  PostMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
-  PostMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
-  PostMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
+  SendMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN, kEmptyRescanKickNotify, 0);
 }
 
 void HomedeckWin32::HandleShowRescanningPeer(bool arm_hold) {
@@ -1646,6 +1678,7 @@ void HomedeckWin32::HandleShowRescanningPeer(bool arm_hold) {
 
 void HomedeckWin32::ConfirmBusyPeerInvoke() {
   library_rescanning_peer_.ConfirmBusyInvoke();
+  BeginEmptyRescanRequest("confirm");
 }
 
 void HomedeckWin32::HandleCancelUnconfirmedBusy() {
@@ -1660,105 +1693,252 @@ void HomedeckWin32::FlushBusyPeerPublish() {
   library_rescanning_peer_.FlushPublishedPeer(parent);
 }
 
-void HomedeckWin32::KickEmptyRescanChannel(const char* source) {
+void HomedeckWin32::BeginEmptyRescanRequest(const char* source) {
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  char line[160];
+  if (hwnd == nullptr) {
+    std::snprintf(line, sizeof(line),
+                  "empty_rescan_request_skipped_no_hwnd src=%s", source);
+    AllyM60Breadcrumb(line);
+    return;
+  }
+  if (empty_rescan_pending_ && !EmptyRescanRequestExpired()) {
+    std::snprintf(line, sizeof(line),
+                  "empty_rescan_request_already_pending seq=%lld src=%s",
+                  static_cast<long long>(empty_rescan_seq_), source);
+    AllyM60Breadcrumb(line);
+    return;
+  }
+  empty_rescan_seq_ += 1;
+  empty_rescan_pending_ = true;
+  empty_rescan_begin_tick_ = GetTickCount();
+  empty_rescan_last_kick_tick_ = 0;
+  empty_rescan_attempts_ = 0;
+  empty_rescan_skip_logged_ = 0;
+  empty_rescan_watch_->current_seq.store(empty_rescan_seq_);
+  // Ack checks only read breadcrumbs after this marker, so a
+  // dart_empty_rescan left by an earlier run cannot count as this ack.
+  std::snprintf(line, sizeof(line), "kick_session_begin seq=%lld",
+                static_cast<long long>(empty_rescan_seq_));
+  AllyM60BreadcrumbSessionMark(line);
+  std::snprintf(line, sizeof(line), "empty_rescan_request_armed seq=%lld src=%s",
+                static_cast<long long>(empty_rescan_seq_), source);
+  AllyM60Breadcrumb(line);
+  if (!PostMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN,
+                    kEmptyRescanKickRequest,
+                    static_cast<LPARAM>(empty_rescan_seq_))) {
+    AllyM60Breadcrumb("empty_rescan_request_post_failed");
+  }
+  ArmEmptyRescanRetimer();
+  StartEmptyRescanWatchdog(empty_rescan_seq_);
+}
+
+bool HomedeckWin32::EmptyRescanRequestExpired() {
+  if (!empty_rescan_pending_) {
+    return false;
+  }
+  if (GetTickCount() - empty_rescan_begin_tick_ < kEmptyRescanGiveUpMs) {
+    return false;
+  }
+  char line[160];
+  std::snprintf(line, sizeof(line),
+                "empty_rescan_request_exhausted seq=%lld attempts=%d",
+                static_cast<long long>(empty_rescan_seq_),
+                empty_rescan_attempts_);
+  AllyM60Breadcrumb(line);
+  empty_rescan_pending_ = false;
+  StopEmptyRescanRetimer();
+  return true;
+}
+
+void HomedeckWin32::LogEmptyRescanSkipOnce(unsigned bit, const char* reason,
+                                           const char* source) {
+  if ((empty_rescan_skip_logged_ & bit) != 0) {
+    return;
+  }
+  empty_rescan_skip_logged_ |= bit;
+  char line[160];
+  std::snprintf(line, sizeof(line),
+                "kick_empty_rescan_skipped_%s src=%s seq=%lld", reason, source,
+                static_cast<long long>(empty_rescan_seq_));
+  AllyM60Breadcrumb(line);
+}
+
+void HomedeckWin32::HandleKickEmptyRescan(WPARAM source, LPARAM seq) {
+  const char* src = EmptyRescanKickSourceName(source);
+  if (source == kEmptyRescanKickNotify) {
+    // Inside Invoke (SendMessage): keep the Invoked HWND alive until the
+    // posted flush, and arm the request if Confirm did not.
+    empty_rescan_peer_.SetDeferDestroy(true);
+    BeginEmptyRescanRequest("notify");
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      PostMessageW(hwnd, WM_HOMEDECK_EMPTY_RESCAN, 0, 0);
+    }
+    return;
+  }
+  if (EmptyRescanRequestExpired() || !empty_rescan_pending_) {
+    const int64_t acked = empty_rescan_watch_->acked_seq.load();
+    if (empty_rescan_seq_ != 0 && acked >= empty_rescan_seq_) {
+      LogEmptyRescanSkipOnce(kSkipAcked, "acked", src);
+    } else {
+      LogEmptyRescanSkipOnce(kSkipNoRequest, "no_request", src);
+    }
+    StopEmptyRescanRetimer();
+    return;
+  }
+  if (seq != 0 && static_cast<int64_t>(seq) != empty_rescan_seq_) {
+    LogEmptyRescanSkipOnce(kSkipStaleSeq, "stale_seq", src);
+    return;
+  }
+  if (in_empty_rescan_kick_) {
+    LogEmptyRescanSkipOnce(kSkipReentrant, "reentrant", src);
+    return;
+  }
   if (channel_ == nullptr) {
+    LogEmptyRescanSkipOnce(kSkipNoChannel, "no_channel", src);
     return;
   }
-  if (!library_rescanning_peer_.InvokeConfirmed()) {
-    AllyM60Breadcrumb("kick_empty_rescan_skipped_unconfirmed");
+  const DWORD now = GetTickCount();
+  if (empty_rescan_attempts_ > 0 &&
+      now - empty_rescan_last_kick_tick_ < kEmptyRescanMinKickGapMs) {
     return;
   }
-  char line[128];
-  const char* src = (source != nullptr && source[0] != '\0') ? source : "kick";
-  std::snprintf(line, sizeof(line), "kick_empty_rescan_invoke_method_%s", src);
-  AllyM60Breadcrumb(line);
-  channel_->InvokeMethod("emptyRescan", nullptr);
-  // Force-wake + drain FlutterTaskRunnerWindow so Dart emptyRescan runs
-  // under Ally's SendMessage flood (FIX3 InvokeMethod-only / FIX4 drain
-  // without force_wake still missed dart_empty_rescan @ 600a555).
-  DrainFlutterTaskRunner(/*force_wake=*/true);
-  std::snprintf(line, sizeof(line), "kick_empty_rescan_drained_%s", src);
-  AllyM60Breadcrumb(line);
-  if (AllyM60BreadcrumbHas("dart_empty_rescan")) {
-    AllyM60Breadcrumb("dart_empty_rescan_acked");
+  KickEmptyRescanChannel(src);
+}
+
+void HomedeckWin32::KickEmptyRescanChannel(const char* source) {
+  in_empty_rescan_kick_ = true;
+  empty_rescan_attempts_ += 1;
+  empty_rescan_last_kick_tick_ = GetTickCount();
+  const long long seq = static_cast<long long>(empty_rescan_seq_);
+  const bool from_getobject = std::strcmp(source, "getobject") == 0;
+  // Never Destroy+Create the busy HWND inside its own WM_GETOBJECT.
+  if (!from_getobject) {
+    FlushBusyPeerPublish();
   }
-  if (AllyM60BreadcrumbHas("dart_epic_fixture_sync")) {
-    AllyM60Breadcrumb("dart_epic_fixture_sync_acked");
+  char line[160];
+  std::snprintf(line, sizeof(line),
+                "kick_empty_rescan_invoke_method_%s seq=%lld attempt=%d ms=%lu",
+                source, seq, empty_rescan_attempts_,
+                static_cast<unsigned long>(empty_rescan_last_kick_tick_ -
+                                           empty_rescan_begin_tick_));
+  AllyM60Breadcrumb(line);
+  channel_->InvokeMethod("emptyRescan",
+                         std::make_unique<flutter::EncodableValue>(
+                             static_cast<int64_t>(empty_rescan_seq_)));
+  // M61: no forced drain while classic Open is modal; its own loop
+  // dispatches the task-runner wake.
+  if (picking_file_) {
+    LogEmptyRescanSkipOnce(kSkipPickingFile, "drain_picking_file", source);
+  } else {
+    DrainFlutterTaskRunner(/*force_wake=*/true);
+  }
+  std::snprintf(line, sizeof(line), "kick_empty_rescan_drained_%s seq=%lld",
+                source, seq);
+  AllyM60Breadcrumb(line);
+  in_empty_rescan_kick_ = false;
+  if (empty_rescan_pending_ &&
+      AllyM60BreadcrumbHasSinceSession("dart_empty_rescan")) {
+    HandleEmptyRescanAck(empty_rescan_seq_, "breadcrumb");
   }
 }
 
-void HomedeckWin32::KickEmptyRescanUntilAck(const char* source,
-                                            int max_attempts) {
-  const char* src = (source != nullptr && source[0] != '\0') ? source : "kick";
-  for (int i = 0; i < max_attempts; ++i) {
-    if (AllyM60BreadcrumbHas("dart_empty_rescan")) {
-      AllyM60Breadcrumb("kick_empty_rescan_until_ack_done");
-      return;
-    }
-    KickEmptyRescanChannel(src);
+void HomedeckWin32::PumpEmptyRescanRequest(UINT message) {
+  // SHOW / CONFIRM / CANCEL / KICK can be SendMessage'd from inside a UIA
+  // call; WM_ENTERIDLE is the M61 Open-dialog idle ping.
+  if (!empty_rescan_pending_ || in_empty_rescan_kick_ ||
+      message == WM_ENTERIDLE || message == WM_HOMEDECK_KICK_EMPTY_RESCAN ||
+      message == WM_HOMEDECK_SHOW_RESCANNING ||
+      message == WM_HOMEDECK_CONFIRM_BUSY_INVOKE ||
+      message == WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY) {
+    return;
   }
-  AllyM60Breadcrumb(AllyM60BreadcrumbHas("dart_empty_rescan")
-                        ? "kick_empty_rescan_until_ack_done"
-                        : "kick_empty_rescan_until_ack_missed");
+  if (GetTickCount() - empty_rescan_last_kick_tick_ < kEmptyRescanRetimerMs) {
+    return;
+  }
+  HandleKickEmptyRescan(kEmptyRescanKickPump, 0);
+}
+
+void HomedeckWin32::HandleEmptyRescanAck(int64_t seq, const char* via) {
+  char line[160];
+  if (seq <= 0 || seq != empty_rescan_seq_) {
+    std::snprintf(line, sizeof(line),
+                  "empty_rescan_ack_ignored seq=%lld current=%lld via=%s",
+                  static_cast<long long>(seq),
+                  static_cast<long long>(empty_rescan_seq_), via);
+    AllyM60Breadcrumb(line);
+    return;
+  }
+  if (empty_rescan_watch_->acked_seq.load() >= seq) {
+    return;
+  }
+  empty_rescan_watch_->acked_seq.store(seq);
+  empty_rescan_pending_ = false;
+  StopEmptyRescanRetimer();
+  std::snprintf(line, sizeof(line),
+                "dart_empty_rescan_acked seq=%lld via=%s attempts=%d ms=%lu",
+                static_cast<long long>(seq), via, empty_rescan_attempts_,
+                static_cast<unsigned long>(GetTickCount() -
+                                           empty_rescan_begin_tick_));
+  AllyM60Breadcrumb(line);
 }
 
 void HomedeckWin32::ArmEmptyRescanRetimer() {
   HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
-  if (hwnd == nullptr) {
+  if (hwnd == nullptr || empty_rescan_retimer_armed_) {
     return;
   }
-  if (AllyM60BreadcrumbHas("dart_empty_rescan")) {
-    StopEmptyRescanRetimer();
-    return;
-  }
-  if (empty_rescan_retimer_armed_) {
+  if (SetTimer(hwnd, kEmptyRescanRetimerId, kEmptyRescanRetimerMs, nullptr) ==
+      0) {
+    AllyM60Breadcrumb("empty_rescan_retimer_failed");
     return;
   }
   empty_rescan_retimer_armed_ = true;
-  empty_rescan_retimer_ticks_ = 0;
-  // 100ms × 40 = 4s of re-kick/drain while Ally floods GETOBJECT.
-  SetTimer(hwnd, 0x4552 /* 'ER' */, 100, nullptr);
-  AllyM60Breadcrumb("empty_rescan_retimer_armed");
 }
 
 void HomedeckWin32::StopEmptyRescanRetimer() {
   HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
   if (hwnd != nullptr && empty_rescan_retimer_armed_) {
-    KillTimer(hwnd, 0x4552);
+    KillTimer(hwnd, kEmptyRescanRetimerId);
   }
   empty_rescan_retimer_armed_ = false;
 }
 
-void HomedeckWin32::HandleEmptyRescanRetimer() {
-  empty_rescan_retimer_ticks_ += 1;
-  FlushBusyPeerPublish();
-  KickEmptyRescanChannel("retimer");
-  if (AllyM60BreadcrumbHas("dart_empty_rescan") ||
-      empty_rescan_retimer_ticks_ >= 40) {
-    AllyM60Breadcrumb(AllyM60BreadcrumbHas("dart_empty_rescan")
-                          ? "empty_rescan_retimer_acked"
-                          : "empty_rescan_retimer_exhausted");
-    StopEmptyRescanRetimer();
+void HomedeckWin32::StartEmptyRescanWatchdog(int64_t seq) {
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (hwnd == nullptr) {
+    return;
   }
+  // WM_TIMER is the lowest-priority message; a steady stream of posted
+  // task-runner wakes can starve it. Posts from another thread queue in
+  // order with those wakes.
+  std::thread([watch = empty_rescan_watch_, hwnd, seq]() {
+    const ULONGLONG start = GetTickCount64();
+    while (GetTickCount64() - start < kEmptyRescanGiveUpMs) {
+      Sleep(kEmptyRescanWatchdogMs);
+      if (watch->stop.load() || watch->current_seq.load() != seq ||
+          watch->acked_seq.load() >= seq) {
+        return;
+      }
+      if (!PostMessageW(hwnd, WM_HOMEDECK_KICK_EMPTY_RESCAN,
+                        kEmptyRescanKickWatchdog, static_cast<LPARAM>(seq))) {
+        return;
+      }
+    }
+  }).detach();
 }
 
-void HomedeckWin32::HandleKickEmptyRescan(const char* source) {
-  KickEmptyRescanChannel(source);
-  ArmEmptyRescanRetimer();
+void HomedeckWin32::HandleEmptyRescanRetimer() {
+  HandleKickEmptyRescan(kEmptyRescanKickRetimer, 0);
 }
 
 void HomedeckWin32::HandleEmptyRescanInvoke() {
-  // Safe now that IInvokeProvider::Invoke has returned. Flush ControlView
-  // busy peer (CreateWindow after Invoke — Ally finds this shape) and
-  // re-kick Dart. Do NOT mid-Invoke CreateWindow / property-only Publish
-  // (sawBusy miss @ 600a555). Then flush deferred DestroyWindow of the
-  // Invoked empty-rescan peer.
+  // Posted from Invoke, so it runs after Invoke returned: publish the busy
+  // peer if still pending, then release the Invoked empty-rescan HWND.
   AllyM60Breadcrumb("empty_rescan_invoke_flush");
   FlushBusyPeerPublish();
-  KickEmptyRescanUntilAck("flush", 4);
-  ArmEmptyRescanRetimer();
   empty_rescan_peer_.SetDeferDestroy(false);
-  SetEmptyRescanPeer(false);
 }
 
 void HomedeckWin32::HandleAddKey() {

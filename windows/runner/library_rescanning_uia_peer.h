@@ -70,6 +70,13 @@ class LibraryRescanningUiaProvider;
 // prevented FIX8-class kick/drain. FIX11: GetPatternProvider uses FIX8 hold
 // Reveal; dump-cancel is deferred (PostMessage) so Confirm wins; GETOBJECT
 // re-kick only after Invoke Confirm; breadcrumb session truncate on Notify.
+//
+// M66: the GETOBJECT re-kick was the only kick that ever ran (Notify's
+// on_invoke_ was dropped on first peer creation) and it needed a UIA client
+// to query this HWND, no stale dart_empty_rescan in %TEMP%, and a live
+// confirm (cleared after the 2.5s hold, and no HWND at all when suppressed).
+// The runner now arms a request on Confirm and kicks it itself; this
+// GETOBJECT path is only an extra source.
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();
