@@ -4,12 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 /// Empty-state / help copy for the Heroes panel (M30 Semantics).
 const String kHeroesHelpCopy =
-    'Heroes is a stub. Full-bleed hero art, scrapers, and network backdrop '
-    'are not wired yet; use the toggle below to remember the preference. '
-    'Matches iiSU Home heroes off by default.';
+    'The focused game\'s hero art fills the background. It comes from local '
+    'Steam and GOG Galaxy files or a cover/hero image in HomeDeck\'s art '
+    'folder; games without art keep the colour backdrop. Off shows a soft, '
+    'dimmed hero; on shows it sharp and bright.';
 
-/// Lightweight Heroes panel (iiSU Appearance chrome).
-/// Preference stub only — no hero art, scrapers, or network.
+/// Lightweight Heroes panel (iiSU Appearance chrome). The toggle switches
+/// the backdrop hero between soft (off) and sharp (on); see `ArtBackdrop`.
 class HeroesPanel extends StatelessWidget {
   const HeroesPanel({
     super.key,

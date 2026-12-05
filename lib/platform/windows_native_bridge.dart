@@ -433,6 +433,25 @@ class WindowsNativeBridge {
     }
   }
 
+  /// Show (non-empty [status]) or hide the M65 `game-art-state` UIA peer.
+  /// Name is [status], e.g. `art=steam hero=yes game=Portal 2`.
+  static Future<void> setGameArtPeer(String status) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setGameArtPeer',
+        <String, Object?>{'status': status},
+      );
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   /// Register (`enabled`) or remove HomeDeck in the per-user Run key
   /// (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\HomeDeck`).
   /// [command] is the full Run value; the runner falls back to

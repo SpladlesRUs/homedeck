@@ -6,6 +6,7 @@ import 'package:homedeck/app.dart';
 import 'package:homedeck/core/app_paths.dart';
 import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/device_status.dart';
+import 'package:homedeck/core/game_art_cache.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/menu_music.dart';
@@ -142,6 +143,7 @@ class Harness {
 Future<Harness> createHarness({
   FakePlatformAdapter? adapter,
   bool seedDemo = false,
+  GameArtCache? art,
 }) async {
   final directory = Directory.systemTemp.createTempSync('homedeck_');
   addTearDown(() => _tryDeleteTemp(directory));
@@ -153,6 +155,7 @@ Future<Harness> createHarness({
     icons: IconCache(paths),
     idFactory: SequentialIds().call,
     seedDemo: seedDemo,
+    art: art,
   );
   await controller.load();
   await controller.setAudioPrefs(
@@ -185,9 +188,10 @@ Future<Harness> createHarnessForWidgets(
   WidgetTester tester, {
   FakePlatformAdapter? adapter,
   bool seedDemo = false,
+  GameArtCache? art,
 }) async {
   final harness = await tester.runAsync(
-    () => createHarness(adapter: adapter, seedDemo: seedDemo),
+    () => createHarness(adapter: adapter, seedDemo: seedDemo, art: art),
   );
   return harness!;
 }

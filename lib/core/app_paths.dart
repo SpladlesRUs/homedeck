@@ -23,6 +23,12 @@ class AppPaths {
 
   String get iconsDirectory => _ctx.join(supportRoot, 'icons');
 
+  /// M65 resolved-art index (cache of local art paths per game).
+  String get artIndexFile => _ctx.join(supportRoot, 'art_index.json');
+
+  /// M65 user art overrides: `art/<title-slug>/cover.*` and `hero.*`.
+  String get customArtDirectory => _ctx.join(supportRoot, 'art');
+
   /// Relative reference stored on [AppRecord.iconRef].
   ///
   /// Always POSIX separators so library.json is portable; [resolveOwned]

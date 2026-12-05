@@ -891,6 +891,21 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setGameArtPeer") {
+          std::string status;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+          }
+          SetGameArtPeer(Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "pickOpenFile") {
           // Ally Phase2: file_selector IFileDialog never produced a
           // FindWindow-able "Open" after SendKeys a → apps=[] / no tile PNG.
@@ -1509,6 +1524,14 @@ void HomedeckWin32::SetLibraryPeers(bool library_tab,
                                [this]() { NotifyLibraryPeer("next"); });
   folder_back_peer_.SetVisible(parent, in_folder,
                                [this]() { NotifyLibraryPeer("back"); });
+}
+
+void HomedeckWin32::SetGameArtPeer(const std::wstring& status) {
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (!status.empty()) {
+    game_art_peer_.SetName(status);
+  }
+  game_art_peer_.SetVisible(parent, !status.empty(), nullptr);
 }
 
 void HomedeckWin32::NotifyLibraryPeer(const char* action) {

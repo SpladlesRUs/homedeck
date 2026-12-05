@@ -6,6 +6,10 @@ import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Decode width for tile covers: Steam's 600x900 art is downscaled on the
+/// engine's decode thread so a page of tiles stays small in the image cache.
+const tileCoverDecodeWidth = 360;
+
 class AppTile extends StatelessWidget {
   const AppTile({
     super.key,
@@ -18,6 +22,7 @@ class AppTile extends StatelessWidget {
     required this.onFocus,
     required this.onHover,
     this.iconFile,
+    this.coverFile,
     this.autofocus = false,
     this.focusNode,
     this.onDragStarted,
@@ -32,6 +37,9 @@ class AppTile extends StatelessWidget {
   final bool autofocus;
   final FocusNode? focusNode;
   final File? iconFile;
+
+  /// Real box art (M65); drawn over the icon / generated face when set.
+  final File? coverFile;
   final VoidCallback onActivate;
   final VoidCallback onFocus;
   final ValueChanged<bool> onHover;
@@ -48,7 +56,25 @@ class AppTile extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           _InitialFace(name: app.displayName, color: colorForKey(app.id)),
-          if (iconFile != null)
+          if (coverFile != null)
+            Image(
+              key: const ValueKey('tile-cover-art'),
+              image: ResizeImage(
+                FileImage(coverFile!),
+                width: tileCoverDecodeWidth,
+                policy: ResizeImagePolicy.fit,
+              ),
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              frameBuilder: (context, child, frame, sync) {
+                if (frame == null && !sync) {
+                  return const SizedBox.shrink();
+                }
+                return child;
+              },
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            )
+          else if (iconFile != null)
             Image.file(
               iconFile!,
               fit: BoxFit.cover,

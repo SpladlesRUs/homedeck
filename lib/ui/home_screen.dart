@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/autostart.dart';
 import 'package:homedeck/core/device_status.dart';
+import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/grid_pager.dart';
 import 'package:homedeck/core/library_controller.dart';
@@ -181,6 +182,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _library.addListener(_onLibrary);
+    _library.art.addListener(_onArt);
     _window.addListener(_onWindowMode);
     widget.music?.addListener(_onLibrary);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
@@ -410,11 +412,13 @@ class _HomeScreenState extends State<HomeScreen> {
       unawaited(
         WindowsNativeBridge.setLibraryPeers(const LibraryPeerState()),
       );
+      unawaited(WindowsNativeBridge.setGameArtPeer(''));
     }
     _clock?.cancel();
     _gamepad.stop();
     _status.stop();
     _library.removeListener(_onLibrary);
+    _library.art.removeListener(_onArt);
     _window.removeListener(_onWindowMode);
     widget.music?.removeListener(_onLibrary);
     unawaited(_clicks.dispose());
@@ -1573,6 +1577,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _onArt() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   void _onWindowMode() {
     if (!mounted) {
       return;
@@ -2403,6 +2413,34 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _sentLibraryPeers = state;
     unawaited(WindowsNativeBridge.setLibraryPeers(state));
+  }
+
+  /// `game-art-state` UIA Name for the focused game on Home or inside a
+  /// Library folder (`art=<source> hero=<yes|no> game=<name>`); empty hides
+  /// the peer.
+  String _gameArtPeerStatus() {
+    if (_overlayOpen || !(_tab == HomeTab.home || _insideFolder)) {
+      return '';
+    }
+    final focused = _focusedRecord;
+    if (focused == null) {
+      return '';
+    }
+    return gameArtStatus(focused.displayName, _library.artFor(focused));
+  }
+
+  String? _sentGameArtPeer;
+
+  void _syncGameArtPeer() {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final status = _gameArtPeerStatus();
+    if (status == _sentGameArtPeer) {
+      return;
+    }
+    _sentGameArtPeer = status;
+    unawaited(WindowsNativeBridge.setGameArtPeer(status));
   }
 
   /// Same chrome path as F11 after a successful Home / Library launch.
@@ -3350,10 +3388,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final pages = _pageCount(metrics);
     final page = _displayPage(metrics);
     final focused = _focusedRecord;
-    final File? artFile = focused == null ? null : _library.iconFile(focused);
+    final focusedArt = focused == null ? null : _library.artFor(focused);
+    final File? artFile = focused == null
+        ? null
+        : (focusedArt?.artCover ?? _library.iconFile(focused));
+    final File? heroFile =
+        _tab == HomeTab.home || _insideFolder ? focusedArt?.heroFile : null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _syncLibraryPeers(metrics);
+        _syncGameArtPeer();
       }
     });
 
@@ -3375,14 +3419,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       duration: const Duration(milliseconds: 280),
                       child: ArtBackdrop(
                         key: ValueKey(
-                          _tab == HomeTab.allApps
+                          _tab == HomeTab.allApps && heroFile == null
                               ? 'library-home'
-                              : (_focusedId ?? 'none'),
+                              : '${_focusedId ?? 'none'}|${heroFile?.path}',
                         ),
                         color: _tab == HomeTab.allApps
                             ? backdropColorFor(nowPlayingId)
                             : backdropColorFor(_focusedId ?? 'home'),
                         imageFile: _tab == HomeTab.allApps ? null : artFile,
+                        heroFile: heroFile,
+                        heroStrong: _library.state.heroesEnabled,
                       ),
                     ),
                     Column(

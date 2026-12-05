@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:homedeck/core/generated_icon.dart';
 import 'package:homedeck/core/grid_pager.dart';
@@ -518,6 +519,9 @@ class _FolderInteriorState extends State<FolderInterior> {
             metrics: widget.metrics,
             app: heroApp,
             color: color,
+            cover: heroApp == null
+                ? null
+                : widget.controller.artFor(heroApp)?.artCover,
           ),
         ),
       ],
@@ -536,6 +540,7 @@ class _FolderInteriorState extends State<FolderInterior> {
         app: app,
         metrics: widget.metrics,
         iconFile: widget.controller.iconFile(app),
+        coverFile: widget.controller.artFor(app)?.artCover,
         focused: widget.focusedId == app.id,
         hovered: widget.hoveredId == app.id,
         moveMode: false,
@@ -684,12 +689,23 @@ class _FolderBreadcrumb extends StatelessWidget {
   }
 }
 
+/// Decode width for the folder's large portrait cover.
+const heroCoverDecodeWidth = 720;
+
 class _HeroPortrait extends StatelessWidget {
-  const _HeroPortrait({required this.metrics, required this.color, this.app});
+  const _HeroPortrait({
+    required this.metrics,
+    required this.color,
+    this.app,
+    this.cover,
+  });
 
   final HomeDeckMetrics metrics;
   final AppRecord? app;
   final Color color;
+
+  /// Real box art; null keeps the gradient + initial placeholder.
+  final File? cover;
 
   @override
   Widget build(BuildContext context) {
@@ -704,7 +720,7 @@ class _HeroPortrait extends StatelessWidget {
         duration: const Duration(milliseconds: 420),
         switchInCurve: Curves.easeOut,
         child: Align(
-          key: ValueKey(app?.id ?? 'none'),
+          key: ValueKey('${app?.id ?? 'none'}|${cover?.path}'),
           alignment: Alignment.center,
           child: AspectRatio(
             aspectRatio: 0.78,
@@ -722,7 +738,19 @@ class _HeroPortrait extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (app != null)
+                  if (cover != null)
+                    Image(
+                      key: const Key('folder-hero-cover-art'),
+                      image: ResizeImage(
+                        FileImage(cover!),
+                        width: heroCoverDecodeWidth,
+                        policy: ResizeImagePolicy.fit,
+                      ),
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    )
+                  else if (app != null)
                     Center(
                       child: Text(
                         initialFor(app!.displayName),

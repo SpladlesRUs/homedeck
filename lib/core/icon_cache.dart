@@ -157,6 +157,18 @@ class IconCache {
     return file.readAsBytesSync();
   }
 
+  /// Absolute path for [relativeRef] without touching the disk.
+  String? pathFor(String? relativeRef) {
+    if (relativeRef == null || relativeRef.isEmpty) {
+      return null;
+    }
+    final name = p.posix.basename(relativeRef);
+    if (name.isEmpty || name == '.' || name == '..') {
+      return null;
+    }
+    return fileInIconsDir(name).path;
+  }
+
   File? absoluteFile(String? relativeRef) {
     if (relativeRef == null || relativeRef.isEmpty) {
       return null;

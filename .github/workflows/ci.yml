@@ -29,6 +29,16 @@ jobs:
       - name: Library paging smoke (14-game folder pages via UIA peers and D-pad)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_library_paging_smoke.ps1
+      - name: Game art smoke (Steam librarycache fixture shows real art via game-art-state; no hung probes)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_game_art_smoke.ps1
+      - name: Upload game art screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-art
+          path: smoke-art
+          if-no-files-found: ignore
       - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_autostart_smoke.ps1

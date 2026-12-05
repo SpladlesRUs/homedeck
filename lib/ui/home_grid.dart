@@ -109,6 +109,7 @@ class HomeGrid extends StatelessWidget {
           app: app,
           metrics: metrics,
           iconFile: controller.iconFile(app),
+          coverFile: controller.artFor(app)?.artCover,
           focused: focusedId == app.id,
           hovered: hoveredId == app.id,
           moveMode: moveMode,

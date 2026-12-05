@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:homedeck/app.dart';
 import 'package:homedeck/core/app_paths.dart';
 import 'package:homedeck/core/autostart.dart';
+import 'package:homedeck/core/game_art_cache.dart';
 import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/menu_music.dart';
@@ -37,6 +38,11 @@ Future<void> main(List<String> args) async {
     icons: icons,
     seedDemo: seedDemo,
     offThread: runInIsolate,
+    art: GameArtCache(
+      indexPath: paths.artIndexFile,
+      customRoot: paths.customArtDirectory,
+      offThread: runInIsolate,
+    ),
   );
   await controller.load();
   final windowMode = NativeWindowModeController();
