@@ -162,19 +162,23 @@ function Test-EmptyRescanPopulate() {
   Remove-Item Env:HOMEDECK_EPIC_ROOT
   Check 'rescan_zero_before' ((AppCount) -eq 0) ("apps={0}" -f (AppCount))
 
+  # Library is the last dock tab; `]` steps one tab right (Dart shortcut).
   $peer = $null
-  $deadline = (Get-Date).AddSeconds(30)
-  while ((Get-Date) -lt $deadline -and $null -eq $peer) {
+  for ($i = 0; $i -lt 8 -and $null -eq $peer; $i++) {
     $peer = Find-Uia 'library-empty-rescan' $null
     if ($null -eq $peer) {
-      $nav = Find-Uia $null 'Open Library'
-      if ($null -eq $nav) { $nav = Find-Uia $null 'Library' }
-      [void](Invoke-Uia $nav)
-      Start-Sleep 1
+      Focus-HomeDeck
+      $shell.SendKeys(']')
+      Start-Sleep 2
     }
   }
   Check 'rescan_aid_found' ($null -ne $peer) 'AutomationId library-empty-rescan'
-  if ($null -eq $peer) { return }
+  if ($null -eq $peer) {
+    $all = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll(
+      [Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    Log ("  uia: {0}" -f (($all | Select-Object -First 40 | ForEach-Object { "[{0}|{1}]" -f $_.Current.AutomationId, $_.Current.Name }) -join ' '))
+    return
+  }
 
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $invoked = Invoke-Uia $peer
