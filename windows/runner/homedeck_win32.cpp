@@ -964,6 +964,38 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setRecentsPeers") {
+          std::string status;
+          bool open_visible = false;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto open_it = args->find(flutter::EncodableValue("openVisible"));
+            if (open_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&open_it->second)) {
+                open_visible = *flag;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetRecentsPeers(seq, open_visible, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "pickOpenFile") {
           // Ally Phase2: file_selector IFileDialog never produced a
           // FindWindow-able "Open" after SendKeys a → apps=[] / no tile PNG.
@@ -1416,6 +1448,7 @@ bool HomedeckWin32::LaunchFocused() {
   if (!Launch(focused_path_, focused_args_)) {
     return false;
   }
+  NotifyLaunchedFocused(focused_path_);
   // Ally Enter launches here without Dart — enter F11 chrome when Settings
   // “Fullscreen on launch” is ON (default). Esc/F11 still exit as today.
   if (fullscreen_on_launch_ && !fullscreen_) {
@@ -1496,6 +1529,7 @@ void HomedeckWin32::HandleGameExit(uint64_t generation) {
     return;
   }
   watching_active_ = false;
+  NotifyGameSessionEnded();
   if (!restore_on_exit_) {
     entered_fullscreen_for_launch_ = false;
     return;
@@ -1596,6 +1630,26 @@ void HomedeckWin32::SetGameArtPeer(int64_t seq, const std::wstring& status) {
     game_art_peer_.SetName(status);
   }
   game_art_peer_.SetVisible(parent, !status.empty(), nullptr);
+}
+
+void HomedeckWin32::SetRecentsPeers(int64_t seq, bool open_visible,
+                                    const std::wstring& status) {
+  if (seq <= recents_seq_) {
+    return;
+  }
+  recents_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  recents_open_peer_.SetVisible(parent, open_visible, [this]() {
+    if (channel_ != nullptr) {
+      channel_->InvokeMethod(
+          "recentsPeer",
+          std::make_unique<flutter::EncodableValue>(std::string("open")));
+    }
+  });
+  if (!status.empty()) {
+    recents_state_peer_.SetName(status);
+  }
+  recents_state_peer_.SetVisible(parent, !status.empty(), nullptr);
 }
 
 void HomedeckWin32::NotifyLibraryPeer(const char* action) {
@@ -2475,4 +2529,20 @@ void HomedeckWin32::NotifyGameExited() {
     return;
   }
   channel_->InvokeMethod("gameExited", nullptr);
+}
+
+void HomedeckWin32::NotifyGameSessionEnded() {
+  if (channel_ == nullptr) {
+    return;
+  }
+  channel_->InvokeMethod("gameSessionEnded", nullptr);
+}
+
+void HomedeckWin32::NotifyLaunchedFocused(const std::wstring& path) {
+  if (channel_ == nullptr || path.empty()) {
+    return;
+  }
+  channel_->InvokeMethod(
+      "launchedFocused",
+      std::make_unique<flutter::EncodableValue>(Utf8FromUtf16(path.c_str())));
 }

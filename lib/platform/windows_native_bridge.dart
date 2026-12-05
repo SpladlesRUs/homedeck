@@ -187,6 +187,17 @@ class WindowsNativeBridge {
   /// or `back` (see [LibraryPeerState]).
   static void Function(String action)? onLibraryPeer;
 
+  /// M67: the runner ShellExecuted the mirrored focused [path] itself (bare
+  /// Enter via WH_KEYBOARD_LL), without a Dart launch call.
+  static void Function(String path)? onLaunchedFocused;
+
+  /// M67: a tracked local launch process exited (sent whatever the
+  /// restore-on-exit setting is; [onGameExited] only fires when it is on).
+  static void Function()? onGameSessionEnded;
+
+  /// M67 `recents-open` UIA peer Invoked (action `open`).
+  static void Function(String action)? onRecentsPeer;
+
   /// Ensure the platform method handler is registered. Call from HomeScreen
   /// init on Windows.
   static void ensureInitialized() => _ensureListening();
@@ -419,7 +430,54 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'launchedFocused') {
+        final value = call.arguments;
+        final handler = onLaunchedFocused;
+        if (handler != null && value is String && value.isNotEmpty) {
+          handler(value);
+        }
+        return;
+      }
+      if (call.method == 'gameSessionEnded') {
+        onGameSessionEnded?.call();
+        return;
+      }
+      if (call.method == 'recentsPeer') {
+        final value = call.arguments;
+        final handler = onRecentsPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
     });
+  }
+
+  static int _recentsPeerSeq = 0;
+
+  /// Show / hide the M67 `recents-open` button peer ([openVisible]) and the
+  /// `recents-state` Text peer (Name [status], e.g. `count=2 first=Portal`;
+  /// empty hides it). Carries a rising `seq` like [setGameArtPeer].
+  static Future<void> setRecentsPeers({
+    required bool openVisible,
+    required String status,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_recentsPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setRecentsPeers', <String, Object?>{
+        'openVisible': openVisible,
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
   }
 
   /// Show / hide / rename the M64 Library UIA peers (see [LibraryPeerState]).

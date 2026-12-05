@@ -66,6 +66,8 @@ class SettingsStub extends StatelessWidget {
     this.xboxScanBusy = false,
     this.xboxScanMessage,
     this.onExit,
+    this.recentsCount = 0,
+    this.onClearRecents,
   });
 
   final WindowModeController windowMode;
@@ -115,6 +117,10 @@ class SettingsStub extends StatelessWidget {
   final bool xboxScanBusy;
   final String? xboxScanMessage;
   final VoidCallback? onExit;
+
+  /// Games in Recents (M67); [onClearRecents] empties the list.
+  final int recentsCount;
+  final VoidCallback? onClearRecents;
 
   @override
   Widget build(BuildContext context) {
@@ -261,6 +267,45 @@ class SettingsStub extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 12),
+                          Text(
+                            'Recents',
+                            style: TextStyle(
+                              color: HomeDeckColors.cyanDeep,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 18 * scale,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            recentsCount == 0
+                                ? 'No recently played games. Launches from Home, Library and Recents (D) are listed here, most recent first.'
+                                : '$recentsCount recently played ${recentsCount == 1 ? 'game' : 'games'}. Clearing does not touch Home pins or the Library.',
+                            key: const Key('settings-recents-summary'),
+                            style: const TextStyle(
+                              color: HomeDeckColors.ink,
+                              fontSize: 18,
+                              height: 1.35,
+                            ),
+                          ),
+                          if (onClearRecents != null) ...[
+                            const SizedBox(height: 12),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: FilledButton(
+                                key: const Key('settings-clear-recents'),
+                                onPressed:
+                                    recentsCount == 0 ? null : onClearRecents,
+                                child: const Text(
+                                  'Clear Recents',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 18,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
                           Text(
                             'Steam library',
                             style: TextStyle(

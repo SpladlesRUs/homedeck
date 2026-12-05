@@ -5,6 +5,7 @@ import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/store_fixtures.dart';
 import 'package:homedeck/platform/windows_io.dart';
 import 'package:path/path.dart' as p;
 
@@ -66,6 +67,9 @@ class EaLibraryScanner {
       out.add(path.join(normalized, 'EA Games'));
       out.add(path.join(normalized, 'Origin Games'));
     }
+    if (storesFixtureOnly()) {
+      return out;
+    }
 
     void addUnder(String? base) {
       if (base == null || base.trim().isEmpty) {
@@ -117,6 +121,9 @@ class EaLibraryScanner {
 
   /// Reads per-game `Origin Games\{id}` (+ DisplayName / Install Dir) via `reg`.
   static Future<List<EaInstallEntry>> queryInstallsFromRegistry() async {
+    if (storesFixtureOnly()) {
+      return const [];
+    }
     if (!Platform.isWindows) {
       return const [];
     }

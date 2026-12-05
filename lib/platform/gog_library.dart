@@ -6,6 +6,7 @@ import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/store_fixtures.dart';
 import 'package:homedeck/platform/windows_io.dart';
 import 'package:path/path.dart' as p;
 
@@ -53,6 +54,9 @@ class GogLibraryScanner {
       out.add(normalized);
       out.add(path.join(normalized, 'Games'));
     }
+    if (storesFixtureOnly()) {
+      return out;
+    }
 
     void addGamesUnder(String? base) {
       if (base == null || base.trim().isEmpty) {
@@ -78,6 +82,9 @@ class GogLibraryScanner {
 
   /// Reads Galaxy client path + per-game `GOG.com\Games\{id}\path` via `reg`.
   static Future<List<String>> queryInstallRootsFromRegistry() async {
+    if (storesFixtureOnly()) {
+      return const [];
+    }
     if (!Platform.isWindows) {
       return const [];
     }

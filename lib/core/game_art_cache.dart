@@ -8,6 +8,7 @@ import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/platform/steam_library.dart';
+import 'package:homedeck/platform/store_fixtures.dart';
 import 'package:path/path.dart' as p;
 
 /// Per-game art lookups for tiles, the folder hero and the Home backdrop.
@@ -262,7 +263,9 @@ ArtRoots defaultArtRootsSync({String? customRoot}) {
     gogWebcacheRoots: gog,
     customRoot: customRoot,
   );
-  if (roots.steamLibraryCaches.isEmpty && Platform.isWindows) {
+  if (roots.steamLibraryCaches.isEmpty &&
+      Platform.isWindows &&
+      !storesFixtureOnly()) {
     final registry = _registrySteamPathSync();
     if (registry != null) {
       roots = discoverArtRootsSync(

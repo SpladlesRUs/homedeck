@@ -1,0 +1,153 @@
+# M67 Ally X checklist: Recents (iisu parity gap #3)
+
+Tip under test: the M67 PR head. Record the full SHA and the EXE SHA256 in
+the report. M67 records every successful launch in `recents.json` (next to
+`library.json`). The Recents drawer (bare `d`, or Invoke `recents-open`)
+lists the last 20 games, most recent first. See `docs/DECISIONS.md`
+("M67-core").
+
+Everything below is automatable: UIA Invoke / Find, SendKeys through the
+runner's bare-key hook, screenshots, and WM_NULL probes. No physical
+controller presses.
+
+**Peers.**
+
+- `recents-open` (Button): Invoke opens the drawer. It is hidden while any
+  overlay is open.
+- `recents-state` (Text): Name `count=<n> first=<name>`, for example
+  `count=2 first=Hades`. It is hidden on an empty library, during scans,
+  and until `recents.json` has been read.
+
+Read the Name with a fresh `FindFirst` on each poll.
+
+**Responsiveness probe** (same as M63):
+
+- A background runspace calls
+  `SendMessageTimeout(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 1000, &r)`
+  every 250ms during every gate.
+- A probe that returns 0 is **hung**.
+- Report probes, hung, max latency and the slow (≥100ms) list.
+
+## PASS gates (all required)
+
+1. **Two real games, order and count.** Use the Ally's real library. Pick
+   two installed games, A and B, that run as local `.exe`/`.lnk` (Steam
+   `steam://` games launch but have no session end).
+   - Invoke `library-open` and `library-folder-open`.
+   - `{RIGHT}` until `game-art-state` reads `game=<A>`, then `{ENTER}`.
+   - After about 20s, close A (`taskkill /im <exe>`). HomeDeck must come
+     back and answer WM_NULL.
+   - Repeat for B.
+   - PASS:
+     - `recents-state` reads `count=2 first=<B>` (or `count=n` if
+       `recents.json` already had entries; B must be first).
+     - In `recents.json`, `entries[0].name` is B and `entries[1].name` is
+       A, and `entries[0].endedAt` is set.
+   - Take a screenshot of the drawer (bare `d`): B on top, A second, both
+     with cover art where M65 has art.
+2. **Drawer relaunch.**
+   - Invoke `recents-open`, then `{DOWN}`, then `{ENTER}`. A launches.
+   - Close A.
+   - PASS: `recents-state` reads `first=<A>` with the count unchanged, and
+     Home pins in `library.json` (`home.slots`) are unchanged.
+3. **Persistence.**
+   - Kill HomeDeck and start it again.
+   - PASS: within 30s of `library-open` appearing, `recents-state` reads the
+     same Name as at the end of gate 2.
+4. **Clear.**
+   - Optional. Skip it if the owner wants to keep the Ally's Recents.
+   - Open Settings (Invoke `settings-open`) and press Clear Recents (Tab to
+     it, then Enter).
+   - PASS: `recents-state` reads `count=0 first=`.
+5. **No Recents work while empty.**
+   - On a fresh empty profile at cold rest, there is no `recents-state` and
+     no `recents.json`.
+
+## Regression gates (must still pass)
+
+### M60 four gates, run twice
+
+Run the M60 empty-rescan harness twice, per
+`docs/proof/m60-ally-checklist.md`. Do not delete the breadcrumb file
+between runs. Each run needs all of these:
+
+- AID `library-empty-rescan` Invoke.
+- `library-rescanning` busy seen during Invoke.
+- Populate within 90s with path=rescan (`dart_empty_rescan`, then
+  `dart_epic_fixture_sync added>0`).
+- No `library-rescanning` at cold empty rest.
+
+### M61 gates 1–3 and 6
+
+Per `docs/proof/m61-ally-checklist.md`:
+
+- Gates 1–3: Open appears within 8s.
+- Gate 6: WM_NULL answered, and less than 1000ms CPU per 2s sample.
+
+### M62 autostart on and off
+
+Per `docs/proof/m62-ally-checklist.md` gates 2–3.
+
+- Toggle `settings-autostart` on: the Run value and `startAtSignIn` are
+  set.
+- Toggle it off: both are gone.
+- **Leave it off.**
+
+### M63 no hung probes
+
+Per `docs/proof/m63-ally-checklist.md` gates 1–2. **hung = 0** during bare
+`p` and during the empty-rescan Rescan all.
+
+### M64 automated paging
+
+Per `docs/proof/m64-ally-checklist.md` gates 1, 2, 4 (SendKeys / Invoke
+only), 5 and 6.
+
+### M65 art state, including initial focus
+
+Per `docs/proof/m65-ally-checklist.md` gates 1, 1b (initial focus leaves
+`pending` within 5s with no focus move, on a new and on a cached folder),
+3 and 7.
+
+### M66 breadcrumbs and same-process second Invoke
+
+1. **Breadcrumbs.** In each M60 run's tail, from its last
+   `kick_session_begin seq=N`, there must be:
+   - `empty_rescan_request_armed seq=N`;
+   - a `kick_empty_rescan_invoke_method_*` request kick;
+   - `dart_empty_rescan_acked seq=N via=channel`.
+2. **Same-process second Invoke.** Start HomeDeck with
+   `HOMEDECK_STORES_FIXTURE_ONLY=1`, an empty profile, and every
+   `HOMEDECK_*_ROOT` pointing at empty folders except `HOMEDECK_EPIC_ROOT`
+   (2 items). The fixture-only switch turns off real store discovery, so
+   the Ally's real games stay out.
+   - Invoke `library-empty-rescan`. It populates via path=rescan.
+   - Wait for `scan_end rescan_all`.
+   - Invoke `library-open` and `library-folder-open`, then send
+     `{DELETE}` `{ENTER}` until `library.json` has no apps.
+   - `library-empty-rescan` comes back. Invoke it again in the same
+     process.
+   - PASS:
+     - The second Invoke populates within 90s via path=rescan.
+     - Its `kick_session_begin` seq is higher than the first's.
+     - Both acks are `via=channel`.
+   - Remove the fixture env afterwards and relaunch normally.
+
+CI runs the same flows on every push: `tool/windows_recents_smoke.ps1`
+(gates 1–3 and 5 with fixture games) and
+`tool/windows_empty_rescan_stress.ps1` (M66 second Invoke in all 10
+iterations).
+
+## Report
+
+For each gate, report PASS or FAIL and include:
+
+- the `recents-state` Names with timestamps, the `recents.json` contents,
+  and the drawer screenshots;
+- populate ms, sawBusy, path and breadcrumb tail for every M60 run, plus
+  the second-Invoke seq and ack lines;
+- the M61 Open timings, M62 Run-value reads, M63 probe stats, M64 page
+  Names, and M65 `game-art-state` Names with timings;
+- the harness log paths.
+
+Do not merge.

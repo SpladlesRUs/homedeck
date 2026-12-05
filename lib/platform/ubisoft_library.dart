@@ -6,6 +6,7 @@ import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/store_fixtures.dart';
 import 'package:homedeck/platform/windows_io.dart';
 import 'package:path/path.dart' as p;
 
@@ -65,6 +66,9 @@ class UbisoftLibraryScanner {
       out.add(path.join(normalized, 'games'));
       out.add(path.join(normalized, 'Games'));
     }
+    if (storesFixtureOnly()) {
+      return out;
+    }
 
     void addUnder(String? base) {
       if (base == null || base.trim().isEmpty) {
@@ -100,6 +104,9 @@ class UbisoftLibraryScanner {
 
   /// Reads per-game `Installs\{id}\InstallDir` (+ Uninstall DisplayName) via `reg`.
   static Future<List<UbisoftInstallEntry>> queryInstallsFromRegistry() async {
+    if (storesFixtureOnly()) {
+      return const [];
+    }
     if (!Platform.isWindows) {
       return const [];
     }

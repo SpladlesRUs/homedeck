@@ -515,6 +515,13 @@ class HomedeckWin32 {
   // with |seq| not above the last applied one are stale and ignored.
   void SetGameArtPeer(int64_t seq, const std::wstring& status);
 
+  // M67: `recents-open` Button (shown while |open_visible|; Invoke posts
+  // `recentsPeer` "open" to Dart) and `recents-state` Text peer (Name
+  // `count=<n> first=<name>`; empty hides it). Stale |seq| is ignored, as
+  // for the game-art peer.
+  void SetRecentsPeers(int64_t seq, bool open_visible,
+                       const std::wstring& status);
+
   // Called once after the first frame shows the window. With --autostart,
   // claims foreground only from the shell / desktop (never from another
   // app), plus one delayed retry while the sign-in shell settles.
@@ -530,6 +537,8 @@ class HomedeckWin32 {
   void NotifyEmptyRescan();
   void NotifyFullscreen();
   void NotifyGameExited();
+  void NotifyGameSessionEnded();
+  void NotifyLaunchedFocused(const std::wstring& path);
   void NotifyPickedPath(const std::wstring& path);
   void InstallHook();
   void RemoveHook();
@@ -629,6 +638,13 @@ class HomedeckWin32 {
                                  L"HomeDeckGameArtUiaPeer", L"game-art-state",
                                  L"", 10};
   int64_t game_art_seq_ = 0;
+  SettingsUiaPeer recents_open_peer_{SettingsUiaPeer::Kind::kButton,
+                                     L"HomeDeckRecentsOpenUiaPeer",
+                                     L"recents-open", L"Recents", 11};
+  SettingsUiaPeer recents_state_peer_{SettingsUiaPeer::Kind::kText,
+                                      L"HomeDeckRecentsStateUiaPeer",
+                                      L"recents-state", L"", 12};
+  int64_t recents_seq_ = 0;
   std::wstring autostart_command_;
   bool autostart_launch_ = false;
 

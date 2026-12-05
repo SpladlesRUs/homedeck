@@ -7,6 +7,7 @@ import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/store_fixtures.dart';
 import 'package:homedeck/platform/windows_io.dart';
 import 'package:path/path.dart' as p;
 
@@ -87,6 +88,9 @@ class BattlenetLibraryScanner {
       out.add(path.join(normalized, 'Battle.net'));
       out.add(path.join(normalized, 'Battle.net', 'Agent'));
     }
+    if (storesFixtureOnly()) {
+      return out;
+    }
 
     void addUnder(String? base) {
       if (base == null || base.trim().isEmpty) {
@@ -137,6 +141,9 @@ class BattlenetLibraryScanner {
       out.add(path.join(normalized, 'Agent', 'product.db'));
       out.add(path.join(normalized, 'Battle.net', 'Agent', 'product.db'));
     }
+    if (storesFixtureOnly()) {
+      return out;
+    }
     final programData = env['ProgramData']?.trim() ?? env['PROGRAMDATA']?.trim();
     if (programData != null && programData.isNotEmpty) {
       out.add(
@@ -165,6 +172,9 @@ class BattlenetLibraryScanner {
 
   /// Reads Uninstall entries with `Battle.net … --uid=` via `reg`.
   static Future<List<BattlenetInstallEntry>> queryInstallsFromRegistry() async {
+    if (storesFixtureOnly()) {
+      return const [];
+    }
     if (!Platform.isWindows) {
       return const [];
     }
