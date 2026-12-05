@@ -16,6 +16,7 @@ import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/models/tile_layout.dart';
 import 'package:homedeck/core/placeholder_png.dart';
 import 'package:homedeck/core/preferences_repository.dart';
+import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/epic_library.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
@@ -178,8 +179,26 @@ class LibraryController extends ChangeNotifier {
   Future<int> importDiscovered({
     bool pinToHome = false,
     Future<List<DiscoveredApp>> Function()? discover,
+    String label = 'steam',
   }) async {
-    final found = await (discover ?? _adapter.discover)();
+    final trace = ScanTrace.begin(label);
+    try {
+      final found = await (discover ?? _adapter.discover)();
+      trace.phase('discover');
+      final added = await _importFound(found, pinToHome: pinToHome);
+      trace.phase('import');
+      trace.end(found: found.length, added: added);
+      return added;
+    } catch (error) {
+      trace.end(error: error);
+      rethrow;
+    }
+  }
+
+  Future<int> _importFound(
+    List<DiscoveredApp> found, {
+    required bool pinToHome,
+  }) async {
     if (found.isEmpty) {
       return 0;
     }
@@ -221,6 +240,7 @@ class LibraryController extends ChangeNotifier {
     return importDiscovered(
       pinToHome: pinToHome,
       discover: _adapter.discoverStartMenu,
+      label: 'start_menu',
     );
   }
 
@@ -229,6 +249,7 @@ class LibraryController extends ChangeNotifier {
     return importDiscovered(
       pinToHome: pinToHome,
       discover: discoverRoms,
+      label: 'roms',
     );
   }
 
@@ -237,6 +258,7 @@ class LibraryController extends ChangeNotifier {
     return importDiscovered(
       pinToHome: pinToHome,
       discover: _adapter.discoverEpic,
+      label: 'epic',
     );
   }
 
@@ -246,9 +268,12 @@ class LibraryController extends ChangeNotifier {
   /// busy-peer GETOBJECT turn — async discover + `resolveIcon` await the
   /// event loop that Ally's SendMessage flood starves (~104s @ e66e193).
   int importEpicFixtureSync({bool pinToHome = false, String? epicRoot}) {
+    final trace = ScanTrace.begin('epic_fixture_sync');
     final found =
         EpicLibraryScanner.discoverEpicFixtureSync(epicRoot: epicRoot);
+    trace.phase('discover');
     if (found.isEmpty) {
+      trace.end(found: 0, added: 0);
       return 0;
     }
     final existing = <String>{};
@@ -301,6 +326,8 @@ class LibraryController extends ChangeNotifier {
       existing.add(key);
       added++;
     }
+    trace.phase('import');
+    trace.end(found: found.length, added: added);
     return added;
   }
 
@@ -309,6 +336,7 @@ class LibraryController extends ChangeNotifier {
     return importDiscovered(
       pinToHome: pinToHome,
       discover: _adapter.discoverGog,
+      label: 'gog',
     );
   }
 
@@ -317,6 +345,7 @@ class LibraryController extends ChangeNotifier {
     return importDiscovered(
       pinToHome: pinToHome,
       discover: _adapter.discoverUbisoft,
+      label: 'ubisoft',
     );
   }
 
@@ -325,6 +354,7 @@ class LibraryController extends ChangeNotifier {
     return importDiscovered(
       pinToHome: pinToHome,
       discover: _adapter.discoverEa,
+      label: 'ea',
     );
   }
 
@@ -333,6 +363,7 @@ class LibraryController extends ChangeNotifier {
     return importDiscovered(
       pinToHome: pinToHome,
       discover: _adapter.discoverBattlenet,
+      label: 'battlenet',
     );
   }
 
@@ -341,6 +372,7 @@ class LibraryController extends ChangeNotifier {
     return importDiscovered(
       pinToHome: pinToHome,
       discover: _adapter.discoverXbox,
+      label: 'xbox',
     );
   }
 

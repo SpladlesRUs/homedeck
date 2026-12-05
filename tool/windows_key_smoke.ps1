@@ -3,6 +3,9 @@
 # the Ally harness): bare `a` opens a visible window titled exactly `Open`,
 # bare `p` imports Start Menu apps into library.json, `a` still opens Open
 # after the scan, and HomeDeck is idle (not spinning / hung) between steps.
+# M63: during `p` and the empty-rescan Rescan all batch a background thread
+# probes the window with SendMessageTimeout(WM_NULL, SMTO_ABORTIFHUNG,
+# 1000ms) every 250ms; any probe that times out fails responsive_*.
 # Then, on a fresh profile with an Epic fixture, UIA Invoke of AutomationId
 # library-empty-rescan must populate library.json within 90s (M60 gate
 # shape) and `a` must still open Open afterwards.
@@ -52,6 +55,46 @@ public static class HdWin {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, l) => { if (IsWindowVisible(h) && Title(h) == t) { found = h; return false; } return true; }, IntPtr.Zero);
     return found;
+  }
+}
+// M63 responsiveness probe: a background thread sends WM_NULL with
+// SMTO_ABORTIFHUNG / 1000ms every intervalMs; any probe that does not return
+// is a hang (the window thread missed controller input for >= 1s).
+public static class HdProbe {
+  static System.Threading.Thread _t;
+  static volatile bool _run;
+  public static int Probes, Hung;
+  public static long MaxMs, TotalMs;
+  static System.Collections.Generic.List<string> _slow = new System.Collections.Generic.List<string>();
+  public static void Start(IntPtr h, int intervalMs) {
+    Probes = 0; Hung = 0; MaxMs = 0; TotalMs = 0; _slow.Clear(); _run = true;
+    var t0 = System.Diagnostics.Stopwatch.StartNew();
+    _t = new System.Threading.Thread(() => {
+      while (_run) {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        IntPtr r;
+        bool ok = HdWin.SendMessageTimeout(h, 0, IntPtr.Zero, IntPtr.Zero, 0x0002, 1000, out r) != IntPtr.Zero;
+        long ms = sw.ElapsedMilliseconds;
+        lock (_slow) {
+          Probes++; TotalMs += ms;
+          if (ms > MaxMs) MaxMs = ms;
+          if (!ok) Hung++;
+          if (!ok || ms >= 100) _slow.Add(string.Format("{0}@{1}ms{2}", ms, t0.ElapsedMilliseconds, ok ? "" : "!HUNG"));
+        }
+        int rest = intervalMs - (int)ms;
+        if (rest > 0) System.Threading.Thread.Sleep(rest);
+      }
+    });
+    _t.IsBackground = true;
+    _t.Start();
+  }
+  public static string Stop() {
+    _run = false;
+    if (_t != null) _t.Join(3000);
+    lock (_slow) {
+      return string.Format("probes={0} hung={1} maxMs={2} avgMs={3} slow=[{4}]",
+        Probes, Hung, MaxMs, Probes > 0 ? TotalMs / Probes : 0, string.Join(" ", _slow.ToArray()));
+    }
   }
 }
 "@
@@ -151,6 +194,28 @@ function Test-OpenDialog($label) {
   }
 }
 
+# M63: Dart per-store scan phases (lib/core/scan_trace.dart).
+$trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+function Reset-Trace() { Remove-Item -Force $trace -ErrorAction SilentlyContinue }
+function Wait-Trace([string]$token, [int]$timeoutSec) {
+  $deadline = (Get-Date).AddSeconds($timeoutSec)
+  while ((Get-Date) -lt $deadline) {
+    if ((Test-Path $trace) -and (Select-String -Path $trace -SimpleMatch $token -Quiet)) { return $true }
+    Start-Sleep -Milliseconds 250
+  }
+  return $false
+}
+function Show-Trace($label) {
+  if (-not (Test-Path $trace)) { Log "  trace[$label]: (none)"; return }
+  foreach ($line in Get-Content $trace) {
+    if ($line -match 'scan_end') { Log ("  trace[{0}]: {1}" -f $label, ($line -split ' ', 2)[1]) }
+  }
+}
+function Stop-Probe($label) {
+  $stats = [HdProbe]::Stop()
+  Check "responsive_$label" ([HdProbe]::Hung -eq 0 -and [HdProbe]::Probes -gt 0) $stats
+}
+
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 function Find-Uia([string]$automationId, [string]$name) {
   $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
@@ -212,6 +277,8 @@ function Test-EmptyRescanPopulate() {
     return
   }
 
+  Reset-Trace
+  [HdProbe]::Start($hwnd, 250)
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $invoked = Invoke-Uia $peer
   Check 'rescan_invoked' $invoked ("Invoke returned after {0:N0}ms" -f $sw.ElapsedMilliseconds)
@@ -225,6 +292,12 @@ function Test-EmptyRescanPopulate() {
   Check 'rescan_populate_90s' ($apps -gt 0) ("apps={0} after {1:N0}ms sawBusy={2}" -f $apps, $sw.ElapsedMilliseconds, $sawBusy)
   $crumb = Join-Path $env:TEMP 'homedeck-m60-ally-breadcrumb.txt'
   if (Test-Path $crumb) { Log ("  breadcrumbs: {0}" -f ((Get-Content $crumb | ForEach-Object { ($_ -split ' ', 2)[1] }) -join ', ')) }
+  # Rescan all keeps going after the Epic populate (Steam … Start Menu);
+  # probe the window thread for the whole batch.
+  $done = Wait-Trace 'scan_end rescan_all' 150
+  Check 'rescan_all_done' $done ("rescan_all finished after {0:N0}ms" -f $sw.ElapsedMilliseconds)
+  Stop-Probe 'rescan_all'
+  Show-Trace 'rescan_all'
   Wait-Idle 'after_rescan' 60
   Test-OpenDialog 'after_rescan'
 }
@@ -237,6 +310,9 @@ try {
 
   Focus-HomeDeck
   $before = AppCount
+  Reset-Trace
+  [HdProbe]::Start($hwnd, 250)
+  $pClock = [Diagnostics.Stopwatch]::StartNew()
   $shell.SendKeys('p')
   $deadline = (Get-Date).AddSeconds(45)
   while ((Get-Date) -lt $deadline -and (AppCount) -le $before) { Start-Sleep 1 }
@@ -248,6 +324,10 @@ try {
     if ($now -ne $after) { $after = $now; $stableSince = Get-Date }
   }
   Check 'scan_p' ($after -gt $before) ("apps {0}->{1}" -f $before, $after)
+  $done = Wait-Trace 'scan_end start_menu' 60
+  Check 'scan_p_done' $done ("start_menu finished after {0:N0}ms" -f $pClock.ElapsedMilliseconds)
+  Stop-Probe 'p'
+  Show-Trace 'p'
   Wait-Idle 'after_scan' 60
 
   Focus-HomeDeck
