@@ -2244,6 +2244,36 @@ Appearance stubs; Scarlett deferred; elevated FG owner-side.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M61-core Bare A opens Open again (scope M60 drain)
+
+`spotcheck_a` ("Open dialog missing") failed on every M60 smoke from FIX4
+`21c6981` on; it last passed at FIX3 `d6f52aa`. It was a real product
+regression, not harness flake. A Windows CI diag (SendKeys on the release
+build, HomeDeck foreground) on `main` @ `723aa66`: bare **A** showed no
+`Open` within 10s (it surfaced ~35s later), bare **P** imported 0 apps,
+and HomeDeck burned ~7s CPU per 2s with `IsHungAppWindow` true. Same
+script @ `d6f52aa`: Open in <1s every time, P imported 117 apps.
+
+**Root cause:** M60 FIX4/FIX6 made `FlutterWindow::MessageHandler`
+force-wake (`PostMessage(WM_NULL)`) and drain FlutterTaskRunnerWindow on
+**every** top-level message. Inside GetOpenFileName's modal loop the owner
+gets WM_ENTERIDLE whenever the dialog queue is empty → post WM_NULL →
+drain → idle again, so the dialog never finished initializing. Removing the
+per-message drain alone restored Open; a re-entrancy guard did not.
+
+**Fix (runner only; no Dart, no hook changes):** the top-level force-wake
+drain runs only while `TopLevelDrainActive()` — within 120s of the last
+native empty-rescan Invoke / kick / busy Reveal (`ArmTopLevelDrain`), never
+while classic Open is modal (`picking_file_`), and never on WM_ENTERIDLE.
+The M60 populate flood path (Invoke → kick → GETOBJECT re-kicks, all of
+which re-arm) keeps the same drain it had at the FIX11 PASS; peer
+WM_GETOBJECT drains are unchanged. CI now runs
+`tool/windows_key_smoke.ps1` after the release build: SendKeys `a` → a
+visible window titled exactly `Open` within 8s, `p` grows `library.json`
+apps, `a` → Open again after the scan, and HomeDeck idle (not hung, <1s
+CPU / 2s) between steps. No new controls or AutomationIds. Checklist:
+`docs/proof/m61-ally-checklist.md`.
+
 
 Keyboard:
 
