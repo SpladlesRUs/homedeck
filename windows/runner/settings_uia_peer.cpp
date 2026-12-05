@@ -92,6 +92,15 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
     if (peer_ == nullptr) {
       return S_OK;
     }
+    if (property_id == UIA_NamePropertyId && peer_->drain_gate_ &&
+        peer_->drain_gate_()) {
+      // UIA keeps this provider and calls it directly, so polls never reach
+      // the peer HWND. Dart may update or hide the peer while draining.
+      DrainFlutterTaskRunner(/*force_wake=*/true);
+      if (peer_ == nullptr) {
+        return S_OK;
+      }
+    }
     switch (property_id) {
       case UIA_AutomationIdPropertyId:
         result->vt = VT_BSTR;
@@ -323,9 +332,6 @@ LRESULT CALLBACK SettingsUiaPeer::WndProc(HWND hwnd, UINT message,
   }
 
   if (message == WM_GETOBJECT) {
-    if (self != nullptr && self->drain_gate_ && self->drain_gate_()) {
-      DrainFlutterTaskRunner(/*force_wake=*/true);
-    }
     const DWORD obj_id = static_cast<DWORD>(static_cast<DWORD_PTR>(lparam));
     if (obj_id == static_cast<DWORD>(UiaRootObjectId) && self != nullptr &&
         self->provider_ != nullptr) {

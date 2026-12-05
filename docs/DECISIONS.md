@@ -2475,9 +2475,11 @@ No network, no API key, and no scraper.
   `FindFirst` polls, no key) caught Alpha at `pending` for 25s on one of
   two runs, while Bravo resolved 30ms after `{RIGHT}`. The resolve result
   (an isolate message) waited behind the WM_GETOBJECT flood, as in M60.
-  So the `game-art-state` peer opts into the same force-wake drain on its
-  own WM_GETOBJECT (`SettingsUiaPeer::SetDrainOnGetObject`), skipped while
-  the classic Open dialog is modal (M61). Other Settings / M64 peers, the
+  So the `game-art-state` peer opts into the same force-wake drain before
+  answering each Name read (`SettingsUiaPeer::SetDrainOnNameRead`), skipped
+  while the classic Open dialog is modal (M61). The drain sits in the
+  provider, not on WM_GETOBJECT: UIA keeps the provider and calls it
+  directly, and a WM_GETOBJECT-only drain still failed 2 of 2 runs. Other Settings / M64 peers, the
   top-level drain and the empty-rescan kick chain are unchanged.
 - The runner force-wake drain, the empty-rescan kick chain and the M60–M64
   peers are untouched. Art is strictly lazy and after commit:
