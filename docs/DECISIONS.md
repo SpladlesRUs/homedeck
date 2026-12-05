@@ -2310,6 +2310,65 @@ via Ctrl+, or Start → Settings. No changes to the force-wake drain, message
 loop, or WH_KEYBOARD_LL hook. CI adds `tool/windows_autostart_smoke.ps1`.
 Checklist: `docs/proof/m62-ally-checklist.md`.
 
+### M63-core Store scans must not block the UI thread
+
+Flutter 3.50 on Windows runs the Dart UI isolate on the window (platform)
+thread (the scan trace logs `tid=` and it equals
+`GetWindowThreadProcessId(hwnd)`). Any synchronous Dart work during a scan
+stops the window from answering messages, and with them controller input.
+
+Measured first (CI windows-latest, 117 Start Menu apps, `b524824` vs
+`1f3ef3c`). The probe is `SendMessageTimeout(WM_NULL, SMTO_ABORTIFHUNG, 1000ms)`
+every 250ms. Before: bare `p` 67 of 75 probes hung (about 24s unresponsive),
+Start Menu import phase 19.5s; Rescan all 12 of 20 hung, worst Dart
+event-loop stall 6.6s. After: `p` 0 of 47 hung (max 5ms), import 5.2s;
+Rescan all 0 of 26 hung (max 3ms), worst loop lag 13ms. Discovery itself
+was already async (async `dart:io`, `reg.exe` subprocesses; at most 0.8s per
+store). The time went to importing each tile on the UI isolate. Each tile
+did several flushed PNG writes, a full flushed `library.json` rewrite plus
+re-read (O(N²) over a scan), a native `writeFile` dual-write per PNG
+(`FlushFileBuffers` on the platform thread), and FFI icon extraction
+(`PrivateExtractIcons` / `SHGetFileInfo` / `DrawIconEx`).
+
+What changed (only the scan-import path; Manual Add, M38 reorder and every
+other `_commit` keep the sync `saveSync` behaviour):
+
+- `LibraryController.importDiscovered` dedupes exactly as before (same keys,
+  same discover order, first wins). It then imports in chunks of
+  `importChunkSize` (8). For each chunk, the placeholder PNGs are written in
+  one background-isolate hop, then one in-memory commit appends the records
+  (same fields, positions and store/console inference as `addRecord`) and
+  notifies, so tiles appear progressively. The event loop gets a turn
+  between chunks.
+- `library.json` for imports is saved by `PreferencesRepository.saveOffThread`
+  (JSON encode, temp+copy+flushed write, and the round-trip count check, all
+  in an isolate), coalesced on the existing `_writeChain`. A sync `_commit`
+  during a scan still chains its own save after it, so the last write is the
+  live state. The import awaits the chain before returning, so callers and
+  Ally/CI polls still see a durable file.
+- Icon art upgrades (generated tile, then PE/`.lnk` extract) run one tile
+  at a time through `PlatformAdapter.upgradeIcon` after the commit, never on
+  the scan path. `DartFfiIconExtractor` now runs load → draw → PNG encode
+  synchronously inside a background isolate (pure-Dart `encodePngRgba`,
+  because `dart:ui` codecs only exist on the root isolate). The scan PNG
+  writes skip the native `writeFile` dual-write.
+- The runner, the force-wake drain and the empty-rescan kick chain are
+  untouched. `importEpicFixtureSync` (the M60 FIX8 sync populate) is still
+  sync. CI still logs the breadcrumbs
+  `dart_empty_rescan → dart_epic_fixture_sync added=2`.
+- Isolate use is injected (`OffThreadRunner`): `main.dart` passes
+  `runInIsolate`; tests default to `runInline` because isolate messages never
+  complete inside the widget-test fake-async zone. One unit test runs the
+  real isolate path.
+
+Measurement stays in the product: `lib/core/scan_trace.dart` appends
+per-store `scan_end <store> discover=… import=… found=… added=…
+maxLoopLagMs=…` lines to `%TEMP%\homedeck-m63-scan-trace.txt` on Windows.
+`tool/windows_key_smoke.ps1` probes the window thread for the whole `p`
+scan and the whole empty-rescan Rescan-all batch (until
+`scan_end rescan_all`). Any hung probe fails `responsive_p` /
+`responsive_rescan_all`. Checklist: `docs/proof/m63-ally-checklist.md`.
+
 
 Keyboard:
 
