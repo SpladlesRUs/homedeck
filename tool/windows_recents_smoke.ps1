@@ -344,14 +344,14 @@ try {
   [void](Wait-Recents 'recents_cleared_by_peer' 'count=0 first=')
   Focus-HomeDeck
   Key '{ESC}'
-  Check 'recents_settings_closed_peer' ($null -ne (Wait-Uia 'settings-open' 10) -and $null -eq (Find-Uia 'settings-clear-recents')) 'Esc closes Settings; clear peer hidden'
+  Check 'recents_settings_closed_peer' (WaitFor { $null -ne (Find-Uia 'settings-open') -and $null -eq (Find-Uia 'settings-clear-recents') } 10) 'Esc closes Settings; clear peer hidden'
 
   # 7: repopulate, then clear by keys from a fresh Settings open:
   # Clear Recents is the first D-pad stop, so {DOWN} then {ENTER}.
   Launch-Game 'recents_alpha_again' 'Recents Game Alpha'
   [void](Wait-Recents 'recents_repopulated' 'count=1 first=Recents Game Alpha')
   Check 'recents_settings_open_keys' (Invoke-Id 'settings-open') 'InvokePattern'
-  [void](Wait-Uia 'settings-clear-recents' 10)
+  [void](WaitFor { $null -ne (Find-Uia 'settings-clear-recents') -and $null -eq (Find-Uia 'settings-open') } 10)
   Focus-HomeDeck
   Key '{DOWN}'
   Shot 'settings_clear_focused'

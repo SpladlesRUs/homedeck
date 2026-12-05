@@ -35,6 +35,9 @@ constexpr wchar_t kRunValueName[] = L"HomeDeck";
 constexpr char kAutostartFlag[] = "--autostart";
 constexpr UINT_PTR kAutostartForegroundTimerId = 0x4D62;
 constexpr UINT kAutostartForegroundRetryMs = 3000;
+// Outgoing Settings peers stay visible this long after the incoming ones
+// show, so a UIA walk racing the swap always finds one of them.
+constexpr UINT kSettingsPeerSwapMs = 250;
 
 // M66 empty-rescan request: timer id shared with FlutterWindow WM_TIMER.
 constexpr UINT_PTR kEmptyRescanRetimerId = 0x4552;  // 'ER'
@@ -1622,11 +1625,14 @@ void HomedeckWin32::SetSettingsPeers(bool settings_open, bool autostart) {
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   autostart_peer_.SetToggleState(autostart);
   settings_open_peer_.SetVisible(parent, !settings_open,
-                                 [this]() { HandleSettingsOpenInvoke(); });
+                                 [this]() { HandleSettingsOpenInvoke(); },
+                                 kSettingsPeerSwapMs);
   autostart_peer_.SetVisible(parent, settings_open,
-                             [this]() { HandleAutostartToggle(); });
+                             [this]() { HandleAutostartToggle(); },
+                             kSettingsPeerSwapMs);
   clear_recents_peer_.SetVisible(parent, settings_open,
-                                 [this]() { NotifyRecentsPeer("clear"); });
+                                 [this]() { NotifyRecentsPeer("clear"); },
+                                 kSettingsPeerSwapMs);
 }
 
 void HomedeckWin32::NotifyRecentsPeer(const char* action) {

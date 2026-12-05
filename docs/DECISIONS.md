@@ -2620,6 +2620,18 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   state is unchanged. Invoke and Toggle post a message to the peer's own
   HWND and run the callback from there, guarded against re-entry. The
   M60 empty-rescan and busy peers are unchanged.
+- The stall itself. The stress below reproduced exactly one ~1s hung
+  WM_NULL probe on every Settings close (Esc), never on open. Close plays
+  the "back" UI click, and audioplayers runs Media Foundation stop /
+  setSource / play on the platform thread, which is also the Dart UI
+  thread. While it waited, UIA calls queued behind it (a 6-element
+  FindAll took 1.2–1.5s). On Windows the ticks now go to the runner
+  (`playClick`), which plays a cached WAV with async PlaySound; a missing
+  audio device is ignored rather than falling back to the plugin.
+- Peer swap overlap. UIA walks HWND children on the client side, so a
+  walk racing the same-instant "show settings-open, hide
+  settings-clear-recents" could see neither. Outgoing Settings peers now
+  hide 250 ms after the incoming ones show (a show cancels a pending hide).
 
 CI adds `tool/windows_settings_transition_stress.ps1`: 20 Settings open /
 close cycles from a focused Library folder game and 20 from Home. Every

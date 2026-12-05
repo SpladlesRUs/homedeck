@@ -32,8 +32,11 @@ class SettingsUiaPeer {
   SettingsUiaPeer(const SettingsUiaPeer&) = delete;
   SettingsUiaPeer& operator=(const SettingsUiaPeer&) = delete;
 
+  // |hide_delay_ms| > 0 hides later (a show before then cancels it), so a
+  // peer swap overlaps: UIA walks HWND children client-side, and a walk
+  // racing a same-instant show/hide pair could otherwise see neither.
   void SetVisible(HWND parent, bool visible,
-                  std::function<void()> on_activate);
+                  std::function<void()> on_activate, UINT hide_delay_ms = 0);
 
   bool IsVisible() const { return hwnd_ != nullptr && IsWindowVisible(hwnd_); }
 
@@ -52,6 +55,7 @@ class SettingsUiaPeer {
                                   LPARAM lparam);
   ATOM RegisterClassIfNeeded();
   void Destroy();
+  void CancelPendingHide();
   void PostActivate();
   void Activate();
 
@@ -66,6 +70,7 @@ class SettingsUiaPeer {
   std::function<void()> on_activate_;
   bool toggle_on_ = false;
   bool activating_ = false;
+  bool hide_pending_ = false;
 };
 
 #endif  // RUNNER_SETTINGS_UIA_PEER_H_

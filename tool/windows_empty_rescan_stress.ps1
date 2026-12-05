@@ -202,11 +202,12 @@ function Noise-Settings([string]$label) {
   $open = Wait-Uia 'settings-open' 20
   $opened = $false
   if ($null -ne $open -and (Invoke-El $open)) {
-    $opened = $null -ne (Wait-Uia 'settings-autostart' 15)
+    # settings-open hides once Dart has Settings open (the peer swap overlaps).
+    $opened = WaitFor { $null -ne (Find-Uia 'settings-autostart') -and $null -eq (Find-Uia 'settings-open') } 15
   }
   [void](Focus-HomeDeck)
   $shell.SendKeys('{ESC}')
-  $closed = $null -ne (Wait-Uia 'settings-open' 15) -and $null -eq (Find-Uia 'settings-autostart')
+  $closed = WaitFor { $null -ne (Find-Uia 'settings-open') -and $null -eq (Find-Uia 'settings-autostart') } 15
   Check "stress_${label}_noise_settings" ($opened -and $closed) ("opened={0} closed={1}" -f $opened, $closed)
 }
 

@@ -13,6 +13,7 @@ BSTR AllocBstr(const wchar_t* value) {
 }
 
 constexpr UINT kActivateMessage = WM_APP + 0x167;
+constexpr UINT_PTR kHideTimerId = 1;
 
 }  // namespace
 
@@ -215,15 +216,26 @@ ATOM SettingsUiaPeer::RegisterClassIfNeeded() {
 }
 
 void SettingsUiaPeer::SetVisible(HWND parent, bool visible,
-                                 std::function<void()> on_activate) {
+                                 std::function<void()> on_activate,
+                                 UINT hide_delay_ms) {
   const bool alive = hwnd_ != nullptr && IsWindow(hwnd_);
   if (!visible || parent == nullptr || !IsWindow(parent)) {
     // Hide, never destroy: a UIA client may be mid-FindAll over this HWND.
-    if (alive && IsWindowVisible(hwnd_)) {
+    if (!alive || !IsWindowVisible(hwnd_)) {
+      return;
+    }
+    if (hide_delay_ms == 0) {
+      CancelPendingHide();
       ShowWindow(hwnd_, SW_HIDE);
+    } else if (!hide_pending_) {
+      hide_pending_ = SetTimer(hwnd_, kHideTimerId, hide_delay_ms, nullptr) != 0;
+      if (!hide_pending_) {
+        ShowWindow(hwnd_, SW_HIDE);
+      }
     }
     return;
   }
+  CancelPendingHide();
   on_activate_ = std::move(on_activate);
   if (alive && GetParent(hwnd_) == parent) {
     if (!IsWindowVisible(hwnd_)) {
@@ -293,6 +305,13 @@ void SettingsUiaPeer::SetName(const std::wstring& name) {
   VariantClear(&new_value);
 }
 
+void SettingsUiaPeer::CancelPendingHide() {
+  if (hide_pending_ && hwnd_ != nullptr) {
+    KillTimer(hwnd_, kHideTimerId);
+  }
+  hide_pending_ = false;
+}
+
 void SettingsUiaPeer::PostActivate() {
   // Invoke/Toggle arrive inside a UIA COM call on the UI thread; the callback
   // shows/hides peers and calls into Dart, so run it after the call returns.
@@ -315,6 +334,7 @@ void SettingsUiaPeer::Activate() {
 }
 
 void SettingsUiaPeer::Destroy() {
+  CancelPendingHide();
   on_activate_ = nullptr;
   if (hwnd_ != nullptr) {
     // WM_DESTROY detaches + Releases the provider (UIA may still hold refs).
@@ -348,6 +368,15 @@ LRESULT CALLBACK SettingsUiaPeer::WndProc(HWND hwnd, UINT message,
         self->provider_ != nullptr) {
       return UiaReturnRawElementProvider(hwnd, wparam, lparam, self->provider_);
     }
+  }
+
+  if (message == WM_TIMER && wparam == kHideTimerId) {
+    KillTimer(hwnd, kHideTimerId);
+    if (self != nullptr && self->hwnd_ == hwnd && self->hide_pending_) {
+      self->hide_pending_ = false;
+      ShowWindow(hwnd, SW_HIDE);
+    }
+    return 0;
   }
 
   if (message == kActivateMessage) {
