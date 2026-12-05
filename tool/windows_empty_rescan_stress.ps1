@@ -292,6 +292,10 @@ function Invoke-EmptyRescan([string]$label, $peer, [bool]$silent, [int]$minApps 
   if ($silent) {
     # No UIA client touched HomeDeck after Invoke, so no GETOBJECT kick.
     Check "stress_${label}_kick_without_uia" ($null -ne $firstKick -and $firstKick -notlike '*_getobject*') ("firstKick='{0}'" -f $firstKick)
+  } elseif ($minApps -gt 1) {
+    # Same-process second Invoke: the native busy peer is not re-created
+    # (busy_peer_invoke_confirmed_suppressed, see M66), so busy is info only.
+    Log ("  info stress_${label}_saw_busy={0}" -f $sawBusy)
   } else {
     Check "stress_${label}_saw_busy" $sawBusy 'library-rescanning seen during Invoke'
   }
