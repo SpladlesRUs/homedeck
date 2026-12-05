@@ -2549,11 +2549,13 @@ filled the library at ~104–107s.
   gate is kept: while Open is modal, a kick sends the request without a
   forced drain, and WM_ENTERIDLE never kicks.
 
-CI adds `tool/windows_empty_rescan_stress.ps1`: 10 relaunches on a fresh
-profile, without resetting the breadcrumb file. Each runs Settings open and
-close, a launch and return, and an empty Rescan all through the same peer
-(so the real Invoke is the second request in that process). Then it fills
-the Epic fixture and Invokes. Each iteration must populate within 90s with
+CI adds `tool/windows_empty_rescan_stress.ps1`: 10 iterations, without
+resetting the breadcrumb file. Each iteration runs a noise process (Settings
+open and close, a launch and return, and a full Rescan all through the same
+peer). Then it relaunches on a fresh empty profile with the Epic fixture,
+repeats Settings and launch-and-return, and Invokes. An empty Rescan all
+cannot stay empty on the runner, because the Xbox scanner imports its AppX
+packages, so the same-process second Invoke is an Ally checklist gate only. Each iteration must populate within 90s with
 path=rescan. Every third iteration makes no UIA call after Invoke and must
 show a non-GETOBJECT first kick. The others must see `library-rescanning`.
 Checklist: `docs/proof/m66-ally-checklist.md`.

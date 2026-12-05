@@ -80,8 +80,12 @@ run is part of the test.
    90s, and the first `kick_empty_rescan_invoke_method_*` in the tail is not
    `_getobject`.
 
-CI (`tool/windows_empty_rescan_stress.ps1`) runs gates 3 and 4 ten times on
-every push, each time after Settings and launch-and-return noise.
+CI (`tool/windows_empty_rescan_stress.ps1`) runs a gate 1/2-shaped Invoke
+ten times on every push, each after a noise process (Settings, launch and
+return, a full Rescan all) and a fresh-profile relaunch, with the breadcrumb
+file kept. Every third iteration is gate 4 (no UIA after Invoke). Gate 3
+needs an empty Rescan all that stays empty, which the CI runner cannot give
+(its Xbox AppX packages import), so it is Ally-only.
 `tool/windows_key_smoke.ps1` still runs the single M60 populate gate.
 
 ## Regression gates (must still pass)

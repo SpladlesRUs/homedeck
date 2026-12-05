@@ -2,14 +2,14 @@
 # Runs the M60 empty-rescan Invoke $Iterations times, relaunching HomeDeck on
 # a fresh profile each time. The %TEMP% breadcrumb file is NOT reset between
 # iterations, so stale dart_empty_rescan lines are present like after a long
-# Ally smoke session. Before each real Invoke, in the same process:
+# Ally smoke session. Each iteration first runs a noise process:
 #   - Settings open (UIA settings-open) and close (Esc);
 #   - a launch and return: an external app takes the foreground, exits, and
 #     HomeDeck is brought back and must answer WM_NULL;
-#   - Rescan all through the same library-empty-rescan Invoke with every
-#     store root pointed at an empty fixture (library stays empty), so the
-#     real Invoke is the second request in that process.
-# Then the Epic fixture gets 2 games and library-empty-rescan is Invoked:
+#   - Rescan all through the same library-empty-rescan Invoke (a full
+#     request/ack cycle; real runner stores such as Xbox AppX import).
+# Then it relaunches on a fresh empty profile with a 2-game Epic fixture,
+# repeats Settings and launch-and-return, and Invokes library-empty-rescan:
 # library.json must have apps within 90s with path=rescan (dart_empty_rescan
 # then dart_epic_fixture_sync added>0 in this Invoke's breadcrumbs). Every
 # third iteration makes no UIA calls after Invoke (no busy poll), so the kick
@@ -223,18 +223,29 @@ function Noise-LaunchReturn([string]$label) {
   Check "stress_${label}_noise_launch_return" ($back -and $answered) ("away={0} back={1} answered={2}" -f $away, $back, $answered)
 }
 
+# Full Rescan all through the same peer (real stores on the runner, e.g.
+# Xbox AppX, import here). It is a complete request/ack cycle in the noise
+# process and leaves dart_empty_rescan in the breadcrumb file.
 function Noise-RescanAll([string]$label) {
   $peer = Open-EmptyLibrary "${label}_noise"
-  if ($null -eq $peer) { Check "stress_${label}_noise_rescan" $false 'library-empty-rescan not found'; return $false }
+  if ($null -eq $peer) { Check "stress_${label}_noise_rescan" $false 'library-empty-rescan not found'; return }
   Remove-Item -Force $trace -ErrorAction SilentlyContinue
   $invoked = Invoke-El $peer
-  $done = Wait-Trace 'scan_end rescan_all' 60
-  $apps = AppCount
-  # Busy chrome/peer must leave and the empty peer come back (empty rest).
-  $back = $null -ne (Wait-Uia 'library-empty-rescan' 20)
-  $restClear = WaitFor { $null -eq (Find-Uia 'library-rescanning') } 10
-  Check "stress_${label}_noise_rescan" ($invoked -and $done -and $apps -eq 0 -and $back -and $restClear) ("invoked={0} done={1} apps={2} peerBack={3} restNoBusy={4}" -f $invoked, $done, $apps, $back, $restClear)
-  return ($apps -eq 0 -and $back)
+  $done = Wait-Trace 'scan_end rescan_all' 120
+  $restClear = WaitFor { $null -eq (Find-Uia 'library-rescanning') } 15
+  Check "stress_${label}_noise_rescan" ($invoked -and $done -and $restClear) ("invoked={0} done={1} apps={2} busyGone={3}" -f $invoked, $done, (AppCount), $restClear)
+}
+
+function Reset-Profile() {
+  Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+}
+function Launch-WithRoots() {
+  foreach ($k in $roots.Keys) { Set-Item -Path "Env:$k" -Value $roots[$k] }
+  Start-HomeDeck
+  foreach ($k in $roots.Keys) { Remove-Item -Path "Env:$k" -ErrorAction SilentlyContinue }
+  [void](Wait-Uia 'settings-open' 30)
+  Start-Sleep 2
 }
 
 $results = New-Object System.Collections.Generic.List[string]
@@ -247,25 +258,25 @@ try {
     Remove-Item -Recurse -Force $fixRoot -ErrorAction SilentlyContinue
     foreach ($dir in $roots.Values) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     New-Item -ItemType Directory -Force -Path $epicManifests | Out-Null
-    Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
-    foreach ($k in $roots.Keys) { Set-Item -Path "Env:$k" -Value $roots[$k] }
-    Start-HomeDeck
-    foreach ($k in $roots.Keys) { Remove-Item -Path "Env:$k" -ErrorAction SilentlyContinue }
-    [void](Wait-Uia 'settings-open' 30)
-    Start-Sleep 2
 
-    Noise-Settings $label
-    Noise-LaunchReturn $label
-    if (-not (Noise-RescanAll $label)) {
-      $results.Add("$label=noise_failed")
-      continue
-    }
+    # Noise process: Settings, launch and return, Rescan all.
+    Reset-Profile
+    Launch-WithRoots
+    Noise-Settings "${label}a"
+    Noise-LaunchReturn "${label}a"
+    Noise-RescanAll $label
+    Stop-HomeDeck
 
+    # Invoke process: fresh empty profile, more noise, then the M60 Invoke.
     foreach ($i in 1..2) {
       [IO.File]::WriteAllText((Join-Path $epicManifests "stress$i.item"),
         ('{{"AppName":"StressEpic{0}","DisplayName":"Stress Epic {0}","CatalogNamespace":"ns{0}","CatalogItemId":"item{0}"}}' -f $i))
     }
+    Reset-Profile
+    Launch-WithRoots
+    Check "stress_${label}_zero_before" ((AppCount) -eq 0) ("apps={0}" -f (AppCount))
+    Noise-Settings "${label}b"
+    Noise-LaunchReturn "${label}b"
     $peer = Open-EmptyLibrary $label
     Check "stress_${label}_aid_found" ($null -ne $peer) 'AutomationId library-empty-rescan'
     if ($null -eq $peer) { $results.Add("$label=no_peer"); continue }
