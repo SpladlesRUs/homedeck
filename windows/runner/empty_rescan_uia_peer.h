@@ -42,11 +42,13 @@ class EmptyRescanUiaPeer {
 
   void Destroy();
   void NotifyInvoke();
-  // M60 FIX7: GetPatternProvider(Invoke) → SendMessage SHOW so busy
+  // M60 FIX7/FIX11: GetPatternProvider(Invoke) → FIX8 hold SHOW so busy
   // ControlView peer exists before Ally calls IInvokeProvider::Invoke.
-  // FIX9: probe SHOW (WPARAM 1) — dump GetCurrentPattern without Invoke.
+  // Dump-cancel is deferred (CANCEL_UNCONFIRMED_BUSY) when Invoke never
+  // comes — sync GETOBJECT cancel starved populate @ FIX9/10.
   void PrepareBusyBeforeInvoke();
-  // M60 FIX9: IInvokeProvider::Invoke → Confirm probe hold before Notify.
+  // M60 FIX9/FIX11: IInvokeProvider::Invoke → Confirm before Notify so
+  // deferred dump-cancel no-ops and GETOBJECT re-kick is armed.
   void ConfirmBusyBeforeNotify();
 
   HWND hwnd_ = nullptr;

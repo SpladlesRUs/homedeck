@@ -2205,6 +2205,45 @@ owner-side.
    `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
    FAIL.
 
+### Ally M60 FIX11 restore populate (keep AID + sawBusy + empty-rest)
+
+Ally FAIL @ c1ad021 (ally-smoke-c1ad021): keep
+`INVOKED_VIA=library-empty-rescan` + **immediate sawBusy** + empty-rest
+clear (id/peer 0/0 — do **not** regress). Remaining fail:
+
+1. Populate ≤90s FAIL again: apps=2 via late Epic at **+103.0s** (same
+   miss as FIX9; FIX8 had `path=rescan` ~5.1s / 57 apps @ `12e90cf`).
+
+**Root cause (diff FIX8→tip + gate evidence):** Dart sync
+`HOMEDECK_EPIC_ROOT` / `dart_empty_rescan` path is unchanged since FIX8.
+FIX9 sync busy GETOBJECT cancel (probe Reveal without hold) destroyed the
+ControlView peer / blocked FIX8 GETOBJECT re-kick before Invoke Confirm;
+stale `%TEMP%\homedeck-m60-ally-breadcrumb.txt` lines from a prior smoke
+could also make `AllyM60BreadcrumbHas("dart_empty_rescan")` true and
+suppress retimer/re-kick. FIX10 WM_DESTROY/hold matching did not restore
+Ally `path=rescan`.
+
+**Fix:** (1) GetPatternProvider uses FIX8 hold Reveal again for sawBusy.
+(2) Dump-cancel is **deferred** (`WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY`)
+so Confirm wins the race; GETOBJECT re-kick only after Invoke Confirm
+(dump GetCurrentPattern must not start a rescan). (3) Truncate breadcrumb
+file on Notify (`kick_session_begin`) and sync kick+drain loop until
+`dart_empty_rescan` / post Invoke KICK posts. Keep no Empty EnsureCreated,
+FIX8 suppress + sync Epic, AID gate. Instrument kick source breadcrumbs
+(`kick_empty_rescan_invoke_method_{notify,getobject,retimer,flush}` +
+`dart_epic_fixture_sync_acked`). ally-smoke-c1ad021 until superseded. No
+Appearance stubs; Scarlett deferred; elevated FG owner-side.
+
+1. Zero-record Library → `INVOKED_VIA=library-empty-rescan`; busy visible
+   in Invoke window (`sawBusy=True`); Library non-empty within Ally ~90s
+   from preferred Invoke (`path=rescan`, not epic-only fallback);
+   `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` **not**
+   findable at cold Empty / empty rest / post-smoke dump.
+2. Spot-check Empty Library/Home CTAs, busy chrome, first-pin,
+   land-on-Home, post-rescan focus, menus, Esc/OEM_±/Enter/Delete/F11,
+   `s`…`a`; AsHotplugCtrl elevated FG = BLOCKED owner-side not product
+   FAIL.
+
 
 Keyboard:
 

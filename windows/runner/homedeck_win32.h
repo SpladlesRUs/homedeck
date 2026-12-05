@@ -49,6 +49,12 @@
 #ifndef WM_HOMEDECK_CONFIRM_BUSY_INVOKE
 #define WM_HOMEDECK_CONFIRM_BUSY_INVOKE (WM_APP + 0xE8)
 #endif
+// FIX11: deferred dump-cancel after GetPatternProvider Reveal. Sync FIX9
+// cancel on the first busy GETOBJECT killed FIX8 re-kick / NotifyWinEvent
+// follow-ups before Invoke Confirm; PostMessage lets Confirm win the race.
+#ifndef WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY
+#define WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY (WM_APP + 0xE9)
+#endif
 
 // Posted by the WH_KEYBOARD_LL hook when Ally SendKeys `a` (or a real A key)
 // should open the classic FindWindow-able Open dialog on the UI thread.
@@ -443,8 +449,12 @@ class HomedeckWin32 {
   // min-hold (Invoke / Dart chrome).
   void HandleShowRescanningPeer(bool arm_hold = true);
 
-  // IInvokeProvider::Invoke after GetPatternProvider probe — arm min-hold.
+  // IInvokeProvider::Invoke after GetPatternProvider — mark confirmed so
+  // deferred dump-cancel no-ops and GETOBJECT may re-kick emptyRescan.
   void ConfirmBusyPeerInvoke();
+
+  // UI-thread handler for WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY.
+  void HandleCancelUnconfirmedBusy();
 
   // Post-Invoke fallback: replace dormant busy HWND if Reveal was skipped.
   void FlushBusyPeerPublish();
@@ -452,7 +462,8 @@ class HomedeckWin32 {
   // UI-thread handler for WM_HOMEDECK_KICK_EMPTY_RESCAN (SendMessage from
   // Invoke, FIX3): MethodChannel emptyRescan → Dart Rescan all while the
   // Invoked empty-rescan HWND is still alive (destroy deferred).
-  void HandleKickEmptyRescan();
+  // |source| is appended to the kick breadcrumb (notify/getobject/retimer/…).
+  void HandleKickEmptyRescan(const char* source = "kick");
 
   // UI-thread handler for WM_HOMEDECK_EMPTY_RESCAN (posted from peer Invoke):
   // flush busy publish + clear defer-destroy + DestroyWindow empty-rescan.
@@ -513,7 +524,9 @@ class HomedeckWin32 {
   int empty_rescan_retimer_ticks_ = 0;
   void ArmEmptyRescanRetimer();
   void StopEmptyRescanRetimer();
-  void KickEmptyRescanChannel();
+  void KickEmptyRescanChannel(const char* source = "kick");
+  // Sync kick+drain loop until dart_empty_rescan or |max_attempts|.
+  void KickEmptyRescanUntilAck(const char* source, int max_attempts = 8);
 
   static HomedeckWin32* instance_;
 };

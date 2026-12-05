@@ -61,7 +61,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   DrainFlutterTaskRunner(/*force_wake=*/true);
   if (message != WM_HOMEDECK_SHOW_RESCANNING &&
       message != WM_HOMEDECK_KICK_EMPTY_RESCAN &&
-      message != WM_HOMEDECK_CONFIRM_BUSY_INVOKE) {
+      message != WM_HOMEDECK_CONFIRM_BUSY_INVOKE &&
+      message != WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY) {
     win32_.FlushBusyPeerPublish();
   }
 
@@ -74,7 +75,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // the WH_KEYBOARD_LL hook in HomedeckWin32 handles. Keep this top-level
   // path for PostMessage / real keyboard focus on the frame window.
   if (message == WM_HOMEDECK_SHOW_RESCANNING) {
-    // WPARAM 1 = GetPatternProvider probe (no hold); 0 = full busy hold.
+    // WPARAM 1 = rare probe (no hold); 0 = FIX8/FIX11 hold Reveal.
     win32_.HandleShowRescanningPeer(/*arm_hold=*/wparam == 0);
     return 0;
   }
@@ -82,8 +83,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     win32_.ConfirmBusyPeerInvoke();
     return 0;
   }
+  if (message == WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY) {
+    win32_.HandleCancelUnconfirmedBusy();
+    return 0;
+  }
   if (message == WM_HOMEDECK_KICK_EMPTY_RESCAN) {
-    win32_.HandleKickEmptyRescan();
+    // WPARAM 1 = busy GETOBJECT re-kick; 0 = notify/retimer/flush.
+    win32_.HandleKickEmptyRescan(wparam == 1 ? "getobject" : "kick");
     return 0;
   }
   if (message == WM_HOMEDECK_EMPTY_RESCAN) {

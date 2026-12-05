@@ -252,9 +252,10 @@ void LibraryRescanningUiaPeer::Reveal(HWND parent, bool arm_hold) {
   // until hold clear). Dart SetVisible(true) clears suppress for pointer /
   // menu Rescan.
   //
-  // FIX9: arm_hold=false is a dump GetCurrentPattern probe — publish for
-  // sawBusy indexing when Invoke follows, but do not arm min-hold; busy
-  // GETOBJECT Cancels the probe if Invoke never comes.
+  // FIX11: GetPatternProvider uses arm_hold=true (FIX8 hold) again so the
+  // peer stays for sawBusy. Dump-cancel is deferred (not sync GETOBJECT
+  // cancel) — FIX9 sync cancel starved FIX8 kick/drain. arm_hold=false
+  // remains a rare probe path.
   if (suppress_precreate_) {
     AllyM60Breadcrumb("busy_peer_reveal_suppressed");
     return;
@@ -267,8 +268,10 @@ void LibraryRescanningUiaPeer::Reveal(HWND parent, bool arm_hold) {
     const bool keep_clear = clear_after_hold_;
     const DWORD keep_until = hold_until_tick_;
     const bool keep_awaiting = awaiting_invoke_;
+    const bool keep_confirmed = invoke_confirmed_;
     Destroy();
     awaiting_invoke_ = keep_awaiting;
+    invoke_confirmed_ = keep_confirmed;
     CreatePeerWindow(parent, /*publish=*/true, /*visible=*/true);
     if (keep_hold) {
       hold_armed_.store(true, std::memory_order_release);
@@ -279,14 +282,17 @@ void LibraryRescanningUiaPeer::Reveal(HWND parent, bool arm_hold) {
   }
   hide_after_hold_ = false;
   if (arm_hold) {
-    awaiting_invoke_ = false;
+    // Pre-Invoke GetPatternProvider: hold for sawBusy, but not confirmed
+    // until IInvokeProvider::Invoke — deferred cancel drops dump Reveals.
+    awaiting_invoke_ = !invoke_confirmed_;
     hold_armed_.store(true, std::memory_order_release);
     clear_after_hold_ = true;
     if (hold_until_tick_ == 0) {
       hold_until_tick_ = GetTickCount() + kMinHoldMs;
     }
     ArmHoldTimer();
-    AllyM60Breadcrumb("busy_peer_reveal_published");
+    AllyM60Breadcrumb(invoke_confirmed_ ? "busy_peer_reveal_published"
+                                        : "busy_peer_reveal_hold_unconfirmed");
   } else {
     awaiting_invoke_ = true;
     AllyM60Breadcrumb("busy_peer_reveal_probe");
@@ -295,9 +301,11 @@ void LibraryRescanningUiaPeer::Reveal(HWND parent, bool arm_hold) {
 }
 
 void LibraryRescanningUiaPeer::ConfirmBusyInvoke() {
-  // Real IInvokeProvider::Invoke after GetPatternProvider probe.
+  // Real IInvokeProvider::Invoke after GetPatternProvider.
   awaiting_invoke_ = false;
+  invoke_confirmed_ = true;
   if (suppress_precreate_) {
+    AllyM60Breadcrumb("busy_peer_invoke_confirmed_suppressed");
     return;
   }
   hold_armed_.store(true, std::memory_order_release);
@@ -310,19 +318,21 @@ void LibraryRescanningUiaPeer::ConfirmBusyInvoke() {
   AllyM60Breadcrumb("busy_peer_invoke_confirmed");
 }
 
-void LibraryRescanningUiaPeer::CancelProbeBusy() {
-  if (!awaiting_invoke_) {
+void LibraryRescanningUiaPeer::CancelUnconfirmedBusy() {
+  if (invoke_confirmed_) {
+    AllyM60Breadcrumb("busy_peer_cancel_skipped_confirmed");
     return;
   }
   if (in_reveal_) {
     return;
   }
-  if (hold_armed_.load(std::memory_order_acquire)) {
-    awaiting_invoke_ = false;
+  if (!awaiting_invoke_ && !hold_armed_.load(std::memory_order_acquire) &&
+      hwnd_ == nullptr) {
     return;
   }
-  AllyM60Breadcrumb("busy_peer_probe_cancel");
+  AllyM60Breadcrumb("busy_peer_unconfirmed_cancel");
   awaiting_invoke_ = false;
+  invoke_confirmed_ = false;
   // Do NOT set suppress — cold Empty / next real Invoke must still Reveal.
   Destroy();
 }
@@ -379,6 +389,7 @@ void LibraryRescanningUiaPeer::SetVisible(HWND parent, bool visible) {
       return;
     }
     awaiting_invoke_ = false;
+    invoke_confirmed_ = true;  // Dart chrome path is a real busy cycle.
     Destroy();
     CreatePeerWindow(parent, /*publish=*/true, /*visible=*/true);
     return;
@@ -427,6 +438,7 @@ void LibraryRescanningUiaPeer::HideIfHoldExpired() {
   clear_after_hold_ = false;
   pending_publish_flush_ = false;
   awaiting_invoke_ = false;
+  invoke_confirmed_ = false;
   suppress_precreate_ = true;
   Destroy();
 }
@@ -451,6 +463,7 @@ void LibraryRescanningUiaPeer::ClearAfterHoldIfDue() {
   clear_after_hold_ = false;
   pending_publish_flush_ = false;
   awaiting_invoke_ = false;
+  invoke_confirmed_ = false;
   suppress_precreate_ = true;
   Destroy();
 }
@@ -477,8 +490,8 @@ void LibraryRescanningUiaPeer::Destroy() {
   hide_after_hold_ = false;
   clear_after_hold_ = false;
   pending_publish_flush_ = false;
-  // awaiting_invoke_ preserved across Destroy only when Reveal rebuilds;
-  // CancelProbeBusy / hold-clear paths clear it before calling Destroy.
+  // awaiting_invoke_ / invoke_confirmed_ preserved across Destroy only when
+  // Reveal rebuilds; CancelUnconfirmedBusy / hold-clear clear them first.
   hold_until_tick_ = 0;
   // Release provider before DestroyWindow: WM_DESTROY only clears shared
   // state when hwnd_ still equals the dying HWND (FIX10). Nulling hwnd_
@@ -518,38 +531,20 @@ LRESULT CALLBACK LibraryRescanningUiaPeer::WndProc(HWND hwnd, UINT message,
     // peers receive this flood during Ally's busy/populate wait.
     DrainFlutterTaskRunner(/*force_wake=*/true);
     if (self != nullptr) {
-      // FIX9: dump GetCurrentPattern probes Reveal without Invoke. The next
-      // TrueCondition FindAll GETOBJECTs this peer — refuse provider + async
-      // Destroy so NAME_HAS_RESCAN / id_count see no library-rescanning.
-      // Real Invoke Confirms hold first (no cancel during busy poll).
-      if (self->awaiting_invoke_ && !self->in_reveal_ &&
-          !self->hold_armed_.load(std::memory_order_acquire)) {
-        AllyM60Breadcrumb("busy_peer_probe_cancel");
-        self->awaiting_invoke_ = false;
-        self->descendants_published_.store(false, std::memory_order_release);
-        self->ClearHoldTimer();
-        if (self->provider_ != nullptr) {
-          self->provider_->Detach();
-          self->provider_->Release();
-          self->provider_ = nullptr;
-        }
-        self->hwnd_ = nullptr;
-        // Do not DestroyWindow inside GETOBJECT — close after unwind.
-        PostMessageW(hwnd, WM_CLOSE, 0, 0);
-        return DefWindowProcW(hwnd, message, wparam, lparam);
-      }
+      // FIX11: do NOT sync-cancel on GETOBJECT (FIX9). That raced real Invoke
+      // and starved FIX8 re-kick. Dump-cancel is deferred via
+      // WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY after GetPatternProvider Reveal.
       self->ClearAfterHoldIfDue();
-      // FIX8: SetTimer emptyRescan retimer is starved under the same flood.
-      // Re-kick MethodChannel until Dart breadcrumb lands so Epic-first can
-      // start on a GETOBJECT turn (populate still ~104s @ e66e193).
-      // FIX10: also re-kick while hold is armed (real Invoke) even if a
-      // stale probe-cancel WM_DESTROY briefly cleared descendants_published_.
-      if ((self->IsDescendantsPublished() ||
+      // FIX8/FIX11: re-kick only after Invoke Confirm — otherwise Dump-El
+      // GetCurrentPattern would start a rescan. Session breadcrumb truncate
+      // on Notify keeps AllyM60BreadcrumbHas honest.
+      if (self->invoke_confirmed_ &&
+          (self->IsDescendantsPublished() ||
            self->hold_armed_.load(std::memory_order_acquire)) &&
           !AllyM60BreadcrumbHas("dart_empty_rescan")) {
         HWND parent = GetParent(hwnd);
         if (parent != nullptr && IsWindow(parent)) {
-          SendMessageW(parent, WM_HOMEDECK_KICK_EMPTY_RESCAN, 0, 0);
+          SendMessageW(parent, WM_HOMEDECK_KICK_EMPTY_RESCAN, 1, 0);
         }
       }
     }

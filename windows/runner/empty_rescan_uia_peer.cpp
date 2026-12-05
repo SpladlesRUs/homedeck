@@ -16,6 +16,9 @@
 #ifndef WM_HOMEDECK_CONFIRM_BUSY_INVOKE
 #define WM_HOMEDECK_CONFIRM_BUSY_INVOKE (WM_APP + 0xE8)
 #endif
+#ifndef WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY
+#define WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY (WM_APP + 0xE9)
+#endif
 
 namespace {
 
@@ -90,8 +93,8 @@ class EmptyRescanUiaProvider : public IRawElementProviderSimple,
       // FIX7: Ally indexes ControlView *before* Invoke. Publish busy chrome
       // here (pre-Invoke) via Sync SendMessage to the UI thread — mid/post-
       // Invoke CreateWindow stayed Ally-blind for 12s @ FIX5/FIX6.
-      // FIX9: probe Reveal (no hold) — Ally dump GetCurrentPattern without
-      // Invoke must not leave library-rescanning; busy GETOBJECT Cancels.
+      // FIX11: FIX8 hold Reveal (not FIX9 probe). Dump-cancel is deferred so
+      // sync GETOBJECT cancel cannot starve kick/drain before Confirm.
       if (peer_ != nullptr) {
         peer_->PrepareBusyBeforeInvoke();
       }
@@ -165,8 +168,8 @@ class EmptyRescanUiaProvider : public IRawElementProviderSimple,
   // IInvokeProvider
   IFACEMETHODIMP Invoke() override {
     if (peer_ != nullptr) {
-      // FIX9: Confirm probe → hold *before* Notify so busy GETOBJECT cancel
-      // cannot drop the peer between GetPatternProvider and kick.
+      // FIX11: Confirm before Notify so deferred dump-cancel no-ops and
+      // GETOBJECT re-kick is armed for FIX8 sync Epic populate.
       peer_->ConfirmBusyBeforeNotify();
       peer_->NotifyInvoke();
     }
@@ -281,9 +284,11 @@ void EmptyRescanUiaPeer::PrepareBusyBeforeInvoke() {
     return;
   }
   AllyM60Breadcrumb("empty_rescan_prepare_busy_before_invoke");
-  // FIX9: WPARAM 1 = probe (awaiting Invoke, no min-hold). Dump-El
-  // GetCurrentPattern hits this without Invoke; busy GETOBJECT Cancels.
-  SendMessageW(parent, WM_HOMEDECK_SHOW_RESCANNING, 1, 0);
+  // FIX11/FIX8: WPARAM 0 = hold Reveal for sawBusy. Dump GetCurrentPattern
+  // without Invoke is cleared by deferred CANCEL_UNCONFIRMED_BUSY (not
+  // sync GETOBJECT cancel — that starved populate @ FIX9/10).
+  SendMessageW(parent, WM_HOMEDECK_SHOW_RESCANNING, 0, 0);
+  PostMessageW(parent, WM_HOMEDECK_CANCEL_UNCONFIRMED_BUSY, 0, 0);
 }
 
 void EmptyRescanUiaPeer::ConfirmBusyBeforeNotify() {
@@ -295,7 +300,8 @@ void EmptyRescanUiaPeer::ConfirmBusyBeforeNotify() {
     return;
   }
   AllyM60Breadcrumb("empty_rescan_confirm_busy_before_notify");
-  // Arm hold on the probe peer before NotifyEmptyRescan's SHOW/KICK.
+  // Mark confirmed before NotifyEmptyRescan's SHOW/KICK so deferred cancel
+  // no-ops and busy GETOBJECT may re-kick.
   SendMessageW(parent, WM_HOMEDECK_CONFIRM_BUSY_INVOKE, 0, 0);
 }
 

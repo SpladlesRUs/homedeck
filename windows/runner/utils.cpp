@@ -94,17 +94,29 @@ void DrainFlutterTaskRunner(bool force_wake) {
   }
 }
 
+namespace {
+
+std::wstring AllyM60BreadcrumbPath() {
+  wchar_t temp_dir[MAX_PATH];
+  const DWORD len = ::GetTempPathW(MAX_PATH, temp_dir);
+  if (len == 0 || len >= MAX_PATH) {
+    return std::wstring();
+  }
+  std::wstring path(temp_dir);
+  path += L"homedeck-m60-ally-breadcrumb.txt";
+  return path;
+}
+
+}  // namespace
+
 void AllyM60Breadcrumb(const char* event) {
   if (event == nullptr || event[0] == '\0') {
     return;
   }
-  wchar_t temp_dir[MAX_PATH];
-  const DWORD len = ::GetTempPathW(MAX_PATH, temp_dir);
-  if (len == 0 || len >= MAX_PATH) {
+  const std::wstring path = AllyM60BreadcrumbPath();
+  if (path.empty()) {
     return;
   }
-  std::wstring path(temp_dir);
-  path += L"homedeck-m60-ally-breadcrumb.txt";
   FILE* out = nullptr;
   if (_wfopen_s(&out, path.c_str(), L"a") != 0 || out == nullptr) {
     return;
@@ -114,17 +126,30 @@ void AllyM60Breadcrumb(const char* event) {
   std::fclose(out);
 }
 
+void AllyM60BreadcrumbSessionBegin(const char* marker) {
+  const std::wstring path = AllyM60BreadcrumbPath();
+  if (path.empty()) {
+    return;
+  }
+  FILE* out = nullptr;
+  if (_wfopen_s(&out, path.c_str(), L"w") != 0 || out == nullptr) {
+    return;
+  }
+  const char* event =
+      (marker != nullptr && marker[0] != '\0') ? marker : "kick_session_begin";
+  std::fprintf(out, "%lu %s\n", static_cast<unsigned long>(::GetTickCount()),
+               event);
+  std::fclose(out);
+}
+
 bool AllyM60BreadcrumbHas(const char* event) {
   if (event == nullptr || event[0] == '\0') {
     return false;
   }
-  wchar_t temp_dir[MAX_PATH];
-  const DWORD len = ::GetTempPathW(MAX_PATH, temp_dir);
-  if (len == 0 || len >= MAX_PATH) {
+  const std::wstring path = AllyM60BreadcrumbPath();
+  if (path.empty()) {
     return false;
   }
-  std::wstring path(temp_dir);
-  path += L"homedeck-m60-ally-breadcrumb.txt";
   FILE* in = nullptr;
   if (_wfopen_s(&in, path.c_str(), L"r") != 0 || in == nullptr) {
     return false;

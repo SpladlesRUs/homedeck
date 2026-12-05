@@ -64,6 +64,12 @@ class LibraryRescanningUiaProvider;
 // starved FIX8 GETOBJECT re-kick / sync Epic. FIX10: WM_DESTROY only clears
 // shared state when hwnd_ still equals the dying HWND; re-kick while hold
 // armed even if published was briefly cleared.
+//
+// M60 FIX11 @ c1ad021 FAIL: FIX10 race fix did not move Ally off ~103s epic.
+// FIX9 sync GETOBJECT cancel (and stale dart_empty_rescan breadcrumbs)
+// prevented FIX8-class kick/drain. FIX11: GetPatternProvider uses FIX8 hold
+// Reveal; dump-cancel is deferred (PostMessage) so Confirm wins; GETOBJECT
+// re-kick only after Invoke Confirm; breadcrumb session truncate on Notify.
 class LibraryRescanningUiaPeer {
  public:
   LibraryRescanningUiaPeer();
@@ -82,11 +88,13 @@ class LibraryRescanningUiaPeer {
   // GetCurrentPattern without Invoke); true = real busy cycle.
   void Reveal(HWND parent, bool arm_hold = true);
 
-  // GetPatternProvider probe → real Invoke: clear awaiting, arm min-hold.
+  // GetPatternProvider → real Invoke: mark confirmed, arm min-hold.
   void ConfirmBusyInvoke();
 
-  // Dump GetCurrentPattern without Invoke: drop probe HWND (no suppress).
-  void CancelProbeBusy();
+  // Dump GetCurrentPattern without Invoke: drop unconfirmed HWND (no suppress).
+  void CancelUnconfirmedBusy();
+
+  bool InvokeConfirmed() const { return invoke_confirmed_; }
 
   // After Invoke fallback: same ControlView replace if still pending.
   // No-op when already published or no pending Reveal.
@@ -149,9 +157,12 @@ class LibraryRescanningUiaPeer {
   // Reveal (mid-Invoke) arms this; FlushPublishedPeer clears after creating
   // a ControlView-born HWND on the post-Invoke UI path.
   bool pending_publish_flush_ = false;
-  // GetPatternProvider Reveal without Invoke yet (Ally dump probe).
+  // GetPatternProvider Reveal without IInvokeProvider::Invoke yet.
   bool awaiting_invoke_ = false;
-  // Re-entrancy guard: NotifyWinEvent during Reveal must not CancelProbe.
+  // Set by ConfirmBusyInvoke — gates FIX8 GETOBJECT re-kick and deferred
+  // dump-cancel. Stays false for Dump-El GetCurrentPattern-only.
+  bool invoke_confirmed_ = false;
+  // Re-entrancy guard: NotifyWinEvent during Reveal must not cancel.
   bool in_reveal_ = false;
   UINT_PTR hold_timer_ = 0;
   DWORD hold_until_tick_ = 0;
