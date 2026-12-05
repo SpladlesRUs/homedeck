@@ -332,6 +332,8 @@ function Remove-AllGames([string]$label) {
     Start-Sleep -Milliseconds 700
     $shell.SendKeys('{ENTER}')
     [void](WaitFor { (AppCount) -lt $was } 5)
+    $page = Find-Uia 'library-folder-page'
+    Log ("  remove #{0}: apps {1} -> {2} page='{3}'" -f $i, $was, (AppCount), $(if ($page) { $page.Current.Name } else { '' }))
   }
   $empty = (AppCount) -eq 0
   Check "stress_${label}_removed_all" $empty ("apps={0}" -f (AppCount))

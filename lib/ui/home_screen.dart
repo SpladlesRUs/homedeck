@@ -3439,15 +3439,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (ids.isEmpty) {
       return;
     }
-    if (_focusedId != null && !ids.contains(_focusedId)) {
-      // The focused game was removed: refocus instead of stepping off an edge.
+    if (!ids.contains(_focusedId)) {
+      // Nothing focused, or the focused game was removed: the first press
+      // focuses the grid instead of stepping off an edge.
       _focusId(ids.first);
       return;
     }
-    var index = ids.indexOf(_focusedId ?? ids.first);
-    if (index < 0) {
-      index = 0;
-    }
+    final index = ids.indexOf(_focusedId!);
     final columns = _insideFolder
         ? metrics.insideFolderColumns
         : metrics.libraryFolderColumns;
