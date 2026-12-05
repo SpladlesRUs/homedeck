@@ -161,12 +161,25 @@ function Dump-Diag([string]$label) {
 # per-element round-trips follow. Any exception counts as a UIA COM error.
 $cache = New-Object Windows.Automation.CacheRequest
 $cache.Add([Windows.Automation.AutomationElement]::AutomationIdProperty)
+$script:light = $false
+$script:snapMaxMs = 0
+$script:snapMaxCount = 0
 function Snapshot([string]$where) {
   $script:snapshots++
+  if ($script:light) {
+    $ids = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($id in 'settings-open', 'settings-clear-recents') {
+      if ($null -ne (Find-Uia $id)) { [void]$ids.Add($id) }
+    }
+    return , $ids
+  }
   $activation = $cache.Activate()
   try {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    $ms = $sw.ElapsedMilliseconds
+    if ($ms -gt $script:snapMaxMs) { $script:snapMaxMs = $ms; $script:snapMaxCount = $all.Count }
     $ids = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($e in $all) { [void]$ids.Add([string]$e.Cached.AutomationId) }
     return , $ids
@@ -186,13 +199,21 @@ function Snapshot([string]$where) {
 function Cycle([string]$label, [int]$i) {
   $where = "$label#$i"
   $neither = 0
+  $t = [Diagnostics.Stopwatch]::StartNew()
+  $hung0 = [HdSettingsStress]::Hung
+  $script:snapMaxMs = 0
+  $tOpened = -1
+  $tEsc = -1
+  $tClosed = -1
   $open = Wait-Uia 'settings-open' 10
   $pattern = $null
   if ($null -eq $open -or -not $open.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
     Log "  $where settings-open not found"
     return $false
   }
+  $tInvoke = $t.ElapsedMilliseconds
   $pattern.Invoke()
+  $tInvoked = $t.ElapsedMilliseconds
   $opened = $false
   $openSnaps = 0
   $deadline = (Get-Date).AddSeconds(10)
@@ -203,6 +224,7 @@ function Cycle([string]$label, [int]$i) {
     $hasClear = $ids.Contains('settings-clear-recents')
     if (-not $hasOpen -and -not $hasClear) { $neither++ }
     if (-not $hasOpen -and $hasClear) {
+      if ($tOpened -lt 0) { $tOpened = $t.ElapsedMilliseconds }
       $openSnaps++
       if ($openSnaps -ge 3) { $opened = $true; break }
     }
@@ -212,6 +234,7 @@ function Cycle([string]$label, [int]$i) {
     Dump-Diag "${label}_${i}_open"
   }
   Focus-HomeDeck
+  $tEsc = $t.ElapsedMilliseconds
   $shell.SendKeys('{ESC}')
   $closed = $false
   $deadline = (Get-Date).AddSeconds(10)
@@ -221,8 +244,15 @@ function Cycle([string]$label, [int]$i) {
     $hasOpen = $ids.Contains('settings-open')
     $hasClear = $ids.Contains('settings-clear-recents')
     if (-not $hasOpen -and -not $hasClear) { $neither++ }
-    if ($hasOpen -and -not $hasClear) { $closed = $true; break }
+    if ($hasOpen -and -not $hasClear) { $closed = $true; $tClosed = $t.ElapsedMilliseconds; break }
   }
+  $hungNow = [HdSettingsStress]::Hung
+  $recent = ''
+  if ($hungNow -gt $hung0) {
+    $recent = (@([HdSettingsStress]::HungLog) | Select-Object -Last ($hungNow - $hung0)) -join ', '
+  }
+  Log ("  {0}: invoke {1}->{2}ms opened {3}ms esc {4}ms closed {5}ms total {6}ms; maxFindAll {7}ms/{8} els; hung {9} [{10}]" -f `
+      $where, $tInvoke, $tInvoked, $tOpened, $tEsc, $tClosed, $t.ElapsedMilliseconds, $script:snapMaxMs, $script:snapMaxCount, ($hungNow - $hung0), $recent)
   if (-not $closed) {
     Log "  $where Settings did not close"
     Dump-Diag "${label}_${i}_close"
@@ -292,6 +322,12 @@ try {
   $inFolder = WaitFor { $null -ne (Find-Uia 'library-folder-page') -and (UiaName 'game-art-state') -match 'game=' } 15
   Check 'settings_stress_folder_game_focused' $inFolder ("art='{0}' page='{1}'" -f (UiaName 'game-art-state'), (UiaName 'library-folder-page'))
   Shot 'library_folder'
+  # Diagnostic only: FindFirst polls instead of whole-tree FindAll.
+  $script:light = $true
+  $hungLight = [HdSettingsStress]::Hung
+  foreach ($i in 1..5) { [void](Cycle 'library_light' $i) }
+  Log ("  light pass: {0} hung probe(s) in 5 cycles (FindFirst polls only)" -f ([HdSettingsStress]::Hung - $hungLight))
+  $script:light = $false
   Run-Cycles 'library' $true
 
   # 3: pin the focused game (the first pin returns to Home with it focused).

@@ -78,6 +78,21 @@ Read the Name with a fresh `FindFirst` on each poll.
 5. **No Recents work while empty.**
    - On a fresh empty profile at cold rest, there is no `recents-state` and
      no `recents.json`.
+6. **Settings transitions** (FAIL @ 59b3611: `settings-clear-recents` was
+   sometimes missing after opening Settings from a Library folder game, and
+   one tree query hit E_UNEXPECTED with 2 WM_NULL probes over 1000 ms;
+   fixed).
+   - Run a background WM_NULL prober throughout (250 ms cadence, 1000 ms
+     timeout).
+   - In a Library folder with a game focused (`game-art-state` reads
+     `game=...`), do 20 cycles: Invoke `settings-open`, poll with a
+     whole-tree FindAll until `settings-open` is hidden, then `{ESC}`, and
+     poll until `settings-open` is back. Then do 20 more from Home with a
+     game focused.
+   - PASS: every cycle opens and closes. In every FindAll where
+     `settings-open` is hidden, `settings-clear-recents` is present. The
+     folder and the focused game remain after each close. There are 0 UIA
+     COM errors and 0 hung probes.
 
 ## Regression gates (must still pass)
 

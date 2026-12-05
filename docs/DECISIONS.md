@@ -2608,6 +2608,26 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   removed id (or nothing), so with one game left the D-pad stepped off
   both edges and could not reach it. Now a D-pad press with no focused
   tile in the grid focuses the first tile.
+- UIA peer lifetime (Ally FAIL @ 59b3611). Opening Settings from a Library
+  folder game sometimes lost `settings-clear-recents`, and a tree query
+  once returned E_UNEXPECTED with two ~1s WM_NULL stalls. Every hide used
+  to DestroyWindow the peer and every show created a new HWND, so opening
+  and closing Settings from a folder tore down and rebuilt about eight
+  peers while a UIA client could be walking the tree. Invoke and Toggle
+  also ran their callbacks (peer show/hide, channel calls) inside the UIA
+  COM call. Now `SettingsUiaPeer` HWNDs are created once and only hidden
+  (SW_HIDE drops them from the tree). Show and hide are no-ops when the
+  state is unchanged. Invoke and Toggle post a message to the peer's own
+  HWND and run the callback from there, guarded against re-entry. The
+  M60 empty-rescan and busy peers are unchanged.
+
+CI adds `tool/windows_settings_transition_stress.ps1`: 20 Settings open /
+close cycles from a focused Library folder game and 20 from Home. Every
+poll during a transition is a whole-tree FindAll. It asserts that
+`settings-clear-recents` is findable whenever `settings-open` is hidden,
+that the folder and focused game survive each close, that there are no UIA
+errors, and that a background WM_NULL prober (250 ms cadence, 1000 ms
+timeout) sees no hung probes.
 
 CI adds `tool/windows_recents_smoke.ps1`: with a fixture-only profile, an
 M60 Invoke populates via path=rescan, then two Start Menu fixture games
