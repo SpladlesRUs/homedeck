@@ -164,12 +164,18 @@ function Wait-LeavesPending([string]$label, [int]$timeoutSec = 5) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $name = ''
   $ok = $false
+  $seen = @()
+  $slowest = 0
   while ($sw.Elapsed.TotalSeconds -lt $timeoutSec) {
+    $t0 = $sw.ElapsedMilliseconds
     $name = UiaName 'game-art-state'
+    $slowest = [Math]::Max($slowest, $sw.ElapsedMilliseconds - $t0)
+    $tag = if ($name) { $name } else { '<hidden>' }
+    if ($seen.Count -eq 0 -or $seen[-1] -notlike "*=$tag") { $seen += ("{0}ms={1}" -f $t0, $tag) }
     if ($name -match 'game=' -and $name -notmatch 'art=pending') { $ok = $true; break }
     Start-Sleep -Milliseconds 50
   }
-  Check $label $ok ("after {0:N0}ms name='{1}' (no focus move)" -f $sw.ElapsedMilliseconds, $name)
+  Check $label $ok ("after {0:N0}ms name='{1}' (no focus move) slowestPoll={2}ms seen: {3}" -f $sw.ElapsedMilliseconds, $name, $slowest, ($seen -join ' | '))
   if (-not $ok) { Dump-Diag $label }
   return $ok
 }
