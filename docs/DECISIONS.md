@@ -2471,16 +2471,17 @@ No network, no API key, and no scraper.
   initially focused game at `art=pending` (Ally FAIL @ 07a6eb3: Other /
   Standalone, Access stuck >5s; focus away and back fixed it at once).
   The peer starts hidden and no call is made until a game is focused.
-  That alone was not enough: CI's new initial-focus gate (50ms
-  `FindFirst` polls, no key) caught Alpha at `pending` for 25s on one of
-  two runs, while Bravo resolved 30ms after `{RIGHT}`. The resolve result
-  (an isolate message) waited behind the WM_GETOBJECT flood, as in M60.
-  So the `game-art-state` peer opts into the same force-wake drain before
-  answering each Name read (`SettingsUiaPeer::SetDrainOnNameRead`), skipped
-  while the classic Open dialog is modal (M61). The drain sits in the
-  provider, not on WM_GETOBJECT: UIA keeps the provider and calls it
-  directly, and a WM_GETOBJECT-only drain still failed 2 of 2 runs. Other Settings / M64 peers, the
-  top-level drain and the empty-rescan kick chain are unchanged.
+  That alone was not enough. CI's new initial-focus gate (50ms `FindFirst`
+  polls, no key) still caught Alpha at `pending` for 25s on some runs. The
+  art trace (`art_*` lines in `%TEMP%\homedeck-m63-scan-trace.txt`) showed
+  Dart sending `pending` and then, 6ms later, `art=steam`. The second call
+  ran nested inside the first one's `CreateWindowExW`: creating the child
+  sends WM_PARENTNOTIFY, and the top-level M60 drain runs Dart there. With
+  `provider_` still null, `SetName` updated the stored name but not the
+  window caption, and UIA's HWND proxy reads the caption. `SettingsUiaPeer`
+  now records `hwnd_` in WM_NCCREATE, so a nested `SetVisible` reuses the
+  window. After creating the provider it also syncs the caption to the
+  latest name. The drain and kick chain themselves are unchanged.
 - The runner force-wake drain, the empty-rescan kick chain and the M60–M64
   peers are untouched. Art is strictly lazy and after commit:
   `GameArtCache.active` is false while the library is empty or any scan
