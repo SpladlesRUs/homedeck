@@ -2337,6 +2337,20 @@ class _HomeScreenState extends State<HomeScreen> {
     _syncNativeFocusedLaunch();
   }
 
+  bool _mirrorOverlay = false;
+
+  /// Clear the runner's Enter mirror when any overlay opens (Settings via
+  /// its UIA peer, menu, Recents, ...) and restore it when the last one
+  /// closes, so bare Enter reaches the overlay instead of ShellExecuting the
+  /// focused game.
+  void _syncMirrorForOverlay() {
+    if (_overlayOpen == _mirrorOverlay) {
+      return;
+    }
+    _mirrorOverlay = _overlayOpen;
+    _syncNativeFocusedLaunch();
+  }
+
   bool get _settingsHasFocus {
     final node = FocusManager.instance.primaryFocus;
     return node != null &&
@@ -3644,6 +3658,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncLibraryPeers(metrics);
         _syncGameArtPeer();
         _syncRecentsPeers();
+        _syncMirrorForOverlay();
       }
     });
 

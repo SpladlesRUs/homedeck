@@ -2596,7 +2596,10 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   order, and A or Enter activates the focused row. Recents is the first
   section, and the close icon is out of traversal, so a fresh Settings
   open plus `{DOWN}` `{ENTER}` clears. A with no row focused still closes
-  Settings.
+  Settings. Settings opened through its UIA peer never cleared the runner's
+  Enter mirror, so bare Enter ShellExecuted the focused game. Now any frame
+  where the overlay state changed re-syncs the mirror (cleared while any
+  overlay is open, restored when the last one closes).
 - `HOMEDECK_STORES_FIXTURE_ONLY=1` (test only) turns off real store
   discovery: every scanner's registry and default roots, the Start menu,
   the configured ROM folder, and registry art roots. Only the
