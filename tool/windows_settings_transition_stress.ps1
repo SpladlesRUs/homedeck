@@ -334,12 +334,16 @@ try {
   Run-Cycles 'library' $true
 
   # 3: pin the focused game (the first pin returns to Home with it focused).
+  # Probes cover the Settings transitions only, not this navigation.
+  [HdSettingsStress]::StopProbes()
   Focus-HomeDeck
   $shell.SendKeys('h')
   Check 'settings_stress_pinned' (WaitFor { (HomePins) -ge 1 } 10) ("home pins={0}" -f (HomePins))
   $onHome = WaitFor { $null -eq (Find-Uia 'library-folder-page') -and (UiaName 'game-art-state') -match 'game=' } 10
   Check 'settings_stress_home_game_focused' $onHome ("art='{0}'" -f (UiaName 'game-art-state'))
   Shot 'home'
+  Start-Sleep -Milliseconds 500
+  [HdSettingsStress]::StartProbes($hwnd, 250, 1000)
   Run-Cycles 'home' $false
 
   [HdSettingsStress]::StopProbes()
