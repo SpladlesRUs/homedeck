@@ -323,6 +323,11 @@ function Remove-AllGames([string]$label) {
   for ($i = 0; $i -lt 6 -and (AppCount) -gt 0; $i++) {
     [void](Focus-HomeDeck)
     $was = AppCount
+    # A remove leaves nothing focused in the folder; the D-pad refocuses.
+    if ($i -gt 0) {
+      $shell.SendKeys('{LEFT}')
+      Start-Sleep -Milliseconds 500
+    }
     $shell.SendKeys('{DELETE}')
     Start-Sleep -Milliseconds 700
     $shell.SendKeys('{ENTER}')
