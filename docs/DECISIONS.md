@@ -2472,16 +2472,14 @@ No network, no API key, and no scraper.
   Standalone, Access stuck >5s; focus away and back fixed it at once).
   The peer starts hidden and no call is made until a game is focused.
   That alone was not enough. CI's new initial-focus gate (50ms `FindFirst`
-  polls, no key) still caught Alpha at `pending` for 25s on some runs. The
-  art trace (`art_*` lines in `%TEMP%\homedeck-m63-scan-trace.txt`) showed
-  Dart sending `pending` and then, 6ms later, `art=steam`. The second call
-  ran nested inside the first one's `CreateWindowExW`: creating the child
-  sends WM_PARENTNOTIFY, and the top-level M60 drain runs Dart there. With
-  `provider_` still null, `SetName` updated the stored name but not the
-  window caption, and UIA's HWND proxy reads the caption. `SettingsUiaPeer`
-  now records `hwnd_` in WM_NCCREATE, so a nested `SetVisible` reuses the
-  window. After creating the provider it also syncs the caption to the
-  latest name. The drain and kick chain themselves are unchanged.
+  polls, no key) still caught Alpha at `pending` for 25s on about half the
+  runs. A Dart and runner trace showed the cause: Dart sent `pending` from
+  the post-frame sync and then, 10–30ms later, `art=steam` from the cache
+  listener, but the runner applied `steam` first and `pending` last.
+  Platform-channel calls from different Dart contexts are not ordered here.
+  `setGameArtPeer` now carries a rising `seq`, and the runner ignores any
+  call not newer than the last one it applied. The art gate, hop and
+  active changes stay in `%TEMP%\homedeck-m63-scan-trace.txt` (`art_*`).
 - The runner force-wake drain, the empty-rescan kick chain and the M60–M64
   peers are untouched. Art is strictly lazy and after commit:
   `GameArtCache.active` is false while the library is empty or any scan

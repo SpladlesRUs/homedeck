@@ -893,6 +893,7 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
         }
         if (method == "setGameArtPeer") {
           std::string status;
+          int64_t seq = 0;
           if (const auto* args =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
             auto it = args->find(flutter::EncodableValue("status"));
@@ -901,8 +902,17 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
                 status = *value;
               }
             }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
           }
-          SetGameArtPeer(Utf8ToWide(status));
+          SetGameArtPeer(seq, Utf8ToWide(status));
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -1526,19 +1536,18 @@ void HomedeckWin32::SetLibraryPeers(bool library_tab,
                                [this]() { NotifyLibraryPeer("back"); });
 }
 
-void HomedeckWin32::SetGameArtPeer(const std::wstring& status) {
+void HomedeckWin32::SetGameArtPeer(int64_t seq, const std::wstring& status) {
+  // Calls from different Dart contexts can arrive out of order (CI caught
+  // `art=steam` applied before an older `pending`); keep only the newest.
+  if (seq <= game_art_seq_) {
+    return;
+  }
+  game_art_seq_ = seq;
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
-  static int depth = 0;
-  ++depth;
-  ScanTraceAppend("native_art_set depth=" + std::to_string(depth) + " " +
-                  Utf8FromUtf16(status.c_str()));
   if (!status.empty()) {
     game_art_peer_.SetName(status);
   }
   game_art_peer_.SetVisible(parent, !status.empty(), nullptr);
-  ScanTraceAppend("native_art_done depth=" + std::to_string(depth) +
-                  " visible=" + (game_art_peer_.IsVisible() ? "1" : "0"));
-  --depth;
 }
 
 void HomedeckWin32::NotifyLibraryPeer(const char* action) {

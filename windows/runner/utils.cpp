@@ -109,34 +109,6 @@ std::wstring AllyM60BreadcrumbPath() {
 
 }  // namespace
 
-void ScanTraceAppend(const std::string& event) {
-  wchar_t temp_dir[MAX_PATH];
-  const DWORD len = ::GetTempPathW(MAX_PATH, temp_dir);
-  if (len == 0 || len >= MAX_PATH) {
-    return;
-  }
-  std::wstring path(temp_dir);
-  path += L"homedeck-m63-scan-trace.txt";
-  FILETIME ft;
-  ::GetSystemTimeAsFileTime(&ft);
-  ULARGE_INTEGER t;
-  t.LowPart = ft.dwLowDateTime;
-  t.HighPart = ft.dwHighDateTime;
-  const unsigned long long epoch_ms =
-      (t.QuadPart - 116444736000000000ULL) / 10000ULL;
-  const std::string line = std::to_string(epoch_ms) + " " + event + "\n";
-  HANDLE file = ::CreateFileW(path.c_str(), FILE_APPEND_DATA,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                              OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (file == INVALID_HANDLE_VALUE) {
-    return;
-  }
-  DWORD written = 0;
-  ::WriteFile(file, line.data(), static_cast<DWORD>(line.size()), &written,
-              nullptr);
-  ::CloseHandle(file);
-}
-
 void AllyM60Breadcrumb(const char* event) {
   if (event == nullptr || event[0] == '\0') {
     return;

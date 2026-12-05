@@ -2460,7 +2460,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!Platform.isWindows || status == _sentGameArtPeer) {
       return;
     }
-    ScanTrace.write('art_peer $status');
     _sentGameArtPeer = status;
     unawaited(WindowsNativeBridge.setGameArtPeer(status));
   }

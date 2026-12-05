@@ -2,8 +2,6 @@
 
 #include <UIAutomation.h>
 
-#include "utils.h"
-
 #include <atomic>
 
 #pragma comment(lib, "uiautomationcore.lib")
@@ -98,12 +96,6 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
         result->bstrVal = AllocBstr(peer_->automation_id_);
         return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
       case UIA_NamePropertyId:
-        if (peer_->kind_ == SettingsUiaPeer::Kind::kText &&
-            peer_->x_ == 10 && last_name_read_ != peer_->name_) {
-          last_name_read_ = peer_->name_;
-          ScanTraceAppend("native_art_read " +
-                          Utf8FromUtf16(last_name_read_.c_str()));
-        }
         result->vt = VT_BSTR;
         result->bstrVal = AllocBstr(peer_->name_.c_str());
         return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
@@ -190,7 +182,6 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
   SettingsUiaPeer* peer_ = nullptr;
   HWND hwnd_ = nullptr;
   std::atomic<ULONG> ref_count_{1};
-  std::wstring last_name_read_;
 };
 
 SettingsUiaPeer::SettingsUiaPeer(Kind kind, const wchar_t* class_name,
@@ -248,11 +239,6 @@ void SettingsUiaPeer::SetVisible(HWND parent, bool visible,
   }
   SetLayeredWindowAttributes(hwnd_, 0, 1, LWA_ALPHA);
   provider_ = new SettingsUiaProvider(this, hwnd_);
-  // Creating the child sends WM_PARENTNOTIFY, and the top-level drain can run
-  // Dart there; a nested SetName then lands before provider_ exists. UIA's
-  // HWND proxy reads the caption, so bring it up to date (M65 stuck
-  // `art=pending`).
-  SetWindowTextW(hwnd_, name_.c_str());
   NotifyWinEvent(EVENT_OBJECT_SHOW, hwnd_, OBJID_WINDOW, CHILDID_SELF);
 }
 
@@ -329,8 +315,6 @@ LRESULT CALLBACK SettingsUiaPeer::WndProc(HWND hwnd, UINT message,
     auto* cs = reinterpret_cast<CREATESTRUCTW*>(lparam);
     self = static_cast<SettingsUiaPeer*>(cs->lpCreateParams);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
-    // A nested SetVisible during creation must reuse this window.
-    self->hwnd_ = hwnd;
   } else {
     self = reinterpret_cast<SettingsUiaPeer*>(
         GetWindowLongPtrW(hwnd, GWLP_USERDATA));
