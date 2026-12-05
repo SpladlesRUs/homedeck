@@ -2560,6 +2560,49 @@ path=rescan. Every third iteration makes no UIA call after Invoke and must
 show a non-GETOBJECT first kick. The others must see `library-rescanning`.
 Checklist: `docs/proof/m66-ally-checklist.md`.
 
+### M67-core Recents (iisu parity gap #3)
+
+Every successful launch is recorded, and the D / menu drawer lists the last
+20 games, most recent first.
+
+- Recording. `LibraryController.launch` records on `LaunchSuccess` (Home,
+  Library, folder, search, Recents itself). Bare Enter on Windows launches
+  natively without Dart, so the runner now sends `launchedFocused(path)`
+  after a successful `LaunchFocused`, and Dart maps the path back to the
+  focused game. The runner also sends `gameSessionEnded` when a tracked
+  `.exe`/`.lnk` exits, whatever the restore-on-exit setting, and that sets
+  `endedAt` on the latest entry. Store URIs have no session end.
+- Storage. `recents.json` (`{"version":1,"entries":[...]}`), separate from
+  `library.json`, because `_commit` writes the library synchronously on the
+  UI thread. Reads and writes run in an isolate; a write goes to
+  `recents.json.tmp`, then rename. Writes are coalesced.
+- Gating. `RecentsStore.active` uses the art gate: no scan busy and a
+  non-empty library. While inactive the store does no IO and queues
+  launches. Nothing runs on the scan or commit path, or on an empty library.
+  On activation it loads, then prunes entries whose game is gone. Rescan
+  all asks for a prune when it ends, and Remove forgets the game at once.
+- UI. The drawer rows show M65 cover art (or the icon / placeholder face),
+  with D-pad up/down and A launching through `_launch`. Home pins are
+  untouched. Settings has "Clear Recents".
+- UIA. `recents-open` (Button, Invoke opens the drawer when no overlay is
+  open) and `recents-state` (Text, Name `count=<n> first=<name>`). Both are
+  hidden until the store has loaded. Updates carry a seq, like
+  `game-art-state`.
+- `HOMEDECK_STORES_FIXTURE_ONLY=1` (test only) turns off real store
+  discovery: every scanner's registry and default roots, the Start menu,
+  the configured ROM folder, and registry art roots. Only the
+  `HOMEDECK_*_ROOT` fixtures are scanned. Unset, nothing changes.
+
+CI adds `tool/windows_recents_smoke.ps1`: with a fixture-only profile, an
+M60 Invoke populates via path=rescan, then two Start Menu fixture games
+(tiny exes that exit after 4s) are launched with Enter from the Library
+folder. `recents-state` must read `count=2 first=Recents Game Bravo`, and a
+drawer relaunch of Alpha flips it. The order must survive a restart. The
+empty-rescan stress now runs fixture-only and adds a same-process second
+Invoke in every iteration: remove both games with Delete + Enter, then
+Invoke again. It must populate via path=rescan with a higher seq, and both
+acks must be `via=channel`. Checklist: `docs/proof/m67-ally-checklist.md`.
+
 
 Keyboard:
 

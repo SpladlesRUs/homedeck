@@ -71,6 +71,9 @@ class HomeScreen extends StatefulWidget {
   /// Last `game-art-state` Name computed (empty = hidden); read by tests.
   static String gameArtPeerStatus = '';
 
+  /// Last `recents-state` Name computed (empty = hidden); read by tests.
+  static String recentsPeerStatus = '';
+
   /// Tests freeze the clock for screenshots.
   static DateTime Function() clock = DateTime.now;
 
@@ -145,6 +148,9 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _notificationsOpen = false;
   bool _friendsOpen = false;
   bool _recentsOpen = false;
+
+  /// Selected row in the Recents drawer (D-pad / arrows).
+  int _recentsIndex = 0;
   bool _widgetsOpen = false;
   bool _dynamicBordersOpen = false;
   bool _manageMediaOpen = false;
@@ -188,6 +194,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _library.addListener(_onLibrary);
     _library.art.addListener(_onArt);
+    _library.recents.addListener(_onRecents);
     _window.addListener(_onWindowMode);
     widget.music?.addListener(_onLibrary);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
@@ -236,6 +243,9 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onOpenSettings = _openSettingsFromNative;
       WindowsNativeBridge.onAutostartChanged = _autostartChangedFromNative;
       WindowsNativeBridge.onLibraryPeer = _libraryPeerFromNative;
+      WindowsNativeBridge.onLaunchedFocused = _launchedFocusedFromNative;
+      WindowsNativeBridge.onGameSessionEnded = _gameSessionEndedFromNative;
+      WindowsNativeBridge.onRecentsPeer = _recentsPeerFromNative;
       final startAtSignIn = _library.state.window.startAtSignIn;
       unawaited(
         WindowsNativeBridge.setSettingsPeers(
@@ -414,11 +424,34 @@ class _HomeScreenState extends State<HomeScreen> {
       )) {
         WindowsNativeBridge.onLibraryPeer = null;
       }
+      if (identical(
+        WindowsNativeBridge.onLaunchedFocused,
+        _launchedFocusedFromNative,
+      )) {
+        WindowsNativeBridge.onLaunchedFocused = null;
+      }
+      if (identical(
+        WindowsNativeBridge.onGameSessionEnded,
+        _gameSessionEndedFromNative,
+      )) {
+        WindowsNativeBridge.onGameSessionEnded = null;
+      }
+      if (identical(
+        WindowsNativeBridge.onRecentsPeer,
+        _recentsPeerFromNative,
+      )) {
+        WindowsNativeBridge.onRecentsPeer = null;
+      }
       unawaited(
         WindowsNativeBridge.setLibraryPeers(const LibraryPeerState()),
       );
       if (_sentGameArtPeer.isNotEmpty) {
         unawaited(WindowsNativeBridge.setGameArtPeer(''));
+      }
+      if (_sentRecentsPeers != null) {
+        unawaited(
+          WindowsNativeBridge.setRecentsPeers(openVisible: false, status: ''),
+        );
       }
     }
     _clock?.cancel();
@@ -426,6 +459,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _status.stop();
     _library.removeListener(_onLibrary);
     _library.art.removeListener(_onArt);
+    _library.recents.removeListener(_onRecents);
     _window.removeListener(_onWindowMode);
     widget.music?.removeListener(_onLibrary);
     unawaited(_clicks.dispose());
@@ -442,7 +476,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     // Library remove confirm / failure: Enter confirms via `_handleConfirm`
     // even though `_overlayOpen` is true (must not no-op and leave armed).
-    if (_pendingRemoveId != null || _failure != null) {
+    if (_pendingRemoveId != null || _failure != null || _recentsOpen) {
       _handleConfirm();
       return;
     }
@@ -450,6 +484,27 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _handleConfirm();
+  }
+
+  /// Runner bare Enter ShellExecuted the mirrored focused [path] itself.
+  void _launchedFocusedFromNative(String path) {
+    if (!mounted) {
+      return;
+    }
+    _library.recordLaunchByPath(path, preferId: _focusedId);
+  }
+
+  /// Runner: the tracked process of the latest launch exited.
+  void _gameSessionEndedFromNative() {
+    _library.recents.endSession();
+  }
+
+  /// M67 `recents-open` UIA peer Invoked.
+  void _recentsPeerFromNative(String action) {
+    if (!mounted || action != 'open' || _overlayOpen) {
+      return;
+    }
+    _openRecents();
   }
 
   /// Runner WH_KEYBOARD_LL Enter while remove-armed / WM_HOMEDECK_CONFIRM.
@@ -1589,6 +1644,8 @@ class _HomeScreenState extends State<HomeScreen> {
       trace.phase('scans');
       await holdBusy;
       trace.end(added: _library.apps.length);
+      // Runs once the store is active again (scan done, library non-empty).
+      _library.recents.requestPrune();
       if (mounted) {
         setState(() => _rescanAllBusy = false);
       }
@@ -1599,6 +1656,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) {
       setState(() {});
       _syncNativeFocusedLaunch();
+    }
+  }
+
+  void _onRecents() {
+    if (mounted) {
+      setState(() {});
+      _syncRecentsPeers();
     }
   }
 
@@ -2076,7 +2140,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Arrows via HardwareKeyboard (same Ally-safe path as PageUp/Delete):
     // idle-hide can drop Shortcuts focus; move mode must not rely on
     // gamepad-only D-pad. Kept out of Shortcuts to avoid double-invoke.
-    if (!_overlayOpen && mounted) {
+    if ((!_overlayOpen || _recentsOpen) && mounted) {
       final TraversalDirection? direction;
       if (key == LogicalKeyboardKey.arrowLeft) {
         direction = TraversalDirection.left;
@@ -2252,7 +2316,33 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_failure != null || _pendingRemoveId != null) {
       return;
     }
-    setState(() => _recentsOpen = true);
+    setState(() {
+      _recentsOpen = true;
+      _recentsIndex = 0;
+    });
+  }
+
+  /// Launch a Recents row through the normal launch path and close the
+  /// drawer (Home pins are untouched).
+  void _launchRecent(AppRecord app) {
+    _click(UiClick.select);
+    setState(() => _recentsOpen = false);
+    _launch(app);
+  }
+
+  void _moveRecentsSelection(TraversalDirection direction) {
+    final count = _library.recentApps.length;
+    if (count == 0) {
+      return;
+    }
+    final next = switch (direction) {
+      TraversalDirection.up || TraversalDirection.left => _recentsIndex - 1,
+      TraversalDirection.down || TraversalDirection.right => _recentsIndex + 1,
+    }.clamp(0, count - 1);
+    if (next != _recentsIndex) {
+      _click(UiClick.move);
+      setState(() => _recentsIndex = next);
+    }
   }
 
   /// Select the Achievements dock tab (GotoAchievementsIntent / Ally bare `C`).
@@ -2482,6 +2572,35 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(WindowsNativeBridge.setGameArtPeer(status));
   }
 
+  /// `recents-state` Name (`count=<n> first=<name>`), or empty (peers
+  /// hidden) while Recents is inactive or not yet read from disk.
+  String _recentsPeerStatus() {
+    final recents = _library.recents;
+    if (!recents.active || !recents.loaded) {
+      return '';
+    }
+    return recentsStatus(_library.recentApps);
+  }
+
+  ({bool open, String status})? _sentRecentsPeers;
+
+  void _syncRecentsPeers() {
+    final status = _recentsPeerStatus();
+    final next = (open: status.isNotEmpty && !_overlayOpen, status: status);
+    HomeScreen.recentsPeerStatus = status;
+    final sent = _sentRecentsPeers ?? (open: false, status: '');
+    if (!Platform.isWindows || next == sent) {
+      return;
+    }
+    _sentRecentsPeers = next;
+    unawaited(
+      WindowsNativeBridge.setRecentsPeers(
+        openVisible: next.open,
+        status: next.status,
+      ),
+    );
+  }
+
   /// Same chrome path as F11 after a successful Home / Library launch.
   Future<void> _enterFullscreenOnLaunchIfEnabled() async {
     if (!_library.state.window.fullscreenOnLaunch) {
@@ -2536,6 +2655,10 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_recentsOpen) {
+      final recents = _library.recentApps;
+      if (recents.isNotEmpty) {
+        _launchRecent(recents[_recentsIndex.clamp(0, recents.length - 1)]);
+      }
       return;
     }
     if (_widgetsOpen) {
@@ -3056,6 +3179,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onDirection(TraversalDirection direction, HomeDeckMetrics metrics) {
     _bumpDockActivity();
+    if (_recentsOpen && _failure == null && _pendingRemoveId == null) {
+      _moveRecentsSelection(direction);
+      return;
+    }
     if (_overlayOpen) {
       return;
     }
@@ -3434,6 +3561,8 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
     _library.art.active = artActive;
+    // Recents IO uses the same gate: never during a scan or on empty.
+    _library.recents.active = artActive;
     final focused = _focusedRecord;
     final focusedArt = focused == null ? null : _library.artFor(focused);
     final File? artFile = focused == null
@@ -3445,6 +3574,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) {
         _syncLibraryPeers(metrics);
         _syncGameArtPeer();
+        _syncRecentsPeers();
       }
     });
 
@@ -3975,6 +4105,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_recentsOpen)
                       RecentsPanel(
                         scale: metrics.scale,
+                        apps: _library.recentApps,
+                        selected: _recentsIndex,
+                        coverFor: (app) =>
+                            _library.artFor(app)?.artCover ??
+                            _library.iconFile(app),
+                        onLaunch: _launchRecent,
                         onClose: () => setState(() => _recentsOpen = false),
                       ),
                     if (_widgetsOpen)
@@ -4118,6 +4254,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       SettingsStub(
                         windowMode: _window,
                         scale: metrics.scale,
+                        recentsCount: _library.recentApps.length,
+                        onClearRecents: _library.recents.clear,
                         fullscreenOnLaunch:
                             _library.state.window.fullscreenOnLaunch,
                         onFullscreenOnLaunch: (enabled) {

@@ -6,6 +6,7 @@ import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/store_fixtures.dart';
 import 'package:homedeck/platform/windows_io.dart';
 import 'package:path/path.dart' as p;
 
@@ -55,6 +56,9 @@ class EpicLibraryScanner {
       out.add(path.join(normalized, 'Manifests'));
       out.add(path.join(normalized, 'Data', 'Manifests'));
     }
+    if (storesFixtureOnly()) {
+      return out;
+    }
     void addUnderProgramData(String? base) {
       if (base == null || base.trim().isEmpty) {
         return;
@@ -71,6 +75,9 @@ class EpicLibraryScanner {
 
   /// Reads HKLM / HKCU EpicGamesLauncher AppDataPath via `reg query`.
   static Future<String?> queryAppDataPathFromRegistry() async {
+    if (storesFixtureOnly()) {
+      return null;
+    }
     if (!Platform.isWindows) {
       return null;
     }

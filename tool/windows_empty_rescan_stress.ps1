@@ -7,13 +7,17 @@
 #   - a launch and return: an external app takes the foreground, exits, and
 #     HomeDeck is brought back and must answer WM_NULL;
 #   - Rescan all through the same library-empty-rescan Invoke (a full
-#     request/ack cycle; real runner stores such as Xbox AppX import).
+#     request/ack cycle; HOMEDECK_STORES_FIXTURE_ONLY=1 keeps real stores
+#     out, so it finds nothing).
 # Then it relaunches on a fresh empty profile with a 2-game Epic fixture,
 # repeats Settings and launch-and-return, and Invokes library-empty-rescan:
 # library.json must have apps within 90s with path=rescan (dart_empty_rescan
 # then dart_epic_fixture_sync added>0 in this Invoke's breadcrumbs). Every
 # third iteration makes no UIA calls after Invoke (no busy poll), so the kick
 # cannot come from a UIA client's WM_GETOBJECT. Any miss logs the chain.
+# M67: the same process then removes both games (bare Delete + Enter) and
+# Invokes library-empty-rescan again: it must also populate via path=rescan,
+# with a higher kick_session_begin seq, and both acks must be via=channel.
 param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
   [int]$Iterations = 10,
@@ -171,6 +175,9 @@ $roots = [ordered]@{
   HOMEDECK_EA_ROOT         = (Join-Path $fixRoot 'ea')
   HOMEDECK_BATTLENET_ROOT  = (Join-Path $fixRoot 'battlenet')
   HOMEDECK_XBOX_ROOT       = (Join-Path $fixRoot 'xbox')
+  # M67: no real store discovery (Xbox AppX, Start menu, registry), so
+  # Rescan all and removals can leave the library empty.
+  HOMEDECK_STORES_FIXTURE_ONLY = '1'
 }
 
 function Open-EmptyLibrary([string]$label) {
@@ -248,6 +255,85 @@ function Launch-WithRoots() {
   Start-Sleep 2
 }
 
+# One M60 Invoke: populate within the timeout via path=rescan. Returns the
+# request seq (kick_session_begin) and the ack line of this Invoke.
+function Invoke-EmptyRescan([string]$label, $peer, [bool]$silent) {
+  $before = @(CrumbLines).Count
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $invoked = Invoke-El $peer
+  $sawBusy = $false; $apps = 0
+  while ($sw.Elapsed.TotalSeconds -lt $PopulateTimeoutSec) {
+    if (-not $silent -and -not $sawBusy -and $null -ne (Find-Uia 'library-rescanning')) { $sawBusy = $true }
+    $apps = AppCount
+    if ($apps -gt 0) { break }
+    Start-Sleep -Milliseconds 100
+  }
+  $ms = $sw.ElapsedMilliseconds
+  # library.json can land mid-import (apps=1) before Dart appends
+  # dart_epic_fixture_sync; give the breadcrumbs a moment to settle.
+  if ($apps -gt 0) {
+    [void](WaitFor { @(CrumbLines | Select-Object -Skip $before | Where-Object { $_ -match '^dart_epic_fixture_sync ' }).Count -gt 0 } 5)
+    [void](WaitFor { @(CrumbLines | Select-Object -Skip $before | Where-Object { $_ -like 'dart_empty_rescan_acked*' }).Count -gt 0 } 5)
+  }
+  $all = @(CrumbLines)
+  $chain = if ($all.Count -gt $before) { @($all[$before..($all.Count - 1)]) } else { @() }
+  $iRescan = [Array]::FindIndex([string[]]$chain, [Predicate[string]]{ param($c) $c -eq 'dart_empty_rescan' })
+  $iSync = [Array]::FindIndex([string[]]$chain, [Predicate[string]]{ param($c) $c -match '^dart_epic_fixture_sync added=[1-9]' })
+  $pathRescan = $iRescan -ge 0 -and $iSync -gt $iRescan
+  $firstKick = ($chain | Where-Object { $_ -like 'kick_empty_rescan_invoke_method_*' } | Select-Object -First 1)
+  $ack = ($chain | Where-Object { $_ -like 'dart_empty_rescan_acked*' } | Select-Object -First 1)
+  $seq = 0
+  $begin = ($chain | Where-Object { $_ -match '^kick_session_begin seq=\d+' } | Select-Object -First 1)
+  if ($begin -match 'seq=(\d+)') { $seq = [int]$Matches[1] }
+  $ok = $invoked -and $apps -gt 0 -and $ms -le ($PopulateTimeoutSec * 1000) -and $pathRescan
+  Check "stress_${label}_populate" $ok ("invoked={0} apps={1} after {2:N0}ms path={3} seq={4} firstKick='{5}' ack='{6}'" -f $invoked, $apps, $ms, $(if ($pathRescan) { 'rescan' } else { 'MISS' }), $seq, $firstKick, $ack)
+  if ($silent) {
+    # No UIA client touched HomeDeck after Invoke, so no GETOBJECT kick.
+    Check "stress_${label}_kick_without_uia" ($null -ne $firstKick -and $firstKick -notlike '*_getobject*') ("firstKick='{0}'" -f $firstKick)
+  } else {
+    Check "stress_${label}_saw_busy" $sawBusy 'library-rescanning seen during Invoke'
+  }
+  if (-not $ok) {
+    Log ("  MISS chain[{0}]: {1}" -f $label, ($chain -join ', '))
+    Dump-Diag "stress_${label}_miss"
+  } else {
+    Log ("  chain[{0}]: {1}" -f $label, (($chain | Where-Object { $_ -match '^(kick_session_begin|empty_rescan_request|kick_empty_rescan_invoke|kick_empty_rescan_skipped|dart_|notify_|busy_peer_invoke)' }) -join ', '))
+  }
+  return @{ ok = $ok; ms = $ms; path = $(if ($pathRescan) { 'rescan' } else { 'MISS' }); seq = $seq; ack = [string]$ack }
+}
+
+# Library → folder → bare Delete + Enter (Ally M9 remove confirm) until the
+# library is empty again, so the same process shows library-empty-rescan.
+function Remove-AllGames([string]$label) {
+  [void](WaitFor { $null -eq (Find-Uia 'library-rescanning') } 30)
+  $tab = Find-Uia 'library-open'
+  if ($null -ne $tab) { [void](Invoke-El $tab) }
+  # After an empty-library populate nothing is focused at the Library root,
+  # so library-folder-open stays hidden until the D-pad focuses a folder.
+  $folder = Wait-Uia 'library-folder-open' 3
+  foreach ($k in '{RIGHT}', '{LEFT}', '{DOWN}', '{UP}') {
+    if ($null -ne $folder) { break }
+    [void](Focus-HomeDeck)
+    $shell.SendKeys($k)
+    $folder = Wait-Uia 'library-folder-open' 3
+  }
+  if ($null -ne $folder) { [void](Invoke-El $folder) }
+  [void](Wait-Uia 'library-folder-page' 5)
+  Start-Sleep 1
+  for ($i = 0; $i -lt 6 -and (AppCount) -gt 0; $i++) {
+    [void](Focus-HomeDeck)
+    $was = AppCount
+    $shell.SendKeys('{DELETE}')
+    Start-Sleep -Milliseconds 700
+    $shell.SendKeys('{ENTER}')
+    [void](WaitFor { (AppCount) -lt $was } 5)
+  }
+  $empty = (AppCount) -eq 0
+  Check "stress_${label}_removed_all" $empty ("apps={0}" -f (AppCount))
+  if (-not $empty) { Dump-Diag "stress_${label}_remove_miss" }
+  return $empty
+}
+
 $results = New-Object System.Collections.Generic.List[string]
 try {
   for ($n = 1; $n -le $Iterations; $n++) {
@@ -281,44 +367,23 @@ try {
     Check "stress_${label}_aid_found" ($null -ne $peer) 'AutomationId library-empty-rescan'
     if ($null -eq $peer) { $results.Add("$label=no_peer"); continue }
 
-    $before = @(CrumbLines).Count
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    $invoked = Invoke-El $peer
-    $sawBusy = $false; $apps = 0
-    while ($sw.Elapsed.TotalSeconds -lt $PopulateTimeoutSec) {
-      if (-not $silent -and -not $sawBusy -and $null -ne (Find-Uia 'library-rescanning')) { $sawBusy = $true }
-      $apps = AppCount
-      if ($apps -gt 0) { break }
-      Start-Sleep -Milliseconds 100
-    }
-    $ms = $sw.ElapsedMilliseconds
-    # library.json can land mid-import (apps=1) before Dart appends
-    # dart_epic_fixture_sync; give the breadcrumbs a moment to settle.
-    if ($apps -gt 0) {
-      [void](WaitFor { @(CrumbLines | Select-Object -Skip $before | Where-Object { $_ -match '^dart_epic_fixture_sync ' }).Count -gt 0 } 5)
-    }
-    $all = @(CrumbLines)
-    $chain = if ($all.Count -gt $before) { @($all[$before..($all.Count - 1)]) } else { @() }
-    $iRescan = [Array]::FindIndex([string[]]$chain, [Predicate[string]]{ param($c) $c -eq 'dart_empty_rescan' })
-    $iSync = [Array]::FindIndex([string[]]$chain, [Predicate[string]]{ param($c) $c -match '^dart_epic_fixture_sync added=[1-9]' })
-    $pathRescan = $iRescan -ge 0 -and $iSync -gt $iRescan
-    $firstKick = ($chain | Where-Object { $_ -like 'kick_empty_rescan_invoke_method_*' } | Select-Object -First 1)
-    $ack = ($chain | Where-Object { $_ -like 'dart_empty_rescan_acked*' } | Select-Object -First 1)
-    $ok = $invoked -and $apps -gt 0 -and $ms -le ($PopulateTimeoutSec * 1000) -and $pathRescan
-    Check "stress_${label}_populate" $ok ("invoked={0} apps={1} after {2:N0}ms path={3} firstKick='{4}' ack='{5}'" -f $invoked, $apps, $ms, $(if ($pathRescan) { 'rescan' } else { 'MISS' }), $firstKick, $ack)
-    if ($silent) {
-      # No UIA client touched HomeDeck after Invoke, so no GETOBJECT kick.
-      Check "stress_${label}_kick_without_uia" ($null -ne $firstKick -and $firstKick -notlike '*_getobject*') ("firstKick='{0}'" -f $firstKick)
-    } else {
-      Check "stress_${label}_saw_busy" $sawBusy 'library-rescanning seen during Invoke'
-    }
-    if (-not $ok) {
-      Log ("  MISS chain[{0}]: {1}" -f $label, ($chain -join ', '))
-      Dump-Diag "stress_${label}_miss"
-    } else {
-      Log ("  chain[{0}]: {1}" -f $label, (($chain | Where-Object { $_ -match '^(empty_rescan_request|kick_empty_rescan_invoke|kick_empty_rescan_skipped|dart_|notify_|busy_peer_invoke)' }) -join ', '))
-    }
-    $results.Add(("{0}={1}ms/{2}" -f $label, $ms, $(if ($pathRescan) { 'rescan' } else { 'MISS' })))
+    Remove-Item -Force $trace -ErrorAction SilentlyContinue
+    $first = Invoke-EmptyRescan $label $peer $silent
+    $results.Add(("{0}={1}ms/{2}" -f $label, $first.ms, $first.path))
+    if (-not $first.ok) { continue }
+
+    # M67: same-process second Invoke. Fixture-only discovery keeps the
+    # library empty after removing both games, so the peer comes back and
+    # the runner must arm a new request seq that Dart acks on the channel.
+    if (-not (Wait-Trace 'scan_end rescan_all' 60)) { Log '  warn: first Rescan all end not traced' }
+    if (-not (Remove-AllGames "${label}r")) { $results.Add("${label}r=no_empty"); continue }
+    $peer2 = Open-EmptyLibrary "${label}r"
+    Check "stress_${label}r_aid_found" ($null -ne $peer2) 'library-empty-rescan after removing every game'
+    if ($null -eq $peer2) { $results.Add("${label}r=no_peer"); continue }
+    $second = Invoke-EmptyRescan "${label}r" $peer2 $silent
+    Check "stress_${label}r_new_seq" ($second.seq -gt $first.seq -and $first.seq -gt 0) ("first seq={0} second seq={1}" -f $first.seq, $second.seq)
+    Check "stress_${label}r_channel_ack" ($first.ack -like '*via=channel*' -and $second.ack -like '*via=channel*') ("first='{0}' second='{1}'" -f $first.ack, $second.ack)
+    $results.Add(("{0}r={1}ms/{2}/seq{3}" -f $label, $second.ms, $second.path, $second.seq))
   }
 } finally {
   Stop-HomeDeck

@@ -6,6 +6,7 @@ import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/store_fixtures.dart';
 import 'package:homedeck/platform/windows_io.dart';
 import 'package:path/path.dart' as p;
 
@@ -100,6 +101,9 @@ class XboxLibraryScanner {
       out.add(path.join(normalized, 'Content'));
       out.add(path.join(normalized, 'ModifiableWindowsApps'));
     }
+    if (storesFixtureOnly()) {
+      return out;
+    }
 
     void addUnder(String? base) {
       if (base == null || base.trim().isEmpty) {
@@ -142,6 +146,9 @@ class XboxLibraryScanner {
   /// Many Game Pass titles never write a useful Uninstall entry; this is a
   /// hint only. Primary discovery remains folder / config / fixture scan.
   static Future<List<XboxInstallEntry>> queryInstallsFromRegistry() async {
+    if (storesFixtureOnly()) {
+      return const [];
+    }
     if (!Platform.isWindows) {
       return const [];
     }
