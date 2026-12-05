@@ -2262,16 +2262,20 @@ drain → idle again, so the dialog never finished initializing. Removing the
 per-message drain alone restored Open; a re-entrancy guard did not.
 
 **Fix (runner only; no Dart, no hook changes):** the top-level force-wake
-drain runs only while `TopLevelDrainActive()` — within 120s of the last
-native empty-rescan Invoke / kick / busy Reveal (`ArmTopLevelDrain`), never
-while classic Open is modal (`picking_file_`), and never on WM_ENTERIDLE.
-The M60 populate flood path (Invoke → kick → GETOBJECT re-kicks, all of
-which re-arm) keeps the same drain it had at the FIX11 PASS; peer
-WM_GETOBJECT drains are unchanged. CI now runs
+drain is gated on **modal state, not time**: it runs on every top-level
+message exactly as at the M60 FIX11 PASS, except while classic Open is
+modal (`HomedeckWin32::PickingFile()`, set before GetOpenFileNameW) and on
+WM_ENTERIDLE. A first cut @ `0f1c16b` gated it on a 120s window after
+native Invoke / kick / busy Reveal; Ally kept A green but the M60 populate
+fell back to Epic at 102.8s (FIX11: path=rescan ~4.3s) — drains before the
+first arm and between re-arms starved the kick chain. Peer WM_GETOBJECT
+drains are unchanged. CI now runs
 `tool/windows_key_smoke.ps1` after the release build: SendKeys `a` → a
 visible window titled exactly `Open` within 8s, `p` grows `library.json`
 apps, `a` → Open again after the scan, and the HomeDeck UI thread idle
-(answers WM_NULL, <1s CPU / 2s) between steps. Process-wide CPU is not
+(answers WM_NULL, <1s CPU / 2s) between steps; then a fresh profile with a
+`HOMEDECK_EPIC_ROOT` fixture, UIA Invoke of `library-empty-rescan` must
+populate `library.json` within 90s, and `a` → Open after. Process-wide CPU is not
 gated: shell file-dialog worker threads can stay busy after Open closes. No new controls or AutomationIds. Checklist:
 `docs/proof/m61-ally-checklist.md`.
 

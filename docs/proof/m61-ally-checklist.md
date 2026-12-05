@@ -32,10 +32,10 @@ then launch `homedeck.exe` and wait for the window titled `HomeDeck`.
 4. **A after the M60 empty-rescan flow.** Fresh profile, Library tab, Empty
    Library. Invoke AutomationId `library-empty-rescan` (InvokePattern), then
    wait for the populate to finish (Library non-empty, `library-rescanning`
-   gone). Then wait **130s** so the post-Invoke drain window (120s) has
-   expired, SendKeys `{ESC}` and `a`. Open appears within **8s**. Also
-   record a second try made **during** the window (within 60s of the
-   Invoke). That one must also show Open within 8s; report it separately.
+   gone; M60 gate: ≤90s, path=rescan, AID + sawBusy + empty-rest clear).
+   Then SendKeys `{ESC}` and `a` within 10s of the populate. Open appears
+   within **8s**. Also record a second try made **130s** later; it must
+   also show Open within 8s. Report both separately.
 5. **Add lands a tile.** In any Open from gates 1–4 (or a fresh one), type
    `C:\Windows\System32\notepad.exe` in the File name box and press Enter.
    Within **5s** `library.json` `apps` gains a record whose target is that

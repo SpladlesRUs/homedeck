@@ -1297,7 +1297,6 @@ void HomedeckWin32::NotifyEmptyRescan() {
   // FIX11: truncate breadcrumbs so a prior smoke's dart_empty_rescan cannot
   // suppress GETOBJECT re-kick / retimer (FIX9/10 populate miss).
   AllyM60BreadcrumbSessionBegin("kick_session_begin");
-  ArmTopLevelDrain();
   // FIX7: GetPatternProvider already SendMessage'd SHOW (ControlView busy
   // before Invoke). SHOW here re-arms hold if Prepare ran; still needed when
   // Ally Invokes without a fresh GetPatternProvider. KICK + drain starts
@@ -1319,7 +1318,6 @@ void HomedeckWin32::NotifyEmptyRescan() {
 }
 
 void HomedeckWin32::HandleShowRescanningPeer(bool arm_hold) {
-  ArmTopLevelDrain();
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   library_rescanning_peer_.Reveal(parent, arm_hold);
 }
@@ -1423,17 +1421,8 @@ void HomedeckWin32::HandleEmptyRescanRetimer() {
 }
 
 void HomedeckWin32::HandleKickEmptyRescan(const char* source) {
-  ArmTopLevelDrain();
   KickEmptyRescanChannel(source);
   ArmEmptyRescanRetimer();
-}
-
-void HomedeckWin32::ArmTopLevelDrain() {
-  top_level_drain_until_ = GetTickCount64() + kTopLevelDrainWindowMs;
-}
-
-bool HomedeckWin32::TopLevelDrainActive() const {
-  return !picking_file_ && GetTickCount64() < top_level_drain_until_;
 }
 
 void HomedeckWin32::HandleEmptyRescanInvoke() {
@@ -1443,7 +1432,6 @@ void HomedeckWin32::HandleEmptyRescanInvoke() {
   // (sawBusy miss @ 600a555). Then flush deferred DestroyWindow of the
   // Invoked empty-rescan peer.
   AllyM60Breadcrumb("empty_rescan_invoke_flush");
-  ArmTopLevelDrain();
   FlushBusyPeerPublish();
   KickEmptyRescanUntilAck("flush", 4);
   ArmEmptyRescanRetimer();

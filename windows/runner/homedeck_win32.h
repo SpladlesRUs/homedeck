@@ -473,15 +473,10 @@ class HomedeckWin32 {
   // budget exhausted (Ally SendMessage flood can starve a single drain).
   void HandleEmptyRescanRetimer();
 
-  // M61: FlutterWindow force-wake drains top-level messages only within
-  // kTopLevelDrainWindowMs of the last native empty-rescan Invoke / kick /
-  // busy Reveal, and never while classic Open is modal.
-  bool TopLevelDrainActive() const;
+  // True while classic GetOpenFileName is modal (bare A / pickOpenFile).
+  bool PickingFile() const { return picking_file_; }
 
  private:
-  static constexpr ULONGLONG kTopLevelDrainWindowMs = 120000;
-  void ArmTopLevelDrain();
-  ULONGLONG top_level_drain_until_ = 0;
   void NotifyEmptyRescan();
   void NotifyFullscreen();
   void NotifyGameExited();

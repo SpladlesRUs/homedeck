@@ -3,6 +3,9 @@
 # the Ally harness): bare `a` opens a visible window titled exactly `Open`,
 # bare `p` imports Start Menu apps into library.json, `a` still opens Open
 # after the scan, and HomeDeck is idle (not spinning / hung) between steps.
+# Then, on a fresh profile with an Epic fixture, UIA Invoke of AutomationId
+# library-empty-rescan must populate library.json within 90s (M60 gate
+# shape) and `a` must still open Open afterwards.
 param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
   [int]$OpenTimeoutSec = 8
@@ -44,17 +47,24 @@ function AppCount() {
   try { return @((Get-Content $lib -Raw | ConvertFrom-Json).apps).Count } catch { return 0 }
 }
 
-$proc = Start-Process $Exe -PassThru
-$hwnd = [IntPtr]::Zero
-$deadline = (Get-Date).AddSeconds(60)
-while ((Get-Date) -lt $deadline -and $hwnd -eq [IntPtr]::Zero) {
-  Start-Sleep -Milliseconds 500
-  $proc.Refresh()
-  $hwnd = $proc.MainWindowHandle
-}
-if ($hwnd -eq [IntPtr]::Zero) { throw 'HomeDeck window never appeared' }
-Start-Sleep 10
 $shell = New-Object -ComObject WScript.Shell
+$proc = $null
+$hwnd = [IntPtr]::Zero
+$uiTid = 0
+function Start-HomeDeck() {
+  $script:proc = Start-Process $Exe -PassThru
+  $script:hwnd = [IntPtr]::Zero
+  $deadline = (Get-Date).AddSeconds(60)
+  while ((Get-Date) -lt $deadline -and $script:hwnd -eq [IntPtr]::Zero) {
+    Start-Sleep -Milliseconds 500
+    $script:proc.Refresh()
+    $script:hwnd = $script:proc.MainWindowHandle
+  }
+  if ($script:hwnd -eq [IntPtr]::Zero) { throw 'HomeDeck window never appeared' }
+  $uiPid = 0
+  $script:uiTid = [HdWin]::GetWindowThreadProcessId($script:hwnd, [ref]$uiPid)
+  Start-Sleep 10
+}
 
 function Focus-HomeDeck() {
   for ($i = 0; $i -lt 5; $i++) {
@@ -66,8 +76,6 @@ function Focus-HomeDeck() {
   Log ("warn: foreground is '{0}'" -f [HdWin]::Title([HdWin]::GetForegroundWindow()))
 }
 
-$uiPid = 0
-$uiTid = [HdWin]::GetWindowThreadProcessId($hwnd, [ref]$uiPid)
 function UiThreadCpuMs() {
   $proc.Refresh()
   $t = $proc.Threads | Where-Object { $_.Id -eq $uiTid } | Select-Object -First 1
@@ -121,7 +129,72 @@ function Test-OpenDialog($label) {
   }
 }
 
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function Find-Uia([string]$automationId, [string]$name) {
+  $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+  $prop = if ($automationId) { [Windows.Automation.AutomationElement]::AutomationIdProperty } else { [Windows.Automation.AutomationElement]::NameProperty }
+  $value = if ($automationId) { $automationId } else { $name }
+  $cond = New-Object Windows.Automation.PropertyCondition($prop, $value)
+  try { return $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond) } catch { return $null }
+}
+function Invoke-Uia($el) {
+  $pattern = $null
+  if ($el -and $el.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+    $pattern.Invoke(); return $true
+  }
+  return $false
+}
+
+# Empty-rescan populate (M60 gate shape): fresh profile + HOMEDECK_EPIC_ROOT
+# fixture, UIA Invoke AutomationId library-empty-rescan, then poll UIA (as
+# the Ally harness does) until library.json has apps — must land within 90s.
+function Test-EmptyRescanPopulate() {
+  $fixture = Join-Path $env:TEMP 'homedeck-smoke-epic\Manifests'
+  New-Item -ItemType Directory -Force -Path $fixture | Out-Null
+  foreach ($n in 1..2) {
+    [IO.File]::WriteAllText((Join-Path $fixture "smoke$n.item"),
+      ('{{"AppName":"SmokeEpic{0}","DisplayName":"Smoke Epic {0}","CatalogNamespace":"ns{0}","CatalogItemId":"item{0}"}}' -f $n))
+  }
+  Remove-Item -Recurse -Force (Join-Path $env:APPDATA 'Horton Press\HomeDeck') -ErrorAction SilentlyContinue
+  Remove-Item -Force (Join-Path $env:TEMP 'homedeck-m60-ally-breadcrumb.txt') -ErrorAction SilentlyContinue
+  $env:HOMEDECK_EPIC_ROOT = Split-Path $fixture
+  Start-HomeDeck
+  Remove-Item Env:HOMEDECK_EPIC_ROOT
+  Check 'rescan_zero_before' ((AppCount) -eq 0) ("apps={0}" -f (AppCount))
+
+  $peer = $null
+  $deadline = (Get-Date).AddSeconds(30)
+  while ((Get-Date) -lt $deadline -and $null -eq $peer) {
+    $peer = Find-Uia 'library-empty-rescan' $null
+    if ($null -eq $peer) {
+      $nav = Find-Uia $null 'Open Library'
+      if ($null -eq $nav) { $nav = Find-Uia $null 'Library' }
+      [void](Invoke-Uia $nav)
+      Start-Sleep 1
+    }
+  }
+  Check 'rescan_aid_found' ($null -ne $peer) 'AutomationId library-empty-rescan'
+  if ($null -eq $peer) { return }
+
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $invoked = Invoke-Uia $peer
+  Check 'rescan_invoked' $invoked ("Invoke returned after {0:N0}ms" -f $sw.ElapsedMilliseconds)
+  $sawBusy = $false; $apps = 0
+  while ($sw.Elapsed.TotalSeconds -lt 90) {
+    if (-not $sawBusy -and $null -ne (Find-Uia 'library-rescanning' $null)) { $sawBusy = $true }
+    $apps = AppCount
+    if ($apps -gt 0) { break }
+    Start-Sleep -Milliseconds 100
+  }
+  Check 'rescan_populate_90s' ($apps -gt 0) ("apps={0} after {1:N0}ms sawBusy={2}" -f $apps, $sw.ElapsedMilliseconds, $sawBusy)
+  $crumb = Join-Path $env:TEMP 'homedeck-m60-ally-breadcrumb.txt'
+  if (Test-Path $crumb) { Log ("  breadcrumbs: {0}" -f ((Get-Content $crumb | ForEach-Object { ($_ -split ' ', 2)[1] }) -join ', ')) }
+  Wait-Idle 'after_rescan' 60
+  Test-OpenDialog 'after_rescan'
+}
+
 try {
+  Start-HomeDeck
   Wait-Idle 'cold'
   Test-OpenDialog 'cold'
   Wait-Idle 'after_open_cancel'
@@ -145,8 +218,12 @@ try {
   $shell.SendKeys('{ESC}')
   Start-Sleep -Milliseconds 300
   Test-OpenDialog 'after_scan'
-} finally {
   Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+  Start-Sleep 2
+
+  Test-EmptyRescanPopulate
+} finally {
+  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
 }
 
 if ($failures.Count -gt 0) {

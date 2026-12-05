@@ -55,14 +55,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               LPARAM const lparam) noexcept {
   // M60 FIX4/FIX6/FIX7: Ally's cross-thread WM_GETOBJECT SendMessage flood
   // starves FlutterTaskRunnerWindow PostMessage wakes. Force-wake + drain
-  // top-level messages so Epic-first async continuations run inside the
-  // populate wait. FIX7 publishes busy on GetPatternProvider (SHOW);
+  // on every top-level message so Epic-first async continuations run inside
+  // the populate wait. FIX7 publishes busy on GetPatternProvider (SHOW);
   // Flush remains a post-Invoke fallback if Prepare was skipped.
-  // M61: only inside the native empty-rescan window and never while classic
-  // Open is modal — an unconditional force-wake spins OFN's modal loop
-  // (owner WM_ENTERIDLE → post WM_NULL → drain → idle again), so bare A
-  // showed no Open dialog for ~35s and bare P never imported.
-  if (message != WM_ENTERIDLE && win32_.TopLevelDrainActive()) {
+  // M61: never while classic Open is modal (or on WM_ENTERIDLE). Inside
+  // OFN's modal loop the owner gets WM_ENTERIDLE whenever the dialog queue
+  // is empty → post WM_NULL → drain → idle again: Open took ~35s to appear.
+  // Gate on modal state, not time — a post-Invoke time window starved the
+  // M60 populate kick (Epic fallback 102.8s @ 0f1c16b).
+  if (message != WM_ENTERIDLE && !win32_.PickingFile()) {
     DrainFlutterTaskRunner(/*force_wake=*/true);
   }
   if (message != WM_HOMEDECK_SHOW_RESCANNING &&
