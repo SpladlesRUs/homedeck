@@ -33,6 +33,21 @@ public static class HdWin {
     EnumChildWindows(p, (h, l) => { var c = new StringBuilder(256); GetClassName(h, c, 256); sb.AppendFormat("[{0}|{1}|v={2}] ", c, Title(h), IsWindowVisible(h)); return true; }, IntPtr.Zero);
     return sb.ToString();
   }
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+  public static void ClickClient(IntPtr h, double fx, double fy) {
+    RECT r; GetClientRect(h, out r);
+    var p = new POINT { X = (int)(r.R * fx), Y = (int)(r.B * fy) };
+    ClientToScreen(h, ref p);
+    SetCursorPos(p.X, p.Y);
+    System.Threading.Thread.Sleep(100);
+    mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+    mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+  }
   public static IntPtr FindTitle(string t) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, l) => { if (IsWindowVisible(h) && Title(h) == t) { found = h; return false; } return true; }, IntPtr.Zero);
@@ -169,15 +184,16 @@ function Test-EmptyRescanPopulate() {
   Remove-Item Env:HOMEDECK_EPIC_ROOT
   Check 'rescan_zero_before' ((AppCount) -eq 0) ("apps={0}" -f (AppCount))
 
-  # Library is the last dock tab; `]` steps one tab right (Dart shortcut).
-  $peer = $null
-  for ($i = 0; $i -lt 8 -and $null -eq $peer; $i++) {
+  # Empty Home's centred "Open Library" CTA sits ~59% down the client area
+  # (SendKeys `]` does not reach Dart tab shortcuts; the managed UIA client
+  # sees no Flutter semantics). Scan a few rows; background clicks are no-ops.
+  $peer = Find-Uia 'library-empty-rescan' $null
+  foreach ($fy in 0.59, 0.57, 0.61, 0.55, 0.63, 0.53, 0.65) {
+    if ($null -ne $peer) { break }
+    Focus-HomeDeck
+    [HdWin]::ClickClient($hwnd, 0.5, $fy)
+    Start-Sleep 2
     $peer = Find-Uia 'library-empty-rescan' $null
-    if ($null -eq $peer) {
-      Focus-HomeDeck
-      $shell.SendKeys(']')
-      Start-Sleep 2
-    }
   }
   Check 'rescan_aid_found' ($null -ne $peer) 'AutomationId library-empty-rescan'
   if ($null -eq $peer) {
