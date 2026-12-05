@@ -2988,6 +2988,48 @@ void main() {
     },
   );
 
+  testWidgets(
+    'after a Library remove the D-pad refocuses the last game in the folder',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await createHarnessForWidgets(tester);
+      await tester.runAsync(() async {
+        for (final name in ['Shelf A', 'Shelf B']) {
+          await harness.controller.addRecord(
+            displayName: name,
+            target: windowsTarget(p.join(harness.directory.path, '$name.exe')),
+          );
+        }
+      });
+      await pumpHomeDeck(tester, harness);
+
+      await tester.tap(find.byKey(const Key('tab-allApps')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('folder-native')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('tile-app-1')));
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(harness.controller.apps.map((a) => a.id), ['app-2']);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+    },
+  );
+
   testWidgets('Escape cancels Library remove confirm', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;

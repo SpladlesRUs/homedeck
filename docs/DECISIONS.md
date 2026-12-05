@@ -2592,6 +2592,10 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   discovery: every scanner's registry and default roots, the Start menu,
   the configured ROM folder, and registry art roots. Only the
   `HOMEDECK_*_ROOT` fixtures are scanned. Unset, nothing changes.
+- Fix found by the stress script. After a Library remove, focus still held
+  the removed id, so with one game left the D-pad stepped off both edges
+  and could not reach it. Now a D-pad press while the focused id is gone
+  focuses the first tile.
 
 CI adds `tool/windows_recents_smoke.ps1`: with a fixture-only profile, an
 M60 Invoke populates via path=rescan, then two Start Menu fixture games
