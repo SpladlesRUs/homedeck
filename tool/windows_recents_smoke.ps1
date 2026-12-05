@@ -201,7 +201,17 @@ function Focus-Game([string]$game) {
   if ((UiaName 'game-art-state').Contains($match)) { return $true }
   if ($null -eq (Find-Uia 'library-folder-page')) {
     if ($null -ne (Find-Uia 'library-open')) { [void](Invoke-Id 'library-open') }
-    if (-not (Invoke-Id 'library-folder-open')) { return $false }
+    # After an empty-library populate nothing is focused at the Library
+    # root, so library-folder-open stays hidden until the D-pad moves.
+    $folder = Wait-Uia 'library-folder-open' 3
+    foreach ($k in '{RIGHT}', '{LEFT}', '{DOWN}', '{UP}') {
+      if ($null -ne $folder) { break }
+      Focus-HomeDeck
+      Key $k
+      $folder = Wait-Uia 'library-folder-open' 3
+    }
+    if (-not (Invoke-Id 'library-folder-open' 3)) { return $false }
+    [void](Wait-Uia 'library-folder-page' 5)
   }
   Focus-HomeDeck
   foreach ($i in 1..8) {

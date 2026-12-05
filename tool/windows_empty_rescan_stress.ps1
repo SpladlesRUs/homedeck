@@ -306,10 +306,19 @@ function Invoke-EmptyRescan([string]$label, $peer, [bool]$silent) {
 # library is empty again, so the same process shows library-empty-rescan.
 function Remove-AllGames([string]$label) {
   [void](WaitFor { $null -eq (Find-Uia 'library-rescanning') } 30)
-  $tab = Wait-Uia 'library-open' 10
+  $tab = Find-Uia 'library-open'
   if ($null -ne $tab) { [void](Invoke-El $tab) }
-  $folder = Wait-Uia 'library-folder-open' 15
+  # After an empty-library populate nothing is focused at the Library root,
+  # so library-folder-open stays hidden until the D-pad focuses a folder.
+  $folder = Wait-Uia 'library-folder-open' 3
+  foreach ($k in '{RIGHT}', '{LEFT}', '{DOWN}', '{UP}') {
+    if ($null -ne $folder) { break }
+    [void](Focus-HomeDeck)
+    $shell.SendKeys($k)
+    $folder = Wait-Uia 'library-folder-open' 3
+  }
   if ($null -ne $folder) { [void](Invoke-El $folder) }
+  [void](Wait-Uia 'library-folder-page' 5)
   Start-Sleep 1
   for ($i = 0; $i -lt 6 -and (AppCount) -gt 0; $i++) {
     [void](Focus-HomeDeck)
