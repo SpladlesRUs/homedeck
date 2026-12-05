@@ -2320,13 +2320,21 @@ class _HomeScreenState extends State<HomeScreen> {
       _recentsOpen = true;
       _recentsIndex = 0;
     });
+    // Clear the runner Enter mirror so bare Enter launches the selected row
+    // (via Dart) instead of ShellExecuting the focused Library game.
+    _syncNativeFocusedLaunch();
+  }
+
+  void _closeRecents() {
+    setState(() => _recentsOpen = false);
+    _syncNativeFocusedLaunch();
   }
 
   /// Launch a Recents row through the normal launch path and close the
   /// drawer (Home pins are untouched).
   void _launchRecent(AppRecord app) {
     _click(UiClick.select);
-    setState(() => _recentsOpen = false);
+    _closeRecents();
     _launch(app);
   }
 
@@ -2779,7 +2787,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_recentsOpen) {
       _click(UiClick.back);
-      setState(() => _recentsOpen = false);
+      _closeRecents();
       return;
     }
     if (_widgetsOpen) {
@@ -3744,10 +3752,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           });
                         },
                         onRecents: () {
-                          setState(() {
-                            _markMenuClosed();
-                            _recentsOpen = true;
-                          });
+                          setState(_markMenuClosed);
+                          _openRecents();
                         },
                         onWidgets: _tab != HomeTab.home
                             ? null
@@ -4114,7 +4120,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             _library.artFor(app)?.artCover ??
                             _library.iconFile(app),
                         onLaunch: _launchRecent,
-                        onClose: () => setState(() => _recentsOpen = false),
+                        onClose: _closeRecents,
                       ),
                     if (_widgetsOpen)
                       WidgetsPanel(

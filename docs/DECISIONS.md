@@ -2583,7 +2583,9 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   all asks for a prune when it ends, and Remove forgets the game at once.
 - UI. The drawer rows show M65 cover art (or the icon / placeholder face),
   with D-pad up/down and A launching through `_launch`. Home pins are
-  untouched. Settings has "Clear Recents".
+  untouched. Settings has "Clear Recents". Opening the drawer clears the
+  runner's Enter mirror (like the other overlays), so bare Enter launches
+  the selected row instead of the focused Library game.
 - UIA. `recents-open` (Button, Invoke opens the drawer when no overlay is
   open) and `recents-state` (Text, Name `count=<n> first=<name>`). Both are
   hidden until the store has loaded. Updates carry a seq, like
