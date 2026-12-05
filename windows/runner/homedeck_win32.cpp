@@ -1528,6 +1528,9 @@ void HomedeckWin32::SetLibraryPeers(bool library_tab,
 
 void HomedeckWin32::SetGameArtPeer(const std::wstring& status) {
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  // Ally FAIL @ 07a6eb3: polling only this peer left the focused game at
+  // art=pending until input. Not while classic Open is modal (M61).
+  game_art_peer_.SetDrainOnGetObject([this]() { return !picking_file_; });
   if (!status.empty()) {
     game_art_peer_.SetName(status);
   }

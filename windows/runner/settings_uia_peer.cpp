@@ -2,6 +2,8 @@
 
 #include <UIAutomation.h>
 
+#include "utils.h"
+
 #include <atomic>
 
 #pragma comment(lib, "uiautomationcore.lib")
@@ -321,6 +323,9 @@ LRESULT CALLBACK SettingsUiaPeer::WndProc(HWND hwnd, UINT message,
   }
 
   if (message == WM_GETOBJECT) {
+    if (self != nullptr && self->drain_gate_ && self->drain_gate_()) {
+      DrainFlutterTaskRunner(/*force_wake=*/true);
+    }
     const DWORD obj_id = static_cast<DWORD>(static_cast<DWORD_PTR>(lparam));
     if (obj_id == static_cast<DWORD>(UiaRootObjectId) && self != nullptr &&
         self->provider_ != nullptr) {

@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <string>
+#include <utility>
 
 class SettingsUiaProvider;
 
@@ -18,7 +19,8 @@ class SettingsUiaProvider;
 //   kText   → Text, no patterns; Name is a status line (M64
 //             `library-folder-page`).
 // |on_activate| runs on the UI thread on Invoke / Toggle. Unlike the
-// empty-rescan peer it never drains the Flutter task runner.
+// empty-rescan peer it does not drain the Flutter task runner unless a drain
+// gate is set (SetDrainOnGetObject).
 class SettingsUiaPeer {
  public:
   enum class Kind { kButton, kToggle, kText };
@@ -43,6 +45,13 @@ class SettingsUiaPeer {
 
   bool toggle_on() const { return toggle_on_; }
 
+  // M65: force-wake drain the Flutter task runner on WM_GETOBJECT while
+  // |gate| returns true. A harness polling this peer's Name otherwise starves
+  // the Dart work that updates it (isolate results wait for the next input).
+  void SetDrainOnGetObject(std::function<bool()> gate) {
+    drain_gate_ = std::move(gate);
+  }
+
  private:
   friend class SettingsUiaProvider;
 
@@ -62,6 +71,7 @@ class SettingsUiaPeer {
   SettingsUiaProvider* provider_ = nullptr;
   std::function<void()> on_activate_;
   bool toggle_on_ = false;
+  std::function<bool()> drain_gate_;
 };
 
 #endif  // RUNNER_SETTINGS_UIA_PEER_H_
