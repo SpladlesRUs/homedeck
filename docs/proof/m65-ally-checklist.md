@@ -63,9 +63,11 @@ and the slow (≥100ms) list.
    `pending=0`, and steam ≥ 80% of the Steam games that have librarycache
    files.
 3. **Hero behind Home.** Focus a Steam game that reads `hero=yes` and
-   SendKeys `h` to pin it. Also pin one native app that reads
-   `placeholder` or `icon`. Invoke `library-folder-back`, then go to Home:
-   relaunch HomeDeck, since Home is the start tab. `game-art-state` is
+   SendKeys `h` to pin it. On a profile with no pins yet, the first pin
+   returns to Home (M55), so Invoke `library-open` and
+   `library-folder-open` to go back. Then pin one native app that reads
+   `placeholder` or `icon`. Relaunch HomeDeck to get to Home, since Home is
+   the start tab. `game-art-state` is
    hidden while Now Playing is focused. Press `{RIGHT}` until it names the
    pinned Steam game. PASS: the Name reads `art=steam hero=yes`. A
    screenshot shows the hero art full-bleed behind the grid, and the tile

@@ -11,9 +11,11 @@
 #   3. D-pad through every page of art-heavy rows and back while WM_NULL
 #      probes (SendMessageTimeout 2s, SMTO_ABORTIFHUNG) run after every key
 #      and every poll: zero hung probes.
-#   4. Bare `h` pins Alpha and Charlie to Home; relaunch (Home is the start
-#      tab): art_index.json exists, the peer is hidden on Now Playing, and the
-#      D-pad onto the pins reads steam for Alpha, placeholder for Charlie.
+#   4. Bare `h` pins Charlie (the first pin returns to Home), then Alpha from
+#      the reopened folder; relaunch (Home is the start tab): art_index.json
+#      exists, the peer is hidden on Now Playing, and the D-pad onto the
+#      pins reads placeholder for Charlie, steam (5s, from the disk index)
+#      for Alpha.
 # Screenshots land in smoke-art\ (uploaded by CI).
 param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
@@ -256,15 +258,20 @@ try {
   [void](Wait-Art 'art_back_to_charlie' 'game=Art Game Charlie')
   Check 'art_no_hung_probes_scrolling' ($script:hung -eq $hungBefore) ("hung={0} of {1} probes while scrolling" -f ($script:hung - $hungBefore), ($script:probes - $probesBefore))
 
-  # 4: pin Charlie and Alpha to Home, relaunch on Home.
+  # 4: pin Charlie (the first pin returns to Home, M55), then reopen the
+  # folder and pin Alpha; relaunch on Home (slot 0 Charlie, slot 1 Alpha).
   $shell.SendKeys('h')
-  [void](WaitFor { (HomePins) -ge 1 } 10)
-  Key '{LEFT}'
-  Key '{LEFT}'
-  [void](Wait-Art 'art_back_to_alpha' 'game=Art Game Alpha')
+  Check 'art_pinned_charlie' (WaitFor { (HomePins) -ge 1 } 10) ("home pins={0}" -f (HomePins))
+  Check 'art_reopen_library' (Invoke-Id 'library-open') 'InvokePattern'
+  Check 'art_reopen_folder' (Invoke-Id 'library-folder-open') 'InvokePattern'
+  Focus-HomeDeck
+  foreach ($i in 1..3) {
+    if (WaitFor { (UiaName 'game-art-state').Contains('game=Art Game Alpha') } 3) { break }
+    Key '{LEFT}'
+  }
+  [void](Wait-Art 'art_back_to_alpha' 'art=steam hero=yes game=Art Game Alpha')
   $shell.SendKeys('h')
-  $pinned = WaitFor { (HomePins) -ge 2 } 10
-  Check 'art_pinned_two' $pinned ("home pins={0}" -f (HomePins))
+  Check 'art_pinned_two' (WaitFor { (HomePins) -ge 2 } 10) ("home pins={0}" -f (HomePins))
   Check 'art_index_written' (WaitFor { Test-Path $artIndex } 10) $artIndex
 
   Stop-Process -Id $proc.Id -Force
@@ -274,18 +281,19 @@ try {
   Start-Sleep -Milliseconds 800
   Check 'art_peer_hidden_on_now_playing' ($null -eq (Find-Uia 'game-art-state')) 'Now Playing focused, no game'
   Focus-HomeDeck
-  $alphaOnHome = $false
-  foreach ($i in 1..4) {
+  $charlieOnHome = $false
+  foreach ($i in 1..3) {
     Key '{RIGHT}'
-    if (WaitFor { (UiaName 'game-art-state').Contains('game=Art Game Alpha') } 3) { $alphaOnHome = $true; break }
+    if (WaitFor { (UiaName 'game-art-state').Contains('game=Art Game Charlie') } 3) { $charlieOnHome = $true; break }
   }
-  Check 'art_home_reached_alpha' $alphaOnHome ("name='{0}'" -f (UiaName 'game-art-state'))
-  [void](Wait-Art 'art_home_alpha_steam' 'art=steam hero=yes game=Art Game Alpha')
+  Check 'art_home_reached_charlie' $charlieOnHome ("name='{0}'" -f (UiaName 'game-art-state'))
+  [void](Wait-Art 'art_home_charlie_placeholder' 'art=placeholder hero=no game=Art Game Charlie')
+  Start-Sleep -Milliseconds 800
+  Shot 'home_charlie_placeholder'
+  Key '{RIGHT}'
+  [void](Wait-Art 'art_home_alpha_steam' 'art=steam hero=yes game=Art Game Alpha' 5)
   Start-Sleep -Milliseconds 800
   Shot 'home_alpha_hero'
-  Key '{RIGHT}'
-  [void](Wait-Art 'art_home_charlie_placeholder' 'art=placeholder hero=no game=Art Game Charlie')
-  Shot 'home_charlie_placeholder'
 
   Check 'art_no_hung_probes_total' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
