@@ -546,6 +546,25 @@ class WindowsNativeBridge {
     }
   }
 
+  /// Plays a UI tick [wav] with an async PlaySound in the runner (cached
+  /// per [hz]). False when the runner is absent, so callers can fall back.
+  static Future<bool> playClick(int hz, Uint8List wav) async {
+    if (!Platform.isWindows) {
+      return false;
+    }
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'playClick',
+        <String, Object?>{'hz': hz, 'wav': wav},
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Show `settings-open` (Settings closed) or `settings-autostart`
   /// (Settings open) native UIA peers; [autostart] is the toggle state.
   static Future<void> setSettingsPeers({

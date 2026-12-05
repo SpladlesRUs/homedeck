@@ -6,6 +6,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <mmsystem.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -21,6 +22,7 @@
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "comdlg32.lib")
+#pragma comment(lib, "winmm.lib")
 
 namespace {
 
@@ -547,6 +549,7 @@ HomedeckWin32* HomedeckWin32::instance_ = nullptr;
 
 HomedeckWin32::~HomedeckWin32() {
   RemoveHook();
+  PlaySoundW(nullptr, nullptr, 0);
   // Invalidate any in-flight WaitForSingleObject → PostMessage restore.
   watch_generation_.fetch_add(1);
   empty_rescan_watch_->stop.store(true);
@@ -649,6 +652,36 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
                 flutter::EncodableValue(Utf8FromUtf16(arguments.c_str()));
           }
           result->Success(flutter::EncodableValue(out));
+          return;
+        }
+        if (method == "playClick") {
+          bool ok = false;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto hz_it = map->find(flutter::EncodableValue("hz"));
+            auto wav_it = map->find(flutter::EncodableValue("wav"));
+            const auto* hz = hz_it != map->end()
+                                 ? std::get_if<int32_t>(&hz_it->second)
+                                 : nullptr;
+            const auto* wav =
+                wav_it != map->end()
+                    ? std::get_if<std::vector<uint8_t>>(&wav_it->second)
+                    : nullptr;
+            if (hz != nullptr && wav != nullptr && !wav->empty()) {
+              // SND_ASYNC reads the buffer while playing, so it stays alive
+              // in click_wavs_; a new click just replaces the current one.
+              auto& buffer = click_wavs_[*hz];
+              if (buffer.empty()) {
+                buffer = *wav;
+              }
+              // A failure (no audio device) still reports true: the tick is
+              // best-effort and must never fall back to the plugin path.
+              PlaySoundW(reinterpret_cast<LPCWSTR>(buffer.data()), nullptr,
+                         SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+              ok = true;
+            }
+          }
+          result->Success(flutter::EncodableValue(ok));
           return;
         }
         if (method == "setFocusedLaunch") {

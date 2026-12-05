@@ -10,7 +10,7 @@
 # Asserts: Settings opens and closes each time; no snapshot lacks both
 # `settings-open` and `settings-clear-recents` (whenever Settings is open the
 # clear peer is findable); the folder and focused game survive each close;
-# zero UIA COM errors; zero hung WM_NULL probes from a background prober
+# every whole-tree FindAll under 200 ms; zero UIA COM errors; zero hung WM_NULL probes from a background prober
 # (250 ms cadence, 1000 ms timeout).
 param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
@@ -164,6 +164,8 @@ $cache.Add([Windows.Automation.AutomationElement]::AutomationIdProperty)
 $script:light = $false
 $script:snapMaxMs = 0
 $script:snapMaxCount = 0
+$script:snapMaxAll = 0
+$script:snapMaxWhere = ''
 function Snapshot([string]$where) {
   $script:snapshots++
   if ($script:light) {
@@ -180,6 +182,7 @@ function Snapshot([string]$where) {
     $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
     $ms = $sw.ElapsedMilliseconds
     if ($ms -gt $script:snapMaxMs) { $script:snapMaxMs = $ms; $script:snapMaxCount = $all.Count }
+    if ($ms -gt $script:snapMaxAll) { $script:snapMaxAll = $ms; $script:snapMaxWhere = $where }
     $ids = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($e in $all) { [void]$ids.Add([string]$e.Cached.AutomationId) }
     return , $ids
@@ -342,6 +345,7 @@ try {
   [HdSettingsStress]::StopProbes()
   $hungLog = @([HdSettingsStress]::HungLog) -join ', '
   Check 'settings_stress_no_hung_probes' ([HdSettingsStress]::Hung -eq 0) ("hung={0} of {1} probes (250ms cadence, 1000ms timeout) {2}" -f [HdSettingsStress]::Hung, [HdSettingsStress]::Probes, $hungLog)
+  Check 'settings_stress_findall_fast' ($script:snapMaxAll -lt 200) ("slowest whole-tree FindAll {0}ms at {1} (limit 200ms)" -f $script:snapMaxAll, $script:snapMaxWhere)
   Check 'settings_stress_no_uia_errors' ($script:uiaErrors -eq 0) ("{0} UIA error(s) in {1} whole-tree snapshots" -f $script:uiaErrors, $script:snapshots)
 } finally {
   [HdSettingsStress]::StopProbes()

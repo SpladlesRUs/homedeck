@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -652,6 +653,9 @@ class HomedeckWin32 {
                                       L"settings-clear-recents",
                                       L"Clear Recents", 13};
   int64_t recents_seq_ = 0;
+  // `playClick` WAVs by frequency; PlaySound(SND_ASYNC) reads them while
+  // playing, so they live as long as the runner.
+  std::map<int32_t, std::vector<uint8_t>> click_wavs_;
   std::wstring autostart_command_;
   bool autostart_launch_ = false;
 
