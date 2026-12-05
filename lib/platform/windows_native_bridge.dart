@@ -180,6 +180,10 @@ class WindowsNativeBridge {
   /// written/removed the Run value; Dart persists the pref.
   static Future<void> Function(bool enabled)? onAutostartChanged;
 
+  /// M64 Library UIA peer Invoked: `library`, `open`, `previous`, `next`
+  /// or `back` (see [LibraryPeerState]).
+  static void Function(String action)? onLibraryPeer;
+
   /// Ensure the platform method handler is registered. Call from HomeScreen
   /// init on Windows.
   static void ensureInitialized() => _ensureListening();
@@ -403,7 +407,30 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'libraryPeer') {
+        final value = call.arguments;
+        final handler = onLibraryPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
     });
+  }
+
+  /// Show / hide / rename the M64 Library UIA peers (see [LibraryPeerState]).
+  static Future<void> setLibraryPeers(LibraryPeerState state) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setLibraryPeers', state.toMap());
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
   }
 
   /// Register (`enabled`) or remove HomeDeck in the per-user Run key
@@ -745,4 +772,40 @@ class WindowsNativeBridge {
       return false;
     }
   }
+}
+
+/// Which M64 Library UIA peers the runner shows (all hidden by default):
+///
+/// - `library-open` (Library tab not selected): Invoke selects Library.
+/// - `library-folder-open` (Library root, a folder focused): Name
+///   `Open <folder>`; Invoke opens it (same as A).
+/// - `library-folder-page` (inside a folder): Name is [folderStatus];
+///   `library-folder-prev-page` / `library-folder-next-page` page the game
+///   grid; `library-folder-back` returns to the root (same as B).
+class LibraryPeerState {
+  const LibraryPeerState({
+    this.libraryTab = false,
+    this.openFolder,
+    this.folderStatus,
+  });
+
+  final bool libraryTab;
+  final String? openFolder;
+  final String? folderStatus;
+
+  Map<String, Object?> toMap() => <String, Object?>{
+    'libraryTab': libraryTab,
+    'openFolder': openFolder ?? '',
+    'folderStatus': folderStatus ?? '',
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is LibraryPeerState &&
+      other.libraryTab == libraryTab &&
+      other.openFolder == openFolder &&
+      other.folderStatus == folderStatus;
+
+  @override
+  int get hashCode => Object.hash(libraryTab, openFolder, folderStatus);
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:homedeck/core/generated_icon.dart';
+import 'package:homedeck/core/grid_pager.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/library_groups.dart';
 import 'package:homedeck/core/models/app_record.dart';
@@ -40,6 +41,7 @@ class LibraryView extends StatelessWidget {
     this.openFolderTitle,
     this.onOpenFolder,
     this.onCloseFolder,
+    this.onPage,
     this.chipsFocused = false,
     this.moveMode = false,
     this.rescanning = false,
@@ -65,6 +67,8 @@ class LibraryView extends StatelessWidget {
   final ValueChanged<LibraryGroupMode> onMode;
   final ValueChanged<String>? onOpenFolder;
   final VoidCallback? onCloseFolder;
+  /// Page the visible grid (root folders or folder games) by -1 / +1.
+  final ValueChanged<int>? onPage;
   final FocusNode Function(String id) focusNodeFor;
 
   /// M58-core: Rescan all / store scan busy chrome (not an Esc-blocking overlay).
@@ -103,6 +107,7 @@ class LibraryView extends StatelessWidget {
         onHover: onHover,
         onLaunch: onLaunch,
         onClose: onCloseFolder,
+        onPage: onPage,
         focusNodeFor: focusNodeFor,
         showPinHomeHint: _needsFirstPinHint,
         onPinToHome: onPinToHome,
@@ -161,6 +166,7 @@ class LibraryView extends StatelessWidget {
                 onOpenFolder?.call(title);
               },
               onAdd: onAdd,
+              onPage: onPage,
               focusNodeFor: focusNodeFor,
             ),
           ),
@@ -232,6 +238,7 @@ class _FolderGrid extends StatelessWidget {
     required this.onOpen,
     required this.onAdd,
     required this.focusNodeFor,
+    this.onPage,
     this.moveMode = false,
   });
 
@@ -244,6 +251,7 @@ class _FolderGrid extends StatelessWidget {
   final ValueChanged<String?> onHover;
   final ValueChanged<String> onOpen;
   final VoidCallback onAdd;
+  final ValueChanged<int>? onPage;
   final FocusNode Function(String id) focusNodeFor;
 
   @override
@@ -251,6 +259,15 @@ class _FolderGrid extends StatelessWidget {
     final columns = metrics.libraryFolderColumns;
     final rows = metrics.rows;
     final cells = <LibrarySection?>[...sections, null];
+    final pager = GridPager(total: cells.length, columns: columns, rows: rows);
+    final page = pager.pageOf(
+      focusedId == addTileId
+          ? cells.length - 1
+          : sections.indexWhere(
+              (section) => folderFocusId(section.title) == focusedId,
+            ),
+    );
+    final first = pager.firstOn(page);
     return Padding(
       key: const Key('library-folders'),
       padding: EdgeInsets.fromLTRB(
@@ -268,19 +285,34 @@ class _FolderGrid extends StatelessWidget {
                 children: [
                   for (var col = 0; col < columns; col++) ...[
                     if (col > 0) SizedBox(width: metrics.gap),
-                    Expanded(child: _cell(cells, row * columns + col)),
+                    Expanded(
+                      child: _cell(
+                        cells,
+                        first + row * columns + col,
+                        pager.endOf(page),
+                      ),
+                    ),
                   ],
                 ],
               ),
             ),
           ],
+          if (pager.pageCount > 1)
+            GridPageIndicator(
+              keyPrefix: 'library',
+              pager: pager,
+              page: page,
+              scale: metrics.scale,
+              onPage: onPage,
+              itemLabel: 'folders',
+            ),
         ],
       ),
     );
   }
 
-  Widget _cell(List<LibrarySection?> cells, int index) {
-    if (index >= cells.length) {
+  Widget _cell(List<LibrarySection?> cells, int index, int end) {
+    if (index >= end) {
       return const SizedBox.expand();
     }
     final section = cells[index];
@@ -334,11 +366,14 @@ class FolderInterior extends StatefulWidget {
     required this.onLaunch,
     required this.focusNodeFor,
     this.onClose,
+    this.onPage,
     this.showPinHomeHint = false,
     this.onPinToHome,
   });
 
   final LibrarySection section;
+  /// Page the game grid by -1 / +1 (page indicator chevrons).
+  final ValueChanged<int>? onPage;
   final LibraryController controller;
   final HomeDeckMetrics metrics;
   final String? focusedId;
@@ -398,6 +433,11 @@ class _FolderInteriorState extends State<FolderInterior> {
     final apps = widget.section.apps;
     final columns = widget.metrics.insideFolderColumns;
     final rows = widget.metrics.rows;
+    final pager = GridPager(total: apps.length, columns: columns, rows: rows);
+    final page = pager.pageOf(
+      apps.indexWhere((app) => app.id == widget.focusedId),
+    );
+    final first = pager.firstOn(page);
     AppRecord? heroApp;
     for (final app in apps) {
       if (app.id == _heroId) {
@@ -446,7 +486,11 @@ class _FolderInteriorState extends State<FolderInterior> {
                                 if (col > 0)
                                   SizedBox(width: widget.metrics.gap),
                                 Expanded(
-                                  child: _tile(apps, row * columns + col),
+                                  child: _tile(
+                                    apps,
+                                    first + row * columns + col,
+                                    pager.endOf(page),
+                                  ),
                                 ),
                               ],
                             ],
@@ -456,6 +500,14 @@ class _FolderInteriorState extends State<FolderInterior> {
                     ],
                   ),
                 ),
+                if (pager.pageCount > 1)
+                  GridPageIndicator(
+                    keyPrefix: 'folder',
+                    pager: pager,
+                    page: page,
+                    scale: widget.metrics.scale,
+                    onPage: widget.onPage,
+                  ),
               ],
             ),
           ),
@@ -472,8 +524,8 @@ class _FolderInteriorState extends State<FolderInterior> {
     );
   }
 
-  Widget _tile(List<AppRecord> apps, int index) {
-    if (index >= apps.length) {
+  Widget _tile(List<AppRecord> apps, int index, int end) {
+    if (index >= end) {
       return const SizedBox.expand();
     }
     final app = apps[index];
@@ -491,6 +543,84 @@ class _FolderInteriorState extends State<FolderInterior> {
         onActivate: () => widget.onLaunch(app),
         onFocus: () => widget.onFocus(app.id),
         onHover: (hover) => widget.onHover(hover ? app.id : null),
+      ),
+    );
+  }
+}
+
+/// `‹  Page 2 of 5 · 10–18 of 42  ›` under a paged Library grid. The
+/// chevrons page by one; the D-pad pages by walking off the last row.
+class GridPageIndicator extends StatelessWidget {
+  const GridPageIndicator({
+    super.key,
+    required this.keyPrefix,
+    required this.pager,
+    required this.page,
+    required this.scale,
+    this.onPage,
+    this.itemLabel = 'games',
+  });
+
+  final String keyPrefix;
+  final GridPager pager;
+  final int page;
+  final double scale;
+  final ValueChanged<int>? onPage;
+  final String itemLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final first = pager.firstOn(page) + 1;
+    final last = pager.endOf(page);
+    Widget chevron(String id, IconData icon, int delta, bool enabled) {
+      return Semantics(
+        key: Key('$keyPrefix-page-$id'),
+        button: true,
+        enabled: enabled,
+        label: delta < 0 ? 'Previous page' : 'Next page',
+        onTap: enabled ? () => onPage?.call(delta) : null,
+        child: GestureDetector(
+          onTap: enabled ? () => onPage?.call(delta) : null,
+          child: Icon(
+            icon,
+            size: 22 * scale,
+            color: enabled ? Colors.white : HomeDeckColors.muted,
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      key: Key('$keyPrefix-page-indicator'),
+      padding: EdgeInsets.only(top: 6 * scale),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          chevron(
+            'prev',
+            Icons.keyboard_arrow_up_rounded,
+            -1,
+            pager.hasPrevious(page),
+          ),
+          SizedBox(width: 10 * scale),
+          Text(
+            'Page ${page + 1} of ${pager.pageCount}  ·  '
+            '$first–$last of ${pager.total} $itemLabel',
+            key: Key('$keyPrefix-page-label'),
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+              fontSize: 12 * scale,
+            ),
+          ),
+          SizedBox(width: 10 * scale),
+          chevron(
+            'next',
+            Icons.keyboard_arrow_down_rounded,
+            1,
+            pager.hasNext(page),
+          ),
+        ],
       ),
     );
   }

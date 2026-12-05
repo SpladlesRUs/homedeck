@@ -486,12 +486,21 @@ class HomedeckWin32 {
   // open) UIA peers. |autostart| is the persisted toggle value.
   void SetSettingsPeers(bool settings_open, bool autostart);
 
+  // M64: Library UIA peers. |library_tab| shows `library-open`;
+  // non-empty |open_folder| shows `library-folder-open` ("Open <folder>");
+  // non-empty |folder_status| shows `library-folder-page` (Name = status)
+  // plus `library-folder-prev-page` / `-next-page` / `-back`. Invoke posts
+  // `libraryPeer` (library/open/previous/next/back) to Dart.
+  void SetLibraryPeers(bool library_tab, const std::wstring& open_folder,
+                       const std::wstring& folder_status);
+
   // Called once after the first frame shows the window. With --autostart,
   // claims foreground only from the shell / desktop (never from another
   // app), plus one delayed retry while the sign-in shell settles.
   void HandleFirstFrameShown();
 
  private:
+  void NotifyLibraryPeer(const char* action);
   void HandleSettingsOpenInvoke();
   void HandleAutostartToggle();
   void ClaimAutostartForeground();
@@ -557,6 +566,27 @@ class HomedeckWin32 {
                                   L"HomeDeckSettingsAutostartUiaPeer",
                                   L"settings-autostart",
                                   L"Start HomeDeck at sign-in", 3};
+  SettingsUiaPeer library_open_peer_{SettingsUiaPeer::Kind::kButton,
+                                     L"HomeDeckLibraryOpenUiaPeer",
+                                     L"library-open", L"Library", 4};
+  SettingsUiaPeer folder_open_peer_{SettingsUiaPeer::Kind::kButton,
+                                    L"HomeDeckFolderOpenUiaPeer",
+                                    L"library-folder-open", L"Open folder", 5};
+  SettingsUiaPeer folder_page_peer_{SettingsUiaPeer::Kind::kText,
+                                    L"HomeDeckFolderPageUiaPeer",
+                                    L"library-folder-page", L"", 6};
+  SettingsUiaPeer folder_prev_peer_{SettingsUiaPeer::Kind::kButton,
+                                    L"HomeDeckFolderPrevUiaPeer",
+                                    L"library-folder-prev-page",
+                                    L"Previous page", 7};
+  SettingsUiaPeer folder_next_peer_{SettingsUiaPeer::Kind::kButton,
+                                    L"HomeDeckFolderNextUiaPeer",
+                                    L"library-folder-next-page", L"Next page",
+                                    8};
+  SettingsUiaPeer folder_back_peer_{SettingsUiaPeer::Kind::kButton,
+                                    L"HomeDeckFolderBackUiaPeer",
+                                    L"library-folder-back", L"Back to Library",
+                                    9};
   std::wstring autostart_command_;
   bool autostart_launch_ = false;
 

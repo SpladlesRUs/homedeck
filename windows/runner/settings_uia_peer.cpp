@@ -30,7 +30,7 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
     }
     if (riid == IID_IUnknown || riid == IID_IRawElementProviderSimple) {
       *object = static_cast<IRawElementProviderSimple*>(this);
-    } else if (riid == IID_IInvokeProvider) {
+    } else if (riid == IID_IInvokeProvider && !IsText()) {
       *object = static_cast<IInvokeProvider*>(this);
     } else if (riid == IID_IToggleProvider && IsToggle()) {
       *object = static_cast<IToggleProvider*>(this);
@@ -71,7 +71,7 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
       return E_POINTER;
     }
     *result = nullptr;
-    if (pattern_id == UIA_InvokePatternId) {
+    if (pattern_id == UIA_InvokePatternId && !IsText()) {
       *result = static_cast<IInvokeProvider*>(this);
       AddRef();
     } else if (pattern_id == UIA_TogglePatternId && IsToggle()) {
@@ -97,16 +97,19 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
         return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
       case UIA_NamePropertyId:
         result->vt = VT_BSTR;
-        result->bstrVal = AllocBstr(peer_->name_);
+        result->bstrVal = AllocBstr(peer_->name_.c_str());
         return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
       case UIA_ControlTypePropertyId:
         result->vt = VT_I4;
-        result->lVal =
-            IsToggle() ? UIA_CheckBoxControlTypeId : UIA_ButtonControlTypeId;
+        result->lVal = IsText()     ? UIA_TextControlTypeId
+                       : IsToggle() ? UIA_CheckBoxControlTypeId
+                                    : UIA_ButtonControlTypeId;
         return S_OK;
       case UIA_LocalizedControlTypePropertyId:
         result->vt = VT_BSTR;
-        result->bstrVal = AllocBstr(IsToggle() ? L"check box" : L"button");
+        result->bstrVal = AllocBstr(IsText()     ? L"text"
+                                    : IsToggle() ? L"check box"
+                                                 : L"button");
         return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
       case UIA_IsEnabledPropertyId:
       case UIA_IsControlElementPropertyId:
@@ -172,6 +175,10 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
     return peer_ != nullptr && peer_->kind_ == SettingsUiaPeer::Kind::kToggle;
   }
 
+  bool IsText() const {
+    return peer_ != nullptr && peer_->kind_ == SettingsUiaPeer::Kind::kText;
+  }
+
   SettingsUiaPeer* peer_ = nullptr;
   HWND hwnd_ = nullptr;
   std::atomic<ULONG> ref_count_{1};
@@ -223,7 +230,8 @@ void SettingsUiaPeer::SetVisible(HWND parent, bool visible,
     return;
   }
   hwnd_ = CreateWindowExW(
-      WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, class_name_, name_,
+      WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, class_name_,
+      name_.c_str(),
       WS_CHILD | WS_VISIBLE, x_, 0, 1, 1, parent, nullptr,
       GetModuleHandle(nullptr), this);
   if (hwnd_ == nullptr) {
@@ -252,6 +260,28 @@ void SettingsUiaPeer::SetToggleState(bool on) {
   new_value.lVal = on ? ToggleState_On : ToggleState_Off;
   UiaRaiseAutomationPropertyChangedEvent(
       provider_, UIA_ToggleToggleStatePropertyId, old_value, new_value);
+}
+
+void SettingsUiaPeer::SetName(const std::wstring& name) {
+  if (name_ == name) {
+    return;
+  }
+  VARIANT old_value;
+  VARIANT new_value;
+  VariantInit(&old_value);
+  VariantInit(&new_value);
+  old_value.vt = VT_BSTR;
+  old_value.bstrVal = AllocBstr(name_.c_str());
+  name_ = name;
+  if (provider_ != nullptr && hwnd_ != nullptr) {
+    SetWindowTextW(hwnd_, name_.c_str());
+    new_value.vt = VT_BSTR;
+    new_value.bstrVal = AllocBstr(name_.c_str());
+    UiaRaiseAutomationPropertyChangedEvent(provider_, UIA_NamePropertyId,
+                                           old_value, new_value);
+  }
+  VariantClear(&old_value);
+  VariantClear(&new_value);
 }
 
 void SettingsUiaPeer::Activate() {
