@@ -292,6 +292,11 @@ try {
       Start-Sleep -Milliseconds 100
     }
     $ms = $sw.ElapsedMilliseconds
+    # library.json can land mid-import (apps=1) before Dart appends
+    # dart_epic_fixture_sync; give the breadcrumbs a moment to settle.
+    if ($apps -gt 0) {
+      [void](WaitFor { @(CrumbLines | Select-Object -Skip $before | Where-Object { $_ -match '^dart_epic_fixture_sync ' }).Count -gt 0 } 5)
+    }
     $all = @(CrumbLines)
     $chain = if ($all.Count -gt $before) { @($all[$before..($all.Count - 1)]) } else { @() }
     $iRescan = [Array]::FindIndex([string[]]$chain, [Predicate[string]]{ param($c) $c -eq 'dart_empty_rescan' })
