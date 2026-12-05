@@ -3,9 +3,10 @@
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:ffi/ffi.dart';
+import 'package:homedeck/core/off_thread.dart';
+import 'package:homedeck/core/png_encoder.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 
@@ -53,14 +54,18 @@ class Win32IconExtractor implements WindowsIconExtractor {
 }
 
 /// Dart FFI Shell / GDI extractor (secondary). Prefer [Win32IconExtractor].
+///
+/// M63: the whole load → draw → PNG encode runs synchronously inside
+/// [offThread] (a background isolate by default) — PrivateExtractIcons /
+/// SHGetFileInfo can take tens of ms per exe, which used to stall the
+/// window thread once per imported tile.
 class DartFfiIconExtractor implements WindowsIconExtractor {
-  DartFfiIconExtractor();
+  DartFfiIconExtractor({this.offThread = runInIsolate});
+
+  final OffThreadRunner offThread;
 
   static const _iconSize = 256;
   static const _maxPath = 260;
-
-  bool _bindFailed = false;
-  _Win32IconApis? _apis;
 
   @override
   Future<Uint8List?> extractPng(String path) async {
@@ -71,11 +76,27 @@ class DartFfiIconExtractor implements WindowsIconExtractor {
     if (trimmed.isEmpty) {
       return null;
     }
+    try {
+      return await offThread(_extractTask(trimmed));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Uint8List? Function() _extractTask(String path) =>
+      () => extractPngSync(path);
+
+  static _Win32IconApis? _isolateApis;
+  static bool _isolateBindFailed = false;
+
+  /// Blocking extract. Call only via [offThread]; isolate-safe.
+  static Uint8List? extractPngSync(String trimmed) {
     final apis = _ensureApis();
     if (apis == null) {
       return null;
     }
-
+    // SHGetFileInfo needs COM on the calling (pool) thread.
+    final hrInit = apis.coInitializeEx?.call(nullptr, _COINIT_APARTMENTTHREADED);
     try {
       final sources = <String>[];
       if (WindowsPaths.isShortcut(trimmed)) {
@@ -97,9 +118,9 @@ class DartFfiIconExtractor implements WindowsIconExtractor {
           continue;
         }
         try {
-          final png = await _hiconToPng(apis, hIcon, _iconSize);
-          if (png != null && png.isNotEmpty) {
-            return png;
+          final rgba = _hiconToRgba(apis, hIcon, _iconSize);
+          if (rgba != null) {
+            return encodePngRgba(rgba, _iconSize, _iconSize);
           }
         } finally {
           apis.destroyIcon(hIcon);
@@ -107,27 +128,31 @@ class DartFfiIconExtractor implements WindowsIconExtractor {
       }
     } catch (_) {
       return null;
+    } finally {
+      if (hrInit == _S_OK) {
+        apis.coUninitialize?.call();
+      }
     }
     return null;
   }
 
-  _Win32IconApis? _ensureApis() {
-    if (_apis != null) {
-      return _apis;
+  static _Win32IconApis? _ensureApis() {
+    if (_isolateApis != null) {
+      return _isolateApis;
     }
-    if (_bindFailed) {
+    if (_isolateBindFailed) {
       return null;
     }
     try {
-      _apis = _Win32IconApis.bind();
-      return _apis;
+      _isolateApis = _Win32IconApis.bind();
+      return _isolateApis;
     } catch (_) {
-      _bindFailed = true;
+      _isolateBindFailed = true;
       return null;
     }
   }
 
-  _ShortcutPaths? _resolveShortcut(_Win32IconApis apis, String lnkPath) {
+  static _ShortcutPaths? _resolveShortcut(_Win32IconApis apis, String lnkPath) {
     if (apis.coInitializeEx == null ||
         apis.coCreateInstance == null ||
         apis.coUninitialize == null) {
@@ -243,7 +268,7 @@ class DartFfiIconExtractor implements WindowsIconExtractor {
     }
   }
 
-  int? _loadIcon(_Win32IconApis apis, String path) {
+  static int? _loadIcon(_Win32IconApis apis, String path) {
     final pathPtr = path.toNativeUtf16();
     final phicon = calloc<IntPtr>();
     try {
@@ -301,11 +326,11 @@ class DartFfiIconExtractor implements WindowsIconExtractor {
     return null;
   }
 
-  Future<Uint8List?> _hiconToPng(
+  static Uint8List? _hiconToRgba(
     _Win32IconApis apis,
     int hIcon,
     int size,
-  ) async {
+  ) {
     final hdcScreen = apis.getDC(0);
     if (hdcScreen == 0) {
       return null;
@@ -368,33 +393,12 @@ class DartFfiIconExtractor implements WindowsIconExtractor {
       if (drawn == 0) {
         return null;
       }
-      return await _encodePng(rgba, size, size);
+      return rgba;
     } finally {
       apis.deleteDC(hdcMem);
       apis.releaseDC(0, hdcScreen);
       calloc.free(bmi);
     }
-  }
-
-  static Future<Uint8List?> _encodePng(
-    Uint8List rgba,
-    int width,
-    int height,
-  ) async {
-    final buffer = await ui.ImmutableBuffer.fromUint8List(rgba);
-    final descriptor = ui.ImageDescriptor.raw(
-      buffer,
-      width: width,
-      height: height,
-      pixelFormat: ui.PixelFormat.rgba8888,
-    );
-    final codec = await descriptor.instantiateCodec();
-    final frame = await codec.getNextFrame();
-    final bytes = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-    frame.image.dispose();
-    codec.dispose();
-    descriptor.dispose();
-    return bytes?.buffer.asUint8List();
   }
 
   static Pointer<COMObject>? _queryInterface(

@@ -208,7 +208,7 @@ function Wait-Trace([string]$token, [int]$timeoutSec) {
 function Show-Trace($label) {
   if (-not (Test-Path $trace)) { Log "  trace[$label]: (none)"; return }
   foreach ($line in Get-Content $trace) {
-    if ($line -match 'scan_end') { Log ("  trace[{0}]: {1}" -f $label, ($line -split ' ', 2)[1]) }
+    if ($line -match 'scan_end|scan_begin (start_menu|rescan_all)') { Log ("  trace[{0}]: {1} (ui={2})" -f $label, ($line -split ' ', 2)[1], $uiTid) }
   }
 }
 function Stop-Probe($label) {

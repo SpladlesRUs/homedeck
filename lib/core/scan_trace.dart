@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 
 /// Per-store scan phase timings for CI / Ally (M63).
@@ -43,8 +44,24 @@ class ScanTrace {
         _lagLastMs = now;
       });
     }
-    write('scan_begin $label');
+    write('scan_begin $label tid=${_threadId()}');
     return trace;
+  }
+
+  /// Win32 thread running this isolate — compare with the smoke's window
+  /// thread id to see whether Dart work lands on the window thread.
+  static int _threadId() {
+    if (!Platform.isWindows) {
+      return 0;
+    }
+    try {
+      return DynamicLibrary.open('kernel32.dll')
+          .lookupFunction<Uint32 Function(), int Function()>(
+            'GetCurrentThreadId',
+          )();
+    } catch (_) {
+      return 0;
+    }
   }
 
   /// Close the current phase (time since the previous phase or [begin]).

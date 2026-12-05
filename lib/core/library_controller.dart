@@ -14,6 +14,7 @@ import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/models/tile_layout.dart';
+import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/placeholder_png.dart';
 import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/scan_trace.dart';
@@ -34,15 +35,25 @@ class LibraryController extends ChangeNotifier {
     required IconCache icons,
     IdFactory? idFactory,
     this.seedDemo = false,
+    OffThreadRunner offThread = runInline,
   }) : _adapter = adapter,
        _preferences = preferences,
        _icons = icons,
+       _offThread = offThread,
        _idFactory = idFactory ?? const Uuid().v4;
+
+  /// Tiles per scan-import commit (M63). Small enough that each UI-isolate
+  /// turn stays short; large enough that library.json is not rewritten per
+  /// tile.
+  static const importChunkSize = 8;
 
   final PlatformAdapter _adapter;
   final PreferencesRepository _preferences;
   final IconCache _icons;
   final IdFactory _idFactory;
+  final OffThreadRunner _offThread;
+  bool _importSaveQueued = false;
+  Future<void> _iconQueue = Future<void>.value();
 
   /// Debug/test only. Release builds never pass true.
   final bool seedDemo;
@@ -214,7 +225,7 @@ class LibraryController extends ChangeNotifier {
         }
       }
     }
-    var added = 0;
+    final fresh = <DiscoveredApp>[];
     for (final discovery in found) {
       final key = _importDedupeKey(
         kind: discovery.kind,
@@ -223,15 +234,55 @@ class LibraryController extends ChangeNotifier {
       if (key.isEmpty || existing.contains(key)) {
         continue;
       }
-      await addRecord(
-        displayName: discovery.displayName,
-        target: discovery.target,
-        kind: discovery.kind,
-        pinToHome: pinToHome,
-      );
       existing.add(key);
-      added++;
+      fresh.add(discovery);
     }
+    // M63: tiles land in chunks — placeholder PNGs and library.json are
+    // written off the UI isolate, one in-memory commit per chunk, and the
+    // event loop gets a turn between chunks so frames / input keep flowing.
+    var added = 0;
+    for (var start = 0; start < fresh.length; start += importChunkSize) {
+      final chunk = fresh.sublist(
+        start,
+        start + importChunkSize > fresh.length
+            ? fresh.length
+            : start + importChunkSize,
+      );
+      final records = <AppRecord>[];
+      for (final discovery in chunk) {
+        final id = _idFactory();
+        records.add(
+          AppRecord(
+            id: id,
+            displayName: discovery.displayName,
+            iconRef: _icons.paths.iconRelativeRef(id),
+            position: apps.length + records.length,
+            kind: discovery.kind,
+            console: discovery.kind == TileKind.emulated
+                ? SourceInference.consoleFor(discovery.target)
+                : null,
+            store: discovery.kind == TileKind.native
+                ? SourceInference.storeFor(discovery.target)
+                : null,
+            targets: {discovery.target.platform: discovery.target},
+          ),
+        );
+      }
+      await _icons.writePngsOffThread({
+        for (final record in records) record.id: placeholderPng,
+      });
+      _commitImported(records, pinToHome: pinToHome);
+      for (final record in records) {
+        _queueIconUpgrade(record);
+      }
+      added += records.length;
+      if (start + importChunkSize < fresh.length) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+    // Callers (and Ally / CI library.json polls) expect a durable file once
+    // the import returns.
+    await _writeChain;
     return added;
   }
 
@@ -799,6 +850,59 @@ class LibraryController extends ChangeNotifier {
   Future<void> setAudioPrefs(AudioPrefs prefs) async {
     await _commit((state) => state.copyWith(audio: prefs));
   }
+
+  /// Append scan results in memory now; persist via a coalesced off-thread
+  /// save on [_writeChain] so a later sync [_commit]'s chained save still
+  /// lands after it.
+  void _commitImported(List<AppRecord> records, {required bool pinToHome}) {
+    var next = _state;
+    for (final record in records) {
+      next = next.copyWith(
+        apps: List<AppRecord>.unmodifiable([...next.apps, record]),
+        layout: next.layout.placing(record.id),
+        home: pinToHome ? next.home.pinning(record.id) : next.home,
+      );
+    }
+    ++_commitGeneration;
+    _state = next;
+    notifyListeners();
+    if (_importSaveQueued) {
+      return;
+    }
+    _importSaveQueued = true;
+    final done = _writeChain.catchError((_) {}).then((_) async {
+      _importSaveQueued = false;
+      final snapshot = _state;
+      try {
+        await _preferences.saveOffThread(snapshot, _offThread);
+      } catch (_) {
+        // Background write failed — fall back to the UI-isolate path.
+        _preferences.saveSync(_state);
+      }
+    });
+    _writeChain = done.catchError((_) {});
+  }
+
+  /// One tile at a time so icon generate / extract never piles up on the
+  /// UI isolate during a large scan.
+  void _queueIconUpgrade(AppRecord record) {
+    final target = record.targets.values.first;
+    _iconQueue = _iconQueue.then((_) async {
+      try {
+        await _adapter.upgradeIcon(
+          target: target,
+          cache: _icons,
+          appId: record.id,
+          displayName: record.displayName,
+        );
+      } catch (_) {
+        // Placeholder PNG stays.
+      }
+    });
+  }
+
+  /// Completes when queued scan icon upgrades have finished (tests / proof).
+  Future<void> get iconUpgradesIdle => _iconQueue;
 
   Future<void> _commit(HomeDeckState Function(HomeDeckState state) update) {
     // Publish in-memory immediately so one `tester.pump()` sees pins/unpins.

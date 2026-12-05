@@ -7,6 +7,7 @@ import 'package:homedeck/core/autostart.dart';
 import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/menu_music.dart';
+import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/native_window_mode.dart';
 import 'package:homedeck/platform/select_adapter.dart';
@@ -27,6 +28,7 @@ Future<void> main(List<String> args) async {
   final icons = IconCache(
     paths,
     nativeWrite: WindowsNativeBridge.writeFile,
+    offThread: runInIsolate,
   );
   final preferences = PreferencesRepository(paths);
   final controller = LibraryController(
@@ -34,6 +36,7 @@ Future<void> main(List<String> args) async {
     preferences: preferences,
     icons: icons,
     seedDemo: seedDemo,
+    offThread: runInIsolate,
   );
   await controller.load();
   final windowMode = NativeWindowModeController();

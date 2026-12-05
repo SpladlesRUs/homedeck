@@ -84,6 +84,16 @@ abstract class PlatformAdapter {
     required String displayName,
   });
 
+  /// Replace the placeholder PNG a library scan already wrote for [appId]
+  /// with real art (generated / extracted). Scans call this after the tile
+  /// is committed, one tile at a time, and never await it on the scan path.
+  Future<void> upgradeIcon({
+    required LaunchTarget target,
+    required IconCache cache,
+    required String appId,
+    required String displayName,
+  });
+
   Future<LaunchOutcome> launch(LaunchTarget target);
 
   Future<LaunchFailure?> validateTarget(LaunchTarget target);

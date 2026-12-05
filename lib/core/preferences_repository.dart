@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:homedeck/core/app_paths.dart';
+import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/models/home_deck_state.dart';
 import 'package:path/path.dart' as p;
 
@@ -119,6 +120,63 @@ class PreferencesRepository {
       );
     }
     _verifyRoundTrip(file, toWrite);
+  }
+
+  /// [saveSync] for scan imports: encode + flushed write + round-trip check
+  /// run via [offThread]. Only for states whose apps[] is non-empty (imports
+  /// only append), so the empty-clobber guard in [saveSync] cannot apply.
+  Future<void> saveOffThread(HomeDeckState state, OffThreadRunner offThread) {
+    if (state.apps.isEmpty) {
+      return Future<void>.sync(() => saveSync(state));
+    }
+    return offThread(
+      _writeJsonTask(paths.libraryFile, state.toJson(), state.apps.length),
+    );
+  }
+
+  static void Function() _writeJsonTask(
+    String path,
+    Map<String, Object?> json,
+    int appCount,
+  ) =>
+      () => _writeJsonSync(path, json, appCount);
+
+  static void _writeJsonSync(
+    String path,
+    Map<String, Object?> json,
+    int appCount,
+  ) {
+    final file = File(path);
+    file.parent.createSync(recursive: true);
+    final payload = const JsonEncoder.withIndent('  ').convert(json);
+    final temp = File(p.join(file.parent.path, 'library.json.tmp'));
+    temp.writeAsStringSync(payload, flush: true);
+    try {
+      temp.copySync(file.path);
+    } on FileSystemException {
+      file.writeAsStringSync(payload, flush: true);
+    }
+    if (temp.existsSync()) {
+      try {
+        temp.deleteSync();
+      } on FileSystemException {
+        // Best-effort cleanup.
+      }
+    }
+    file.writeAsStringSync(payload, flush: true);
+    final decoded = jsonDecode(file.readAsStringSync());
+    final apps = decoded is Map ? decoded['apps'] : null;
+    if (apps is! List || apps.length != appCount) {
+      file.writeAsStringSync(payload, flush: true);
+      final again = jsonDecode(file.readAsStringSync());
+      final appsAgain = again is Map ? again['apps'] : null;
+      if (appsAgain is! List || appsAgain.length != appCount) {
+        throw FileSystemException(
+          'library.json apps length != $appCount after save',
+          path,
+        );
+      }
+    }
   }
 
   void _verifyRoundTrip(File file, HomeDeckState state) {

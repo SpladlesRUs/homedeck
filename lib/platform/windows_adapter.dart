@@ -185,7 +185,7 @@ class WindowsAdapter implements PlatformAdapter {
     // exists. GPU generate + Win32 extract upgrade in the background so
     // Ally's watcher (and addFromPicker) never wait on dart:ui / channel.
     final ref = await cache.writePng(appId, placeholderPng);
-    unawaited(_upgradeIconArt(
+    unawaited(upgradeIcon(
       target: target,
       cache: cache,
       appId: appId,
@@ -194,7 +194,10 @@ class WindowsAdapter implements PlatformAdapter {
     return ref;
   }
 
-  Future<void> _upgradeIconArt({
+  /// Generated art, then a PE / `.lnk` extract. Extraction and PNG writes run
+  /// off the UI isolate (M63); only the dart:ui generated tile is drawn here.
+  @override
+  Future<void> upgradeIcon({
     required LaunchTarget target,
     required IconCache cache,
     required String appId,
@@ -206,7 +209,7 @@ class WindowsAdapter implements PlatformAdapter {
         key: appId,
       ).timeout(const Duration(milliseconds: 800), onTimeout: () => placeholderPng);
       if (generated.isNotEmpty) {
-        await cache.writePng(appId, generated);
+        await cache.writePngOffThread(appId, generated);
       }
     } catch (_) {
       // Keep placeholder already on disk.
@@ -218,7 +221,7 @@ class WindowsAdapter implements PlatformAdapter {
         onTimeout: () => null,
       );
       if (extracted != null && extracted.isNotEmpty) {
-        await cache.writePng(appId, extracted);
+        await cache.writePngOffThread(appId, extracted);
       }
     } catch (_) {
       // Keep whatever is already on disk.
