@@ -1,0 +1,79 @@
+# iiSU parity gap audit (M64)
+
+Baseline: `main` @ `134f23f` (M63). The question for each row is "does this
+feel like iiSU on a ROG Ally X, driven only by the controller, on a real
+library (dozens to hundreds of titles)?"
+
+Sources: our own iiSU study on a Retroid Pocket 5
+(`docs/research/iisu-findings.md`, iiSU 0.0.7.4), the public README at
+[github.com/iisu-network/iiSU](https://github.com/iisu-network/iiSU), and the
+release notes for
+[Alpha 0.0.7.4](https://iisu.network/news/iisu-alpha-0-0-7-4-mizu-and-media)
+and [Alpha 0.0.7.5](https://github.com/iisu-network/iiSU/releases/tag/0.0.7.5).
+
+Status: **done** = works like iiSU for a controller user. **partial** = the
+surface exists but a controller user hits a wall or a placeholder.
+**missing** = no user-facing feature.
+
+## Feature table
+
+| iiSU feature | HomeDeck status | Where |
+| --- | --- | --- |
+| Console-style Home: paged WiiSU desktop, pinned tiles, now-playing widget, page dots, neighbour peeks | done | `lib/ui/home_pager.dart`, `lib/ui/home_grid.dart`, `lib/ui/now_playing_tile.dart` |
+| Library root: 5×3 grid of console / store folders (By console / By app) | done (≤14 folders; more are cut off, same root cause as the next row) | `lib/ui/library_view.dart` `_FolderGrid` |
+| Console folder: 3-column game grid that scrolls through every game | **partial, blocker** — only the first 9 games (3×3) are drawn. D-pad focus walks the full list, so focus moves onto tiles that are not on screen and A launches a game the user cannot see | `lib/ui/library_view.dart` `FolderInterior._tile`, `lib/ui/home_screen.dart` `_moveSelection` |
+| Hero / cover art (full-bleed hero of the focused game, box-art tiles) | partial — 350 ms settle + crossfade is real, but the hero is a colour gradient with the game's initial. Tiles use exe/`.lnk` icons or generated tiles. No local store art (Steam `librarycache`, Epic, GOG) and no scraper. Heroes panel is still a stub (`kHeroesHelpCopy`) | `lib/ui/library_view.dart` `_HeroPortrait`, `lib/ui/heroes_panel.dart` |
+| Game detail page (Details / − menu: art, Manage Media, Settings, achievements, Add to home) | partial — Details is a small card (title, kind, Add to Home, Remove). Manage Media is a help stub. No art, play time, last played or per-game settings | `lib/ui/home_screen.dart` `_DetailsSheet`, `lib/ui/manage_media_panel.dart` |
+| Launch + return to home (music ducks, fullscreen, back to launcher on exit) | done — native ShellExecute, fullscreen on launch, restore when a tracked `.exe`/`.lnk` exits. Store URIs (`steam://`) are not waited on | `lib/platform/windows_adapter.dart`, `windows/runner/homedeck_win32.cpp` |
+| Controller-only navigation everywhere | partial — D-pad / A / B / LB / RB / Start / Back drive Home, Library, dock and overlays through XInput. Gaps: folder grids (above); Global Search has no D-pad selection (only the first hit opens) and no on-screen keyboard | `lib/core/gamepad.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/search_sheet.dart` |
+| Themes / appearance (theme editor, layout Standard/Carousel/XMB, fonts, glass blur, selection gradient, heroes, platform icons, background opacity, dynamic borders) | missing — every Appearance panel is a preference stub with "is a stub" help copy; nothing changes on screen | `lib/ui/theme_editor_panel.dart`, `layout_selection_panel.dart`, `font_selection_panel.dart`, `glass_blur_panel.dart`, `selection_gradient_panel.dart`, `heroes_panel.dart`, `platform_icons_panel.dart`, `background_opacity_panel.dart`, `dynamic_borders_panel.dart` |
+| Global search (Y) | partial — opens, filters games and folders, A opens the first hit. No D-pad through results, no on-screen keyboard | `lib/ui/search_sheet.dart` |
+| Favorites (Add to home page) | done — Add to Home / Remove from Home, bare H | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
+| Collections | missing — "New Collection" adds an empty Home page; no named collections | `lib/ui/tile_menu.dart` `menu-new-page` |
+| Recents / app drawer | partial — the drawer opens (D / menu) but is always empty: launches are not recorded | `lib/ui/recents_panel.dart` |
+| Achievements (Trophies tab), Friends, Notifications | partial — chrome and panels exist; data is empty / placeholder | `lib/ui/achievements_view.dart`, `friends_panel.dart`, `notifications_panel.dart` |
+| Settings | done for Windows needs — fullscreen, borderless, restore on exit, music / clicks / volume, per-store scans, ROM folder, start at sign-in (M62) | `lib/ui/settings_stub.dart` |
+| Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread (M63) | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
+| Menu music + UI sounds | done — ten-track playlist, duck on launch / focus loss | `lib/core/menu_music.dart`, `lib/core/ui_clicks.dart` |
+| Sleep / resume | partial — music ducks/unducks on lifecycle and window focus, XInput re-polls a reconnected pad, library flushes on pause. No explicit `WM_POWERBROADCAST` handling (no re-scan, no focus-ring heal, no foreground reclaim after resume) | `lib/app.dart`, `lib/platform/windows_xinput.dart` |
+| First-run setup (onboarding: theme, ROM folder, scan, shortcuts) | missing — first launch shows empty Home → Open Library → Empty Library with Add game / Rescan all (M54/M60). No guided setup | `lib/ui/home_empty_view.dart`, `lib/ui/library_empty_view.dart` |
+| Start as the default home (launch at sign-in) | done (M62) | `lib/core/autostart.dart`, `windows/runner/homedeck_win32.cpp` |
+
+Previously out-of-scope stubs, rechecked on `134f23f`: **game hero art is
+still a stub** (gradient + initial) and **every Appearance panel is still a
+stub**.
+
+## Ranked gaps
+
+Ranked by how much each one blocks "feels like iiSU on an Ally X". A gap
+that stops a user reaching their games ranks above one that only looks
+plainer than iiSU.
+
+1. **Console folders stop at 9 games.** On a real library (Steam, Start
+   Menu, ROMs) most games are invisible, focus walks onto hidden tiles, and A
+   launches a game that is not on screen (the exact iiSU bug our study said
+   to avoid). The Library root has the same cap at 14 folders. Nothing else
+   matters if the games cannot be reached.
+2. **Hero and cover art are placeholders.** iiSU's identity is the
+   full-bleed hero and box-art grid; HomeDeck shows initials on colour.
+   Local store art (Steam `appcache/librarycache`, Epic/GOG manifests) would
+   give real art with no scraper or network.
+3. **Recents are never recorded.** The app drawer and "jump back in" flow
+   are empty, so the second-most-common launcher action (relaunch the last
+   game) needs a trip through Library.
+4. **No game detail page.** Details is a small action card: no art, no
+   last played, no per-game launch options. iiSU's − menu is a full page.
+5. **No first-run setup.** A new Ally user lands on empty Home and has to
+   find Rescan all. iiSU's onboarding picks theme, ROM folder and runs the
+   first scan.
+
+Further down: Appearance panels are all stubs (6), Global Search has no
+D-pad selection or on-screen keyboard (7), no collections (8), sleep/resume
+has no explicit resume handling (9).
+
+## M64 build
+
+M64 closes gap 1: Library folders and the Library root page through every
+title with the D-pad, with a visible page indicator and native UIA peers for
+the Ally harness. See `docs/DECISIONS.md` ("M64-core") and
+`docs/proof/m64-ally-checklist.md`.

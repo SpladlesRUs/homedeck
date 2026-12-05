@@ -26,6 +26,9 @@ jobs:
       - name: Bare-key + empty-rescan smoke (A opens Open, P imports, Invoke populates)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_key_smoke.ps1
+      - name: Library paging smoke (14-game folder pages via UIA peers and D-pad)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_library_paging_smoke.ps1
       - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_autostart_smoke.ps1

@@ -858,6 +858,39 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setLibraryPeers") {
+          bool library_tab = false;
+          std::string open_folder;
+          std::string folder_status;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto tab_it = args->find(flutter::EncodableValue("libraryTab"));
+            if (tab_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&tab_it->second)) {
+                library_tab = *flag;
+              }
+            }
+            auto open_it = args->find(flutter::EncodableValue("openFolder"));
+            if (open_it != args->end()) {
+              if (const auto* value =
+                      std::get_if<std::string>(&open_it->second)) {
+                open_folder = *value;
+              }
+            }
+            auto status_it =
+                args->find(flutter::EncodableValue("folderStatus"));
+            if (status_it != args->end()) {
+              if (const auto* value =
+                      std::get_if<std::string>(&status_it->second)) {
+                folder_status = *value;
+              }
+            }
+          }
+          SetLibraryPeers(library_tab, Utf8ToWide(open_folder),
+                          Utf8ToWide(folder_status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "pickOpenFile") {
           // Ally Phase2: file_selector IFileDialog never produced a
           // FindWindow-able "Open" after SendKeys a → apps=[] / no tile PNG.
@@ -1452,6 +1485,38 @@ void HomedeckWin32::SetSettingsPeers(bool settings_open, bool autostart) {
                                  [this]() { HandleSettingsOpenInvoke(); });
   autostart_peer_.SetVisible(parent, settings_open,
                              [this]() { HandleAutostartToggle(); });
+}
+
+void HomedeckWin32::SetLibraryPeers(bool library_tab,
+                                    const std::wstring& open_folder,
+                                    const std::wstring& folder_status) {
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool in_folder = !folder_status.empty();
+  library_open_peer_.SetVisible(parent, library_tab,
+                                [this]() { NotifyLibraryPeer("library"); });
+  if (!open_folder.empty()) {
+    folder_open_peer_.SetName(L"Open " + open_folder);
+  }
+  folder_open_peer_.SetVisible(parent, !open_folder.empty(),
+                               [this]() { NotifyLibraryPeer("open"); });
+  if (in_folder) {
+    folder_page_peer_.SetName(folder_status);
+  }
+  folder_page_peer_.SetVisible(parent, in_folder, nullptr);
+  folder_prev_peer_.SetVisible(parent, in_folder,
+                               [this]() { NotifyLibraryPeer("previous"); });
+  folder_next_peer_.SetVisible(parent, in_folder,
+                               [this]() { NotifyLibraryPeer("next"); });
+  folder_back_peer_.SetVisible(parent, in_folder,
+                               [this]() { NotifyLibraryPeer("back"); });
+}
+
+void HomedeckWin32::NotifyLibraryPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "libraryPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
 }
 
 void HomedeckWin32::HandleSettingsOpenInvoke() {

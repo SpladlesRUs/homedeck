@@ -2369,6 +2369,45 @@ scan and the whole empty-rescan Rescan-all batch (until
 `scan_end rescan_all`). Any hung probe fails `responsive_p` /
 `responsive_rescan_all`. Checklist: `docs/proof/m63-ally-checklist.md`.
 
+### M64-core Library folders page through every game
+
+`docs/parity-gap.md` audits iiSU's user-facing features against `134f23f`
+and ranks the gaps. The top gap: a console/store folder drew only its first
+3×3 = 9 games, while D-pad focus walked the whole list. On a real Ally
+library most games were invisible, focus moved onto tiles that were not on
+screen, and A launched a game the user could not see. The Library root had
+the same cap (14 folders + Add).
+
+- Both grids page instead of scroll. `GridPager` (`lib/core/grid_pager.dart`)
+  derives the visible page from the focused index, so there is no scroll
+  state to go stale and focus is always on screen. Walking off the last row
+  of a page shows the next page; up from the first row shows the previous
+  one. Same fixed tile size and 350 ms hero settle as before.
+- A `Page 2 of 5 · 10–18 of 42 games` indicator with up/down chevrons sits
+  under a grid that has more than one page (touch/mouse can page too). One
+  page shows no indicator.
+- Page jumps (chevrons and UIA) keep the row/column and clamp to the last
+  game. No new controller binding: LB/RB stay tab switching and LT/RT stay
+  Friends/Notifications, as in iiSU.
+- Flutter `Semantics.identifier` still never reaches UIA AutomationId, so
+  the runner hosts six more native peers, reusing `SettingsUiaPeer` (now
+  with a `kText` kind and a mutable Name): `library-open` (Library tab not
+  selected), `library-folder-open` (Library root, a folder focused; Name
+  `Open <folder>`), and inside a folder `library-folder-page` (Text; Name
+  `<folder>: page P of N, games A-B of T, focused <game>`),
+  `library-folder-prev-page`, `library-folder-next-page` and
+  `library-folder-back`. Invoke posts `libraryPeer` to Dart, which runs the
+  same code as A / B / the chevrons. Dart sends `setLibraryPeers` after a
+  frame only when the state changed. All are hidden while an overlay is
+  open.
+- The runner force-wake drain, the empty-rescan kick chain and the M60 /
+  M62 peers are untouched. New peers sit at x=4–9 (the old ones use 0–3).
+
+CI adds `tool/windows_library_paging_smoke.ps1`: a 14-game Epic fixture,
+bare `e`, then UIA Invoke through the peers and SendKeys arrows, checking
+the `library-folder-page` Name at each step. Checklist:
+`docs/proof/m64-ally-checklist.md`.
+
 
 Keyboard:
 

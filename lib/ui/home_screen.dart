@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:homedeck/core/autostart.dart';
 import 'package:homedeck/core/device_status.dart';
 import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/core/grid_pager.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/library_groups.dart';
 import 'package:homedeck/core/menu_music.dart';
@@ -227,6 +228,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
       WindowsNativeBridge.onOpenSettings = _openSettingsFromNative;
       WindowsNativeBridge.onAutostartChanged = _autostartChangedFromNative;
+      WindowsNativeBridge.onLibraryPeer = _libraryPeerFromNative;
       final startAtSignIn = _library.state.window.startAtSignIn;
       unawaited(
         WindowsNativeBridge.setSettingsPeers(
@@ -399,6 +401,15 @@ class _HomeScreenState extends State<HomeScreen> {
       )) {
         WindowsNativeBridge.onAutostartChanged = null;
       }
+      if (identical(
+        WindowsNativeBridge.onLibraryPeer,
+        _libraryPeerFromNative,
+      )) {
+        WindowsNativeBridge.onLibraryPeer = null;
+      }
+      unawaited(
+        WindowsNativeBridge.setLibraryPeers(const LibraryPeerState()),
+      );
     }
     _clock?.cancel();
     _gamepad.stop();
@@ -2287,6 +2298,113 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// M64 Library UIA peer Invoked (see [LibraryPeerState]).
+  void _libraryPeerFromNative(String action) {
+    if (!mounted || _overlayOpen) {
+      return;
+    }
+    switch (action) {
+      case 'library':
+        if (_tab != HomeTab.allApps) {
+          _click(UiClick.select);
+          _selectTab(HomeTab.allApps);
+        }
+      case 'open':
+        final id = _focusedId;
+        final title = id == null || _insideFolder
+            ? null
+            : _folderTitleForFocus(id);
+        if (_tab == HomeTab.allApps && title != null) {
+          _click(UiClick.select);
+          _openFolder(title);
+        }
+      case 'previous':
+        _pageLibraryGrid(-1);
+      case 'next':
+        _pageLibraryGrid(1);
+      case 'back':
+        if (_insideFolder) {
+          _click(UiClick.back);
+          _closeFolder();
+        }
+    }
+  }
+
+  GridPager? _libraryPager(HomeDeckMetrics metrics, int total) {
+    if (_tab != HomeTab.allApps) {
+      return null;
+    }
+    return GridPager(
+      total: total,
+      columns: _insideFolder
+          ? metrics.insideFolderColumns
+          : metrics.libraryFolderColumns,
+      rows: metrics.rows,
+    );
+  }
+
+  /// Move focus one Library grid page back (-1) or forward (+1), keeping
+  /// the row/column (page indicator chevrons and the UIA page peers).
+  void _pageLibraryGrid(int delta) {
+    if (_overlayOpen || _moveMode) {
+      return;
+    }
+    final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    final ids = _gridFocusableIds(metrics);
+    final pager = _libraryPager(metrics, ids.length);
+    if (pager == null || ids.isEmpty) {
+      return;
+    }
+    final from = ids.indexOf(_focusedId ?? '');
+    final next = pager.pageJump(from, delta);
+    if (next < 0 || next == from) {
+      return;
+    }
+    _click(UiClick.page);
+    setState(() => _chipsFocused = false);
+    _focusId(ids[next], click: false);
+  }
+
+  LibraryPeerState _libraryPeerState(HomeDeckMetrics metrics) {
+    if (_overlayOpen) {
+      return const LibraryPeerState();
+    }
+    if (_tab != HomeTab.allApps) {
+      return const LibraryPeerState(libraryTab: true);
+    }
+    final id = _focusedId;
+    if (!_insideFolder) {
+      final title = id == null ? null : _folderTitleForFocus(id);
+      return LibraryPeerState(openFolder: title);
+    }
+    final title = _folderTitle!;
+    final apps = _sectionByTitle(title)?.apps ?? const <AppRecord>[];
+    final pager = _libraryPager(metrics, apps.length)!;
+    final index = apps.indexWhere((app) => app.id == id);
+    return LibraryPeerState(
+      folderStatus: folderPageStatus(
+        title: title,
+        pager: pager,
+        page: pager.pageOf(index),
+        focusedName: index < 0 ? null : apps[index].displayName,
+      ),
+    );
+  }
+
+  LibraryPeerState? _sentLibraryPeers;
+
+  void _syncLibraryPeers(HomeDeckMetrics metrics) {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final state = _libraryPeerState(metrics);
+    if (state == _sentLibraryPeers) {
+      return;
+    }
+    _sentLibraryPeers = state;
+    unawaited(WindowsNativeBridge.setLibraryPeers(state));
+  }
+
   /// Same chrome path as F11 after a successful Home / Library launch.
   Future<void> _enterFullscreenOnLaunchIfEnabled() async {
     if (!_library.state.window.fullscreenOnLaunch) {
@@ -3233,6 +3351,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final page = _displayPage(metrics);
     final focused = _focusedRecord;
     final File? artFile = focused == null ? null : _library.iconFile(focused);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _syncLibraryPeers(metrics);
+      }
+    });
 
     return Shortcuts(
       shortcuts: _shortcuts,
@@ -4087,6 +4210,7 @@ class _HomeScreenState extends State<HomeScreen> {
           openFolderTitle: _folderTitle,
           onOpenFolder: _openFolder,
           onCloseFolder: _closeFolder,
+          onPage: _pageLibraryGrid,
           onFocus: (id) {
             if (_insideFolder && isFolderFocusId(id)) {
               return;
