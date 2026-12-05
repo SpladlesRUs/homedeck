@@ -109,7 +109,13 @@ try {
   $shell.SendKeys('p')
   $deadline = (Get-Date).AddSeconds(45)
   while ((Get-Date) -lt $deadline -and (AppCount) -le $before) { Start-Sleep 1 }
-  $after = AppCount
+  # Let the import finish (count unchanged for 5s) before timing the next A.
+  $after = AppCount; $stableSince = Get-Date
+  while ((Get-Date) -lt $deadline -and ((Get-Date) - $stableSince).TotalSeconds -lt 5) {
+    Start-Sleep 1
+    $now = AppCount
+    if ($now -ne $after) { $after = $now; $stableSince = Get-Date }
+  }
   Check 'scan_p' ($after -gt $before) ("apps {0}->{1}" -f $before, $after)
   Wait-Idle 'after_scan' 60
 
