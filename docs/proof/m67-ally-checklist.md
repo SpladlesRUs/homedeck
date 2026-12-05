@@ -14,6 +14,8 @@ controller presses.
 
 - `recents-open` (Button): Invoke opens the drawer. It is hidden while any
   overlay is open.
+- `settings-clear-recents` (Button): shown only while Settings is open;
+  Invoke clears Recents.
 - `recents-state` (Text): Name `count=<n> first=<name>`, for example
   `count=2 first=Hades`. It is hidden on an empty library, during scans,
   and until `recents.json` has been read.
@@ -54,11 +56,25 @@ Read the Name with a fresh `FindFirst` on each poll.
    - Kill HomeDeck and start it again.
    - PASS: within 30s of `library-open` appearing, `recents-state` reads the
      same Name as at the end of gate 2.
-4. **Clear.**
-   - Optional. Skip it if the owner wants to keep the Ally's Recents.
-   - Open Settings (Invoke `settings-open`) and press Clear Recents (Tab to
-     it, then Enter).
+4. **Clear** (FAIL @ bd112db: Clear Recents was not reachable; fixed).
+   - **By UIA:** Invoke `settings-open`, then Invoke AutomationId
+     `settings-clear-recents` (Button, Name `Clear Recents`, shown only
+     while Settings is open). Then `{ESC}`.
+   - PASS: `recents-state` reads `count=0 first=`, and
+     `settings-clear-recents` is gone after `{ESC}`.
+   - Launch one game again so the count is 1.
+   - **By keys, from a fresh Settings open:** Invoke `settings-open`, then
+     `{DOWN}` then `{ENTER}`.
+     - Clear Recents is the first D-pad stop in Settings. Down/Up (D-pad or
+       arrows) walk the rows, and Enter or A activates the focused row.
+     - There is no confirm step.
+     - Clear Recents is disabled (skipped by the D-pad) while Recents is
+       empty.
    - PASS: `recents-state` reads `count=0 first=`.
+   - `recents.json` has `"entries":[]`.
+   - Kill and relaunch HomeDeck: `recents-state` still reads
+     `count=0 first=`.
+   - Take a screenshot after `{DOWN}`: Clear Recents shows the focus ring.
 5. **No Recents work while empty.**
    - On a fresh empty profile at cold rest, there is no `recents-state` and
      no `recents.json`.
@@ -137,7 +153,7 @@ Per `docs/proof/m65-ally-checklist.md` gates 1, 1b (initial focus leaves
    - Remove the fixture env afterwards and relaunch normally.
 
 CI runs the same flows on every push: `tool/windows_recents_smoke.ps1`
-(gates 1–3 and 5 with fixture games) and
+(gates 1–5 with fixture games) and
 `tool/windows_empty_rescan_stress.ps1` (M66 second Invoke in all 10
 iterations).
 

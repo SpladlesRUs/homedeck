@@ -151,6 +151,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Selected row in the Recents drawer (D-pad / arrows).
   int _recentsIndex = 0;
+
+  /// Settings rows; D-pad up/down walks it, A activates the focused row.
+  final _settingsFocus = FocusScopeNode(debugLabel: 'settings');
   bool _widgetsOpen = false;
   bool _dynamicBordersOpen = false;
   bool _manageMediaOpen = false;
@@ -466,6 +469,7 @@ class _HomeScreenState extends State<HomeScreen> {
     for (final node in _focusNodes.values) {
       node.dispose();
     }
+    _settingsFocus.dispose();
     super.dispose();
   }
 
@@ -499,9 +503,17 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.recents.endSession();
   }
 
-  /// M67 `recents-open` UIA peer Invoked.
+  /// M67 `recents-open` (`open`) or Settings `settings-clear-recents`
+  /// (`clear`) UIA peer Invoked.
   void _recentsPeerFromNative(String action) {
-    if (!mounted || action != 'open' || _overlayOpen) {
+    if (!mounted) {
+      return;
+    }
+    if (action == 'clear') {
+      _library.recents.clear();
+      return;
+    }
+    if (action != 'open' || _overlayOpen) {
       return;
     }
     _openRecents();
@@ -2140,7 +2152,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Arrows via HardwareKeyboard (same Ally-safe path as PageUp/Delete):
     // idle-hide can drop Shortcuts focus; move mode must not rely on
     // gamepad-only D-pad. Kept out of Shortcuts to avoid double-invoke.
-    if ((!_overlayOpen || _recentsOpen) && mounted) {
+    if ((!_overlayOpen || _recentsOpen || _settingsOpen) && mounted) {
       final TraversalDirection? direction;
       if (key == LogicalKeyboardKey.arrowLeft) {
         direction = TraversalDirection.left;
@@ -2323,6 +2335,46 @@ class _HomeScreenState extends State<HomeScreen> {
     // Clear the runner Enter mirror so bare Enter launches the selected row
     // (via Dart) instead of ShellExecuting the focused Library game.
     _syncNativeFocusedLaunch();
+  }
+
+  bool get _settingsHasFocus {
+    final node = FocusManager.instance.primaryFocus;
+    return node != null &&
+        node != _settingsFocus &&
+        node.ancestors.contains(_settingsFocus);
+  }
+
+  /// Up/down (and left/right) step through the Settings rows in reading
+  /// order; the first press focuses the first row.
+  void _moveSettingsFocus(TraversalDirection direction) {
+    final forward = direction == TraversalDirection.down ||
+        direction == TraversalDirection.right;
+    final from = _settingsHasFocus
+        ? FocusManager.instance.primaryFocus!
+        : _settingsFocus;
+    final moved = forward ? from.nextFocus() : from.previousFocus();
+    if (moved) {
+      _click(UiClick.move);
+    }
+  }
+
+  /// A on Settings: activate the focused row (button, switch). False when
+  /// no row is focused.
+  bool _activateSettingsRow() {
+    if (!_settingsHasFocus) {
+      return false;
+    }
+    final context = FocusManager.instance.primaryFocus!.context;
+    if (context == null) {
+      return false;
+    }
+    final action = Actions.maybeFind<ActivateIntent>(context);
+    if (action == null || !action.isEnabled(const ActivateIntent())) {
+      return false;
+    }
+    _click(UiClick.select);
+    Actions.invoke(context, const ActivateIntent());
+    return true;
   }
 
   void _closeRecents() {
@@ -2707,7 +2759,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_settingsOpen) {
-      setState(() => _settingsOpen = false);
+      if (!_activateSettingsRow()) {
+        setState(() => _settingsOpen = false);
+      }
       return;
     }
     if (_addOpen) {
@@ -3189,6 +3243,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _bumpDockActivity();
     if (_recentsOpen && _failure == null && _pendingRemoveId == null) {
       _moveRecentsSelection(direction);
+      return;
+    }
+    if (_settingsOpen && _failure == null) {
+      _moveSettingsFocus(direction);
       return;
     }
     if (_overlayOpen) {
@@ -4261,6 +4319,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     if (_settingsOpen)
                       SettingsStub(
+                        focusScope: _settingsFocus,
                         windowMode: _window,
                         scale: metrics.scale,
                         recentsCount: _library.recentApps.length,

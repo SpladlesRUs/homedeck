@@ -2589,7 +2589,14 @@ Every successful launch is recorded, and the D / menu drawer lists the last
 - UIA. `recents-open` (Button, Invoke opens the drawer when no overlay is
   open) and `recents-state` (Text, Name `count=<n> first=<name>`). Both are
   hidden until the store has loaded. Updates carry a seq, like
-  `game-art-state`.
+  `game-art-state`. `settings-clear-recents` (Button) shows with
+  `settings-autostart` while Settings is open, and Invoke clears Recents.
+- Settings D-pad (Ally FAIL @ bd112db: Clear Recents was unreachable).
+  Settings is a focus scope. D-pad and arrow keys walk its rows in reading
+  order, and A or Enter activates the focused row. Recents is the first
+  section, and the close icon is out of traversal, so a fresh Settings
+  open plus `{DOWN}` `{ENTER}` clears. A with no row focused still closes
+  Settings.
 - `HOMEDECK_STORES_FIXTURE_ONLY=1` (test only) turns off real store
   discovery: every scanner's registry and default roots, the Start menu,
   the configured ROM folder, and registry art roots. Only the

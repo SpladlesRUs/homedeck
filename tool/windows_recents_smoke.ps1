@@ -14,6 +14,10 @@
 #   4. `recents-open` Invoke → {DOWN} → Enter launches Alpha from the drawer:
 #      "count=2 first=Recents Game Alpha".
 #   5. Relaunch: the same Name comes back from recents.json.
+#   6. Settings: Invoke `settings-clear-recents` → "count=0 first=".
+#   7. Relaunch Alpha (count=1), fresh Settings open, {DOWN} (Clear Recents
+#      is the first D-pad stop) + {ENTER} → "count=0 first="; recents.json
+#      has no entries, and a relaunch still reads count=0.
 # WM_NULL probes run after every key and poll: zero hung probes.
 # Screenshots land in smoke-recents\ (uploaded by CI).
 param(
@@ -330,6 +334,38 @@ try {
   [void](Wait-Uia 'library-open' 30)
   [void](Wait-Recents 'recents_persisted' 'count=2 first=Recents Game Alpha' 30)
   Shot 'relaunch'
+
+  # 6: clear through the Settings UIA peer.
+  Check 'recents_settings_open_peer' (Invoke-Id 'settings-open') 'InvokePattern'
+  Check 'recents_clear_peer_invoked' (Invoke-Id 'settings-clear-recents') 'AutomationId settings-clear-recents'
+  [void](Wait-Recents 'recents_cleared_by_peer' 'count=0 first=')
+  Focus-HomeDeck
+  Key '{ESC}'
+  Check 'recents_settings_closed_peer' ($null -ne (Wait-Uia 'settings-open' 10) -and $null -eq (Find-Uia 'settings-clear-recents')) 'Esc closes Settings; clear peer hidden'
+
+  # 7: repopulate, then clear by keys from a fresh Settings open:
+  # Clear Recents is the first D-pad stop, so {DOWN} then {ENTER}.
+  Launch-Game 'recents_alpha_again' 'Recents Game Alpha'
+  [void](Wait-Recents 'recents_repopulated' 'count=1 first=Recents Game Alpha')
+  Check 'recents_settings_open_keys' (Invoke-Id 'settings-open') 'InvokePattern'
+  [void](Wait-Uia 'settings-clear-recents' 10)
+  Focus-HomeDeck
+  Key '{DOWN}'
+  Shot 'settings_clear_focused'
+  Key '{ENTER}'
+  [void](Wait-Recents 'recents_cleared_by_keys' 'count=0 first=')
+  Focus-HomeDeck
+  Key '{ESC}'
+  [void](Wait-Uia 'settings-open' 10)
+
+  # 8: the cleared list persists across a relaunch.
+  $j = RecentsJson
+  Check 'recents_json_emptied' ((-not (Test-Path $recentsFile)) -or ($null -ne $j -and @($j.entries).Count -eq 0)) ("recents.json={0}" -f $(if (Test-Path $recentsFile) { Get-Content $recentsFile -Raw } else { '<none>' }))
+  Stop-Process -Id $proc.Id -Force
+  Start-Sleep -Seconds 1
+  Start-HomeDeck
+  [void](Wait-Uia 'library-open' 30)
+  [void](Wait-Recents 'recents_clear_persisted' 'count=0 first=' 30)
 
   Check 'recents_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {

@@ -35,6 +35,8 @@ void main() {
     expect(find.byKey(const Key('settings-music-enabled')), findsOneWidget);
     expect(find.byKey(const Key('settings-music-volume')), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('settings-music-enabled')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('settings-music-enabled')));
     await tester.pump();
     expect(harness.music.musicEnabled, isFalse);

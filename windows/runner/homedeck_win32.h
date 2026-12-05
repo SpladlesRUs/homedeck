@@ -538,6 +538,7 @@ class HomedeckWin32 {
   void NotifyFullscreen();
   void NotifyGameExited();
   void NotifyGameSessionEnded();
+  void NotifyRecentsPeer(const char* action);
   void NotifyLaunchedFocused(const std::wstring& path);
   void NotifyPickedPath(const std::wstring& path);
   void InstallHook();
@@ -644,6 +645,12 @@ class HomedeckWin32 {
   SettingsUiaPeer recents_state_peer_{SettingsUiaPeer::Kind::kText,
                                       L"HomeDeckRecentsStateUiaPeer",
                                       L"recents-state", L"", 12};
+  // Shown with settings-autostart while Settings is open; Invoke clears
+  // Recents (`recentsPeer` "clear").
+  SettingsUiaPeer clear_recents_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckClearRecentsUiaPeer",
+                                      L"settings-clear-recents",
+                                      L"Clear Recents", 13};
   int64_t recents_seq_ = 0;
   std::wstring autostart_command_;
   bool autostart_launch_ = false;

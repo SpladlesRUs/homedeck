@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/branding.dart';
@@ -68,6 +69,7 @@ class SettingsStub extends StatelessWidget {
     this.onExit,
     this.recentsCount = 0,
     this.onClearRecents,
+    this.focusScope,
   });
 
   final WindowModeController windowMode;
@@ -122,6 +124,48 @@ class SettingsStub extends StatelessWidget {
   final int recentsCount;
   final VoidCallback? onClearRecents;
 
+  /// Owner's scope node, so HomeScreen can move focus through the rows.
+  final FocusScopeNode? focusScope;
+
+  /// First section, so Clear Recents is the first D-pad stop (when enabled).
+  List<Widget> _recentsSection() => [
+    Text(
+      'Recents',
+      style: TextStyle(
+        color: HomeDeckColors.cyanDeep,
+        fontWeight: FontWeight.w800,
+        fontSize: 18 * scale,
+      ),
+    ),
+    const SizedBox(height: 8),
+    Text(
+      recentsCount == 0
+          ? 'No recently played games. Launches from Home, Library and Recents (D) are listed here, most recent first.'
+          : '$recentsCount recently played ${recentsCount == 1 ? 'game' : 'games'}. Clearing does not touch Home pins or the Library.',
+      key: const Key('settings-recents-summary'),
+      style: const TextStyle(
+        color: HomeDeckColors.ink,
+        fontSize: 18,
+        height: 1.35,
+      ),
+    ),
+    if (onClearRecents != null) ...[
+      const SizedBox(height: 12),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton(
+          key: const Key('settings-clear-recents'),
+          onPressed: recentsCount == 0 ? null : onClearRecents,
+          child: const Text(
+            'Clear Recents',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+          ),
+        ),
+      ),
+    ],
+    const SizedBox(height: 16),
+  ];
+
   @override
   Widget build(BuildContext context) {
     return _SettingsPeerSync(
@@ -140,9 +184,17 @@ class SettingsStub extends StatelessWidget {
           },
         ),
       },
-      child: Focus(
+      // D-pad / arrows walk this scope (HomeScreen calls next/previousFocus);
+      // Enter / A activate the focused row.
+      child: FocusScope(
+        node: focusScope,
         autofocus: true,
-        child: Material(
+        child: Shortcuts(
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+          },
+          child: Material(
           color: Colors.black.withValues(alpha: 0.4),
           child: Center(
             child: ConstrainedBox(
@@ -178,16 +230,21 @@ class SettingsStub extends StatelessWidget {
                                 ),
                               ),
                               const Spacer(),
-                              IconButton(
-                                onPressed: onClose,
-                                icon: const Icon(
-                                  Icons.close,
-                                  color: HomeDeckColors.ink,
+                              // B / Esc close; keep the first D-pad stop on
+                              // Clear Recents.
+                              ExcludeFocus(
+                                child: IconButton(
+                                  onPressed: onClose,
+                                  icon: const Icon(
+                                    Icons.close,
+                                    color: HomeDeckColors.ink,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 20),
+                          ..._recentsSection(),
                           _ToggleRow(
                             label: 'Fullscreen',
                             hint: 'F11',
@@ -266,45 +323,6 @@ class SettingsStub extends StatelessWidget {
                               ],
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'Recents',
-                            style: TextStyle(
-                              color: HomeDeckColors.cyanDeep,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 18 * scale,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            recentsCount == 0
-                                ? 'No recently played games. Launches from Home, Library and Recents (D) are listed here, most recent first.'
-                                : '$recentsCount recently played ${recentsCount == 1 ? 'game' : 'games'}. Clearing does not touch Home pins or the Library.',
-                            key: const Key('settings-recents-summary'),
-                            style: const TextStyle(
-                              color: HomeDeckColors.ink,
-                              fontSize: 18,
-                              height: 1.35,
-                            ),
-                          ),
-                          if (onClearRecents != null) ...[
-                            const SizedBox(height: 12),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: FilledButton(
-                                key: const Key('settings-clear-recents'),
-                                onPressed:
-                                    recentsCount == 0 ? null : onClearRecents,
-                                child: const Text(
-                                  'Clear Recents',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 18,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
                           const SizedBox(height: 16),
                           Text(
                             'Steam library',
@@ -857,6 +875,7 @@ class SettingsStub extends StatelessWidget {
                 ),
               ),
             ),
+          ),
           ),
         ),
       ),

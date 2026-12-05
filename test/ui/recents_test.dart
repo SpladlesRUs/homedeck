@@ -108,6 +108,60 @@ void main() {
     expect(HomeScreen.recentsPeerStatus, 'count=0 first=');
   });
 
+  Future<Harness> openSettingsWithRecents(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final harness = await createHarnessForWidgets(tester);
+    await addSampleAppsForWidgets(tester, harness);
+    await pumpHomeDeck(tester, harness);
+    await _launchTile(tester, 'app-1');
+    await _launchTile(tester, 'app-2');
+    expect(HomeScreen.recentsPeerStatus, 'count=2 first=Tile 2');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(find.byKey(const Key('settings-clear-recents')), findsOneWidget);
+    return harness;
+  }
+
+  testWidgets('Settings: Down then Enter clears Recents (first D-pad stop)', (
+    tester,
+  ) async {
+    final harness = await openSettingsWithRecents(tester);
+    final launches = harness.adapter.launchCount;
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.controller.recents.entries, isEmpty);
+    expect(HomeScreen.recentsPeerStatus, 'count=0 first=');
+    expect(find.byKey(const Key('settings-clear-recents')), findsOneWidget);
+    expect(harness.adapter.launchCount, launches);
+  });
+
+  testWidgets('Settings: gamepad D-pad down then A clears Recents', (
+    tester,
+  ) async {
+    final harness = await openSettingsWithRecents(tester);
+
+    harness.gamepad.emit(GamepadButton.dpadDown);
+    await tester.pump();
+    await _settleConfirm(tester);
+    harness.gamepad.emit(GamepadButton.a);
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.controller.recents.entries, isEmpty);
+    expect(HomeScreen.recentsPeerStatus, 'count=0 first=');
+    expect(find.byKey(const Key('settings-clear-recents')), findsOneWidget);
+  });
+
   testWidgets('empty library: Recents stays inactive and the peer hidden', (
     tester,
   ) async {

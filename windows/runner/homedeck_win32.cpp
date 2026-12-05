@@ -1592,6 +1592,16 @@ void HomedeckWin32::SetSettingsPeers(bool settings_open, bool autostart) {
                                  [this]() { HandleSettingsOpenInvoke(); });
   autostart_peer_.SetVisible(parent, settings_open,
                              [this]() { HandleAutostartToggle(); });
+  clear_recents_peer_.SetVisible(parent, settings_open,
+                                 [this]() { NotifyRecentsPeer("clear"); });
+}
+
+void HomedeckWin32::NotifyRecentsPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "recentsPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
 }
 
 void HomedeckWin32::SetLibraryPeers(bool library_tab,
@@ -1639,13 +1649,8 @@ void HomedeckWin32::SetRecentsPeers(int64_t seq, bool open_visible,
   }
   recents_seq_ = seq;
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
-  recents_open_peer_.SetVisible(parent, open_visible, [this]() {
-    if (channel_ != nullptr) {
-      channel_->InvokeMethod(
-          "recentsPeer",
-          std::make_unique<flutter::EncodableValue>(std::string("open")));
-    }
-  });
+  recents_open_peer_.SetVisible(parent, open_visible,
+                                [this]() { NotifyRecentsPeer("open"); });
   if (!status.empty()) {
     recents_state_peer_.SetName(status);
   }
@@ -1667,6 +1672,8 @@ void HomedeckWin32::HandleSettingsOpenInvoke() {
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   autostart_peer_.SetVisible(parent, true,
                              [this]() { HandleAutostartToggle(); });
+  clear_recents_peer_.SetVisible(parent, true,
+                                 [this]() { NotifyRecentsPeer("clear"); });
   if (channel_ != nullptr) {
     channel_->InvokeMethod("openSettings", nullptr);
   }
