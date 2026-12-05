@@ -17,8 +17,10 @@ class SettingsUiaProvider;
 //             `settings-autostart`); ToggleState mirrors SetToggleState.
 //   kText   → Text, no patterns; Name is a status line (M64
 //             `library-folder-page`).
-// |on_activate| runs on the UI thread on Invoke / Toggle. Unlike the
-// empty-rescan peer it never drains the Flutter task runner.
+// |on_activate| runs on the UI thread from a message posted by Invoke /
+// Toggle, never inside the UIA call. Unlike the empty-rescan peer it never
+// drains the Flutter task runner. Hiding keeps the HWND (SW_HIDE drops it
+// from the UIA tree); it is destroyed only with the peer.
 class SettingsUiaPeer {
  public:
   enum class Kind { kButton, kToggle, kText };
@@ -50,6 +52,7 @@ class SettingsUiaPeer {
                                   LPARAM lparam);
   ATOM RegisterClassIfNeeded();
   void Destroy();
+  void PostActivate();
   void Activate();
 
   const Kind kind_;
@@ -62,6 +65,7 @@ class SettingsUiaPeer {
   SettingsUiaProvider* provider_ = nullptr;
   std::function<void()> on_activate_;
   bool toggle_on_ = false;
+  bool activating_ = false;
 };
 
 #endif  // RUNNER_SETTINGS_UIA_PEER_H_

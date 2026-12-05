@@ -1,0 +1,323 @@
+# CI stress for the Ally X FAIL @ 59b3611: Settings opened from a focused
+# Library folder game sometimes lost `settings-clear-recents`, and a UIA tree
+# query hit E_UNEXPECTED with two ~1s WM_NULL stalls.
+#   1. Fresh profile, Steam fixture imported with bare `s`.
+#   2. Library → folder (game focused): $Iterations × Settings open (Invoke
+#      `settings-open`) / close ({ESC}).
+#   3. Bare `h` pins the focused game (returns to Home, game focused):
+#      $Iterations × the same open / close.
+# Every poll during a transition is a cached FindAll of the whole tree.
+# Asserts: Settings opens and closes each time; no snapshot lacks both
+# `settings-open` and `settings-clear-recents` (whenever Settings is open the
+# clear peer is findable); the folder and focused game survive each close;
+# zero UIA COM errors; zero hung WM_NULL probes from a background prober
+# (250 ms cadence, 1000 ms timeout).
+param(
+  [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
+  [int]$Iterations = 20
+)
+$ErrorActionPreference = 'Stop'
+Add-Type @"
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Text;
+using System.Threading;
+using System.Runtime.InteropServices;
+public static class HdSettingsStress {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  public static string Children(IntPtr p) {
+    var sb = new StringBuilder();
+    EnumChildWindows(p, (h, l) => { var c = new StringBuilder(256); GetClassName(h, c, 256); sb.AppendFormat("[{0}|v={1}] ", c, IsWindowVisible(h)); return true; }, IntPtr.Zero);
+    return sb.ToString();
+  }
+
+  static volatile bool stop;
+  static Thread prober;
+  public static int Probes;
+  public static int Hung;
+  public static readonly List<string> HungLog = new List<string>();
+  public static void StartProbes(IntPtr hwnd, int cadenceMs, uint timeoutMs) {
+    stop = false;
+    prober = new Thread(() => {
+      while (!stop) {
+        var sw = Stopwatch.StartNew();
+        IntPtr r;
+        bool ok = SendMessageTimeout(hwnd, 0, IntPtr.Zero, IntPtr.Zero, 2, timeoutMs, out r) != IntPtr.Zero;
+        Interlocked.Increment(ref Probes);
+        if (!ok) {
+          Interlocked.Increment(ref Hung);
+          lock (HungLog) { HungLog.Add(DateTime.Now.ToString("HH:mm:ss.fff") + " " + sw.ElapsedMilliseconds + "ms"); }
+        }
+        Thread.Sleep(cadenceMs);
+      }
+    });
+    prober.IsBackground = true;
+    prober.Start();
+  }
+  public static void StopProbes() {
+    stop = true;
+    if (prober != null) { prober.Join(3000); }
+  }
+}
+"@
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+
+$Exe = (Resolve-Path $Exe).Path
+$profileDir = Join-Path $env:APPDATA 'Horton Press\HomeDeck'
+$lib = Join-Path $profileDir 'library.json'
+$shots = Join-Path $PWD 'smoke-settings-stress'
+New-Item -ItemType Directory -Force -Path $shots | Out-Null
+$failures = New-Object System.Collections.Generic.List[string]
+$script:uiaErrors = 0
+$script:snapshots = 0
+function Log($m) { Write-Host ("[{0}] {1}" -f (Get-Date).ToString('HH:mm:ss.fff'), $m) }
+function Check($name, [bool]$ok, $detail) {
+  Log ("CHECK {0}: {1} -- {2}" -f $name, $(if ($ok) { 'PASS' } else { 'FAIL' }), $detail)
+  if (-not $ok) { $failures.Add($name) }
+}
+function LibJson() {
+  if (-not (Test-Path $lib)) { return $null }
+  try { return (Get-Content $lib -Raw | ConvertFrom-Json) } catch { return $null }
+}
+function AppCount() { $j = LibJson; if ($null -eq $j) { return 0 }; return @($j.apps).Count }
+function HomePins() {
+  $j = LibJson
+  if ($null -eq $j -or $null -eq $j.home) { return 0 }
+  return @($j.home.slots | Where-Object { $_ }).Count
+}
+
+$shell = New-Object -ComObject WScript.Shell
+$proc = $null
+$hwnd = [IntPtr]::Zero
+
+function WaitFor([scriptblock]$cond, [int]$timeoutSec) {
+  $deadline = (Get-Date).AddSeconds($timeoutSec)
+  while ((Get-Date) -lt $deadline) {
+    if (& $cond) { return $true }
+    Start-Sleep -Milliseconds 200
+  }
+  return [bool](& $cond)
+}
+function Focus-HomeDeck() {
+  for ($i = 0; $i -lt 5; $i++) {
+    [void][HdSettingsStress]::SetForegroundWindow($hwnd)
+    [void]$shell.AppActivate($proc.Id)
+    Start-Sleep -Milliseconds 300
+    if ([HdSettingsStress]::GetForegroundWindow() -eq $hwnd) { return }
+  }
+  Log 'warn: HomeDeck is not foreground'
+}
+function Find-Uia([string]$automationId) {
+  $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+  $cond = New-Object Windows.Automation.PropertyCondition(
+    [Windows.Automation.AutomationElement]::AutomationIdProperty, $automationId)
+  try { return $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond) } catch { return $null }
+}
+function Wait-Uia([string]$automationId, [int]$timeoutSec) {
+  $deadline = (Get-Date).AddSeconds($timeoutSec)
+  while ((Get-Date) -lt $deadline) {
+    $el = Find-Uia $automationId
+    if ($null -ne $el) { return $el }
+    Start-Sleep -Milliseconds 200
+  }
+  return $null
+}
+function UiaName([string]$automationId) {
+  $el = Find-Uia $automationId
+  if ($null -eq $el) { return '' }
+  try { return [string]$el.Current.Name } catch { return '' }
+}
+function Invoke-Id([string]$automationId, [int]$timeoutSec = 15) {
+  $el = Wait-Uia $automationId $timeoutSec
+  $pattern = $null
+  if ($el -and $el.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+    $pattern.Invoke()
+    return $true
+  }
+  return $false
+}
+function Shot([string]$label) {
+  try {
+    $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+    [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+    $bmp.Save((Join-Path $shots "settings_$label.png"))
+    $bmp.Dispose()
+  } catch { Log "  screenshot failed: $_" }
+}
+function Dump-Diag([string]$label) {
+  Log ("  children: {0}" -f [HdSettingsStress]::Children($hwnd))
+  Shot "diag_$label"
+}
+
+# Whole-tree FindAll with AutomationId cached in the same call, so no
+# per-element round-trips follow. Any exception counts as a UIA COM error.
+$cache = New-Object Windows.Automation.CacheRequest
+$cache.Add([Windows.Automation.AutomationElement]::AutomationIdProperty)
+function Snapshot([string]$where) {
+  $script:snapshots++
+  $activation = $cache.Activate()
+  try {
+    $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    $ids = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($e in $all) { [void]$ids.Add([string]$e.Cached.AutomationId) }
+    return , $ids
+  } catch {
+    $script:uiaErrors++
+    $ex = $_.Exception
+    while ($null -ne $ex.InnerException) { $ex = $ex.InnerException }
+    Log ("  UIA ERROR at {0}: {1} 0x{2:X8} {3}" -f $where, $ex.GetType().FullName, $ex.HResult, $ex.Message)
+    return $null
+  } finally {
+    $activation.Dispose()
+  }
+}
+
+# One open / close. Returns $true when both transitions completed and every
+# snapshot had the open peer or the clear peer.
+function Cycle([string]$label, [int]$i) {
+  $where = "$label#$i"
+  $neither = 0
+  $open = Wait-Uia 'settings-open' 10
+  $pattern = $null
+  if ($null -eq $open -or -not $open.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+    Log "  $where settings-open not found"
+    return $false
+  }
+  $pattern.Invoke()
+  $opened = $false
+  $openSnaps = 0
+  $deadline = (Get-Date).AddSeconds(10)
+  while ((Get-Date) -lt $deadline) {
+    $ids = Snapshot "$where open"
+    if ($null -eq $ids) { continue }
+    $hasOpen = $ids.Contains('settings-open')
+    $hasClear = $ids.Contains('settings-clear-recents')
+    if (-not $hasOpen -and -not $hasClear) { $neither++ }
+    if (-not $hasOpen -and $hasClear) {
+      $openSnaps++
+      if ($openSnaps -ge 3) { $opened = $true; break }
+    }
+  }
+  if (-not $opened) {
+    Log "  $where Settings did not open (clear peer findable with settings-open hidden in $openSnaps snapshots)"
+    Dump-Diag "${label}_${i}_open"
+  }
+  Focus-HomeDeck
+  $shell.SendKeys('{ESC}')
+  $closed = $false
+  $deadline = (Get-Date).AddSeconds(10)
+  while ((Get-Date) -lt $deadline) {
+    $ids = Snapshot "$where close"
+    if ($null -eq $ids) { continue }
+    $hasOpen = $ids.Contains('settings-open')
+    $hasClear = $ids.Contains('settings-clear-recents')
+    if (-not $hasOpen -and -not $hasClear) { $neither++ }
+    if ($hasOpen -and -not $hasClear) { $closed = $true; break }
+  }
+  if (-not $closed) {
+    Log "  $where Settings did not close"
+    Dump-Diag "${label}_${i}_close"
+  }
+  if ($neither -gt 0) {
+    Log "  $where $neither snapshot(s) had neither settings-open nor settings-clear-recents"
+    Dump-Diag "${label}_${i}_neither"
+  }
+  return ($opened -and $closed -and $neither -eq 0)
+}
+
+function Run-Cycles([string]$label, [bool]$inFolder) {
+  $ok = 0
+  $lost = 0
+  $errorsBefore = $script:uiaErrors
+  $hungBefore = [HdSettingsStress]::Hung
+  foreach ($i in 1..$Iterations) {
+    if (Cycle $label $i) { $ok++ }
+    $kept = WaitFor { (UiaName 'game-art-state') -match 'game=' -and ((-not $inFolder) -or $null -ne (Find-Uia 'library-folder-page')) } 5
+    if (-not $kept) {
+      $lost++
+      Log ("  $label#$i focus lost after close: art='{0}'" -f (UiaName 'game-art-state'))
+      if ($inFolder -and $null -eq (Find-Uia 'library-folder-page')) { [void](Invoke-Id 'library-folder-open' 5) }
+    }
+  }
+  Check "settings_${label}_open_close" ($ok -eq $Iterations) ("{0}/{1} cycles: Settings opened, settings-clear-recents findable while open, closed" -f $ok, $Iterations)
+  Check "settings_${label}_focus_kept" ($lost -eq 0) ("{0} cycle(s) lost the focused game{1}" -f $lost, $(if ($inFolder) { ' or folder' } else { '' }))
+  Check "settings_${label}_no_uia_errors" ($script:uiaErrors -eq $errorsBefore) ("{0} UIA error(s)" -f ($script:uiaErrors - $errorsBefore))
+  Check "settings_${label}_no_hung_probes" ([HdSettingsStress]::Hung -eq $hungBefore) ("{0} hung WM_NULL probe(s)" -f ([HdSettingsStress]::Hung - $hungBefore))
+}
+
+function Write-Manifest([string]$steamapps, [string]$appId, [string]$name) {
+  [IO.File]::WriteAllText((Join-Path $steamapps "appmanifest_$appId.acf"),
+    ("`"AppState`"`n{{`n`t`"appid`"`t`t`"{0}`"`n`t`"name`"`t`t`"{1}`"`n`t`"StateFlags`"`t`t`"4`"`n}}`n" -f $appId, $name))
+}
+
+$fixtureRoot = Join-Path $env:TEMP 'homedeck-smoke-settings-stress'
+try {
+  # 1: fixture + fresh profile, imported with bare `s`.
+  Remove-Item -Recurse -Force $fixtureRoot -ErrorAction SilentlyContinue
+  $steam = Join-Path $fixtureRoot 'Steam'
+  $steamapps = Join-Path $steam 'steamapps'
+  New-Item -ItemType Directory -Force -Path $steamapps | Out-Null
+  $games = 6
+  foreach ($n in 1..$games) { Write-Manifest $steamapps ("92000{0:D2}" -f $n) ("Settings Stress Game {0:D2}" -f $n) }
+  Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+  $env:HOMEDECK_STEAM_ROOT = $steam
+  $proc = Start-Process $Exe -PassThru
+  Remove-Item Env:HOMEDECK_STEAM_ROOT
+  $deadline = (Get-Date).AddSeconds(60)
+  while ((Get-Date) -lt $deadline -and $hwnd -eq [IntPtr]::Zero) {
+    Start-Sleep -Milliseconds 250
+    $proc.Refresh()
+    $hwnd = $proc.MainWindowHandle
+  }
+  if ($hwnd -eq [IntPtr]::Zero) { throw 'HomeDeck window never appeared' }
+  [void](Wait-Uia 'library-open' 30)
+  Focus-HomeDeck
+  $shell.SendKeys('s')
+  Check 'settings_stress_imported' (WaitFor { (AppCount) -ge $games } 60) ("apps={0}" -f (AppCount))
+
+  [HdSettingsStress]::StartProbes($hwnd, 250, 1000)
+
+  # 2: from a focused Library folder game.
+  Check 'settings_stress_library_open' (Invoke-Id 'library-open') 'InvokePattern'
+  Check 'settings_stress_folder_open' (Invoke-Id 'library-folder-open') 'InvokePattern'
+  $inFolder = WaitFor { $null -ne (Find-Uia 'library-folder-page') -and (UiaName 'game-art-state') -match 'game=' } 15
+  Check 'settings_stress_folder_game_focused' $inFolder ("art='{0}' page='{1}'" -f (UiaName 'game-art-state'), (UiaName 'library-folder-page'))
+  Shot 'library_folder'
+  Run-Cycles 'library' $true
+
+  # 3: pin the focused game (the first pin returns to Home with it focused).
+  Focus-HomeDeck
+  $shell.SendKeys('h')
+  Check 'settings_stress_pinned' (WaitFor { (HomePins) -ge 1 } 10) ("home pins={0}" -f (HomePins))
+  $onHome = WaitFor { $null -eq (Find-Uia 'library-folder-page') -and (UiaName 'game-art-state') -match 'game=' } 10
+  Check 'settings_stress_home_game_focused' $onHome ("art='{0}'" -f (UiaName 'game-art-state'))
+  Shot 'home'
+  Run-Cycles 'home' $false
+
+  [HdSettingsStress]::StopProbes()
+  $hungLog = @([HdSettingsStress]::HungLog) -join ', '
+  Check 'settings_stress_no_hung_probes' ([HdSettingsStress]::Hung -eq 0) ("hung={0} of {1} probes (250ms cadence, 1000ms timeout) {2}" -f [HdSettingsStress]::Hung, [HdSettingsStress]::Probes, $hungLog)
+  Check 'settings_stress_no_uia_errors' ($script:uiaErrors -eq 0) ("{0} UIA error(s) in {1} whole-tree snapshots" -f $script:uiaErrors, $script:snapshots)
+} finally {
+  [HdSettingsStress]::StopProbes()
+  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  Remove-Item Env:HOMEDECK_STEAM_ROOT -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 500
+  Remove-Item -Recurse -Force $fixtureRoot -ErrorAction SilentlyContinue
+}
+
+if ($failures.Count -gt 0) {
+  Log ("SETTINGS_STRESS FAIL: {0}" -f ($failures -join ', '))
+  exit 1
+}
+Log 'SETTINGS_STRESS PASS'
+exit 0

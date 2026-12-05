@@ -1667,8 +1667,8 @@ void HomedeckWin32::NotifyLibraryPeer(const char* action) {
 
 void HomedeckWin32::HandleSettingsOpenInvoke() {
   // Publish the toggle now so the harness does not wait on a Dart round-trip;
-  // Dart's setSettingsPeers(settingsOpen: true) then hides settings-open
-  // (never DestroyWindow the Invoked peer inside Invoke()).
+  // Dart's setSettingsPeers(settingsOpen: true) then hides settings-open.
+  // Runs from the peer's posted activation, outside the UIA Invoke call.
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   autostart_peer_.SetVisible(parent, true,
                              [this]() { HandleAutostartToggle(); });

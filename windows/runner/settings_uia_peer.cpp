@@ -12,6 +12,8 @@ BSTR AllocBstr(const wchar_t* value) {
   return value == nullptr ? nullptr : ::SysAllocString(value);
 }
 
+constexpr UINT kActivateMessage = WM_APP + 0x167;
+
 }  // namespace
 
 class SettingsUiaProvider : public IRawElementProviderSimple,
@@ -143,7 +145,7 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
   // IInvokeProvider
   IFACEMETHODIMP Invoke() override {
     if (peer_ != nullptr) {
-      peer_->Activate();
+      peer_->PostActivate();
     }
     return S_OK;
   }
@@ -151,7 +153,7 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
   // IToggleProvider
   IFACEMETHODIMP Toggle() override {
     if (peer_ != nullptr) {
-      peer_->Activate();
+      peer_->PostActivate();
     }
     return S_OK;
   }
@@ -214,18 +216,25 @@ ATOM SettingsUiaPeer::RegisterClassIfNeeded() {
 
 void SettingsUiaPeer::SetVisible(HWND parent, bool visible,
                                  std::function<void()> on_activate) {
+  const bool alive = hwnd_ != nullptr && IsWindow(hwnd_);
   if (!visible || parent == nullptr || !IsWindow(parent)) {
-    Destroy();
+    // Hide, never destroy: a UIA client may be mid-FindAll over this HWND.
+    if (alive && IsWindowVisible(hwnd_)) {
+      ShowWindow(hwnd_, SW_HIDE);
+    }
     return;
   }
-  if (hwnd_ != nullptr && IsWindow(hwnd_) && GetParent(hwnd_) == parent) {
-    on_activate_ = std::move(on_activate);
-    ShowWindow(hwnd_, SW_SHOWNA);
-    return;
-  }
-  Destroy();
-  // After Destroy(), which clears the callback.
   on_activate_ = std::move(on_activate);
+  if (alive && GetParent(hwnd_) == parent) {
+    if (!IsWindowVisible(hwnd_)) {
+      ShowWindow(hwnd_, SW_SHOWNA);
+      NotifyWinEvent(EVENT_OBJECT_SHOW, hwnd_, OBJID_WINDOW, CHILDID_SELF);
+    }
+    return;
+  }
+  std::function<void()> callback = std::move(on_activate_);
+  Destroy();
+  on_activate_ = std::move(callback);
   if (RegisterClassIfNeeded() == 0) {
     return;
   }
@@ -284,12 +293,25 @@ void SettingsUiaPeer::SetName(const std::wstring& name) {
   VariantClear(&new_value);
 }
 
+void SettingsUiaPeer::PostActivate() {
+  // Invoke/Toggle arrive inside a UIA COM call on the UI thread; the callback
+  // shows/hides peers and calls into Dart, so run it after the call returns.
+  if (hwnd_ != nullptr) {
+    PostMessageW(hwnd_, kActivateMessage, 0, 0);
+  }
+}
+
 void SettingsUiaPeer::Activate() {
+  if (activating_) {
+    return;
+  }
+  activating_ = true;
   // Copy: the callback may re-enter SetVisible and replace on_activate_.
   std::function<void()> callback = on_activate_;
   if (callback) {
     callback();
   }
+  activating_ = false;
 }
 
 void SettingsUiaPeer::Destroy() {
@@ -328,7 +350,15 @@ LRESULT CALLBACK SettingsUiaPeer::WndProc(HWND hwnd, UINT message,
     }
   }
 
+  if (message == kActivateMessage) {
+    if (self != nullptr && self->hwnd_ == hwnd) {
+      self->Activate();
+    }
+    return 0;
+  }
+
   if (message == WM_DESTROY && self != nullptr) {
+    UiaReturnRawElementProvider(hwnd, 0, 0, nullptr);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
     if (self->hwnd_ == hwnd) {
       self->hwnd_ = nullptr;

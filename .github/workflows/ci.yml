@@ -52,6 +52,16 @@ jobs:
           name: smoke-recents
           path: smoke-recents
           if-no-files-found: ignore
+      - name: Settings transition stress (20 open/close from a Library folder game and 20 from Home; whole-tree FindAll each transition; no UIA errors or hung probes)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_settings_transition_stress.ps1 -Iterations 20
+      - name: Upload Settings stress screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-settings-stress
+          path: smoke-settings-stress
+          if-no-files-found: ignore
       - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_autostart_smoke.ps1
