@@ -1048,13 +1048,15 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     _scheduleDockIdleHide();
     await _syncNativeFocusedLaunchAwait();
+    // A tab switch in the frames before these callbacks run (UIA Invoke right
+    // after the pin) wins; never focus a Home tile from another tab.
     void focusPinned() {
-      if (!mounted) {
+      if (!mounted || _tab != HomeTab.home) {
         return;
       }
       _focusId(added.id);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) {
+        if (!mounted || _tab != HomeTab.home) {
           return;
         }
         _nodeFor(added.id).requestFocus();

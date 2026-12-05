@@ -262,6 +262,7 @@ try {
   # folder and pin Alpha; relaunch on Home (slot 0 Charlie, slot 1 Alpha).
   $shell.SendKeys('h')
   Check 'art_pinned_charlie' (WaitFor { (HomePins) -ge 1 } 10) ("home pins={0}" -f (HomePins))
+  [void](Wait-Art 'art_home_after_pin' 'art=placeholder hero=no game=Art Game Charlie' 10)
   Check 'art_reopen_library' (Invoke-Id 'library-open') 'InvokePattern'
   Check 'art_reopen_folder' (Invoke-Id 'library-folder-open') 'InvokePattern'
   Focus-HomeDeck
