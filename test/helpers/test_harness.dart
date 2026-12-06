@@ -223,6 +223,8 @@ Future<void> pumpHomeDeck(
   WidgetTester tester,
   Harness harness, {
   bool autostart = false,
+  Duration powerRescanAfter = const Duration(minutes: 10),
+  Duration powerRescanDelay = const Duration(seconds: 5),
 }) async {
   HomeScreen.tickClock = false;
   FolderHero.settle = Duration.zero;
@@ -238,6 +240,8 @@ Future<void> pumpHomeDeck(
       deviceStatus: harness.deviceStatus,
       music: harness.music,
       autostart: autostart,
+      powerRescanAfter: powerRescanAfter,
+      powerRescanDelay: powerRescanDelay,
     ),
   );
   await tester.pump();
