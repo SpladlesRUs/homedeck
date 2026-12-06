@@ -208,6 +208,8 @@ $script:snapMaxMs = 0
 $script:snapMaxCount = 0
 $script:snapMaxAll = 0
 $script:snapMaxWhere = ''
+$script:snapMaxStarved = 0
+$script:snapMaxStarvedWhere = ''
 function Snapshot([string]$where) {
   $script:snapshots++
   if ($script:light) {
@@ -228,16 +230,23 @@ function Snapshot([string]$where) {
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
     $ms = $sw.ElapsedMilliseconds
+    $sys1 = [HdSettingsStress]::SysCpuMs()
+    $sysPct = if ($sys1[1] -gt $sys0[1]) { [int](100 * ($sys1[0] - $sys0[0]) / ($sys1[1] - $sys0[1])) } else { -1 }
+    $uiCpu = [HdSettingsStress]::UiCpuMs() - $ui0
+    # Starved: the runner's cores were saturated (WARP rasterizing the
+    # transition) while HomeDeck's window thread was mostly idle. See the
+    # settings FindAll limit entry in docs/DECISIONS.md.
+    $starved = $sysPct -ge 90 -and $uiCpu * 2 -lt $ms
     if ($ms -ge 150) {
       $gc = (0..2 | ForEach-Object { [GC]::CollectionCount($_) - $gc0[$_] }) -join '/'
-      $sys1 = [HdSettingsStress]::SysCpuMs()
-      $sysPct = if ($sys1[1] -gt $sys0[1]) { [int](100 * ($sys1[0] - $sys0[0]) / ($sys1[1] - $sys0[1])) } else { -1 }
-      Log ("  slow FindAll {0}ms/{1} els at {2}: harnessCpu={3}ms homedeckUiCpu={4}ms homedeckAllCpu={5}ms systemBusy={6}% harnessGc0/1/2={7}" -f `
-          $ms, $all.Count, $where, ([HdSettingsStress]::SelfCpuMs() - $self0), ([HdSettingsStress]::UiCpuMs() - $ui0),
-          ([HdSettingsStress]::AppCpuMs() - $app0), $sysPct, $gc)
+      Log ("  slow FindAll {0}ms/{1} els at {2}: harnessCpu={3}ms homedeckUiCpu={4}ms homedeckAllCpu={5}ms systemBusy={6}% starved={7} harnessGc0/1/2={8}" -f `
+          $ms, $all.Count, $where, ([HdSettingsStress]::SelfCpuMs() - $self0), $uiCpu,
+          ([HdSettingsStress]::AppCpuMs() - $app0), $sysPct, $starved, $gc)
     }
     if ($ms -gt $script:snapMaxMs) { $script:snapMaxMs = $ms; $script:snapMaxCount = $all.Count }
-    if ($ms -gt $script:snapMaxAll) { $script:snapMaxAll = $ms; $script:snapMaxWhere = $where }
+    if ($starved) {
+      if ($ms -gt $script:snapMaxStarved) { $script:snapMaxStarved = $ms; $script:snapMaxStarvedWhere = $where }
+    } elseif ($ms -gt $script:snapMaxAll) { $script:snapMaxAll = $ms; $script:snapMaxWhere = $where }
     $ids = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($e in $all) { [void]$ids.Add([string]$e.Cached.AutomationId) }
     return , $ids
@@ -381,6 +390,13 @@ try {
   Check 'settings_stress_folder_open' (Invoke-Id 'library-folder-open') 'InvokePattern'
   $inFolder = WaitFor { $null -ne (Find-Uia 'library-folder-page') -and (UiaName 'game-art-state') -match 'game=' } 15
   Check 'settings_stress_folder_game_focused' $inFolder ("art='{0}' page='{1}'" -f (UiaName 'game-art-state'), (UiaName 'library-folder-page'))
+  Start-Sleep -Milliseconds 500
+  $idleApp0 = [HdSettingsStress]::AppCpuMs(); $idleUi0 = [HdSettingsStress]::UiCpuMs(); $idleSys0 = [HdSettingsStress]::SysCpuMs()
+  Start-Sleep -Seconds 2
+  $idleSys1 = [HdSettingsStress]::SysCpuMs()
+  Log ("  idle focused game, 2s: homedeckAllCpu={0}ms homedeckUiCpu={1}ms systemBusy={2}%" -f `
+      ([HdSettingsStress]::AppCpuMs() - $idleApp0), ([HdSettingsStress]::UiCpuMs() - $idleUi0),
+      [int](100 * ($idleSys1[0] - $idleSys0[0]) / [Math]::Max(1, $idleSys1[1] - $idleSys0[1])))
   Shot 'library_folder'
   # Diagnostic only: FindFirst polls instead of whole-tree FindAll.
   $script:light = $true
@@ -407,6 +423,7 @@ try {
   $hungLog = @([HdSettingsStress]::HungLog) -join ', '
   Check 'settings_stress_no_hung_probes' ([HdSettingsStress]::Hung -eq 0) ("hung={0} of {1} probes (250ms cadence, 1000ms timeout) {2}" -f [HdSettingsStress]::Hung, [HdSettingsStress]::Probes, $hungLog)
   Check 'settings_stress_findall_fast' ($script:snapMaxAll -lt 200) ("slowest whole-tree FindAll {0}ms at {1} (limit 200ms)" -f $script:snapMaxAll, $script:snapMaxWhere)
+  Check 'settings_stress_findall_fast_starved' ($script:snapMaxStarved -lt 500) ("slowest FindAll while the runner's CPU was saturated and the window thread mostly idle {0}ms at {1} (limit 500ms)" -f $script:snapMaxStarved, $script:snapMaxStarvedWhere)
   Check 'settings_stress_no_uia_errors' ($script:uiaErrors -eq 0) ("{0} UIA error(s) in {1} whole-tree snapshots" -f $script:uiaErrors, $script:snapshots)
 } finally {
   [HdSettingsStress]::StopProbes()

@@ -3130,6 +3130,79 @@ arrives. Within 1.5s it must be dropped by the guard (A only); after 1.5s
 the same post must launch B. Checklist:
 `docs/proof/m72-ally-checklist.md`.
 
+### CI: recurring Windows smoke flakes
+
+Main's Windows workflow failed about 1 run in 4 on steps that pass on
+retry. CI now starts `tool/windows_stall_watchdog.ps1` before the smokes
+(diagnostics only, never fails a run). It sends a WM_NULL probe to every
+HomeDeck window every 50ms, logs each UI-thread stall of 250ms or more to
+`smoke-diag/stalls.txt`, and has cdb (non-invasive) take the window
+thread's stack if a probe goes 700ms unanswered. All smokes now run even
+when an earlier one fails (the job still fails), and smoke diagnostics are
+always uploaded.
+
+- Flushed library.json writes on the UI thread (product). cdb caught the
+  window thread for 1.6s in `NtFlushBuffersFile` from Dart, with
+  `...\HomeDeck\library.json` on its stack. `_commit` called `saveSync`
+  (temp, copy and final write, each `flush: true`), then saved again on
+  the write chain, all on the UI isolate. Every window-mode, audio or pin
+  change paid for 6–8 FlushFileBuffers, and the CI disk sometimes takes
+  hundreds of ms for one. The Bare-key `responsive_rescan_all` hung probes
+  (4 × 1000ms WM_NULL timeouts and a 4.3s ack) and the Recents hung probe
+  after Esc are window-thread stalls of the same kind and did not recur
+  after the fix. The capture came from the Recents smoke's launch and exit
+  commits. `_commit` now writes
+  library.json synchronously without flushing (the file is complete and
+  readable by Ally / CI the moment the commit returns, as before). The
+  write chain rewrites the live state without flushing and then calls
+  FlushFileBuffers on the file through the off-thread runner
+  (`flushOffThread`). That only flushes and never rewrites, so it cannot
+  put an older snapshot over a newer UI-isolate write. The M60 breadcrumb
+  and the sync Epic fixture's placeholder PNGs no longer flush on the UI
+  thread either. They are regenerable, and readers see them without a
+  flush. After the fix, no runs show an unexpected UI-thread stall over
+  472ms. The remaining ~2s and ~1.1s captures are the launch smoke's
+  `HOMEDECK_LAUNCH_SYNC=1` control and the key smoke's `open_cold` Open
+  dialog, both intended.
+- Recents `recents_empty_rescan_saw_busy` (harness). The fixture-only M60
+  populate filled library.json 66ms after the Invoke, before the first
+  pass of the busy loop, which stopped polling once apps appeared. The
+  loop now polls on its own 50ms clock until it sees `library-rescanning`
+  or 12s pass (the Ally's window), independent of when apps appear.
+- Search `search_folder_open_invoked` and similar imports (harness). The
+  smokes waited for library.json to list the apps, but an import writes
+  the file before it returns. Its completion then focuses the first game,
+  which opens that game's folder if the Library tab is up, so a folder
+  Invoke in that gap was undone. The imports (search, detail, art,
+  appearance, paging, settings stress and launch smokes) now also wait for
+  that scan's `scan_end <label>` line in the scan trace, which is written
+  in the same turn as the focus.
+- Settings `settings_stress_findall_fast` (CI environment; the limit is
+  split, not raised). 2 of 57 main runs failed it, and #79 hit 256ms and
+  205ms. Every slow FindAll was timed with harness and window-thread CPU
+  (GetThreadTimes) and HomeDeck process and system CPU. Over ~1,680
+  Settings cycles on CI, 203 FindAlls took 150ms or more. 202 of them ran
+  while the runner was at 90% CPU or more and HomeDeck's window thread
+  used under half the FindAll's time (15–63ms typical). HomeDeck's other
+  threads used a median 2.9 cores, which is WARP rasterizing the Settings
+  transition on the 4-vCPU runner. All 41 that reached 200ms (max 370ms)
+  were in that starved case. A glass-blur-off run was no better (p99 235ms
+  against 202ms), and neither was a solid, non-animated focus ring (p99
+  171ms against 162ms), because the open/close animation itself keeps
+  WARP busy. The 200ms limit was set against UIA calls queued behind
+  UI-thread work (the M67 click-sound stall took 1.2–1.5s). It still
+  applies to every FindAll that is not starved. A starved FindAll (system
+  at 90% or more, window thread under half the wall time) is held to
+  500ms instead (`settings_stress_findall_fast_starved`): 1.35× the worst
+  starved time seen, and well under the 1.2s the real regression showed.
+  The window-thread condition keeps UI-thread busy work under the 200ms
+  limit even on a saturated runner. The 1000ms hung-probe check is
+  unchanged.
+- Noted, not changed: with the Sweep focus ring (the default), the
+  focused tile animates every frame. On the CI runner that costs about 3.6
+  cores at idle (7.1s of process CPU per 2s, against 0.27s with Solid).
+  On the Ally the GPU renders it.
+
 
 Keyboard:
 
