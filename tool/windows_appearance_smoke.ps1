@@ -257,6 +257,7 @@ try {
   # 2: in a folder with a static (Solid) ring: accent, blur, bg opacity.
   Open-Folder 'look_pre'
   [void](Invoke-Id 'appearance-gradient-next')
+  [void](WaitFor { (State).Contains('gradient=gradient ') } 10)
   [void](Invoke-Id 'appearance-gradient-next')
   Check 'look_gradient_solid' (WaitFor { (State).Contains('gradient=solid ') } 10) ("name='{0}'" -f (State))
   Start-Sleep -Seconds 2
