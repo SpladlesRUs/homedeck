@@ -5,6 +5,7 @@ import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/store_fixtures.dart';
 import 'package:homedeck/platform/windows_io.dart';
 import 'package:path/path.dart' as p;
 
@@ -62,6 +63,9 @@ class RomFolderScanner {
     final forced = env['HOMEDECK_ROM_ROOT']?.trim();
     if (forced != null && forced.isNotEmpty) {
       return [WindowsPaths.normalize(forced)];
+    }
+    if (storesFixtureOnly()) {
+      return const [];
     }
     final root = configured?.trim();
     if (root != null && root.isNotEmpty) {

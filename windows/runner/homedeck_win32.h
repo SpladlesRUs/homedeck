@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -335,6 +336,10 @@ class HomedeckWin32 {
   // while HomeDeck should own the key (caller still checks foreground).
   bool HandleEnter();
 
+  // WM_KEYDOWN Enter on the top-level window: HandleEnter unless the
+  // keyboard hook already handled this press.
+  bool HandleWindowEnter();
+
   // Extract associated / PE icon as PNG bytes (empty optional on failure).
   static std::optional<std::vector<uint8_t>> ExtractIconPng(
       const std::wstring& path, int size);
@@ -561,6 +566,13 @@ class HomedeckWin32 {
   // with |seq| not above the last applied one are stale and ignored.
   void SetGameArtPeer(int64_t seq, const std::wstring& status);
 
+  // M67: `recents-open` Button (shown while |open_visible|; Invoke posts
+  // `recentsPeer` "open" to Dart) and `recents-state` Text peer (Name
+  // `count=<n> first=<name>`; empty hides it). Stale |seq| is ignored, as
+  // for the game-art peer.
+  void SetRecentsPeers(int64_t seq, bool open_visible,
+                       const std::wstring& status);
+
   // Called once after the first frame shows the window. With --autostart,
   // claims foreground only from the shell / desktop (never from another
   // app), plus one delayed retry while the sign-in shell settles.
@@ -579,6 +591,9 @@ class HomedeckWin32 {
   void NotifyEmptyRescan();
   void NotifyFullscreen();
   void NotifyGameExited();
+  void NotifyGameSessionEnded();
+  void NotifyRecentsPeer(const char* action);
+  void NotifyLaunchedFocused(const std::wstring& path);
   void NotifyPickedPath(const std::wstring& path);
   void InstallHook();
   void RemoveHook();
@@ -739,6 +754,29 @@ class HomedeckWin32 {
                                  L"HomeDeckGameArtUiaPeer", L"game-art-state",
                                  L"", 10};
   int64_t game_art_seq_ = 0;
+  SettingsUiaPeer recents_open_peer_{SettingsUiaPeer::Kind::kButton,
+                                     L"HomeDeckRecentsOpenUiaPeer",
+                                     L"recents-open", L"Recents", 11};
+  SettingsUiaPeer recents_state_peer_{SettingsUiaPeer::Kind::kText,
+                                      L"HomeDeckRecentsStateUiaPeer",
+                                      L"recents-state", L"", 12};
+  // Shown with settings-autostart while Settings is open; Invoke clears
+  // Recents (`recentsPeer` "clear").
+  SettingsUiaPeer clear_recents_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckClearRecentsUiaPeer",
+                                      L"settings-clear-recents",
+                                      L"Clear Recents", 13};
+  int64_t recents_seq_ = 0;
+  // Set inside the `settings-open` Invoke, cleared when Dart empties the
+  // launch mirror; meanwhile Enter confirms in Settings instead of launching.
+  bool settings_opening_ = false;
+  DWORD settings_opening_tick_ = 0;
+  // Set when the hook ran HandleEnter for a press it did not consume.
+  bool hook_enter_pending_ = false;
+  DWORD hook_enter_tick_ = 0;
+  // `playClick` WAVs by frequency; PlaySound(SND_ASYNC) reads them while
+  // playing, so they live as long as the runner.
+  std::map<int32_t, std::vector<uint8_t>> click_wavs_;
   std::wstring autostart_command_;
   bool autostart_launch_ = false;
 

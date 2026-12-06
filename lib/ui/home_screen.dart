@@ -75,6 +75,9 @@ class HomeScreen extends StatefulWidget {
   /// Last `game-art-state` Name computed (empty = hidden); read by tests.
   static String gameArtPeerStatus = '';
 
+  /// Last `recents-state` Name computed (empty = hidden); read by tests.
+  static String recentsPeerStatus = '';
+
   /// Last `game-detail-state` Name computed (empty = page closed); tests.
   static String gameDetailPeerStatus = '';
 
@@ -171,6 +174,12 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _notificationsOpen = false;
   bool _friendsOpen = false;
   bool _recentsOpen = false;
+
+  /// Selected row in the Recents drawer (D-pad / arrows).
+  int _recentsIndex = 0;
+
+  /// Settings rows; D-pad up/down walks it, A activates the focused row.
+  final _settingsFocus = FocusScopeNode(debugLabel: 'settings');
   bool _widgetsOpen = false;
   bool _dynamicBordersOpen = false;
   bool _manageMediaOpen = false;
@@ -201,6 +210,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Timer? _dockIdleTimer;
   DateTime _now = HomeScreen.clock();
   DateTime _lastConfirm = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _lastConfirmFromRunner = false;
   final _focusNodes = <String, FocusNode>{};
   final _clicks = UiClickPlayer();
 
@@ -214,6 +224,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _library.addListener(_onLibrary);
     _library.art.addListener(_onArt);
+    _library.recents.addListener(_onRecents);
     _detailInfo.addListener(_onDetailInfo);
     _window.addListener(_onWindowMode);
     widget.music?.addListener(_onLibrary);
@@ -224,6 +235,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onNudge = _nudgeFromNative;
     WindowsNativeBridge.onSearchPeer = _searchPeerFromNative;
     WindowsNativeBridge.onSearchChar = _searchCharFromNative;
+    WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
       WindowsNativeBridge.onLaunchFocused = _launchFocusedFromNative;
@@ -247,7 +259,6 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onOpenRecents = _openRecentsFromNative;
       WindowsNativeBridge.onGotoAchievements = _gotoAchievementsFromNative;
       WindowsNativeBridge.onDismissOverlay = _dismissOverlayFromNative;
-      WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
       WindowsNativeBridge.onGameExited = _gameExitedFromNative;
       WindowsNativeBridge.onEmptyRescan = _emptyRescanFromNative;
       // Ally Enter ShellExecutes natively — mirror Settings prefs so the
@@ -265,6 +276,9 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onOpenSettings = _openSettingsFromNative;
       WindowsNativeBridge.onAutostartChanged = _autostartChangedFromNative;
       WindowsNativeBridge.onLibraryPeer = _libraryPeerFromNative;
+      WindowsNativeBridge.onLaunchedFocused = _launchedFocusedFromNative;
+      WindowsNativeBridge.onGameSessionEnded = _gameSessionEndedFromNative;
+      WindowsNativeBridge.onRecentsPeer = _recentsPeerFromNative;
       WindowsNativeBridge.onGameDetailPeer = _gameDetailPeerFromNative;
       final startAtSignIn = _library.state.window.startAtSignIn;
       unawaited(
@@ -313,6 +327,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (identical(WindowsNativeBridge.onSearchChar, _searchCharFromNative)) {
       WindowsNativeBridge.onSearchChar = null;
+    }
+    if (identical(
+      WindowsNativeBridge.onConfirmFocused,
+      _confirmFocusedFromNative,
+    )) {
+      WindowsNativeBridge.onConfirmFocused = null;
     }
     _search?.removeListener(_onSearch);
     _search?.dispose();
@@ -424,12 +444,6 @@ class _HomeScreenState extends State<HomeScreen> {
       )) {
         WindowsNativeBridge.onDismissOverlay = null;
       }
-      if (identical(
-        WindowsNativeBridge.onConfirmFocused,
-        _confirmFocusedFromNative,
-      )) {
-        WindowsNativeBridge.onConfirmFocused = null;
-      }
       if (identical(WindowsNativeBridge.onGameExited, _gameExitedFromNative)) {
         WindowsNativeBridge.onGameExited = null;
       }
@@ -457,11 +471,32 @@ class _HomeScreenState extends State<HomeScreen> {
       )) {
         WindowsNativeBridge.onLibraryPeer = null;
       }
-      unawaited(
-        WindowsNativeBridge.setLibraryPeers(const LibraryPeerState()),
-      );
+      if (identical(
+        WindowsNativeBridge.onLaunchedFocused,
+        _launchedFocusedFromNative,
+      )) {
+        WindowsNativeBridge.onLaunchedFocused = null;
+      }
+      if (identical(
+        WindowsNativeBridge.onGameSessionEnded,
+        _gameSessionEndedFromNative,
+      )) {
+        WindowsNativeBridge.onGameSessionEnded = null;
+      }
+      if (identical(
+        WindowsNativeBridge.onRecentsPeer,
+        _recentsPeerFromNative,
+      )) {
+        WindowsNativeBridge.onRecentsPeer = null;
+      }
+      unawaited(WindowsNativeBridge.setLibraryPeers(const LibraryPeerState()));
       if (_sentGameArtPeer.isNotEmpty) {
         unawaited(WindowsNativeBridge.setGameArtPeer(''));
+      }
+      if (_sentRecentsPeers != null) {
+        unawaited(
+          WindowsNativeBridge.setRecentsPeers(openVisible: false, status: ''),
+        );
       }
       if (identical(
         WindowsNativeBridge.onGameDetailPeer,
@@ -483,6 +518,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _status.stop();
     _library.removeListener(_onLibrary);
     _library.art.removeListener(_onArt);
+    _library.recents.removeListener(_onRecents);
     _detailInfo
       ..removeListener(_onDetailInfo)
       ..dispose();
@@ -492,6 +528,7 @@ class _HomeScreenState extends State<HomeScreen> {
     for (final node in _focusNodes.values) {
       node.dispose();
     }
+    _settingsFocus.dispose();
     super.dispose();
   }
 
@@ -502,18 +539,68 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     // Library remove confirm / failure: Enter confirms via `_handleConfirm`
     // even though `_overlayOpen` is true (must not no-op and leave armed).
-    if (_pendingRemoveId != null || _failure != null) {
-      _handleConfirm();
-      return;
-    }
-    if (_detailGameId != null) {
-      _handleConfirm();
-      return;
-    }
-    if (_overlayOpen) {
+    final confirms =
+        _pendingRemoveId != null ||
+        _failure != null ||
+        _recentsOpen ||
+        _detailGameId != null ||
+        !_overlayOpen;
+    if (!confirms || _isSecondConfirmOfPress(fromNative: true)) {
       return;
     }
     _handleConfirm();
+  }
+
+  final _confirmClock = Stopwatch()..start();
+  int? _lastConfirmMs;
+  bool _lastConfirmNative = false;
+
+  /// When the runner's Enter mirror is empty it asks Dart to launch
+  /// (`launchFocused`) and still lets the key reach Flutter, so one press
+  /// can confirm twice in either order. The first one may close an overlay
+  /// (a Recents launch), and the second would then launch the focused
+  /// Library game. Drop a confirm from the other source within 300 ms.
+  bool _isSecondConfirmOfPress({required bool fromNative}) {
+    final now = _confirmClock.elapsedMilliseconds;
+    final last = _lastConfirmMs;
+    final duplicate =
+        last != null && _lastConfirmNative != fromNative && now - last < 300;
+    if (duplicate) {
+      _lastConfirmMs = null;
+      return true;
+    }
+    _lastConfirmMs = now;
+    _lastConfirmNative = fromNative;
+    return false;
+  }
+
+  /// Runner bare Enter ShellExecuted the mirrored focused [path] itself.
+  void _launchedFocusedFromNative(String path) {
+    if (!mounted) {
+      return;
+    }
+    _library.recordLaunchByPath(path, preferId: _focusedId);
+  }
+
+  /// Runner: the tracked process of the latest launch exited.
+  void _gameSessionEndedFromNative() {
+    _library.recents.endSession();
+  }
+
+  /// M67 `recents-open` (`open`) or Settings `settings-clear-recents`
+  /// (`clear`) UIA peer Invoked.
+  void _recentsPeerFromNative(String action) {
+    if (!mounted) {
+      return;
+    }
+    if (action == 'clear') {
+      _library.recents.clear();
+      return;
+    }
+    if (action != 'open' || _overlayOpen) {
+      return;
+    }
+    _openRecents();
   }
 
   /// Runner WH_KEYBOARD_LL Enter while remove-armed / WM_HOMEDECK_CONFIRM.
@@ -521,7 +608,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) {
       return;
     }
-    _handleConfirm();
+    _handleConfirm(fromRunner: true);
   }
 
   /// Runner WH_KEYBOARD_LL `A` opened classic Open (or HOMEDECK_ADD_PATH) and
@@ -1552,15 +1639,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _writeAllyBreadcrumb(String event) {
     try {
-      final dir = Platform.environment['TEMP'] ??
+      final dir =
+          Platform.environment['TEMP'] ??
           Platform.environment['TMP'] ??
           Directory.systemTemp.path;
       File('$dir${Platform.pathSeparator}homedeck-m60-ally-breadcrumb.txt')
           .writeAsStringSync(
-        '${DateTime.now().millisecondsSinceEpoch} $event\n',
-        mode: FileMode.append,
-        flush: true,
-      );
+            '${DateTime.now().millisecondsSinceEpoch} $event\n',
+            mode: FileMode.append,
+            flush: true,
+          );
     } catch (_) {}
   }
 
@@ -1630,9 +1718,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Steam-before-Epic (FIX7) still missed Ally's ~90s populate wait when
   /// Steam/registry I/O burned the window; epic-only fallback then found
   /// the same manifests. Start Menu / ROM stay last (huge Programs walk).
-  Future<void> _runRescanAllDiscovery({
-    required Future<void> holdBusy,
-  }) async {
+  Future<void> _runRescanAllDiscovery({required Future<void> holdBusy}) async {
     final trace = ScanTrace.begin('rescan_all');
     try {
       final scans = <Future<void> Function()>[
@@ -1660,6 +1746,8 @@ class _HomeScreenState extends State<HomeScreen> {
       trace.phase('scans');
       await holdBusy;
       trace.end(added: _library.apps.length);
+      // Runs once the store is active again (scan done, library non-empty).
+      _library.recents.requestPrune();
       if (mounted) {
         setState(() => _rescanAllBusy = false);
       }
@@ -1675,6 +1763,13 @@ class _HomeScreenState extends State<HomeScreen> {
         _searchIndexedState = _library.state;
         search.reindex();
       }
+    }
+  }
+
+  void _onRecents() {
+    if (mounted) {
+      setState(() {});
+      _syncRecentsPeers();
     }
   }
 
@@ -1945,6 +2040,9 @@ class _HomeScreenState extends State<HomeScreen> {
     return {
       LaunchFocusedIntent: CallbackAction<LaunchFocusedIntent>(
         onInvoke: (_) {
+          if (_isSecondConfirmOfPress(fromNative: false)) {
+            return null;
+          }
           _handleConfirm();
           return null;
         },
@@ -2185,7 +2283,12 @@ class _HomeScreenState extends State<HomeScreen> {
     // Arrows via HardwareKeyboard (same Ally-safe path as PageUp/Delete):
     // idle-hide can drop Shortcuts focus; move mode must not rely on
     // gamepad-only D-pad. Kept out of Shortcuts to avoid double-invoke.
-    if ((!_overlayOpen || _detailGameId != null || _searchOpen) && mounted) {
+    if ((!_overlayOpen ||
+            _recentsOpen ||
+            _settingsOpen ||
+            _detailGameId != null ||
+            _searchOpen) &&
+        mounted) {
       final TraversalDirection? direction;
       if (key == LogicalKeyboardKey.arrowLeft) {
         direction = TraversalDirection.left;
@@ -2603,7 +2706,152 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_failure != null || _pendingRemoveId != null || _detailGameId != null) {
       return;
     }
-    setState(() => _recentsOpen = true);
+    setState(() {
+      _recentsOpen = true;
+      _recentsIndex = 0;
+    });
+    // Clear the runner Enter mirror so bare Enter launches the selected row
+    // (via Dart) instead of ShellExecuting the focused Library game.
+    _syncNativeFocusedLaunch();
+  }
+
+  bool _mirrorOverlay = false;
+
+  /// Clear the runner's Enter mirror when any overlay opens (Settings via
+  /// its UIA peer, menu, Recents, ...) and restore it when the last one
+  /// closes, so bare Enter reaches the overlay instead of ShellExecuting the
+  /// focused game.
+  void _syncMirrorForOverlay() {
+    if (_overlayOpen == _mirrorOverlay) {
+      return;
+    }
+    _mirrorOverlay = _overlayOpen;
+    _syncNativeFocusedLaunch();
+  }
+
+  bool get _settingsHasFocus {
+    final node = FocusManager.instance.primaryFocus;
+    return node != null &&
+        node != _settingsFocus &&
+        node.ancestors.contains(_settingsFocus);
+  }
+
+  final _settingsKeyQueue = <VoidCallback>[];
+  bool _settingsKeyQueueScheduled = false;
+
+  bool get _settingsRowsReady => _settingsFocus.traversalDescendants.isNotEmpty;
+
+  /// Ally FAIL @ a6ab566: D-pad / Enter sent right after Settings opened
+  /// (before its first frame) found no Settings rows. Keys that arrive
+  /// before the rows exist are queued and replayed in order once they do.
+  void _whenSettingsReady(VoidCallback action) {
+    if (_settingsKeyQueue.isEmpty && _settingsRowsReady) {
+      action();
+      return;
+    }
+    _settingsKeyQueue.add(action);
+    _scheduleSettingsKeyQueue(0);
+  }
+
+  void _scheduleSettingsKeyQueue(int frames) {
+    if (_settingsKeyQueueScheduled && frames == 0) {
+      return;
+    }
+    _settingsKeyQueueScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_settingsOpen) {
+        _settingsKeyQueueScheduled = false;
+        _settingsKeyQueue.clear();
+        return;
+      }
+      if (!_settingsRowsReady && frames < 30) {
+        _scheduleSettingsKeyQueue(frames + 1);
+        return;
+      }
+      _settingsKeyQueueScheduled = false;
+      _drainSettingsKeyQueue();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// One action per microtask so a focus move from a queued Down is applied
+  /// before a queued Enter activates the focused row.
+  void _drainSettingsKeyQueue() {
+    if (!mounted || _settingsKeyQueue.isEmpty) {
+      return;
+    }
+    final action = _settingsKeyQueue.removeAt(0);
+    if (_settingsOpen) {
+      action();
+    } else {
+      _settingsKeyQueue.clear();
+      return;
+    }
+    if (_settingsKeyQueue.isNotEmpty) {
+      scheduleMicrotask(_drainSettingsKeyQueue);
+    }
+  }
+
+  /// Up/down (and left/right) step through the Settings rows in reading
+  /// order; the first press focuses the first row.
+  void _moveSettingsFocus(TraversalDirection direction) {
+    final forward =
+        direction == TraversalDirection.down ||
+        direction == TraversalDirection.right;
+    final from = _settingsHasFocus
+        ? FocusManager.instance.primaryFocus!
+        : _settingsFocus;
+    final moved = forward ? from.nextFocus() : from.previousFocus();
+    if (moved) {
+      _click(UiClick.move);
+    }
+  }
+
+  /// A on Settings: activate the focused row (button, switch). False when
+  /// no row is focused.
+  bool _activateSettingsRow() {
+    if (!_settingsHasFocus) {
+      return false;
+    }
+    final context = FocusManager.instance.primaryFocus!.context;
+    if (context == null) {
+      return false;
+    }
+    final action = Actions.maybeFind<ActivateIntent>(context);
+    if (action == null || !action.isEnabled(const ActivateIntent())) {
+      return false;
+    }
+    _click(UiClick.select);
+    Actions.invoke(context, const ActivateIntent());
+    return true;
+  }
+
+  void _closeRecents() {
+    setState(() => _recentsOpen = false);
+    _syncNativeFocusedLaunch();
+  }
+
+  /// Launch a Recents row through the normal launch path and close the
+  /// drawer (Home pins are untouched).
+  void _launchRecent(AppRecord app) {
+    _click(UiClick.select);
+    _closeRecents();
+    _launch(app);
+  }
+
+  void _moveRecentsSelection(TraversalDirection direction) {
+    final count = _library.recentApps.length;
+    if (count == 0) {
+      return;
+    }
+    final next = switch (direction) {
+      TraversalDirection.up || TraversalDirection.left => _recentsIndex - 1,
+      TraversalDirection.down || TraversalDirection.right => _recentsIndex + 1,
+    }.clamp(0, count - 1);
+    if (next != _recentsIndex) {
+      _click(UiClick.move);
+      setState(() => _recentsIndex = next);
+    }
   }
 
   /// Select the Achievements dock tab (GotoAchievementsIntent / Ally bare `C`).
@@ -2833,6 +3081,36 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(WindowsNativeBridge.setGameArtPeer(status));
   }
 
+  /// `recents-state` Name (`count=<n> first=<name>`), or empty (peers
+  /// hidden) while Recents is inactive or not yet read from disk.
+  String _recentsPeerStatus() {
+    final recents = _library.recents;
+    if (!recents.active || !recents.loaded) {
+      return '';
+    }
+    return recentsStatus(_library.recentApps);
+  }
+
+  ({bool open, String status})? _sentRecentsPeers;
+
+  void _syncRecentsPeers() {
+    final status = _recentsPeerStatus();
+    final next = (open: status.isNotEmpty && !_overlayOpen, status: status);
+    HomeScreen.recentsPeerStatus = status;
+    final sent = _sentRecentsPeers ?? (open: false, status: '');
+    if (!Platform.isWindows || next == sent) {
+      return;
+    }
+    _sentRecentsPeers = next;
+    ScanTrace.write('recents_peer open=${next.open} status=${next.status}');
+    unawaited(
+      WindowsNativeBridge.setRecentsPeers(
+        openVisible: next.open,
+        status: next.status,
+      ),
+    );
+  }
+
   /// Same chrome path as F11 after a successful Home / Library launch.
   Future<void> _enterFullscreenOnLaunchIfEnabled() async {
     if (!_library.state.window.fullscreenOnLaunch) {
@@ -2857,16 +3135,22 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _handleConfirm() {
+  /// [fromRunner]: the runner's consumed Enter (WM_HOMEDECK_CONFIRM), which
+  /// arrives exactly once per press.
+  void _handleConfirm({bool fromRunner = false}) {
     final now = DateTime.now();
+    final bothFromRunner = fromRunner && _lastConfirmFromRunner;
     if (_searchTakesInput && _search!.keyboardVisible) {
       // On-screen keyboard: quick repeats are real presses ("oo"); only an
       // echo of the same press is dropped. Stamping `_lastConfirm` keeps an
-      // echo of Done from opening the first result.
-      if (now.difference(_lastConfirm) < const Duration(milliseconds: 80)) {
+      // echo of Done from opening the first result. Two runner confirms are
+      // two presses however close (native clicks no longer slow them down).
+      if (!bothFromRunner &&
+          now.difference(_lastConfirm) < const Duration(milliseconds: 80)) {
         return;
       }
       _lastConfirm = now;
+      _lastConfirmFromRunner = fromRunner;
       _searchConfirm();
       return;
     }
@@ -2874,6 +3158,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _lastConfirm = now;
+    _lastConfirmFromRunner = fromRunner;
     // Runner Enter reaches Dart twice on the detail page (launchFocused and
     // the unconsumed key); a late second copy must not re-run the action.
     if (now.difference(_detailConfirmedAt) <
@@ -2916,6 +3201,10 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_recentsOpen) {
+      final recents = _library.recentApps;
+      if (recents.isNotEmpty) {
+        _launchRecent(recents[_recentsIndex.clamp(0, recents.length - 1)]);
+      }
       return;
     }
     if (_widgetsOpen) {
@@ -2956,7 +3245,11 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_settingsOpen) {
-      setState(() => _settingsOpen = false);
+      _whenSettingsReady(() {
+        if (!_activateSettingsRow()) {
+          setState(() => _settingsOpen = false);
+        }
+      });
       return;
     }
     if (_addOpen) {
@@ -3040,7 +3333,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_recentsOpen) {
       _click(UiClick.back);
-      setState(() => _recentsOpen = false);
+      _closeRecents();
       return;
     }
     if (_widgetsOpen) {
@@ -3132,6 +3425,16 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openDetails() {
     if (_searchTakesInput) {
       _searchDetail();
+      return;
+    }
+    if (_recentsOpen && _failure == null && _pendingRemoveId == null) {
+      // Details on a Recents row: the drawer gives way to its detail page.
+      final recents = _library.recentApps;
+      if (recents.isNotEmpty) {
+        final app = recents[_recentsIndex.clamp(0, recents.length - 1)];
+        _closeRecents();
+        _openGameDetail(app);
+      }
       return;
     }
     if (_overlayOpen) {
@@ -3285,9 +3588,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       return;
     }
-    if (_detailGameId == null ||
-        _failure != null ||
-        _pendingRemoveId != null) {
+    if (_detailGameId == null || _failure != null || _pendingRemoveId != null) {
       return;
     }
     switch (action) {
@@ -3357,11 +3658,31 @@ class _HomeScreenState extends State<HomeScreen> {
       art: _library.artFor(app),
       icon: _library.iconFile(app),
       info: info,
-      lastPlayed: info?.lastPlayed,
+      lastPlayed: _lastPlayed(app, info),
       playTime: info?.playTime,
       heroStrong: _library.state.heroesEnabled,
       onAction: _runGameDetailAction,
     );
+  }
+
+  /// The newer of the store's last played and HomeDeck's own Recents entry
+  /// (session end when tracked, else the launch).
+  DateTime? _lastPlayed(AppRecord app, GameDetailInfo? info) {
+    DateTime? recent;
+    for (final entry in _library.recents.entries) {
+      if (entry.id == app.id) {
+        recent = entry.endedAt ?? entry.launchedAt;
+        break;
+      }
+    }
+    final store = info?.lastPlayed;
+    if (recent == null) {
+      return store;
+    }
+    if (store == null) {
+      return recent;
+    }
+    return recent.isAfter(store) ? recent : store;
   }
 
   AppRecord? get _focusedRecord {
@@ -3677,6 +3998,14 @@ class _HomeScreenState extends State<HomeScreen> {
       _searchDirection(direction);
       return;
     }
+    if (_recentsOpen && _failure == null && _pendingRemoveId == null) {
+      _moveRecentsSelection(direction);
+      return;
+    }
+    if (_settingsOpen && _failure == null) {
+      _whenSettingsReady(() => _moveSettingsFocus(direction));
+      return;
+    }
     if (_overlayOpen) {
       return;
     }
@@ -3933,10 +4262,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (ids.isEmpty) {
       return;
     }
-    var index = ids.indexOf(_focusedId ?? ids.first);
-    if (index < 0) {
-      index = 0;
+    if (!ids.contains(_focusedId)) {
+      // Nothing focused, or the focused game was removed: the first press
+      // focuses the grid instead of stepping off an edge.
+      _focusId(ids.first);
+      return;
     }
+    final index = ids.indexOf(_focusedId!);
     final columns = _insideFolder
         ? metrics.insideFolderColumns
         : metrics.libraryFolderColumns;
@@ -4055,19 +4387,24 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
     _library.art.active = artActive;
+    // Recents IO uses the same gate: never during a scan or on empty.
+    _library.recents.active = artActive;
     final focused = _focusedRecord;
     final focusedArt = focused == null ? null : _library.artFor(focused);
     final File? artFile = focused == null
         ? null
         : (focusedArt?.artCover ?? _library.iconFile(focused));
-    final File? heroFile =
-        _tab == HomeTab.home || _insideFolder ? focusedArt?.heroFile : null;
+    final File? heroFile = _tab == HomeTab.home || _insideFolder
+        ? focusedArt?.heroFile
+        : null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _syncLibraryPeers(metrics);
         _syncGameArtPeer();
+        _syncRecentsPeers();
         _syncGameDetailPeers();
         _syncSearchPeers();
+        _syncMirrorForOverlay();
       }
     });
 
@@ -4232,10 +4569,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           _openSearch();
                         },
                         onRecents: () {
-                          setState(() {
-                            _markMenuClosed();
-                            _recentsOpen = true;
-                          });
+                          setState(_markMenuClosed);
+                          _openRecents();
                         },
                         onWidgets: _tab != HomeTab.home
                             ? null
@@ -4586,7 +4921,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_recentsOpen)
                       RecentsPanel(
                         scale: metrics.scale,
-                        onClose: () => setState(() => _recentsOpen = false),
+                        apps: _library.recentApps,
+                        selected: _recentsIndex,
+                        coverFor: (app) =>
+                            _library.artFor(app)?.artCover ??
+                            _library.iconFile(app),
+                        onLaunch: _launchRecent,
+                        onClose: _closeRecents,
                       ),
                     if (_widgetsOpen)
                       WidgetsPanel(
@@ -4628,8 +4969,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_themeEditorOpen)
                       ThemeEditorPanel(
                         scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _themeEditorOpen = false),
+                        onClose: () => setState(() => _themeEditorOpen = false),
                         hintsEnabled: _library.state.themeEditorHints,
                         onToggleHints: () {
                           unawaited(
@@ -4662,14 +5002,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_glassBlurOpen)
                       GlassBlurPanel(
                         scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _glassBlurOpen = false),
+                        onClose: () => setState(() => _glassBlurOpen = false),
                         enabled: _library.state.glassBlur,
                         onToggle: () {
                           unawaited(
-                            _library.setGlassBlur(
-                              !_library.state.glassBlur,
-                            ),
+                            _library.setGlassBlur(!_library.state.glassBlur),
                           );
                         },
                       ),
@@ -4690,8 +5027,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_heroesOpen)
                       HeroesPanel(
                         scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _heroesOpen = false),
+                        onClose: () => setState(() => _heroesOpen = false),
                         enabled: _library.state.heroesEnabled,
                         onToggle: () {
                           unawaited(
@@ -4727,8 +5063,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     if (_settingsOpen)
                       SettingsStub(
+                        focusScope: _settingsFocus,
                         windowMode: _window,
                         scale: metrics.scale,
+                        recentsCount: _library.recentApps.length,
+                        onClearRecents: _library.recents.clear,
                         fullscreenOnLaunch:
                             _library.state.window.fullscreenOnLaunch,
                         onFullscreenOnLaunch: (enabled) {

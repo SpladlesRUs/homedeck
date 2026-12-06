@@ -378,6 +378,22 @@ void main() {
     expect(_sheet, findsNothing);
   });
 
+  testWidgets('two runner Enters on one keyboard key type it twice, however '
+      'close together', (tester) async {
+    final harness = await _harness(tester);
+    WindowsNativeBridge.onSearchPeer!('open');
+    await tester.pump();
+    expect(_state, endsWith('keyboard=on key=q'));
+    while (_cursorKey() != 'o') {
+      await _pad(tester, harness, GamepadButton.dpadRight);
+    }
+    final confirm = WindowsNativeBridge.onConfirmFocused!;
+    await confirm();
+    await confirm();
+    await _filter(tester);
+    expect(_state, startsWith('query=oo '));
+  });
+
   testWidgets('results show M65 cover art when the game has it', (
     tester,
   ) async {

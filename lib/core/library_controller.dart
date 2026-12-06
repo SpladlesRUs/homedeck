@@ -19,6 +19,7 @@ import 'package:homedeck/core/models/tile_layout.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/placeholder_png.dart';
 import 'package:homedeck/core/preferences_repository.dart';
+import 'package:homedeck/core/recents.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/epic_library.dart';
@@ -39,12 +40,16 @@ class LibraryController extends ChangeNotifier {
     this.seedDemo = false,
     OffThreadRunner offThread = runInline,
     GameArtCache? art,
+    RecentsStore? recents,
   }) : art = art ?? GameArtCache.disabled(),
+       recents = recents ?? RecentsStore(),
        _adapter = adapter,
        _preferences = preferences,
        _icons = icons,
        _offThread = offThread,
-       _idFactory = idFactory ?? const Uuid().v4;
+       _idFactory = idFactory ?? const Uuid().v4 {
+    this.recents.libraryIds = () => {for (final app in _state.apps) app.id};
+  }
 
   /// Tiles per scan-import commit (M63). Small enough that each UI-isolate
   /// turn stays short; large enough that library.json is not rewritten per
@@ -59,6 +64,9 @@ class LibraryController extends ChangeNotifier {
 
   /// Cover / hero art per game (M65). Disabled unless the app passes one.
   final GameArtCache art;
+
+  /// Recently launched games (M67). Memory only unless the app passes one.
+  final RecentsStore recents;
   bool _importSaveQueued = false;
   Future<void> _iconQueue = Future<void>.value();
 
@@ -583,6 +591,54 @@ class LibraryController extends ChangeNotifier {
       }
       return next;
     });
+    recents.forget(id);
+  }
+
+  /// Recents that are still in the library, most recent first.
+  List<AppRecord> get recentApps {
+    final entries = recents.entries;
+    if (entries.isEmpty) {
+      return const [];
+    }
+    final byId = {for (final app in _state.apps) app.id: app};
+    return [for (final entry in entries) ?byId[entry.id]];
+  }
+
+  /// Record a successful launch of [id] that did not go through [launch]
+  /// (the runner's native Enter ShellExecute).
+  void recordLaunch(String id) {
+    final app = byId(id);
+    if (app != null) {
+      recents.recordLaunch(app.id, app.displayName);
+    }
+  }
+
+  /// The runner launched [path] itself; record the library game it belongs
+  /// to, preferring [preferId] (the focused tile) when its target matches.
+  AppRecord? recordLaunchByPath(String path, {String? preferId}) {
+    final wanted = path.trim().toLowerCase();
+    if (wanted.isEmpty) {
+      return null;
+    }
+    bool matches(AppRecord app) => app.targets.values.any(
+      (target) => target.value.trim().toLowerCase() == wanted,
+    );
+    AppRecord? found;
+    final preferred = preferId == null ? null : byId(preferId);
+    if (preferred != null && matches(preferred)) {
+      found = preferred;
+    } else {
+      for (final app in _state.apps) {
+        if (matches(app)) {
+          found = app;
+          break;
+        }
+      }
+    }
+    if (found != null) {
+      recents.recordLaunch(found.id, found.displayName);
+    }
+    return found;
   }
 
   /// Persist [value] so Library root can hide/show tracked empty folders.
@@ -982,7 +1038,11 @@ class LibraryController extends ChangeNotifier {
         detail: 'This tile has no launch target for this device.',
       );
     }
-    return _adapter.launch(target);
+    final outcome = await _adapter.launch(target);
+    if (outcome is LaunchSuccess) {
+      recents.recordLaunch(app.id, app.displayName);
+    }
+    return outcome;
   }
 
   AppRecord? byId(String id) {

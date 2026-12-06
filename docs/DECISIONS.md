@@ -2560,6 +2560,125 @@ path=rescan. Every third iteration makes no UIA call after Invoke and must
 show a non-GETOBJECT first kick. The others must see `library-rescanning`.
 Checklist: `docs/proof/m66-ally-checklist.md`.
 
+### M67-core Recents (iisu parity gap #3)
+
+Every successful launch is recorded, and the D / menu drawer lists the last
+20 games, most recent first.
+
+- Recording. `LibraryController.launch` records on `LaunchSuccess` (Home,
+  Library, folder, search, Recents itself). Bare Enter on Windows launches
+  natively without Dart, so the runner now sends `launchedFocused(path)`
+  after a successful `LaunchFocused`, and Dart maps the path back to the
+  focused game. The runner also sends `gameSessionEnded` when a tracked
+  `.exe`/`.lnk` exits, whatever the restore-on-exit setting, and that sets
+  `endedAt` on the latest entry. Store URIs have no session end.
+- Storage. `recents.json` (`{"version":1,"entries":[...]}`), separate from
+  `library.json`, because `_commit` writes the library synchronously on the
+  UI thread. Reads and writes run in an isolate; a write goes to
+  `recents.json.tmp`, then rename. Writes are coalesced.
+- Gating. `RecentsStore.active` uses the art gate: no scan busy and a
+  non-empty library. While inactive the store does no IO and queues
+  launches. Nothing runs on the scan or commit path, or on an empty library.
+  On activation it loads, then prunes entries whose game is gone. Rescan
+  all asks for a prune when it ends, and Remove forgets the game at once.
+- UI. The drawer rows show M65 cover art (or the icon / placeholder face),
+  with D-pad up/down and A launching through `_launch`. Home pins are
+  untouched. Settings has "Clear Recents". Opening the drawer clears the
+  runner's Enter mirror (like the other overlays), so bare Enter launches
+  the selected row instead of the focused Library game.
+- UIA. `recents-open` (Button, Invoke opens the drawer when no overlay is
+  open) and `recents-state` (Text, Name `count=<n> first=<name>`). Both are
+  hidden until the store has loaded. Updates carry a seq, like
+  `game-art-state`. `settings-clear-recents` (Button) shows with
+  `settings-autostart` while Settings is open, and Invoke clears Recents.
+- Settings D-pad (Ally FAIL @ bd112db: Clear Recents was unreachable).
+  Settings is a focus scope. D-pad and arrow keys walk its rows in reading
+  order, and A or Enter activates the focused row. Recents is the first
+  section, and the close icon is out of traversal, so a fresh Settings
+  open plus `{DOWN}` `{ENTER}` clears. A with no row focused still closes
+  Settings. Settings opened through its UIA peer never cleared the runner's
+  Enter mirror, so bare Enter ShellExecuted the focused game. Now any frame
+  where the overlay state changed re-syncs the mirror (cleared while any
+  overlay is open, restored when the last one closes).
+- `HOMEDECK_STORES_FIXTURE_ONLY=1` (test only) turns off real store
+  discovery: every scanner's registry and default roots, the Start menu,
+  the configured ROM folder, and registry art roots. Only the
+  `HOMEDECK_*_ROOT` fixtures are scanned. Unset, nothing changes.
+- Fix found by the stress script. After a Library remove, focus was the
+  removed id (or nothing), so with one game left the D-pad stepped off
+  both edges and could not reach it. Now a D-pad press with no focused
+  tile in the grid focuses the first tile.
+- UIA peer lifetime (Ally FAIL @ 59b3611). Opening Settings from a Library
+  folder game sometimes lost `settings-clear-recents`, and a tree query
+  once returned E_UNEXPECTED with two ~1s WM_NULL stalls. Every hide used
+  to DestroyWindow the peer and every show created a new HWND, so opening
+  and closing Settings from a folder tore down and rebuilt about eight
+  peers while a UIA client could be walking the tree. Invoke and Toggle
+  also ran their callbacks (peer show/hide, channel calls) inside the UIA
+  COM call. Now `SettingsUiaPeer` HWNDs are created once and only hidden
+  (SW_HIDE drops them from the tree). Show and hide are no-ops when the
+  state is unchanged. Invoke and Toggle post a message to the peer's own
+  HWND and run the callback from there, guarded against re-entry. The
+  M60 empty-rescan and busy peers are unchanged.
+- The stall itself. The stress below reproduced exactly one ~1s hung
+  WM_NULL probe on every Settings close (Esc), never on open. Close plays
+  the "back" UI click, and audioplayers runs Media Foundation stop /
+  setSource / play on the platform thread, which is also the Dart UI
+  thread. While it waited, UIA calls queued behind it (a 6-element
+  FindAll took 1.2–1.5s). On Windows the ticks now go to the runner
+  (`playClick`), which plays a cached WAV with async PlaySound; a missing
+  audio device is ignored rather than falling back to the plugin.
+- Peer swap overlap. UIA walks HWND children on the client side, so a
+  walk racing the same-instant "show settings-open, hide
+  settings-clear-recents" could see neither. Outgoing Settings peers now
+  hide 250 ms after the incoming ones show (a show cancels a pending hide).
+- One Enter, one launch. In the Recents drawer a single Enter launched the
+  row and then the focused Library game (a CI trace showed Alpha then
+  Bravo 1–5 ms apart). The keyboard hook runs HandleEnter, finds the
+  mirror empty, asks Dart, and lets the key through. Dart launches the row,
+  closes the drawer and restores the mirror, and then the same press
+  arrives as WM_KEYDOWN on the top-level window, where HandleEnter ran
+  again and ShellExecuted the restored path. The window path now skips a
+  press the hook already handled. Dart also drops a confirm from the other
+  source (runner `launchFocused` vs Flutter Enter) within 300 ms of one
+  that ran; a native request that does nothing (most overlays) does not
+  count.
+- Keys right after opening Settings (Ally FAIL @ a6ab566). From a focused
+  Library tile, an immediate bare Enter after Invoking `settings-open`
+  launched the tile, and an immediate Down + Enter did not clear. The
+  Invoke work is posted, and the runner's low-level hook runs ahead of
+  posted messages, so Enter still saw the tile's mirrored path. Now
+  `settings-open` Invoke sets the runner's `settings_opening_` flag
+  synchronously, and while it is set Enter posts `confirmFocused` instead of
+  launching. It clears when Dart empties the launch mirror for the open
+  Settings (an overlay), or after 2 s. In Dart, Settings
+  D-pad / confirm actions that arrive before the Settings rows exist are
+  queued and replayed in order once they do (one per microtask, so a
+  queued Down's focus move lands before a queued Enter).
+- M68 detail page. Details (`-`, gamepad Back) on a Recents row closes the
+  drawer and opens that game's detail page (B returns to the focused tile,
+  not the drawer). The page's "Last played" is the newer of the store's
+  value and the game's Recents entry (session end when tracked, else the
+  launch), so native games show it too.
+
+CI adds `tool/windows_settings_transition_stress.ps1`: 20 Settings open /
+close cycles from a focused Library folder game and 20 from Home. Every
+poll during a transition is a whole-tree FindAll. It asserts that
+`settings-clear-recents` is findable whenever `settings-open` is hidden,
+that the folder and focused game survive each close, that there are no UIA
+errors, and that a background WM_NULL prober (250 ms cadence, 1000 ms
+timeout) sees no hung probes.
+
+CI adds `tool/windows_recents_smoke.ps1`: with a fixture-only profile, an
+M60 Invoke populates via path=rescan, then two Start Menu fixture games
+(tiny exes that exit after 4s) are launched with Enter from the Library
+folder. `recents-state` must read `count=2 first=Recents Game Bravo`, and a
+drawer relaunch of Alpha flips it. The order must survive a restart. The
+empty-rescan stress now runs fixture-only and adds a same-process second
+Invoke in every iteration: remove both games with Delete + Enter, then
+Invoke again. It must populate via path=rescan with a higher seq, and both
+acks must be `via=channel`. Checklist: `docs/proof/m67-ally-checklist.md`.
+
 ### M68-core Full-screen game detail page
 
 Parity gap 4: Details was a small action card. M68 replaces it, for games,

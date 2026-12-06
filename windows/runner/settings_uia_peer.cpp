@@ -12,6 +12,9 @@ BSTR AllocBstr(const wchar_t* value) {
   return value == nullptr ? nullptr : ::SysAllocString(value);
 }
 
+constexpr UINT kActivateMessage = WM_APP + 0x167;
+constexpr UINT_PTR kHideTimerId = 1;
+
 }  // namespace
 
 class SettingsUiaProvider : public IRawElementProviderSimple,
@@ -143,7 +146,10 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
   // IInvokeProvider
   IFACEMETHODIMP Invoke() override {
     if (peer_ != nullptr) {
-      peer_->Activate();
+      if (peer_->on_invoke_now_) {
+        peer_->on_invoke_now_();
+      }
+      peer_->PostActivate();
     }
     return S_OK;
   }
@@ -151,7 +157,7 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
   // IToggleProvider
   IFACEMETHODIMP Toggle() override {
     if (peer_ != nullptr) {
-      peer_->Activate();
+      peer_->PostActivate();
     }
     return S_OK;
   }
@@ -213,19 +219,58 @@ ATOM SettingsUiaPeer::RegisterClassIfNeeded() {
 }
 
 void SettingsUiaPeer::SetVisible(HWND parent, bool visible,
-                                 std::function<void()> on_activate) {
+                                 std::function<void()> on_activate,
+                                 UINT hide_delay_ms) {
+  // CreateWindowEx / DestroyWindow / UIA calls can dispatch messages that
+  // land back here; a nested create would orphan a visible HWND. Apply the
+  // newest nested request once the outer call is done.
+  if (in_set_visible_) {
+    deferred_ = Request{parent, visible, std::move(on_activate), hide_delay_ms};
+    return;
+  }
+  in_set_visible_ = true;
+  ApplyVisible(parent, visible, std::move(on_activate), hide_delay_ms);
+  in_set_visible_ = false;
+  if (deferred_.has_value()) {
+    Request next = std::move(*deferred_);
+    deferred_.reset();
+    SetVisible(next.parent, next.visible, std::move(next.on_activate),
+               next.hide_delay_ms);
+  }
+}
+
+void SettingsUiaPeer::ApplyVisible(HWND parent, bool visible,
+                                   std::function<void()> on_activate,
+                                   UINT hide_delay_ms) {
+  const bool alive = hwnd_ != nullptr && IsWindow(hwnd_);
   if (!visible || parent == nullptr || !IsWindow(parent)) {
-    Destroy();
+    // Hide, never destroy: a UIA client may be mid-FindAll over this HWND.
+    if (!alive || !IsWindowVisible(hwnd_)) {
+      return;
+    }
+    if (hide_delay_ms == 0) {
+      CancelPendingHide();
+      ShowWindow(hwnd_, SW_HIDE);
+    } else if (!hide_pending_) {
+      hide_pending_ = SetTimer(hwnd_, kHideTimerId, hide_delay_ms, nullptr) != 0;
+      if (!hide_pending_) {
+        ShowWindow(hwnd_, SW_HIDE);
+      }
+    }
     return;
   }
-  if (hwnd_ != nullptr && IsWindow(hwnd_) && GetParent(hwnd_) == parent) {
-    on_activate_ = std::move(on_activate);
-    ShowWindow(hwnd_, SW_SHOWNA);
-    return;
-  }
-  Destroy();
-  // After Destroy(), which clears the callback.
+  CancelPendingHide();
   on_activate_ = std::move(on_activate);
+  if (alive && GetParent(hwnd_) == parent) {
+    if (!IsWindowVisible(hwnd_)) {
+      ShowWindow(hwnd_, SW_SHOWNA);
+      NotifyWinEvent(EVENT_OBJECT_SHOW, hwnd_, OBJID_WINDOW, CHILDID_SELF);
+    }
+    return;
+  }
+  std::function<void()> callback = std::move(on_activate_);
+  Destroy();
+  on_activate_ = std::move(callback);
   if (RegisterClassIfNeeded() == 0) {
     return;
   }
@@ -284,15 +329,36 @@ void SettingsUiaPeer::SetName(const std::wstring& name) {
   VariantClear(&new_value);
 }
 
+void SettingsUiaPeer::CancelPendingHide() {
+  if (hide_pending_ && hwnd_ != nullptr) {
+    KillTimer(hwnd_, kHideTimerId);
+  }
+  hide_pending_ = false;
+}
+
+void SettingsUiaPeer::PostActivate() {
+  // Invoke/Toggle arrive inside a UIA COM call on the UI thread; the callback
+  // shows/hides peers and calls into Dart, so run it after the call returns.
+  if (hwnd_ != nullptr) {
+    PostMessageW(hwnd_, kActivateMessage, 0, 0);
+  }
+}
+
 void SettingsUiaPeer::Activate() {
+  if (activating_) {
+    return;
+  }
+  activating_ = true;
   // Copy: the callback may re-enter SetVisible and replace on_activate_.
   std::function<void()> callback = on_activate_;
   if (callback) {
     callback();
   }
+  activating_ = false;
 }
 
 void SettingsUiaPeer::Destroy() {
+  CancelPendingHide();
   on_activate_ = nullptr;
   if (hwnd_ != nullptr) {
     // WM_DESTROY detaches + Releases the provider (UIA may still hold refs).
@@ -328,7 +394,24 @@ LRESULT CALLBACK SettingsUiaPeer::WndProc(HWND hwnd, UINT message,
     }
   }
 
+  if (message == WM_TIMER && wparam == kHideTimerId) {
+    KillTimer(hwnd, kHideTimerId);
+    if (self != nullptr && self->hwnd_ == hwnd && self->hide_pending_) {
+      self->hide_pending_ = false;
+      ShowWindow(hwnd, SW_HIDE);
+    }
+    return 0;
+  }
+
+  if (message == kActivateMessage) {
+    if (self != nullptr && self->hwnd_ == hwnd) {
+      self->Activate();
+    }
+    return 0;
+  }
+
   if (message == WM_DESTROY && self != nullptr) {
+    UiaReturnRawElementProvider(hwnd, 0, 0, nullptr);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
     if (self->hwnd_ == hwnd) {
       self->hwnd_ = nullptr;

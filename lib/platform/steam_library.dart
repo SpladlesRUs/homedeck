@@ -5,6 +5,7 @@ import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/store_fixtures.dart';
 import 'package:homedeck/platform/windows_io.dart';
 import 'package:path/path.dart' as p;
 
@@ -41,6 +42,9 @@ class SteamLibraryScanner {
     if (forced != null && forced.isNotEmpty) {
       out.add(WindowsPaths.normalize(forced));
     }
+    if (storesFixtureOnly()) {
+      return out;
+    }
     void addUnder(String? base) {
       if (base == null || base.trim().isEmpty) {
         return;
@@ -57,6 +61,9 @@ class SteamLibraryScanner {
 
   /// Reads HKCU / HKLM InstallPath or SteamPath via `reg query` on Windows.
   static Future<String?> querySteamPathFromRegistry() async {
+    if (storesFixtureOnly()) {
+      return null;
+    }
     if (!Platform.isWindows) {
       return null;
     }
