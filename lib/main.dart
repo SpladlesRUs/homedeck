@@ -1,9 +1,11 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:homedeck/app.dart';
 import 'package:homedeck/core/app_paths.dart';
 import 'package:homedeck/core/autostart.dart';
+import 'package:homedeck/core/first_run.dart';
 import 'package:homedeck/core/game_art_cache.dart';
 import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/library_controller.dart';
@@ -45,6 +47,13 @@ Future<void> main(List<String> args) async {
     ),
   );
   await controller.load();
+  final firstRun = FirstRunStore(
+    '${paths.supportRoot}${Platform.pathSeparator}setup.json',
+  );
+  final showFirstRun = await firstRun.shouldShow(
+    skip: skipFirstRunRequested(args, Platform.environment),
+    libraryHasApps: controller.apps.isNotEmpty,
+  );
   final windowMode = NativeWindowModeController();
   final music = MenuMusicController(
     player: selectMenuMusicPlayer(),
@@ -60,6 +69,9 @@ Future<void> main(List<String> args) async {
       deviceStatus: selectDeviceStatus(),
       music: music,
       autostart: isAutostartLaunch(args),
+      firstRun: firstRun,
+      showFirstRun: showFirstRun,
+      offThread: runInIsolate,
     ),
   );
 }

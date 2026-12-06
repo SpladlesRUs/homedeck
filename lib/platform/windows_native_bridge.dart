@@ -158,6 +158,12 @@ class WindowsNativeBridge {
   /// `"left"` / `"right"` / `"up"` / `"down"`.
   static Future<void> Function(String direction)? onNudge;
 
+  /// M69 first-run UIA peer Invoked: `next`, `back` or `skip`.
+  static void Function(String action)? onSetupPeer;
+
+  /// M69 `settings-run-setup` UIA peer Invoked.
+  static void Function()? onRunSetup;
+
   /// Runner WH_KEYBOARD_LL Enter while remove-armed / `WM_HOMEDECK_CONFIRM`
   /// asks Dart `_handleConfirm` (Library remove) without ShellExecute.
   static Future<void> Function()? onConfirmFocused;
@@ -371,6 +377,15 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'setupPeer') {
+        final value = call.arguments;
+        if (value == 'run') {
+          onRunSetup?.call();
+        } else if (value is String) {
+          onSetupPeer?.call(value);
+        }
+        return;
+      }
       if (call.method == 'confirmFocused') {
         final handler = onConfirmFocused;
         if (handler != null) {
@@ -565,6 +580,52 @@ class WindowsNativeBridge {
       // Tests / non-runner hosts.
     } on PlatformException {
       // Ignore — peer is Ally-only Assist.
+    }
+  }
+
+  /// M69 first-run peers: `setup-state` Text (Name [status], e.g.
+  /// `step=stores stores=3 pins=0`) plus the `setup-back` / `setup-skip` /
+  /// `setup-next` buttons that apply on this step. Empty [status] hides all
+  /// four. While setup shows, the runner also hides the Settings peers.
+  static Future<void> setSetupPeers({
+    required String status,
+    bool back = false,
+    bool skip = false,
+    bool next = false,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setSetupPeers', <String, Object?>{
+        'status': status,
+        'back': back,
+        'skip': skip,
+        'next': next,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M69 `settings-run-setup` button peer (shown while Settings is open).
+  static Future<void> setRunSetupPeer({required bool visible}) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setRunSetupPeer',
+        <String, Object?>{'visible': visible},
+      );
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
     }
   }
 

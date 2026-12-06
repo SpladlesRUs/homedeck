@@ -510,6 +510,17 @@ class HomedeckWin32 {
   void SetLibraryPeers(bool library_tab, const std::wstring& open_folder,
                        const std::wstring& folder_status);
 
+  // M69: first-run `setup-state` Text peer (Name |status|) plus the
+  // `setup-back` / `setup-skip` / `setup-next` buttons that apply on this
+  // step. Empty |status| hides all four. While setup shows, the Settings
+  // peers are hidden. Invoke posts `setupPeer` (back/skip/next) to Dart.
+  void SetSetupPeers(const std::wstring& status, bool back, bool skip,
+                     bool next);
+
+  // M69: `settings-run-setup` button (Settings open). Invoke posts
+  // `setupPeer` "run" to Dart.
+  void SetRunSetupPeer(bool visible);
+
   // M65: `game-art-state` Text peer. Non-empty |status| shows it with that
   // Name (`art=<source> hero=<yes|no> game=<name>`); empty hides it. Calls
   // with |seq| not above the last applied one are stale and ignored.
@@ -522,6 +533,7 @@ class HomedeckWin32 {
 
  private:
   void NotifyLibraryPeer(const char* action);
+  void NotifySetupPeer(const char* action);
   void HandleSettingsOpenInvoke();
   void HandleAutostartToggle();
   void ClaimAutostartForeground();
@@ -625,6 +637,22 @@ class HomedeckWin32 {
                                     L"HomeDeckFolderBackUiaPeer",
                                     L"library-folder-back", L"Back to Library",
                                     9};
+  SettingsUiaPeer setup_state_peer_{SettingsUiaPeer::Kind::kText,
+                                    L"HomeDeckSetupStateUiaPeer",
+                                    L"setup-state", L"", 20};
+  SettingsUiaPeer setup_back_peer_{SettingsUiaPeer::Kind::kButton,
+                                   L"HomeDeckSetupBackUiaPeer", L"setup-back",
+                                   L"Back", 21};
+  SettingsUiaPeer setup_skip_peer_{SettingsUiaPeer::Kind::kButton,
+                                   L"HomeDeckSetupSkipUiaPeer", L"setup-skip",
+                                   L"Skip setup", 22};
+  SettingsUiaPeer setup_next_peer_{SettingsUiaPeer::Kind::kButton,
+                                   L"HomeDeckSetupNextUiaPeer", L"setup-next",
+                                   L"Next", 23};
+  SettingsUiaPeer run_setup_peer_{SettingsUiaPeer::Kind::kButton,
+                                  L"HomeDeckRunSetupUiaPeer",
+                                  L"settings-run-setup", L"Run setup again",
+                                  24};
   SettingsUiaPeer game_art_peer_{SettingsUiaPeer::Kind::kText,
                                  L"HomeDeckGameArtUiaPeer", L"game-art-state",
                                  L"", 10};

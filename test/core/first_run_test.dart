@@ -1,0 +1,120 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:homedeck/core/first_run.dart';
+import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/core/shared_gamepad.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  group('skipFirstRunRequested', () {
+    test('flag or env bypasses setup', () {
+      expect(skipFirstRunRequested(const ['--skip-first-run'], const {}), isTrue);
+      expect(
+        skipFirstRunRequested(const [], const {'HOMEDECK_SKIP_FIRST_RUN': '1'}),
+        isTrue,
+      );
+      expect(
+        skipFirstRunRequested(const [], const {
+          'HOMEDECK_SKIP_FIRST_RUN': 'true',
+        }),
+        isTrue,
+      );
+      expect(skipFirstRunRequested(const ['--autostart'], const {}), isFalse);
+      expect(
+        skipFirstRunRequested(const [], const {'HOMEDECK_SKIP_FIRST_RUN': '0'}),
+        isFalse,
+      );
+    });
+  });
+
+  group('FirstRunStore', () {
+    late Directory dir;
+    late FirstRunStore store;
+
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('homedeck_first_run_');
+      store = FirstRunStore(p.join(dir.path, 'setup.json'));
+    });
+
+    tearDown(() {
+      if (dir.existsSync()) {
+        dir.deleteSync(recursive: true);
+      }
+    });
+
+    test('fresh profile shows setup until it is completed', () async {
+      expect(
+        await store.shouldShow(skip: false, libraryHasApps: false),
+        isTrue,
+      );
+      // Not written just by showing: a quit mid-setup shows it again.
+      expect(await store.readCompleted(), isNull);
+      await store.markCompleted();
+      expect(
+        await store.shouldShow(skip: false, libraryHasApps: false),
+        isFalse,
+      );
+    });
+
+    test('bypass never shows and never writes the flag', () async {
+      expect(await store.shouldShow(skip: true, libraryHasApps: false), isFalse);
+      expect(File(store.path).existsSync(), isFalse);
+    });
+
+    test('an existing library from before setup is marked done', () async {
+      expect(
+        await store.shouldShow(skip: false, libraryHasApps: true),
+        isFalse,
+      );
+      expect(await store.readCompleted(), isTrue);
+    });
+
+    test('Run setup again shows it, even with games', () async {
+      await store.markCompleted();
+      await store.reset();
+      expect(await store.shouldShow(skip: false, libraryHasApps: true), isTrue);
+    });
+
+    test('a corrupt file counts as never seen', () async {
+      File(store.path).writeAsStringSync('{not json');
+      expect(await store.readCompleted(), isNull);
+      expect(
+        await store.shouldShow(skip: false, libraryHasApps: false),
+        isTrue,
+      );
+    });
+  });
+
+  test('detectSetupStoresSync reports every store', () {
+    final detected = detectSetupStoresSync();
+    expect(
+      detected.keys.toSet(),
+      {for (final store in SetupStore.values) store.name},
+    );
+  });
+
+  group('SharedGamepad', () {
+    test('the incoming view keeps input when the outgoing one stops', () {
+      final source = MemoryGamepadSource();
+      final shared = SharedGamepad(source);
+      final home = shared.view();
+      final setup = shared.view();
+      final homePresses = <GamepadButton>[];
+      final setupPresses = <GamepadButton>[];
+
+      setup.start(setupPresses.add);
+      // Swap: Home starts before setup stops (same frame).
+      home.start(homePresses.add);
+      setup.stop();
+      source.emit(GamepadButton.a);
+
+      expect(homePresses, [GamepadButton.a]);
+      expect(setupPresses, isEmpty);
+
+      home.stop();
+      source.emit(GamepadButton.b);
+      expect(homePresses, [GamepadButton.a]);
+    });
+  });
+}

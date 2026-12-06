@@ -63,6 +63,7 @@ class HomeScreen extends StatefulWidget {
     this.gamepad,
     this.deviceStatus,
     this.music,
+    this.onRunSetup,
   });
 
   /// Widget tests disable the clock so `pumpAndSettle` can finish.
@@ -100,6 +101,9 @@ class HomeScreen extends StatefulWidget {
   final GamepadSource? gamepad;
   final DeviceStatus? deviceStatus;
   final MenuMusicController? music;
+
+  /// M69 Settings "Run setup again"; null hides the row.
+  final VoidCallback? onRunSetup;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -4131,6 +4135,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onStartAtSignIn: (enabled) {
                           unawaited(_setStartAtSignIn(enabled));
                         },
+                        onRunSetup: widget.onRunSetup,
                         musicEnabled:
                             widget.music?.musicEnabled ??
                             _library.state.audio.musicEnabled,
