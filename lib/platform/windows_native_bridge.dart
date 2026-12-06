@@ -434,7 +434,48 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'gameDetailPeer') {
+        final value = call.arguments;
+        final handler = onGameDetailPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
     });
+  }
+
+  /// M68 game detail UIA peer Invoked: `open`, `play`, `pin` or `back`.
+  static void Function(String action)? onGameDetailPeer;
+
+  static int _gameDetailPeerSeq = 0;
+
+  /// Show / hide the M68 `game-detail-open` button ([openVisible]) and,
+  /// while a detail page is open (non-empty [status]), the
+  /// `game-detail-state` Text peer (Name [status], e.g.
+  /// `game=Portal 2 source=steam pinned=no`) plus `game-detail-play`,
+  /// `game-detail-pin` and `game-detail-back`. Carries a rising `seq` like
+  /// [setGameArtPeer].
+  static Future<void> setGameDetailPeers({
+    required bool openVisible,
+    required String status,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_gameDetailPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setGameDetailPeers', <String, Object?>{
+        'openVisible': openVisible,
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
   }
 
   /// Show / hide / rename the M64 Library UIA peers (see [LibraryPeerState]).
