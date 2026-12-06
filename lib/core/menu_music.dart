@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:homedeck/core/menu_playlist.dart';
 import 'package:homedeck/core/models/audio_prefs.dart';
+import 'package:homedeck/core/scan_trace.dart';
 
 /// Platform playback. Implementations must not throw to the UI.
 abstract class MenuMusicPlayer {
@@ -31,6 +32,7 @@ class SilentMenuMusicPlayer implements MenuMusicPlayer {
   var resumeCount = 0;
   var stopCount = 0;
   var disposeCount = 0;
+  var playing = false;
   final _complete = StreamController<void>.broadcast();
 
   void emitComplete() => _complete.add(null);
@@ -41,6 +43,7 @@ class SilentMenuMusicPlayer implements MenuMusicPlayer {
   @override
   Future<void> playAsset(String asset) async {
     plays.add(asset);
+    playing = true;
   }
 
   @override
@@ -51,16 +54,19 @@ class SilentMenuMusicPlayer implements MenuMusicPlayer {
   @override
   Future<void> pause() async {
     pauseCount += 1;
+    playing = false;
   }
 
   @override
   Future<void> resume() async {
     resumeCount += 1;
+    playing = true;
   }
 
   @override
   Future<void> stop() async {
     stopCount += 1;
+    playing = false;
   }
 
   @override
@@ -79,7 +85,9 @@ class MenuMusicController extends ChangeNotifier {
     AudioPrefs prefs = const AudioPrefs(),
     this.fadeIn = const Duration(milliseconds: 800),
     this.fadeOut = const Duration(milliseconds: 400),
+    this.launchGrace = const Duration(seconds: 6),
     Future<void> Function(AudioPrefs prefs)? persist,
+    this.onState,
   }) : _player = player,
        _randomInt = randomInt,
        _prefs = prefs,
@@ -90,19 +98,31 @@ class MenuMusicController extends ChangeNotifier {
   final List<String> tracks;
   final Duration fadeIn;
   final Duration fadeOut;
+
+  /// After a launch duck, HomeDeck can still be in front while the game
+  /// starts; the foreground poll leaves the duck alone this long.
+  final Duration launchGrace;
   final Future<void> Function(AudioPrefs prefs)? _persist;
+
+  /// [stateLabel] after every fade and player state change (runner
+  /// `music-state` UIA peer).
+  final void Function(String state)? onState;
 
   AudioPrefs _prefs;
   int _index = 0;
   var _started = false;
   var _ducked = false;
   var _playing = false;
-  var _disposed = false;
-  Timer? _fade;
-  Completer<void>? _fadeDone;
+  // Last play / resume / pause / stop the player accepted.
+  var _playerPlaying = false;
+  var _playerLoaded = false;
   // Bumped by every duck and unduck; a step superseded by the next one
   // stops (a late duck pause must not silence an unduck that resumed).
   var _duckGen = 0;
+  DateTime? _launchDuckAt;
+  var _disposed = false;
+  Timer? _fade;
+  Completer<void>? _fadeDone;
   StreamSubscription<void>? _completeSub;
   double _outputVolume = 0;
 
@@ -120,6 +140,21 @@ class MenuMusicController extends ChangeNotifier {
 
   String get currentTitle => MenuPlaylist.titleAt(_index);
 
+  bool get playerPlaying => _playerPlaying;
+
+  double get outputVolume => _outputVolume;
+
+  /// `playing=<bool> volume=<0-1> ducked=<bool>`.
+  String get stateLabel =>
+      'playing=$_playerPlaying volume=${_outputVolume.toStringAsFixed(2)} '
+      'ducked=$_ducked';
+
+  void _report(String event) {
+    final state = stateLabel;
+    ScanTrace.write('$event $state');
+    onState?.call(state);
+  }
+
   Future<void> start() async {
     if (_disposed || _started) {
       return;
@@ -129,6 +164,7 @@ class MenuMusicController extends ChangeNotifier {
       unawaited(_onComplete());
     });
     if (!_prefs.musicEnabled || tracks.isEmpty) {
+      _report('music_start');
       return;
     }
     _index = MenuPlaylist.startIndex(
@@ -147,7 +183,7 @@ class MenuMusicController extends ChangeNotifier {
     await _save();
     if (!enabled) {
       await _fadeTo(0, fadeOut);
-      await _safe(() => _player.pause());
+      await _pausePlayer();
       _playing = false;
       return;
     }
@@ -155,7 +191,7 @@ class MenuMusicController extends ChangeNotifier {
       return;
     }
     if (_playing) {
-      await _safe(() => _player.resume());
+      await _resumePlayer();
       await _fadeTo(_prefs.musicVolume, fadeIn);
       return;
     }
@@ -184,7 +220,17 @@ class MenuMusicController extends ChangeNotifier {
     await _safe(() => _player.setVolume(next));
   }
 
-  Future<void> duck() async {
+  /// True for [launchGrace] after `duck(launch: true)`, until an unduck.
+  bool get inLaunchGrace {
+    final at = _launchDuckAt;
+    return at != null && DateTime.now().difference(at) < launchGrace;
+  }
+
+  /// [launch]: a game was just started (starts [inLaunchGrace]).
+  Future<void> duck({bool launch = false}) async {
+    if (launch) {
+      _launchDuckAt = DateTime.now();
+    }
     if (_disposed || _ducked) {
       return;
     }
@@ -194,7 +240,7 @@ class MenuMusicController extends ChangeNotifier {
     if (gen != _duckGen) {
       return;
     }
-    await _safe(() => _player.pause());
+    await _pausePlayer();
   }
 
   Future<void> unduck() async {
@@ -202,11 +248,13 @@ class MenuMusicController extends ChangeNotifier {
       return;
     }
     _ducked = false;
+    _launchDuckAt = null;
     final gen = ++_duckGen;
     if (!_prefs.musicEnabled) {
+      _report('music_unduck');
       return;
     }
-    await _safe(() => _player.resume());
+    await _resumePlayer();
     if (gen != _duckGen) {
       return;
     }
@@ -215,7 +263,7 @@ class MenuMusicController extends ChangeNotifier {
 
   Future<void> fadeOutAndStop() async {
     await _fadeTo(0, fadeOut);
-    await _safe(() => _player.stop());
+    await _stopPlayer();
     _playing = false;
   }
 
@@ -255,7 +303,7 @@ class MenuMusicController extends ChangeNotifier {
       return;
     }
     if (_playing && !_ducked) {
-      await _safe(() => _player.pause());
+      await _pausePlayer();
       _playing = false;
       notifyListeners();
       return;
@@ -264,7 +312,7 @@ class MenuMusicController extends ChangeNotifier {
       await start();
       return;
     }
-    await _safe(() => _player.resume());
+    await _resumePlayer();
     _playing = true;
     notifyListeners();
   }
@@ -274,9 +322,12 @@ class MenuMusicController extends ChangeNotifier {
     _playing = true;
     await _safe(() => _player.setVolume(0));
     _outputVolume = 0;
-    await _safe(() => _player.playAsset(MenuPlaylist.playerAsset(asset)));
+    if (await _safe(() => _player.playAsset(MenuPlaylist.playerAsset(asset)))) {
+      _playerLoaded = true;
+      _playerPlaying = true;
+    }
     if (_ducked || !_prefs.musicEnabled) {
-      await _safe(() => _player.pause());
+      await _pausePlayer();
       _playing = false;
       return;
     }
@@ -290,12 +341,14 @@ class MenuMusicController extends ChangeNotifier {
     final superseded = _fadeDone;
     if (superseded != null && !superseded.isCompleted) {
       superseded.complete();
+      _report('music_fade_superseded');
     }
     _fadeDone = null;
     final from = _outputVolume;
     if (duration <= Duration.zero || from == target) {
       _outputVolume = target;
       await _safe(() => _player.setVolume(target));
+      _report('music_fade_done');
       return;
     }
     const steps = 8;
@@ -313,6 +366,7 @@ class MenuMusicController extends ChangeNotifier {
         timer.cancel();
         if (!completer.isCompleted) {
           completer.complete();
+          _report('music_fade_done');
         }
       }
     });
@@ -329,9 +383,33 @@ class MenuMusicController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _safe(Future<void> Function() action) async {
+  Future<bool> _safe(Future<void> Function() action) async {
     try {
       await action();
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _pausePlayer() async {
+    if (await _safe(() => _player.pause())) {
+      _playerPlaying = false;
+    }
+    _report('music_pause');
+  }
+
+  Future<void> _resumePlayer() async {
+    if (await _safe(() => _player.resume())) {
+      _playerPlaying = _playerLoaded;
+    }
+    _report('music_resume');
+  }
+
+  Future<void> _stopPlayer() async {
+    if (await _safe(() => _player.stop())) {
+      _playerPlaying = false;
+    }
+    _report('music_stop');
   }
 }

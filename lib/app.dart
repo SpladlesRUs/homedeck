@@ -6,6 +6,7 @@ import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/menu_music.dart';
 import 'package:homedeck/core/off_thread.dart';
+import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/shared_gamepad.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
@@ -15,6 +16,27 @@ import 'package:homedeck/ui/home_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 class HomeDeckApp extends StatefulWidget {
+  /// Whether a HomeDeck window is in front (null when unknown); tests
+  /// replace it so blur ducking does not depend on the host.
+  @visibleForTesting
+  static Future<bool?> Function() isForeground =
+      WindowsNativeBridge.isForeground;
+
+  /// Foreground checks after each focus / blur / lifecycle change: a native
+  /// game can take the foreground after its blur was delivered, and a stray
+  /// focus can arrive while the game is in front.
+  @visibleForTesting
+  static List<Duration> foregroundRechecks = const [
+    Duration.zero,
+    Duration(milliseconds: 250),
+    Duration(seconds: 1),
+  ];
+
+  /// Steady foreground poll: HomeDeck can come back to the front with no
+  /// focus event at all (a game that lost the foreground and returned).
+  @visibleForTesting
+  static Duration foregroundPoll = const Duration(seconds: 1);
+
   const HomeDeckApp({
     super.key,
     required this.controller,
@@ -74,6 +96,10 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     }
     WidgetsBinding.instance.addObserver(this);
     widget.windowMode.addFocusListener(_onWindowFocus);
+    _poll = Timer.periodic(
+      HomeDeckApp.foregroundPoll,
+      (_) => unawaited(_reconcile(_Why.poll)),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await widget.windowMode.prepareInitialFrame();
       final prefs = widget.controller.state.window;
@@ -92,6 +118,10 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     }
     WidgetsBinding.instance.removeObserver(this);
     widget.windowMode.removeFocusListener(_onWindowFocus);
+    _poll?.cancel();
+    for (final timer in _rechecks) {
+      timer.cancel();
+    }
     super.dispose();
   }
 
@@ -111,11 +141,63 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     }
   }
 
+  Timer? _poll;
+  final _rechecks = <Timer>[];
+
   void _onWindowFocus(bool focused) {
     if (focused) {
       widget.music?.unduck();
-    } else {
-      widget.music?.duck();
+    }
+    _recheckForeground(focused ? _Why.focus : _Why.blur);
+  }
+
+  void _recheckForeground(_Why why) {
+    for (final delay in HomeDeckApp.foregroundRechecks) {
+      if (delay <= Duration.zero) {
+        unawaited(_reconcile(why));
+        continue;
+      }
+      late final Timer timer;
+      timer = Timer(delay, () {
+        _rechecks.remove(timer);
+        unawaited(_reconcile(why));
+      });
+      _rechecks.add(timer);
+    }
+  }
+
+  /// Music is ducked exactly while another app is in front. Blur / inactive
+  /// also arrive while HomeDeck stays in front (focus moved between our own
+  /// windows) with no focus after them, and a native game can take the
+  /// front after its blur, so events only trigger checks of the real
+  /// foreground. A launch duck is kept for [MenuMusicController.launchGrace]
+  /// while HomeDeck is still in front (the game is starting).
+  Future<void> _reconcile(_Why why) async {
+    final music = widget.music;
+    if (music == null || !mounted) {
+      return;
+    }
+    final front = await HomeDeckApp.isForeground();
+    if (!mounted) {
+      return;
+    }
+    if (front == null) {
+      // Unknown off the runner: a blur ducks, a focus already unducked.
+      if (why == _Why.blur && !music.isDucked) {
+        await music.duck();
+      }
+      return;
+    }
+    if (!front) {
+      if (!music.isDucked) {
+        ScanTrace.write('music_reconcile duck ${why.name}');
+        await music.duck();
+      }
+      return;
+    }
+    if (music.isDucked && !music.inLaunchGrace && why != _Why.blur) {
+      ScanTrace.write('music_reconcile unduck ${why.name}');
+      await music.unduck();
     }
   }
 
@@ -124,9 +206,10 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     switch (state) {
       case AppLifecycleState.resumed:
         widget.music?.unduck();
+        _recheckForeground(_Why.focus);
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
-        widget.music?.duck();
+        _recheckForeground(_Why.blur);
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
         widget.music?.duck();
@@ -163,3 +246,6 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     );
   }
 }
+
+/// What triggered a foreground check.
+enum _Why { focus, blur, poll }

@@ -2731,6 +2731,68 @@ open and back on Home. A Steam fixture launched through a fake HKCU
 `steam:` protocol handler checks UIA Play, Enter on the page and Enter on
 the tile each launch the right `steam://rungameid` once. Checklist: `docs/proof/m68-ally-checklist.md`.
 
+Steam-phase flake (main 3d50cdc, dfccf5c): product race, not the harness.
+After UIA Play, `_launch` ducks the music (a 400ms fade). The fake handler's
+console took focus and gave it back inside that fade, so the focus listener
+unducked. `_fadeTo` cancelled the duck's timer without completing its future,
+so `_launch` never returned, Play stayed busy, and Enter on the reopened page
+was dropped (then Back and tile Enter failed behind the still-open page). A
+superseded fade now completes; Play is busy only until the launch reaches the
+runner; Play's close runs once. The trace logs `detail_play_begin` /
+`_launched` / `_end` / `_dropped` and `music_fade_superseded`, and the smoke
+checks every detail Play's path ends with none dropped. Real Steam keeps focus
+past the fade, which is why the Ally never showed it.
+
+Follow-up (Ally, b574e64): once the superseded duck returned, it went on to
+pause the player after the unduck had resumed it, so menu music stayed
+silent after a game. Every duck / unduck now bumps a generation, and a
+superseded step stops: a duck does not pause, an unduck does not fade up.
+After every fade (done or superseded) and every play / pause / resume / stop
+the trace logs `music_<event> playing=<bool> volume=<0-1> ducked=<bool>`, and
+the runner shows the same text in the `music-state` Text peer (x slot 40).
+The detail smoke records `music-state` before the first Steam launch and
+requires the same value after each return to HomeDeck.
+
+That check also caught a second way to stay ducked (on main too): a window
+blur / lifecycle inactive arrived while HomeDeck stayed the foreground app
+(the harness re-activating an already active window), and no focus event
+followed, so the music never unducked. Blur and inactive now duck only when
+the runner's `isForeground` (any HomeDeck window in front) is false and no
+focus / resume arrived meanwhile; paused / detached still duck.
+
+Ally (82595cf): that filter let music play under a native game. The blur was
+checked while HomeDeck was still in front and nothing checked again once the
+game window took the foreground (a stray focus had unducked). A Recents
+launch also once stayed ducked after a return with no focus event. Music now
+follows the real foreground: every launch ducks explicitly (Dart `_launch`
+and the runner's native Enter), focus / blur / lifecycle changes check
+`isForeground` at 0, 250ms and 1s, and a 1s poll ducks when another app is in
+front and unducks when HomeDeck is (no focus event needed). A launch duck is
+held 6s while HomeDeck is still in front, so a game that starts slowly does
+not get menu music. The detail smoke's Charlie fixture now keeps a visible
+window for ~6s: music must read ducked 3s after its detail Play and return
+to the pre-launch `music-state` after it exits.
+
+Ally (1d332c8): bare tile Enter on a Steam game sent two `steam://rungameid`
+requests every time (on main too; earlier smokes counted processes, and
+Steam usually folds the second into the running game). The keyboard hook ran
+the mirrored launch inside the hook: ShellExecute of the Steam handler plus
+the fullscreen switch (it waits for a resized frame) overran the LL-hook
+timeout, so Windows also handed the same Enter to Flutter, which launched
+the focused tile again. Once a Recents drawer Enter also doubled: under the
+drawer the mirror is empty, so the hook asked Dart to confirm without
+consuming the key, and Flutter's own copy came more than 300ms later. Now
+the hook only posts `WM_HOMEDECK_LAUNCH_FOCUSED` (a snapshot of the mirror)
+and consumes Enter; the launch runs on the UI thread. With the drawer open
+(Dart sends `drawerOpen` with the Recents peers) Enter posts one consumed
+`WM_HOMEDECK_CONFIRM`, like the detail page and Search. As a backstop,
+`Launch()` drops the same path again within 1.5s of dispatch and traces
+`launch_dedup_dropped path=...` (every dispatch traces `launch_dispatch`).
+The detail smoke holds every launch 1.2s (`HOMEDECK_LAUNCH_DELAY_MS`, read
+only by the runner) like the Ally's Steam handler; UIA Play, detail Enter,
+tile Enter and Recents drawer Enter must each reach the fake handler once,
+with no `launch_dedup_dropped`.
+
 ### M69-core First-run setup
 
 Parity gap 5: a new Ally user landed on empty Home and had to find Rescan
@@ -2909,6 +2971,16 @@ returns.
   act-on-first, M70 Search routing) run before this and are unchanged. A
   launch that has not reported after 15s is treated as stale (a hung
   handler) so HomeDeck cannot lock out launches for good.
+- M68 fix (#77) on top: the hook still only posts
+  `WM_HOMEDECK_LAUNCH_FOCUSED` and consumes Enter; the UI thread now hands
+  that launch to the worker (`LaunchMirrored`, shared with the window
+  procedure's Enter). #77's backstop stays in `Launch()`: the same path
+  again within 1.5s of its dispatch is dropped
+  (`launch_dedup_dropped path=...`). The stamp is the dispatch time, so a
+  duplicate is caught even while the first launch is still in
+  ShellExecute; a launch that reports failure clears it so a retry runs.
+  Both drops (in flight, duplicate) return without a result, so Dart gets
+  `LaunchInFlight` and records nothing.
 - A failed mirrored launch still falls back to Dart (`launchFocused`), as
   when `Launch` returned false; Enter is now consumed either way.
 - Foreground: `AllowSetForegroundWindow(ASFW_ANY)` on the UI thread before
@@ -2917,13 +2989,14 @@ returns.
   store client can take the foreground from a launch that ran on a
   background thread.
 - Trace (`homedeck-m63-scan-trace.txt`, written by the runner):
-  `launch_dispatch path=<uri|exe> thread=worker ms=<n>` (UI-thread time to
-  dispatch) and `launch_result ok=<bool> ms=<n>` (time in ShellExecuteExW
-  on the worker).
+  `launch_dispatch path=<uri|exe> thread=worker ms=<n> target=<path>`
+  (UI-thread time to dispatch), `launch_result ok=<bool> ms=<n>` (time in
+  ShellExecuteExW on the worker), `launch_dropped in_flight
+  path=<native|channel|dart>` and `launch_dedup_dropped path=<path>`.
 - CI-only environment knobs, read at each launch: `HOMEDECK_LAUNCH_SYNC=1`
-  runs ShellExecuteExW on the UI thread as before (`thread=ui`), and
-  `HOMEDECK_LAUNCH_TEST_DELAY_MS=<n>` (capped at 10s) sleeps before it on
-  whichever thread runs it. The delay stands in for Steam's slow handler:
+  runs ShellExecuteExW on the UI thread as before (`thread=ui`), and #77's
+  `HOMEDECK_LAUNCH_DELAY_MS=<n>` (up to 5s) sleeps before it on whichever
+  thread runs it (the worker, normally). The delay stands in for Steam's slow handler:
   an HKCU command handler, however slow, returns from ShellExecuteExW as
   soon as CreateProcess does, so it cannot stall the old code by itself.
 
@@ -2942,14 +3015,6 @@ foreground. A local .lnk fixture launches on the worker, enters
 fullscreen, and on exit the watch restores windowed chrome, the
 foreground and Recents `endedAt`. Checklist:
 `docs/proof/m72-ally-checklist.md`.
-
-With the UI thread free during ShellExecute, the M68 detail smoke hit
-PR #77's stuck-duck race more often: the fake handler's console takes
-focus and gives it back inside the 400ms duck fade, the unduck cancelled
-the fade without completing it, `_launch` never returned and later detail
-Plays were dropped. This branch carries #77's core of the fix: a
-superseded fade (and dispose) completes its future, and a duck / unduck
-generation stops a superseded duck from pausing after an unduck resumed.
 
 
 Keyboard:

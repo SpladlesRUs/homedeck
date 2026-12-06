@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:homedeck/app.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/audio_prefs.dart';
@@ -7,6 +8,7 @@ import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../helpers/fake_platform_adapter.dart';
@@ -878,18 +880,108 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    var foreground = false;
+    HomeDeckApp.isForeground = () async => foreground;
+    addTearDown(
+      () => HomeDeckApp.isForeground = WindowsNativeBridge.isForeground,
+    );
     final harness = await createHarnessForWidgets(tester);
     await pumpHomeDeck(tester, harness);
     await tester.pump();
 
+    // A blur while HomeDeck stays in front (focus moved between our own
+    // windows) has no focus event after it, so it must not duck.
+    foreground = true;
+    harness.windowMode.emitFocus(false);
+    await tester.pump();
+    expect(harness.music.isDucked, isFalse);
+
+    foreground = false;
     harness.windowMode.emitFocus(false);
     await tester.pump();
     expect(harness.music.isDucked, isTrue);
     expect(harness.musicPlayer.pauseCount, greaterThan(0));
 
+    foreground = true;
     harness.windowMode.emitFocus(true);
     await tester.pump();
     expect(harness.music.isDucked, isFalse);
     expect(harness.musicPlayer.resumeCount, greaterThan(0));
+  });
+
+  testWidgets('music follows the real foreground, not only focus events', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var foreground = true;
+    HomeDeckApp.isForeground = () async => foreground;
+    addTearDown(
+      () => HomeDeckApp.isForeground = WindowsNativeBridge.isForeground,
+    );
+    final harness = await createHarnessForWidgets(tester);
+    await pumpHomeDeck(tester, harness);
+    await tester.pump();
+    expect(harness.music.isDucked, isFalse);
+
+    // Native launch: the blur is checked while HomeDeck is still in front,
+    // then the game window takes the foreground.
+    harness.windowMode.emitFocus(false);
+    await tester.pump();
+    expect(harness.music.isDucked, isFalse);
+    foreground = false;
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(harness.music.isDucked, isTrue);
+
+    // A stray focus while the game stays in front unducks only briefly.
+    harness.windowMode.emitFocus(true);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(harness.music.isDucked, isTrue);
+    expect(harness.musicPlayer.playing, isFalse);
+
+    // Return without a focus event: HomeDeck is simply in front again.
+    foreground = true;
+    await tester.pump(HomeDeckApp.foregroundPoll);
+    await tester.pump();
+    expect(harness.music.isDucked, isFalse);
+    expect(harness.musicPlayer.playing, isTrue);
+    expect(harness.music.outputVolume, harness.music.musicVolume);
+
+    // Alt-tab away with no blur at all: the poll ducks.
+    foreground = false;
+    await tester.pump(HomeDeckApp.foregroundPoll);
+    await tester.pump();
+    expect(harness.music.isDucked, isTrue);
+  });
+
+  testWidgets('a launch duck holds while the game starts behind HomeDeck', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    HomeDeckApp.isForeground = () async => true;
+    addTearDown(
+      () => HomeDeckApp.isForeground = WindowsNativeBridge.isForeground,
+    );
+    final harness = await createHarnessForWidgets(tester);
+    await pumpHomeDeck(tester, harness);
+    await tester.pump();
+
+    await tester.runAsync(() => harness.music.duck(launch: true));
+    await tester.pump(HomeDeckApp.foregroundPoll);
+    await tester.pump();
+    expect(harness.music.isDucked, isTrue);
+    await tester.runAsync(
+      () => Future<void>.delayed(harness.music.launchGrace),
+    );
+    await tester.pump(HomeDeckApp.foregroundPoll);
+    await tester.pump();
+    expect(harness.music.isDucked, isFalse);
   });
 }

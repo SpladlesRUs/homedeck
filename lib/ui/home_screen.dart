@@ -584,6 +584,8 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _library.recordLaunchByPath(path, preferId: _focusedId);
+    // Every launch ducks, not only when a blur follows.
+    unawaited(widget.music?.duck(launch: true));
   }
 
   /// Runner: the tracked process of the latest launch exited.
@@ -2717,6 +2719,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Clear the runner Enter mirror so bare Enter launches the selected row
     // (via Dart) instead of ShellExecuting the focused Library game.
     _syncNativeFocusedLaunch();
+    _syncRecentsPeers();
   }
 
   bool _mirrorOverlay = false;
@@ -2833,6 +2836,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _closeRecents() {
     setState(() => _recentsOpen = false);
     _syncNativeFocusedLaunch();
+    _syncRecentsPeers();
   }
 
   /// Launch a Recents row through the normal launch path and close the
@@ -3095,22 +3099,30 @@ class _HomeScreenState extends State<HomeScreen> {
     return recentsStatus(_library.recentApps);
   }
 
-  ({bool open, String status})? _sentRecentsPeers;
+  ({bool open, String status, bool drawer})? _sentRecentsPeers;
 
   void _syncRecentsPeers() {
     final status = _recentsPeerStatus();
-    final next = (open: status.isNotEmpty && !_overlayOpen, status: status);
+    final next = (
+      open: status.isNotEmpty && !_overlayOpen,
+      status: status,
+      drawer: _recentsOpen,
+    );
     HomeScreen.recentsPeerStatus = status;
-    final sent = _sentRecentsPeers ?? (open: false, status: '');
+    final sent = _sentRecentsPeers ?? (open: false, status: '', drawer: false);
     if (!Platform.isWindows || next == sent) {
       return;
     }
     _sentRecentsPeers = next;
-    ScanTrace.write('recents_peer open=${next.open} status=${next.status}');
+    ScanTrace.write(
+      'recents_peer open=${next.open} status=${next.status} '
+      'drawer=${next.drawer}',
+    );
     unawaited(
       WindowsNativeBridge.setRecentsPeers(
         openVisible: next.open,
         status: next.status,
+        drawerOpen: next.drawer,
       ),
     );
   }
@@ -3521,6 +3533,7 @@ class _HomeScreenState extends State<HomeScreen> {
         // Same launch path as A on the tile (Recents, music duck, chrome).
         // The page stays up until the launch has reached the runner.
         if (_detailLaunching) {
+          ScanTrace.write('detail_play_dropped busy');
           return;
         }
         _click(UiClick.select);
@@ -3543,7 +3556,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _playFromDetail(AppRecord app) async {
     _detailLaunching = true;
+    ScanTrace.write('detail_play_begin');
+    // Busy only until the launch reaches the runner: the music duck and
+    // fullscreen after it must not leave the next Play ignored. Runs once,
+    // so a slow duck cannot close a page reopened in the meantime.
+    var closed = false;
     void close() {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      _detailLaunching = false;
+      ScanTrace.write('detail_play_launched');
       if (mounted && _detailGameId == app.id) {
         _closeGameDetail();
         // Opened from a Search result: the launch ends Search too.
@@ -3557,6 +3581,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _detailLaunching = false;
     }
     close();
+    ScanTrace.write('detail_play_end');
   }
 
   bool _detailPinBusy = false;
@@ -3782,7 +3807,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     onLaunched?.call();
     if (outcome is LaunchSuccess) {
-      await widget.music?.duck();
+      await widget.music?.duck(launch: true);
       await _enterFullscreenOnLaunchIfEnabled();
       return;
     }

@@ -10,9 +10,12 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include <share.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -42,6 +45,41 @@ constexpr UINT kSettingsPeerSwapMs = 250;
 // Upper bound on the `settings-open` Invoke → Dart gap; Dart clearing the
 // launch mirror for the open Settings normally ends it much sooner.
 constexpr DWORD kSettingsOpeningMs = 2000;
+// Launch(): same path again within this long of dispatch is a duplicate.
+constexpr ULONGLONG kLaunchDedupMs = 1500;
+
+// Appends `<epoch ms> <event>` to Dart's ScanTrace file (same %TEMP% lookup),
+// which the Windows smokes dump.
+void AppendScanTrace(const std::string& event) {
+  std::wstring dir;
+  wchar_t env[MAX_PATH];
+  const DWORD env_len = GetEnvironmentVariableW(L"TEMP", env, MAX_PATH);
+  if (env_len > 0 && env_len < MAX_PATH) {
+    dir = env;
+  } else {
+    wchar_t temp_dir[MAX_PATH];
+    const DWORD len = GetTempPathW(MAX_PATH, temp_dir);
+    if (len == 0 || len >= MAX_PATH) {
+      return;
+    }
+    dir = temp_dir;
+  }
+  if (!dir.empty() && dir.back() != L'\\') {
+    dir += L'\\';
+  }
+  FILE* out =
+      _wfsopen((dir + L"homedeck-m63-scan-trace.txt").c_str(), L"a", _SH_DENYNO);
+  if (out == nullptr) {
+    return;
+  }
+  FILETIME ft{};
+  GetSystemTimeAsFileTime(&ft);
+  const ULONGLONG ticks =
+      (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+  const ULONGLONG epoch_ms = (ticks - 116444736000000000ULL) / 10000ULL;
+  std::fprintf(out, "%llu %s\n", epoch_ms, event.c_str());
+  std::fclose(out);
+}
 
 // M66 empty-rescan request: timer id shared with FlutterWindow WM_TIMER.
 constexpr UINT_PTR kEmptyRescanRetimerId = 0x4552;  // 'ER'
@@ -341,49 +379,19 @@ bool LaunchSyncForTest() {
   return len == 1 && value[0] == L'1';
 }
 
-// HOMEDECK_LAUNCH_TEST_DELAY_MS=<n> (CI only, capped at 10 s) sleeps before
+// HOMEDECK_LAUNCH_DELAY_MS=<n> (harness only, capped at 5 s) sleeps before
 // ShellExecuteExW on whichever thread runs it: a protocol handler as slow
-// as Steam's IPC, which a plain HKCU command handler cannot reproduce
-// (ShellExecuteExW returns once CreateProcess does).
-DWORD LaunchTestDelayMs() {
+// as Steam's IPC on the Ally, which a plain HKCU command handler cannot
+// reproduce (ShellExecuteExW returns once CreateProcess does).
+DWORD LaunchDelayMs() {
   wchar_t value[16] = {};
-  const DWORD len = GetEnvironmentVariableW(L"HOMEDECK_LAUNCH_TEST_DELAY_MS",
-                                            value, ARRAYSIZE(value));
+  const DWORD len = GetEnvironmentVariableW(L"HOMEDECK_LAUNCH_DELAY_MS", value,
+                                            ARRAYSIZE(value));
   if (len == 0 || len >= ARRAYSIZE(value)) {
     return 0;
   }
   const unsigned long ms = wcstoul(value, nullptr, 10);
-  return ms > 10000 ? 10000 : static_cast<DWORD>(ms);
-}
-
-// Appends `<epochMs> <event>` to %TEMP%\homedeck-m63-scan-trace.txt, the
-// file Dart's ScanTrace writes.
-void AppendLaunchTrace(const std::string& event) {
-  wchar_t temp[MAX_PATH] = {};
-  const DWORD len = GetTempPathW(MAX_PATH, temp);
-  if (len == 0 || len >= MAX_PATH) {
-    return;
-  }
-  const std::wstring path =
-      std::wstring(temp) + L"homedeck-m63-scan-trace.txt";
-  HANDLE file = CreateFileW(path.c_str(), FILE_APPEND_DATA,
-                            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (file == INVALID_HANDLE_VALUE) {
-    return;
-  }
-  FILETIME ft{};
-  GetSystemTimeAsFileTime(&ft);
-  ULARGE_INTEGER t{};
-  t.LowPart = ft.dwLowDateTime;
-  t.HighPart = ft.dwHighDateTime;
-  const unsigned long long epoch_ms =
-      (t.QuadPart - 116444736000000000ULL) / 10000ULL;
-  const std::string line = std::to_string(epoch_ms) + " " + event + "\n";
-  DWORD written = 0;
-  WriteFile(file, line.data(), static_cast<DWORD>(line.size()), &written,
-            nullptr);
-  CloseHandle(file);
+  return ms > 5000 ? 0 : static_cast<DWORD>(ms);
 }
 
 // ShellExecuteExW on the calling thread (the launch worker), in its own STA.
@@ -393,7 +401,7 @@ LaunchDonePayload RunShellExecute(const std::wstring& path,
                                   const std::wstring& args) {
   LaunchDonePayload out;
   const ULONGLONG start = GetTickCount64();
-  if (const DWORD delay = LaunchTestDelayMs()) {
+  if (const DWORD delay = LaunchDelayMs()) {
     Sleep(delay);
   }
   const HRESULT init = CoInitializeEx(
@@ -725,11 +733,12 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           // One launch result per call, sent when the worker reports back.
           std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>
               shared_result(std::move(result));
-          if (!Launch(Utf8ToWide(path), Utf8ToWide(args),
-                      [shared_result](bool ok) {
-                        shared_result->Success(flutter::EncodableValue(ok));
-                      })) {
-            AppendLaunchTrace("launch_dropped in_flight path=channel");
+          if (!Launch(
+                  Utf8ToWide(path), Utf8ToWide(args),
+                  [shared_result](bool ok) {
+                    shared_result->Success(flutter::EncodableValue(ok));
+                  },
+                  "channel")) {
             shared_result->Error("launch_in_flight",
                                  "another launch has not returned yet");
           }
@@ -962,6 +971,10 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
         // Dart menu-open / pin paths reclaim our HWND after brief non-elevated
         // FG steals (ToddlerDesk). Elevated AsHotplugCtrl typically ignores
         // SetForegroundWindow — owner-side, not a product kill target.
+        if (method == "isForeground") {
+          result->Success(flutter::EncodableValue(IsOurForeground()));
+          return;
+        }
         if (method == "bringToForeground") {
           BringHomeDeckToForeground();
           result->Success(flutter::EncodableValue(IsOurForeground()));
@@ -1211,9 +1224,35 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setMusicStatePeer") {
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetMusicStatePeer(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setRecentsPeers") {
           std::string status;
           bool open_visible = false;
+          bool drawer_open = false;
           int64_t seq = 0;
           if (const auto* args =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
@@ -1229,6 +1268,12 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
                 open_visible = *flag;
               }
             }
+            auto drawer_it = args->find(flutter::EncodableValue("drawerOpen"));
+            if (drawer_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&drawer_it->second)) {
+                drawer_open = *flag;
+              }
+            }
             auto seq_it = args->find(flutter::EncodableValue("seq"));
             if (seq_it != args->end()) {
               if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
@@ -1239,7 +1284,7 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
               }
             }
           }
-          SetRecentsPeers(seq, open_visible, Utf8ToWide(status));
+          SetRecentsPeers(seq, open_visible, Utf8ToWide(status), drawer_open);
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -1386,7 +1431,7 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
             return 1;
           }
         }
-        if (instance_->HandleEnter()) {
+        if (instance_->HandleEnter(/*from_hook=*/true)) {
           return 1;
         }
         instance_->hook_enter_tick_ = GetTickCount();
@@ -1696,7 +1741,7 @@ bool HomedeckWin32::HandleWindowEnter() {
   return HandleEnter();
 }
 
-bool HomedeckWin32::HandleEnter() {
+bool HomedeckWin32::HandleEnter(bool from_hook) {
   // Library remove confirm arms Enter → WM_HOMEDECK_CONFIRM (not launch).
   // `settings-open` was just Invoked: Enter belongs to Settings even before
   // Dart has opened it and cleared the mirror (Ally FAIL @ a6ab566 launched
@@ -1730,10 +1775,29 @@ bool HomedeckWin32::HandleEnter() {
       return true;
     }
   }
+  // M67 Recents drawer: one confirm launches the selected row. Consumed:
+  // the mirror is empty under the drawer, so the unconsumed key also
+  // reached Flutter and a late copy launched again.
+  if (recents_open_) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
   // Prefer the mirrored path (no Dart round-trip). When a path is mirrored,
   // always ShellExecute and consume Enter. When empty, ask Dart (focus may
   // exist but mirror raced) and do *not* consume so Add-sheet Confirm / OFN
   // Enter still receive the key.
+  if (from_hook && !focused_path_.empty()) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      posted_launch_path_ = focused_path_;
+      posted_launch_args_ = focused_args_;
+      PostMessageW(hwnd, WM_HOMEDECK_LAUNCH_FOCUSED, 0, 0);
+      return true;
+    }
+  }
   if (LaunchFocused()) {
     return true;
   }
@@ -1743,33 +1807,47 @@ bool HomedeckWin32::HandleEnter() {
 
 void HomedeckWin32::SetRemoveArmed(bool armed) { remove_armed_ = armed; }
 
+void HomedeckWin32::HandleLaunchFocusedKey() {
+  const std::wstring path = std::move(posted_launch_path_);
+  const std::wstring args = std::move(posted_launch_args_);
+  posted_launch_path_.clear();
+  posted_launch_args_.clear();
+  LaunchMirrored(path, args);
+}
+
 bool HomedeckWin32::LaunchFocused() {
   if (focused_path_.empty()) {
     return false;
   }
-  // A second confirm while the first launch is in flight is dropped. The
-  // press itself cancelled the foreground grant, so grant it again.
-  if (LaunchInFlight()) {
-    AllowSetForegroundWindow(ASFW_ANY);
-    AppendLaunchTrace("launch_dropped in_flight path=native");
-    return true;
-  }
-  const std::wstring path = focused_path_;
-  Launch(path, focused_args_, [this, path](bool ok) {
-    if (!ok) {
-      // As before M72: a failed mirrored launch falls back to Dart, which
-      // retries and shows the launch error.
-      RequestDartLaunch();
-      return;
-    }
-    NotifyLaunchedFocused(path);
-    // Ally Enter launches here without Dart — enter F11 chrome when Settings
-    // “Fullscreen on launch” is ON (default). Esc/F11 still exit as today.
-    if (fullscreen_on_launch_ && !fullscreen_) {
-      SetFullscreen(true);
-    }
-  });
+  LaunchMirrored(focused_path_, focused_args_);
   return true;
+}
+
+void HomedeckWin32::LaunchMirrored(const std::wstring& path,
+                                   const std::wstring& args) {
+  if (path.empty()) {
+    return;
+  }
+  // Dropped (in flight / duplicate) when Launch returns false: the key was
+  // consumed and nothing else runs.
+  Launch(
+      path, args,
+      [this, path](bool ok) {
+        if (!ok) {
+          // The hook consumed the key: let Dart confirm (and report the
+          // failure).
+          RequestDartLaunch();
+          return;
+        }
+        NotifyLaunchedFocused(path);
+        // Ally Enter launches here without Dart — enter F11 chrome when
+        // Settings “Fullscreen on launch” is ON (default). Esc/F11 still
+        // exit as today.
+        if (fullscreen_on_launch_ && !fullscreen_) {
+          SetFullscreen(true);
+        }
+      },
+      "native");
 }
 
 void HomedeckWin32::SetFocusedLaunch(const std::wstring& path,
@@ -1967,12 +2045,27 @@ void HomedeckWin32::SetGameArtPeer(int64_t seq, const std::wstring& status) {
   game_art_peer_.SetVisible(parent, !status.empty(), nullptr);
 }
 
+void HomedeckWin32::SetMusicStatePeer(int64_t seq,
+                                     const std::wstring& status) {
+  if (seq <= music_state_seq_) {
+    return;
+  }
+  music_state_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (!status.empty()) {
+    music_state_peer_.SetName(status);
+  }
+  music_state_peer_.SetVisible(parent, !status.empty(), nullptr);
+}
+
 void HomedeckWin32::SetRecentsPeers(int64_t seq, bool open_visible,
-                                    const std::wstring& status) {
+                                    const std::wstring& status,
+                                    bool drawer_open) {
   if (seq <= recents_seq_) {
     return;
   }
   recents_seq_ = seq;
+  recents_open_ = drawer_open;
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   recents_open_peer_.SetVisible(parent, open_visible,
                                 [this]() { NotifyRecentsPeer("open"); });
@@ -2858,9 +2951,31 @@ bool HomedeckWin32::LaunchInFlight() const {
          GetTickCount64() - pending_launch_.dispatch_tick < kLaunchStaleMs;
 }
 
+bool HomedeckWin32::DropLaunch(const std::wstring& path, const char* source) {
+  if (LaunchInFlight()) {
+    // The press itself cancelled the foreground grant, so grant it again.
+    AllowSetForegroundWindow(ASFW_ANY);
+    AppendScanTrace(std::string("launch_dropped in_flight path=") + source);
+    return true;
+  }
+  // One confirm, one ShellExecute: a second launch of the same path this
+  // soon after dispatch is a duplicate delivery of the same press (Steam
+  // queues a second rungameid and starts the game again after it exits).
+  if (last_launch_tick_ != 0 &&
+      GetTickCount64() - last_launch_tick_ < kLaunchDedupMs &&
+      path == last_launch_path_) {
+    AllowSetForegroundWindow(ASFW_ANY);
+    AppendScanTrace("launch_dedup_dropped path=" +
+                      Utf8FromUtf16(path.c_str()));
+    return true;
+  }
+  return false;
+}
+
 bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
-                           std::function<void(bool ok)> done) {
-  if (path.empty() || LaunchInFlight()) {
+                           std::function<void(bool ok)> done,
+                           const char* source) {
+  if (path.empty() || DropLaunch(path, source)) {
     return false;
   }
   if (pending_launch_.seq != 0) {
@@ -2868,15 +2983,18 @@ bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
     // left waiting; a late payload no longer matches and is dropped.
     auto stale = std::move(pending_launch_.done);
     pending_launch_ = PendingLaunch{};
-    AppendLaunchTrace("launch_result ok=false ms=" +
-                      std::to_string(kLaunchStaleMs) + " stale=true");
+    AppendScanTrace("launch_result ok=false ms=" +
+                    std::to_string(kLaunchStaleMs) + " stale=true");
     if (stale) {
       stale(false);
     }
   }
   const ULONGLONG start = GetTickCount64();
   const bool is_uri = LooksLikeLaunchUri(path);
+  last_launch_tick_ = start;
+  last_launch_path_ = path;
   pending_launch_.seq = ++launch_seq_;
+  pending_launch_.path = path;
   pending_launch_.is_uri = is_uri;
   pending_launch_.dispatch_tick = start;
   pending_launch_.done = std::move(done);
@@ -2888,9 +3006,10 @@ bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
   if (hwnd == nullptr || LaunchSyncForTest()) {
     auto* payload = new LaunchDonePayload(RunShellExecute(path, args));
     payload->seq = pending_launch_.seq;
-    AppendLaunchTrace(std::string("launch_dispatch path=") + kind +
-                      " thread=ui ms=" +
-                      std::to_string(GetTickCount64() - start));
+    AppendScanTrace(std::string("launch_dispatch path=") + kind +
+                    " thread=ui ms=" +
+                    std::to_string(GetTickCount64() - start) +
+                    " target=" + Utf8FromUtf16(path.c_str()));
     HandleLaunchDone(reinterpret_cast<LPARAM>(payload));
     return true;
   }
@@ -2907,9 +3026,10 @@ bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
       delete payload;
     }
   }).detach();
-  AppendLaunchTrace(std::string("launch_dispatch path=") + kind +
-                    " thread=worker ms=" +
-                    std::to_string(GetTickCount64() - start));
+  AppendScanTrace(std::string("launch_dispatch path=") + kind +
+                  " thread=worker ms=" +
+                  std::to_string(GetTickCount64() - start) +
+                  " target=" + Utf8FromUtf16(path.c_str()));
   return true;
 }
 
@@ -2927,10 +3047,15 @@ void HomedeckWin32::HandleLaunchDone(LPARAM lparam) {
   }
   const bool is_uri = pending_launch_.is_uri;
   auto done = std::move(pending_launch_.done);
+  if (!payload->ok && pending_launch_.path == last_launch_path_) {
+    // A failed launch is not a press to dedupe: the retry must run.
+    last_launch_tick_ = 0;
+    last_launch_path_.clear();
+  }
   pending_launch_ = PendingLaunch{};
-  AppendLaunchTrace(std::string("launch_result ok=") +
-                    (payload->ok ? "true" : "false") +
-                    " ms=" + std::to_string(payload->ms));
+  AppendScanTrace(std::string("launch_result ok=") +
+                  (payload->ok ? "true" : "false") +
+                  " ms=" + std::to_string(payload->ms));
   if (payload->ok) {
     // Input during a slow launch cancels the grant made at dispatch; the
     // store client may start the game only after this.

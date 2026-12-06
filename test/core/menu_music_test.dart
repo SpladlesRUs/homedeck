@@ -52,23 +52,70 @@ void main() {
     music.dispose();
   });
 
+  test('a fade cut short by the next fade still completes', () async {
+    // Launch ducks (400ms fade) and the launched window flashing focus away
+    // and back unducks mid-fade. The duck must still return, or the launch
+    // that awaits it never finishes (M68 detail Play stayed busy).
+    final player = SilentMenuMusicPlayer();
+    final music = MenuMusicController(
+      player: player,
+      randomInt: (max) => 0,
+      fadeIn: const Duration(milliseconds: 80),
+      fadeOut: const Duration(milliseconds: 400),
+    );
+    await music.start();
+    var duckDone = false;
+    final duck = music.duck().then((_) => duckDone = true);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await music.unduck().timeout(const Duration(seconds: 2));
+    await duck.timeout(const Duration(seconds: 2), onTimeout: () => false);
+    expect(duckDone, isTrue);
+    expect(music.isDucked, isFalse);
+    expect(player.volumes.last, AudioPrefs.defaultMusicVolume);
+    music.dispose();
+  });
+
   test(
-    'an unduck during the duck fade returns the duck and keeps playing',
+    'duck and unduck cut short mid-fade end playing at the user volume',
     () async {
+      // Ally: launch ducks, return unducks mid-fade, then focus flickers
+      // (lost and regained) mid-fade. A superseded duck's late pause left the
+      // music silent after the unduck had resumed it.
       final player = SilentMenuMusicPlayer();
+      final states = <String>[];
       final music = MenuMusicController(
         player: player,
         randomInt: (max) => 0,
-        fadeIn: const Duration(milliseconds: 80),
-        fadeOut: const Duration(milliseconds: 400),
+        prefs: const AudioPrefs(musicVolume: 0.35),
+        fadeIn: const Duration(milliseconds: 160),
+        fadeOut: const Duration(milliseconds: 160),
+        onState: states.add,
       );
       await music.start();
-      final duck = music.duck();
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      await music.unduck();
-      await duck.timeout(const Duration(seconds: 1));
+      expect(music.stateLabel, 'playing=true volume=0.35 ducked=false');
+
+      final steps = <Future<void>>[music.duck()];
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      steps.add(music.unduck());
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      steps.add(music.duck());
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      steps.add(music.unduck());
+      await Future.wait(steps).timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+
       expect(music.isDucked, isFalse);
-      expect(player.pauseCount, 0);
+      expect(player.playing, isTrue);
+      expect(music.playerPlaying, isTrue);
+      expect(music.outputVolume, closeTo(0.35, 1e-9));
+      expect(player.volumes.last, closeTo(0.35, 1e-9));
+      expect(music.stateLabel, 'playing=true volume=0.35 ducked=false');
+      expect(states.last, music.stateLabel);
+
+      // A full duck still pauses at 0.
+      await music.duck();
+      expect(player.playing, isFalse);
+      expect(music.stateLabel, 'playing=false volume=0.00 ducked=true');
       music.dispose();
     },
   );

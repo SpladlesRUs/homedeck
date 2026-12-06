@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -62,6 +63,7 @@ Future<void> main(List<String> args) async {
     randomInt: Random().nextInt,
     prefs: controller.state.audio,
     persist: controller.setAudioPrefs,
+    onState: (state) => unawaited(WindowsNativeBridge.setMusicStatePeer(state)),
   );
   runApp(
     HomeDeckApp(

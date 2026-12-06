@@ -147,6 +147,14 @@ constexpr WPARAM kEmptyRescanKickPump = 6;       // any top-level message
 #define WM_HOMEDECK_CONFIRM (WM_APP + 0x0D)  // VK_RETURN
 #endif
 
+// Posted by the WH_KEYBOARD_LL hook for a bare Enter on a mirrored tile.
+// The UI thread hands the launch to the worker (M72): doing anything slow
+// inside the hook overruns the LL-hook timeout, and Windows then delivers
+// the same Enter to Flutter, which launched the tile a second time.
+#ifndef WM_HOMEDECK_LAUNCH_FOCUSED
+#define WM_HOMEDECK_LAUNCH_FOCUSED (WM_APP + 0x0E)
+#endif
+
 // Posted by the game-exit watcher thread when a tracked .exe/.lnk process
 // terminates. WPARAM/LPARAM carry the 64-bit watch generation.
 #ifndef WM_HOMEDECK_GAME_EXIT
@@ -316,9 +324,18 @@ class HomedeckWin32 {
   // restore-on-exit is enabled. Store URIs (steam:// etc.) are best-effort
   // launch only — no process wait / Steam overlay hooks. Returns false
   // without dispatching (and never calls |done|) while another launch is in
-  // flight: one confirm, one launch.
+  // flight, or for the same path again within kLaunchDedupMs of its
+  // dispatch (a second delivery of one press): one confirm, one launch.
+  // |source| labels the drop trace.
   bool Launch(const std::wstring& path, const std::wstring& args,
-              std::function<void(bool ok)> done);
+              std::function<void(bool ok)> done, const char* source);
+
+  // In flight or a same-path duplicate: traces the drop and returns true.
+  bool DropLaunch(const std::wstring& path, const char* source);
+
+  // Mirrored-tile Enter (hook post or window procedure): launch on the
+  // worker, then Recents notify and fullscreen on launch.
+  void LaunchMirrored(const std::wstring& path, const std::wstring& args);
 
   // True while a dispatched launch has not reported back.
   bool LaunchInFlight() const;
@@ -353,7 +370,11 @@ class HomedeckWin32 {
 
   // Enter: ShellExecute mirrored path, else ask Dart. Always returns true
   // while HomeDeck should own the key (caller still checks foreground).
-  bool HandleEnter();
+  // [from_hook]: post the mirrored launch instead of running it in the hook.
+  bool HandleEnter(bool from_hook = false);
+
+  // UI-thread handler for WM_HOMEDECK_LAUNCH_FOCUSED.
+  void HandleLaunchFocusedKey();
 
   // WM_KEYDOWN Enter on the top-level window: HandleEnter unless the
   // keyboard hook already handled this press.
@@ -584,13 +605,14 @@ class HomedeckWin32 {
   // Name (`art=<source> hero=<yes|no> game=<name>`); empty hides it. Calls
   // with |seq| not above the last applied one are stale and ignored.
   void SetGameArtPeer(int64_t seq, const std::wstring& status);
+  void SetMusicStatePeer(int64_t seq, const std::wstring& status);
 
   // M67: `recents-open` Button (shown while |open_visible|; Invoke posts
   // `recentsPeer` "open" to Dart) and `recents-state` Text peer (Name
   // `count=<n> first=<name>`; empty hides it). Stale |seq| is ignored, as
-  // for the game-art peer.
+  // for the game-art peer. |drawer_open|: the Recents drawer is up.
   void SetRecentsPeers(int64_t seq, bool open_visible,
-                       const std::wstring& status);
+                       const std::wstring& status, bool drawer_open);
 
   // Called once after the first frame shows the window. With --autostart,
   // claims foreground only from the shell / desktop (never from another
@@ -637,6 +659,13 @@ class HomedeckWin32 {
   bool has_restore_ = false;
   std::wstring focused_path_;
   std::wstring focused_args_;
+  // Mirror snapshot the hook posted with WM_HOMEDECK_LAUNCH_FOCUSED.
+  std::wstring posted_launch_path_;
+  std::wstring posted_launch_args_;
+  // Launch() dispatch: a second launch of the same path within
+  // kLaunchDedupMs is dropped (one confirm, one ShellExecute).
+  ULONGLONG last_launch_tick_ = 0;
+  std::wstring last_launch_path_;
   // Default ON — console feel; Dart mirrors Settings via setFullscreenOnLaunch.
   bool fullscreen_on_launch_ = true;
   // Default ON — return to launcher when a tracked local process exits.
@@ -653,6 +682,7 @@ class HomedeckWin32 {
     uint64_t seq = 0;
     bool is_uri = false;
     ULONGLONG dispatch_tick = 0;
+    std::wstring path;
     std::function<void(bool ok)> done;
   };
   PendingLaunch pending_launch_;
@@ -782,6 +812,10 @@ class HomedeckWin32 {
                                  L"HomeDeckGameArtUiaPeer", L"game-art-state",
                                  L"", 10};
   int64_t game_art_seq_ = 0;
+  SettingsUiaPeer music_state_peer_{SettingsUiaPeer::Kind::kText,
+                                    L"HomeDeckMusicStateUiaPeer",
+                                    L"music-state", L"", 40};
+  int64_t music_state_seq_ = 0;
   SettingsUiaPeer recents_open_peer_{SettingsUiaPeer::Kind::kButton,
                                      L"HomeDeckRecentsOpenUiaPeer",
                                      L"recents-open", L"Recents", 11};
@@ -795,6 +829,8 @@ class HomedeckWin32 {
                                       L"settings-clear-recents",
                                       L"Clear Recents", 13};
   int64_t recents_seq_ = 0;
+  // M67 Recents drawer open: Enter posts one WM_HOMEDECK_CONFIRM, consumed.
+  bool recents_open_ = false;
   // Set inside the `settings-open` Invoke, cleared when Dart empties the
   // launch mirror; meanwhile Enter confirms in Settings instead of launching.
   bool settings_opening_ = false;

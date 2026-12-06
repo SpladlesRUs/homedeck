@@ -13,7 +13,7 @@ exit. See `docs/DECISIONS.md` ("M72-core").
 Everything below is automatable: UIA Invoke / Find, SendKeys through the
 runner's bare-key hook, screenshots and WM_NULL probes. Physical controller
 presses are out of scope. Do not set `HOMEDECK_LAUNCH_SYNC` or
-`HOMEDECK_LAUNCH_TEST_DELAY_MS` on the Ally (CI-only knobs).
+`HOMEDECK_LAUNCH_DELAY_MS` on the Ally (CI-only knobs).
 
 ## Probes and evidence
 

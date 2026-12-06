@@ -1,7 +1,7 @@
 # CI smoke for M72 "launch off the UI thread".
 # A fake HKCU `steam:` protocol handler (a compiled GUI exe) logs each URI,
 # sleeps 2s, then starts a fixture game window. The runner's CI knob
-# HOMEDECK_LAUNCH_TEST_DELAY_MS=2000 makes ShellExecuteExW itself take 2s,
+# HOMEDECK_LAUNCH_DELAY_MS=2000 makes ShellExecuteExW itself take 2s,
 # as Steam's handler IPC does on the Ally (a plain command handler returns
 # from ShellExecuteExW as soon as CreateProcess does).
 #   1. Control: HOMEDECK_LAUNCH_SYNC=1 runs ShellExecuteExW on the UI thread
@@ -227,7 +227,7 @@ $fixtureLog = Join-Path $bin 'fixture-starts.txt'
 $uriLog = Join-Path $bin 'handler-uris.txt'
 $steamRoot = Join-Path $fixRoot 'Steam'
 $programs = Join-Path $fixRoot 'Programs'
-$steamEnv = @{ HOMEDECK_STEAM_ROOT = $steamRoot; HOMEDECK_LAUNCH_TEST_DELAY_MS = '2000' }
+$steamEnv = @{ HOMEDECK_STEAM_ROOT = $steamRoot; HOMEDECK_LAUNCH_DELAY_MS = '2000' }
 try {
   Remove-Item -Recurse -Force $fixRoot -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force -Path $bin, (Join-Path $steamRoot 'steamapps'), $programs | Out-Null
