@@ -507,6 +507,14 @@ class HomedeckWin32 {
   // open) UIA peers. |autostart| is the persisted toggle value.
   void SetSettingsPeers(bool settings_open, bool autostart);
 
+  // M68: `game-detail-open` Button (shown while |open_visible|) and, while a
+  // detail page is open (non-empty |status|), the `game-detail-state` Text
+  // peer (Name `game=<name> source=<store> pinned=<yes|no>`) plus
+  // `game-detail-play` / `-pin` / `-back` Buttons. Invoke posts
+  // `gameDetailPeer` (open/play/pin/back) to Dart. Stale |seq| is ignored.
+  void SetGameDetailPeers(int64_t seq, bool open_visible,
+                          const std::wstring& status);
+
   // M64: Library UIA peers. |library_tab| shows `library-open`;
   // non-empty |open_folder| shows `library-folder-open` ("Open <folder>");
   // non-empty |folder_status| shows `library-folder-page` (Name = status)
@@ -546,6 +554,7 @@ class HomedeckWin32 {
  private:
   void NotifyLibraryPeer(const char* action);
   void NotifySetupPeer(const char* action);
+  void NotifyGameDetailPeer(const char* action);
   void HandleSettingsOpenInvoke();
   void HandleAutostartToggle();
   void ClaimAutostartForeground();
@@ -668,6 +677,24 @@ class HomedeckWin32 {
                                   L"HomeDeckRunSetupUiaPeer",
                                   L"settings-run-setup", L"Run setup again",
                                   24};
+  SettingsUiaPeer game_detail_open_peer_{SettingsUiaPeer::Kind::kButton,
+                                         L"HomeDeckGameDetailOpenUiaPeer",
+                                         L"game-detail-open", L"Details", 30};
+  SettingsUiaPeer game_detail_state_peer_{SettingsUiaPeer::Kind::kText,
+                                          L"HomeDeckGameDetailStateUiaPeer",
+                                          L"game-detail-state", L"", 31};
+  SettingsUiaPeer game_detail_play_peer_{SettingsUiaPeer::Kind::kButton,
+                                         L"HomeDeckGameDetailPlayUiaPeer",
+                                         L"game-detail-play", L"Play", 32};
+  SettingsUiaPeer game_detail_pin_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckGameDetailPinUiaPeer",
+                                        L"game-detail-pin", L"Pin to Home",
+                                        33};
+  SettingsUiaPeer game_detail_back_peer_{SettingsUiaPeer::Kind::kButton,
+                                         L"HomeDeckGameDetailBackUiaPeer",
+                                         L"game-detail-back", L"Back", 34};
+  int64_t game_detail_seq_ = 0;
+  bool game_detail_open_ = false;
   SettingsUiaPeer game_art_peer_{SettingsUiaPeer::Kind::kText,
                                  L"HomeDeckGameArtUiaPeer", L"game-art-state",
                                  L"", 10};

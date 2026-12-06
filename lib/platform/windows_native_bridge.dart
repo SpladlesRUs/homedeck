@@ -465,6 +465,14 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'gameDetailPeer') {
+        final value = call.arguments;
+        final handler = onGameDetailPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
     });
   }
 
@@ -484,6 +492,39 @@ class WindowsNativeBridge {
     _ensureListening();
     try {
       await _channel.invokeMethod<void>('setRecentsPeers', <String, Object?>{
+        'openVisible': openVisible,
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M68 game detail UIA peer Invoked: `open`, `play`, `pin` or `back`.
+  static void Function(String action)? onGameDetailPeer;
+
+  static int _gameDetailPeerSeq = 0;
+
+  /// Show / hide the M68 `game-detail-open` button ([openVisible]) and,
+  /// while a detail page is open (non-empty [status]), the
+  /// `game-detail-state` Text peer (Name [status], e.g.
+  /// `game=Portal 2 source=steam pinned=no`) plus `game-detail-play`,
+  /// `game-detail-pin` and `game-detail-back`. Carries a rising `seq` like
+  /// [setGameArtPeer].
+  static Future<void> setGameDetailPeers({
+    required bool openVisible,
+    required String status,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_gameDetailPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setGameDetailPeers', <String, Object?>{
         'openVisible': openVisible,
         'status': status,
         'seq': seq,
@@ -525,10 +566,10 @@ class WindowsNativeBridge {
     final seq = ++_gameArtPeerSeq;
     _ensureListening();
     try {
-      await _channel.invokeMethod<void>(
-        'setGameArtPeer',
-        <String, Object?>{'status': status, 'seq': seq},
-      );
+      await _channel.invokeMethod<void>('setGameArtPeer', <String, Object?>{
+        'status': status,
+        'seq': seq,
+      });
     } on MissingPluginException {
       // Tests / non-runner hosts.
     } on PlatformException {
@@ -591,10 +632,10 @@ class WindowsNativeBridge {
     }
     _ensureListening();
     try {
-      await _channel.invokeMethod<void>(
-        'setSettingsPeers',
-        <String, Object?>{'settingsOpen': settingsOpen, 'autostart': autostart},
-      );
+      await _channel.invokeMethod<void>('setSettingsPeers', <String, Object?>{
+        'settingsOpen': settingsOpen,
+        'autostart': autostart,
+      });
     } on MissingPluginException {
       // Tests / non-runner hosts.
     } on PlatformException {
@@ -628,10 +669,9 @@ class WindowsNativeBridge {
     }
     _ensureListening();
     try {
-      await _channel.invokeMethod<void>(
-        'setEmptyRescanPeer',
-        <String, Object?>{'visible': visible},
-      );
+      await _channel.invokeMethod<void>('setEmptyRescanPeer', <String, Object?>{
+        'visible': visible,
+      });
     } on MissingPluginException {
       // Tests / non-runner hosts.
     } on PlatformException {
@@ -641,9 +681,7 @@ class WindowsNativeBridge {
 
   /// Show/hide the native UIA peer with AutomationId `library-rescanning`
   /// and Name `Rescanning libraries...` (Ally M59 FIX4 busy chrome).
-  static Future<void> setLibraryRescanningPeer({
-    required bool visible,
-  }) async {
+  static Future<void> setLibraryRescanningPeer({required bool visible}) async {
     if (!Platform.isWindows) {
       return;
     }
@@ -695,10 +733,9 @@ class WindowsNativeBridge {
     }
     _ensureListening();
     try {
-      await _channel.invokeMethod<void>(
-        'setRunSetupPeer',
-        <String, Object?>{'visible': visible},
-      );
+      await _channel.invokeMethod<void>('setRunSetupPeer', <String, Object?>{
+        'visible': visible,
+      });
     } on MissingPluginException {
       // Tests / non-runner hosts.
     } on PlatformException {

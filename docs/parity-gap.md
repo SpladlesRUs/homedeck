@@ -23,7 +23,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Library root: 5×3 grid of console / store folders (By console / By app) | done (≤14 folders; more are cut off, same root cause as the next row) | `lib/ui/library_view.dart` `_FolderGrid` |
 | Console folder: 3-column game grid that scrolls through every game | **partial, blocker** — only the first 9 games (3×3) are drawn. D-pad focus walks the full list, so focus moves onto tiles that are not on screen and A launches a game the user cannot see | `lib/ui/library_view.dart` `FolderInterior._tile`, `lib/ui/home_screen.dart` `_moveSelection` |
 | Hero / cover art (full-bleed hero of the focused game, box-art tiles) | done for local art (M65): Steam (`librarycache`, both layouts, plus custom grids), GOG Galaxy webcache, a user `art\<slug>\` override, exe icons, placeholder fallback. Home and folder backdrops show the hero with a crossfade. Tiles and the folder portrait show box art. Heroes toggles soft/sharp. Gaps: Epic has no local art (icon / placeholder), and there is no online scraper | `lib/core/game_art.dart`, `lib/core/game_art_cache.dart`, `lib/ui/app_tile.dart`, `lib/ui/menu_chrome.dart` `ArtBackdrop`, `lib/ui/library_view.dart` `_HeroPortrait` |
-| Game detail page (Details / − menu: art, Manage Media, Settings, achievements, Add to home) | partial — Details is a small card (title, kind, Add to Home, Remove). Manage Media is a help stub. No art, play time, last played or per-game settings | `lib/ui/home_screen.dart` `_DetailsSheet`, `lib/ui/manage_media_panel.dart` |
+| Game detail page (Details / − menu: art, Manage Media, Settings, achievements, Add to home) | done for the core page (M68): full-screen page with hero backdrop and cover, source and platform, install path, last played and play time (Steam), Play / Pin / Remove / Back on the D-pad; B returns to the same tile and page. Gaps: Manage Media is a help stub, no achievements or per-game settings | `lib/ui/game_detail_page.dart`, `lib/core/game_detail_info.dart`, `lib/ui/manage_media_panel.dart` |
 | Launch + return to home (music ducks, fullscreen, back to launcher on exit) | done — native ShellExecute, fullscreen on launch, restore when a tracked `.exe`/`.lnk` exits. Store URIs (`steam://`) are not waited on | `lib/platform/windows_adapter.dart`, `windows/runner/homedeck_win32.cpp` |
 | Controller-only navigation everywhere | partial — D-pad / A / B / LB / RB / Start / Back drive Home, Library, dock and overlays through XInput. Gaps: folder grids (above); Global Search has no D-pad selection (only the first hit opens) and no on-screen keyboard | `lib/core/gamepad.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/search_sheet.dart` |
 | Themes / appearance (theme editor, layout Standard/Carousel/XMB, fonts, glass blur, selection gradient, heroes, platform icons, background opacity, dynamic borders) | missing — every Appearance panel is a preference stub with "is a stub" help copy; nothing changes on screen | `lib/ui/theme_editor_panel.dart`, `layout_selection_panel.dart`, `font_selection_panel.dart`, `glass_blur_panel.dart`, `selection_gradient_panel.dart`, `heroes_panel.dart`, `platform_icons_panel.dart`, `background_opacity_panel.dart`, `dynamic_borders_panel.dart` |
@@ -98,6 +98,15 @@ UI thread. The Recents drawer lists the last 20 with cover art and
 relaunches through the same path. Games that leave the library drop out.
 `recents-open` and `recents-state` UIA peers serve the Ally harness. See
 `docs/DECISIONS.md` ("M67-core") and `docs/proof/m67-ally-checklist.md`.
+
+## M68 build
+
+M68 closes gap 4 for the core page. Details (Select / View or `-`) on a
+game opens a full-screen page with the M65 hero and cover, source,
+platform, install path, last played and total play time, and Play,
+Pin / Unpin Home, Remove and Back on the D-pad. B returns to the exact tile
+and page. Native `game-detail-*` UIA peers drive it in CI and on the Ally.
+See `docs/DECISIONS.md` ("M68-core") and `docs/proof/m68-ally-checklist.md`.
 
 ## M69 build
 

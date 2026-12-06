@@ -2674,6 +2674,58 @@ Invoke in every iteration: remove both games with Delete + Enter, then
 Invoke again. It must populate via path=rescan with a higher seq, and both
 acks must be `via=channel`. Checklist: `docs/proof/m67-ally-checklist.md`.
 
+### M68-core Full-screen game detail page
+
+Parity gap 4: Details was a small action card. M68 replaces it, for games,
+with a full-screen page (`lib/ui/game_detail_page.dart`).
+
+- Same entry points as the old card: Select / View, bare `-` (runner hook),
+  and the tile menu's Details, from Home or a Library folder. Now Playing
+  and the tile menu's other actions keep the old card.
+- The page is an overlay. Tab, Library folder, page and focused tile are not
+  touched while it is open, so B / Esc / Back returns to the exact tile and
+  page. Unpinning from Home closes onto the first Home tile, since the tile
+  is gone.
+- Content: the M65 hero as a full-bleed backdrop and the cover, title,
+  source (store id, or `rom`) and platform, install path, last played and
+  total play time (no row when the store has none). Actions Play, Pin to
+  Home / Unpin from Home, Remove from Library and Back sit in one D-pad row
+  (left / right and up / down both move). A runs the selected one.
+- Play calls the normal `_launch` (Enter and UIA `game-detail-play` run the
+  same call), so the launch path (fullscreen, restore, music duck, Recents)
+  is unchanged. The page closes as soon as the launch call has returned
+  (before the music duck and fullscreen), so closing it never races the
+  launch. Remove closes the page and opens the existing Remove confirm.
+- Extra metadata is read only when the page opens and never while a scan or
+  commit is running. `GameDetailInfoLoader` runs one `runInIsolate` hop
+  (M63 rule) per Steam game and caches the result. For Steam it reads
+  `appmanifest_<id>.acf` (install path) and every
+  `userdata\<user>\config\localconfig.vdf` (`LastPlayed`, `Playtime`, the
+  newest user wins), from the same roots as the Steam scanner. Other stores
+  show the launch target as the path and no play time.
+- Enter used to reach Dart twice (the runner's launch request plus
+  Flutter's own key), sometimes far enough apart to toggle Pin back. While
+  the page is open the runner consumes Enter and posts one confirm. The
+  page also ignores a second confirm within 450ms (the window before the
+  runner learns the page is open) and a pin toggle while one is running.
+- UIA (native runner peers, x slots 30–34; M69 setup uses 20–24): `game-detail-open` (Invoke opens
+  the page for the focused game, visible when a game is focused and no
+  overlay is open), `game-detail-state` (Text,
+  `game=<name> source=<store> pinned=<yes|no>`), `game-detail-play`,
+  `game-detail-pin` and `game-detail-back`, visible only while the page is
+  open. Updates carry a seq and the runner drops stale ones. The peers start
+  hidden, so an empty library never calls the runner. Peer callbacks only
+  post a channel message; nothing is destroyed inside Invoke.
+
+CI adds `tool/windows_game_detail_smoke.ps1`: Start Menu fixture shortcuts
+to `.cmd` scripts that write a marker when launched. It opens the page from
+a Library folder through UIA and through `-`, checks `game-detail-state`,
+toggles the pin both ways, goes back to the same tile and page, launches
+via Play (key and UIA) and checks only that game's marker, and repeats the
+open and back on Home. A Steam fixture launched through a fake HKCU
+`steam:` protocol handler checks UIA Play, Enter on the page and Enter on
+the tile each launch the right `steam://rungameid` once. Checklist: `docs/proof/m68-ally-checklist.md`.
+
 ### M69-core First-run setup
 
 Parity gap 5: a new Ally user landed on empty Home and had to find Rescan
