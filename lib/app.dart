@@ -26,6 +26,7 @@ class HomeDeckApp extends StatefulWidget {
     this.firstRun,
     this.showFirstRun = false,
     this.offThread = runInline,
+    this.detectStores,
   });
 
   final LibraryController controller;
@@ -46,6 +47,9 @@ class HomeDeckApp extends StatefulWidget {
 
   /// Runs setup's store detection off the UI isolate.
   final OffThreadRunner offThread;
+
+  /// Test seam for setup's installed-store detection.
+  final Future<Map<String, bool>> Function()? detectStores;
 
   @override
   State<HomeDeckApp> createState() => _HomeDeckAppState();
@@ -145,6 +149,7 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
               store: store,
               gamepad: _setupGamepad,
               offThread: widget.offThread,
+              detectStores: widget.detectStores,
               onDone: _setupDone,
             )
           : HomeScreen(

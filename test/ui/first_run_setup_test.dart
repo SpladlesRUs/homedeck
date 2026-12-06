@@ -64,6 +64,7 @@ Future<void> _pumpApp(
       music: harness.music,
       firstRun: store,
       showFirstRun: showFirstRun,
+      detectStores: () async => const {},
     ),
   );
   await tester.pump();
