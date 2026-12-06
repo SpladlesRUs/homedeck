@@ -489,6 +489,14 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'appearancePeer') {
+        final value = call.arguments;
+        final handler = onAppearancePeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
     });
   }
 
@@ -514,6 +522,33 @@ class WindowsNativeBridge {
         'openVisible': openVisible,
         'status': status,
         'drawerOpen': drawerOpen,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M71 Appearance UIA peer Invoked: `accent`, `blur`, `bgopacity`,
+  /// `gradient`, `font`, `borders`, `icons` or `reset`.
+  static void Function(String action)? onAppearancePeer;
+
+  static int _appearancePeerSeq = 0;
+
+  /// Show the M71 `appearance-state` Text peer (Name [status], e.g.
+  /// `accent=#7AE7FF font=system blur=10 …`) and the `appearance-*` change
+  /// buttons; empty [status] hides them all. Carries a rising `seq`.
+  static Future<void> setAppearancePeers(String status) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_appearancePeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setAppearancePeers', <String, Object?>{
+        'status': status,
         'seq': seq,
       });
     } on MissingPluginException {

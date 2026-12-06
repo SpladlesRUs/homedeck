@@ -1508,7 +1508,7 @@ void main() {
 
       final harness = await createHarnessForWidgets(tester);
       await pumpHomeDeck(tester, harness);
-      expect(harness.controller.state.themeEditorHints, isFalse);
+      expect(harness.controller.state.appearance.preset, 'homedeck');
 
       harness.gamepad.emit(GamepadButton.start);
       await tester.pump();
@@ -1523,16 +1523,21 @@ void main() {
       expect(find.byKey(const Key('tile-menu')), findsNothing);
       expect(find.byKey(const Key('theme-editor-panel')), findsOneWidget);
       expect(find.byKey(const Key('theme-editor-help')), findsOneWidget);
-      expect(find.byKey(const Key('theme-editor-hints-toggle')), findsOneWidget);
+      expect(
+        find.byKey(const Key('theme-editor-preset-sunset')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('theme-editor-accent')), findsOneWidget);
       expect(find.byKey(const Key('theme-editor-close')), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('theme-editor-hints-toggle')));
+      await tester.tap(find.byKey(const Key('theme-editor-preset-sunset')));
       await tester.pump();
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
       await tester.pump();
-      expect(harness.controller.state.themeEditorHints, isTrue);
+      expect(harness.controller.state.appearance.preset, 'sunset');
+      expect(harness.controller.state.appearance.accent, 0xFFFF9E5E);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
@@ -1560,7 +1565,7 @@ void main() {
       await tester.runAsync(() async {
         await harness.controller.load();
       });
-      expect(harness.controller.state.themeEditorHints, isTrue);
+      expect(harness.controller.state.appearance.preset, 'sunset');
     },
   );
 
@@ -1649,7 +1654,7 @@ void main() {
 
       final harness = await createHarnessForWidgets(tester);
       await pumpHomeDeck(tester, harness);
-      expect(harness.controller.state.selectionGradient, isFalse);
+      expect(harness.controller.state.appearance.selectionStyle, 'sweep');
 
       harness.gamepad.emit(GamepadButton.start);
       await tester.pump();
@@ -1667,19 +1672,19 @@ void main() {
       expect(find.byKey(const Key('selection-gradient-panel')), findsOneWidget);
       expect(find.byKey(const Key('selection-gradient-help')), findsOneWidget);
       expect(
-        find.byKey(const Key('selection-gradient-toggle')),
+        find.byKey(const Key('selection-gradient-gradient')),
         findsOneWidget,
       );
       expect(find.byKey(const Key('selection-gradient-close')), findsOneWidget);
-      expect(find.text('Custom selection gradient'), findsOneWidget);
+      expect(find.text('Gradient'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('selection-gradient-toggle')));
+      await tester.tap(find.byKey(const Key('selection-gradient-gradient')));
       await tester.pump();
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
       await tester.pump();
-      expect(harness.controller.state.selectionGradient, isTrue);
+      expect(harness.controller.state.appearance.selectionStyle, 'gradient');
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
@@ -1709,7 +1714,7 @@ void main() {
       await tester.runAsync(() async {
         await harness.controller.load();
       });
-      expect(harness.controller.state.selectionGradient, isTrue);
+      expect(harness.controller.state.appearance.selectionStyle, 'gradient');
     },
   );
 
@@ -1742,7 +1747,7 @@ void main() {
       expect(find.byKey(const Key('platform-icons-help')), findsOneWidget);
       expect(find.byKey(const Key('platform-icons-toggle')), findsOneWidget);
       expect(find.byKey(const Key('platform-icons-close')), findsOneWidget);
-      expect(find.text('Dark-mode platform icons'), findsOneWidget);
+      expect(find.text('Platform badges'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('platform-icons-toggle')));
       await tester.pump();
@@ -2080,13 +2085,16 @@ void main() {
       expect(find.text('Carousel'), findsOneWidget);
       expect(find.text('XMB'), findsOneWidget);
 
+      expect(find.text('Coming soon'), findsNWidgets(2));
+
+      // Carousel is "coming soon": tapping it changes nothing.
       await tester.tap(find.byKey(const Key('layout-selection-carousel')));
       await tester.pump();
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
       await tester.pump();
-      expect(harness.controller.state.layoutSelection, 'carousel');
+      expect(harness.controller.state.layoutSelection, 'standard');
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
@@ -2116,7 +2124,7 @@ void main() {
       await tester.runAsync(() async {
         await harness.controller.load();
       });
-      expect(harness.controller.state.layoutSelection, 'carousel');
+      expect(harness.controller.state.layoutSelection, 'standard');
     },
   );
 

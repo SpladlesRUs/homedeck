@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/device_status.dart';
 import 'package:homedeck/core/first_run.dart';
 import 'package:homedeck/core/gamepad.dart';
@@ -10,6 +11,7 @@ import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/shared_gamepad.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
+import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/first_run_setup.dart';
 import 'package:homedeck/ui/home_screen.dart';
@@ -82,6 +84,12 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
   GamepadSource? _homeGamepad;
   GamepadSource? _setupGamepad;
 
+  /// Changes only when an Appearance value does, so library commits (scans,
+  /// pins) do not rebuild the theme.
+  late final ValueNotifier<HomeDeckAppearance> _appearance = ValueNotifier(
+    HomeDeckAppearance.fromState(widget.controller.state),
+  );
+
   @override
   void initState() {
     super.initState();
@@ -100,6 +108,7 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
       HomeDeckApp.foregroundPoll,
       (_) => unawaited(_reconcile(_Why.poll)),
     );
+    widget.controller.addListener(_onLibrary);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await widget.windowMode.prepareInitialFrame();
       final prefs = widget.controller.state.window;
@@ -122,7 +131,13 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     for (final timer in _rechecks) {
       timer.cancel();
     }
+    widget.controller.removeListener(_onLibrary);
+    _appearance.dispose();
     super.dispose();
+  }
+
+  void _onLibrary() {
+    _appearance.value = HomeDeckAppearance.fromState(widget.controller.state);
   }
 
   /// Settings "Run setup again" (row or `settings-run-setup` peer).
@@ -222,27 +237,34 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final store = widget.firstRun;
-    return MaterialApp(
-      title: 'HomeDeck',
-      debugShowCheckedModeBanner: false,
-      theme: homeDeckTheme(),
-      home: _setupActive && store != null
-          ? FirstRunSetup(
-              controller: widget.controller,
-              store: store,
-              gamepad: _setupGamepad,
-              offThread: widget.offThread,
-              detectStores: widget.detectStores,
-              onDone: _setupDone,
-            )
-          : HomeScreen(
-              controller: widget.controller,
-              windowMode: widget.windowMode,
-              gamepad: _homeGamepad,
-              deviceStatus: widget.deviceStatus,
-              music: widget.music,
-              onRunSetup: store == null ? null : _runSetup,
-            ),
+    return ValueListenableBuilder<HomeDeckAppearance>(
+      valueListenable: _appearance,
+      builder: (context, appearance, _) => MaterialApp(
+        title: 'HomeDeck',
+        debugShowCheckedModeBanner: false,
+        theme: homeDeckTheme(appearance),
+        builder: (context, child) => AppearanceScope(
+          appearance: appearance,
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: _setupActive && store != null
+            ? FirstRunSetup(
+                controller: widget.controller,
+                store: store,
+                gamepad: _setupGamepad,
+                offThread: widget.offThread,
+                detectStores: widget.detectStores,
+                onDone: _setupDone,
+              )
+            : HomeScreen(
+                controller: widget.controller,
+                windowMode: widget.windowMode,
+                gamepad: _homeGamepad,
+                deviceStatus: widget.deviceStatus,
+                music: widget.music,
+                onRunSetup: store == null ? null : _runSetup,
+              ),
+      ),
     );
   }
 }

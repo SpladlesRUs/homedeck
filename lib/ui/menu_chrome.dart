@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:homedeck/core/generated_icon.dart';
+import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,16 +32,14 @@ class ArtBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final appearance = AppearanceScope.of(context);
+    final base = appearance.background;
     final gradient = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            color,
-            HomeDeckColors.canvasDeep,
-            Color.lerp(color, Colors.black, 0.45)!,
-          ],
+          colors: [color, base, Color.lerp(color, Colors.black, 0.45)!],
         ),
       ),
     );
@@ -64,7 +63,7 @@ class ArtBackdrop extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        const ColoredBox(color: HomeDeckColors.canvasDeep),
+        ColoredBox(color: base),
         gradient,
         if (heroFile != null)
           Opacity(
@@ -110,7 +109,44 @@ class ArtBackdrop extends StatelessWidget {
             ),
           ),
         ),
+        // Appearance → Background opacity: how far the art is dimmed.
+        if (appearance.backdropDim > 0)
+          ColoredBox(
+            key: const Key('backdrop-dim'),
+            color: Colors.black.withValues(alpha: appearance.backdropDim),
+          ),
       ],
+    );
+  }
+}
+
+/// Glass blur behind [child] (overlays, dock, glass panels). Every caller
+/// shares the screen's one [BackdropGroup], so the backdrop is read once a
+/// frame however many glass surfaces are up. Off → [child] alone.
+class GlassBlur extends StatelessWidget {
+  const GlassBlur({
+    super.key,
+    required this.child,
+    this.borderRadius = BorderRadius.zero,
+    this.enabled = true,
+  });
+
+  final Widget child;
+  final BorderRadius borderRadius;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final sigma = AppearanceScope.of(context).blurSigma;
+    if (!enabled || sigma <= 0) {
+      return child;
+    }
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: BackdropFilter.grouped(
+        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        child: child,
+      ),
     );
   }
 }
@@ -122,18 +158,16 @@ class GlassPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
+    final blur = AppearanceScope.of(context).blurSigma > 0;
+    return GlassBlur(
       borderRadius: BorderRadius.circular(28),
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: HomeDeckColors.glass,
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: HomeDeckColors.glassEdge, width: 1.2),
-          ),
-          child: child,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: blur ? HomeDeckColors.glass : const Color(0xE6101824),
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: HomeDeckColors.glassEdge, width: 1.2),
         ),
+        child: child,
       ),
     );
   }
@@ -399,7 +433,7 @@ class TitlePill extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: Colors.white,
+                color: AppearanceScope.of(context).text,
                 fontWeight: FontWeight.w700,
                 fontSize: 16 * metrics.scale,
               ),
@@ -470,7 +504,7 @@ class StatusCluster extends StatelessWidget {
               Text(
                 time,
                 style: TextStyle(
-                  color: Colors.white,
+                  color: AppearanceScope.of(context).text,
                   fontWeight: FontWeight.w700,
                   fontSize: 14 * metrics.scale,
                 ),
@@ -507,7 +541,7 @@ class StatusCluster extends StatelessWidget {
                   'FULLSCREEN',
                   key: const Key('fullscreen-badge'),
                   style: TextStyle(
-                    color: HomeDeckColors.cyan,
+                    color: AppearanceScope.of(context).accent,
                     fontWeight: FontWeight.w800,
                     fontSize: 11 * metrics.scale,
                   ),
@@ -588,12 +622,16 @@ class TabDock extends StatelessWidget {
     required this.active,
     required this.onSelect,
     this.onSearch,
+    this.blur = true,
   });
 
   final HomeDeckMetrics metrics;
   final HomeTab active;
   final ValueChanged<HomeTab> onSelect;
   final VoidCallback? onSearch;
+
+  /// Glass blur behind the dock; off while an overlay already blurs it.
+  final bool blur;
 
   @override
   Widget build(BuildContext context) {
@@ -604,14 +642,16 @@ class TabDock extends StatelessWidget {
       (HomeTab.friends, Icons.sentiment_satisfied_alt_rounded, 'Friends'),
       (HomeTab.allApps, Icons.apps_rounded, 'Library'),
     ];
-    return Container(
+    final appearance = AppearanceScope.of(context);
+    final glass = blur && appearance.blurSigma > 0;
+    final dock = Container(
       key: Key('dock-${active.name}'),
       padding: EdgeInsets.symmetric(
         horizontal: 14 * metrics.scale,
         vertical: 8 * metrics.scale,
       ),
       decoration: BoxDecoration(
-        color: HomeDeckColors.dockFill,
+        color: glass ? const Color(0x8815202E) : HomeDeckColors.dockFill,
         borderRadius: BorderRadius.circular(28),
         border: Border.all(color: const Color(0x33FFFFFF)),
       ),
@@ -636,7 +676,7 @@ class TabDock extends StatelessWidget {
                       Icon(
                         item.$2,
                         color: active == item.$1
-                            ? Colors.white
+                            ? appearance.text
                             : HomeDeckColors.muted,
                         size: metrics.dockSize * 0.62,
                       ),
@@ -646,7 +686,7 @@ class TabDock extends StatelessWidget {
                         width: active == item.$1 ? 18 : 0,
                         height: 3,
                         decoration: BoxDecoration(
-                          color: HomeDeckColors.cyan,
+                          color: appearance.accent,
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -686,6 +726,11 @@ class TabDock extends StatelessWidget {
           ],
         ],
       ),
+    );
+    return GlassBlur(
+      enabled: glass,
+      borderRadius: BorderRadius.circular(28),
+      child: dock,
     );
   }
 }

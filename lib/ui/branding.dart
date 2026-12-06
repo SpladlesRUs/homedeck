@@ -1,3 +1,4 @@
+import 'package:homedeck/core/appearance.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Original HomeDeck palette. Inspired by living-room handhelds, not Nintendo.
@@ -93,31 +94,34 @@ class HomeDeckMetrics {
   double get dockSize => 42 * scale;
 }
 
-ThemeData homeDeckTheme() {
-  const scheme = ColorScheme.dark(
-    primary: HomeDeckColors.cyan,
-    onPrimary: Color(0xFF08202A),
+ThemeData homeDeckTheme([
+  HomeDeckAppearance appearance = const HomeDeckAppearance(),
+]) {
+  final scheme = ColorScheme.dark(
+    primary: appearance.accent,
+    onPrimary: const Color(0xFF08202A),
     secondary: HomeDeckColors.cyanDeep,
     surface: HomeDeckColors.canvas,
-    onSurface: HomeDeckColors.ink,
+    onSurface: appearance.text,
     error: HomeDeckColors.danger,
   );
   return ThemeData(
     colorScheme: scheme,
     useMaterial3: true,
     brightness: Brightness.dark,
-    scaffoldBackgroundColor: HomeDeckColors.canvasDeep,
-    textTheme: const TextTheme(
+    fontFamily: appearance.fontFamily,
+    scaffoldBackgroundColor: appearance.background,
+    textTheme: TextTheme(
       headlineLarge: TextStyle(
-        color: HomeDeckColors.ink,
+        color: appearance.text,
         fontWeight: FontWeight.w800,
       ),
       titleLarge: TextStyle(
-        color: HomeDeckColors.ink,
+        color: appearance.text,
         fontWeight: FontWeight.w700,
       ),
-      bodyLarge: TextStyle(color: HomeDeckColors.ink),
-      bodyMedium: TextStyle(color: HomeDeckColors.muted),
+      bodyLarge: TextStyle(color: appearance.text),
+      bodyMedium: const TextStyle(color: HomeDeckColors.muted),
     ),
   );
 }
