@@ -102,19 +102,24 @@ class PreferencesRepository {
     final payload = encoder.convert(toWrite.toJson());
     // Write via temp then copy+replace so a half-written file is never left
     // as library.json, but always finish with a direct overwrite as well so
-    // Windows rename quirks cannot hide the file from Ally.
-    final temp = File(p.join(dir.path, 'library.json.tmp'));
-    temp.writeAsStringSync(payload, flush: flush);
-    try {
-      temp.copySync(file.path);
-    } on FileSystemException {
-      file.writeAsStringSync(payload, flush: flush);
-    }
-    if (temp.existsSync()) {
+    // Windows rename quirks cannot hide the file from Ally. Unflushed saves
+    // skip the copy: Dart's Windows copy deletes library.json before the
+    // rename, and a handle open at that moment (the off-thread flush, a
+    // scanner) leaves it delete-pending, which readers see as access denied.
+    if (flush) {
+      final temp = File(p.join(dir.path, 'library.json.tmp'));
+      temp.writeAsStringSync(payload, flush: true);
       try {
-        temp.deleteSync();
+        temp.copySync(file.path);
       } on FileSystemException {
-        // Best-effort cleanup; library.json is what Ally checks.
+        file.writeAsStringSync(payload, flush: true);
+      }
+      if (temp.existsSync()) {
+        try {
+          temp.deleteSync();
+        } on FileSystemException {
+          // Best-effort cleanup; library.json is what Ally checks.
+        }
       }
     }
     // Final authoritative write — guarantees library.json bytes on disk.
