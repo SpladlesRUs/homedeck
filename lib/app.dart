@@ -16,6 +16,12 @@ import 'package:homedeck/ui/home_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 class HomeDeckApp extends StatefulWidget {
+  /// Whether a HomeDeck window is in front (null when unknown); tests
+  /// replace it so blur ducking does not depend on the host.
+  @visibleForTesting
+  static Future<bool?> Function() isForeground =
+      WindowsNativeBridge.isForeground;
+
   const HomeDeckApp({
     super.key,
     required this.controller,
@@ -130,7 +136,7 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
   /// ducked on the launcher. Duck only when another app is in front.
   Future<void> _duckUnlessForeground() async {
     final seq = _focusSeq;
-    if (await WindowsNativeBridge.isForeground() ?? false) {
+    if (await HomeDeckApp.isForeground() ?? false) {
       ScanTrace.write('music_duck_skipped foreground');
       return;
     }

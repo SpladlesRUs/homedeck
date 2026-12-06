@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:homedeck/app.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/audio_prefs.dart';
@@ -7,6 +8,7 @@ import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../helpers/fake_platform_adapter.dart';
@@ -876,10 +878,23 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    var foreground = false;
+    HomeDeckApp.isForeground = () async => foreground;
+    addTearDown(
+      () => HomeDeckApp.isForeground = WindowsNativeBridge.isForeground,
+    );
     final harness = await createHarnessForWidgets(tester);
     await pumpHomeDeck(tester, harness);
     await tester.pump();
 
+    // A blur while HomeDeck stays in front (focus moved between our own
+    // windows) has no focus event after it, so it must not duck.
+    foreground = true;
+    harness.windowMode.emitFocus(false);
+    await tester.pump();
+    expect(harness.music.isDucked, isFalse);
+
+    foreground = false;
     harness.windowMode.emitFocus(false);
     await tester.pump();
     expect(harness.music.isDucked, isTrue);
