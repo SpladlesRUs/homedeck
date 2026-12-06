@@ -193,6 +193,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     win32_.HandleConfirmKey();
     return 0;
   }
+  if (message == WM_HOMEDECK_LAUNCH_FOCUSED) {
+    win32_.HandleLaunchFocusedKey();
+    return 0;
+  }
   if (message == WM_HOMEDECK_SEARCH_CHAR) {
     win32_.HandleSearchChar(wparam);
     return 0;

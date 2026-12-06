@@ -10,8 +10,12 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include <share.h>
+
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -41,6 +45,41 @@ constexpr UINT kSettingsPeerSwapMs = 250;
 // Upper bound on the `settings-open` Invoke → Dart gap; Dart clearing the
 // launch mirror for the open Settings normally ends it much sooner.
 constexpr DWORD kSettingsOpeningMs = 2000;
+// Launch(): same path again within this long of dispatch is a duplicate.
+constexpr ULONGLONG kLaunchDedupMs = 1500;
+
+// Appends `<epoch ms> <event>` to Dart's ScanTrace file (same %TEMP% lookup),
+// which the Windows smokes dump.
+void AppendScanTrace(const std::string& event) {
+  std::wstring dir;
+  wchar_t env[MAX_PATH];
+  const DWORD env_len = GetEnvironmentVariableW(L"TEMP", env, MAX_PATH);
+  if (env_len > 0 && env_len < MAX_PATH) {
+    dir = env;
+  } else {
+    wchar_t temp_dir[MAX_PATH];
+    const DWORD len = GetTempPathW(MAX_PATH, temp_dir);
+    if (len == 0 || len >= MAX_PATH) {
+      return;
+    }
+    dir = temp_dir;
+  }
+  if (!dir.empty() && dir.back() != L'\\') {
+    dir += L'\\';
+  }
+  FILE* out =
+      _wfsopen((dir + L"homedeck-m63-scan-trace.txt").c_str(), L"a", _SH_DENYNO);
+  if (out == nullptr) {
+    return;
+  }
+  FILETIME ft{};
+  GetSystemTimeAsFileTime(&ft);
+  const ULONGLONG ticks =
+      (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+  const ULONGLONG epoch_ms = (ticks - 116444736000000000ULL) / 10000ULL;
+  std::fprintf(out, "%llu %s\n", epoch_ms, event.c_str());
+  std::fclose(out);
+}
 
 // M66 empty-rescan request: timer id shared with FlutterWindow WM_TIMER.
 constexpr UINT_PTR kEmptyRescanRetimerId = 0x4552;  // 'ER'
@@ -853,6 +892,10 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
         // Dart menu-open / pin paths reclaim our HWND after brief non-elevated
         // FG steals (ToddlerDesk). Elevated AsHotplugCtrl typically ignores
         // SetForegroundWindow — owner-side, not a product kill target.
+        if (method == "isForeground") {
+          result->Success(flutter::EncodableValue(IsOurForeground()));
+          return;
+        }
         if (method == "bringToForeground") {
           BringHomeDeckToForeground();
           result->Success(flutter::EncodableValue(IsOurForeground()));
@@ -1102,9 +1145,35 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setMusicStatePeer") {
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetMusicStatePeer(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setRecentsPeers") {
           std::string status;
           bool open_visible = false;
+          bool drawer_open = false;
           int64_t seq = 0;
           if (const auto* args =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
@@ -1120,6 +1189,12 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
                 open_visible = *flag;
               }
             }
+            auto drawer_it = args->find(flutter::EncodableValue("drawerOpen"));
+            if (drawer_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&drawer_it->second)) {
+                drawer_open = *flag;
+              }
+            }
             auto seq_it = args->find(flutter::EncodableValue("seq"));
             if (seq_it != args->end()) {
               if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
@@ -1130,7 +1205,7 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
               }
             }
           }
-          SetRecentsPeers(seq, open_visible, Utf8ToWide(status));
+          SetRecentsPeers(seq, open_visible, Utf8ToWide(status), drawer_open);
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -1277,7 +1352,7 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
             return 1;
           }
         }
-        if (instance_->HandleEnter()) {
+        if (instance_->HandleEnter(/*from_hook=*/true)) {
           return 1;
         }
         instance_->hook_enter_tick_ = GetTickCount();
@@ -1587,7 +1662,7 @@ bool HomedeckWin32::HandleWindowEnter() {
   return HandleEnter();
 }
 
-bool HomedeckWin32::HandleEnter() {
+bool HomedeckWin32::HandleEnter(bool from_hook) {
   // Library remove confirm arms Enter → WM_HOMEDECK_CONFIRM (not launch).
   // `settings-open` was just Invoked: Enter belongs to Settings even before
   // Dart has opened it and cleared the mirror (Ally FAIL @ a6ab566 launched
@@ -1621,10 +1696,29 @@ bool HomedeckWin32::HandleEnter() {
       return true;
     }
   }
+  // M67 Recents drawer: one confirm launches the selected row. Consumed:
+  // the mirror is empty under the drawer, so the unconsumed key also
+  // reached Flutter and a late copy launched again.
+  if (recents_open_) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
   // Prefer the mirrored path (no Dart round-trip). When a path is mirrored,
   // always ShellExecute and consume Enter. When empty, ask Dart (focus may
   // exist but mirror raced) and do *not* consume so Add-sheet Confirm / OFN
   // Enter still receive the key.
+  if (from_hook && !focused_path_.empty()) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      posted_launch_path_ = focused_path_;
+      posted_launch_args_ = focused_args_;
+      PostMessageW(hwnd, WM_HOMEDECK_LAUNCH_FOCUSED, 0, 0);
+      return true;
+    }
+  }
   if (LaunchFocused()) {
     return true;
   }
@@ -1633,6 +1727,25 @@ bool HomedeckWin32::HandleEnter() {
 }
 
 void HomedeckWin32::SetRemoveArmed(bool armed) { remove_armed_ = armed; }
+
+void HomedeckWin32::HandleLaunchFocusedKey() {
+  const std::wstring path = std::move(posted_launch_path_);
+  const std::wstring args = std::move(posted_launch_args_);
+  posted_launch_path_.clear();
+  posted_launch_args_.clear();
+  if (path.empty()) {
+    return;
+  }
+  if (!Launch(path, args)) {
+    // The hook consumed the key: let Dart confirm (and report the failure).
+    RequestDartLaunch();
+    return;
+  }
+  NotifyLaunchedFocused(path);
+  if (fullscreen_on_launch_ && !fullscreen_) {
+    SetFullscreen(true);
+  }
+}
 
 bool HomedeckWin32::LaunchFocused() {
   if (focused_path_.empty()) {
@@ -1845,12 +1958,27 @@ void HomedeckWin32::SetGameArtPeer(int64_t seq, const std::wstring& status) {
   game_art_peer_.SetVisible(parent, !status.empty(), nullptr);
 }
 
+void HomedeckWin32::SetMusicStatePeer(int64_t seq,
+                                     const std::wstring& status) {
+  if (seq <= music_state_seq_) {
+    return;
+  }
+  music_state_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (!status.empty()) {
+    music_state_peer_.SetName(status);
+  }
+  music_state_peer_.SetVisible(parent, !status.empty(), nullptr);
+}
+
 void HomedeckWin32::SetRecentsPeers(int64_t seq, bool open_visible,
-                                    const std::wstring& status) {
+                                    const std::wstring& status,
+                                    bool drawer_open) {
   if (seq <= recents_seq_) {
     return;
   }
   recents_seq_ = seq;
+  recents_open_ = drawer_open;
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   recents_open_peer_.SetVisible(parent, open_visible,
                                 [this]() { NotifyRecentsPeer("open"); });
@@ -2736,6 +2864,29 @@ bool HomedeckWin32::Launch(const std::wstring& path,
   if (path.empty()) {
     return false;
   }
+  // One confirm, one ShellExecute: a second launch of the same path this
+  // soon after dispatch is a duplicate delivery of the same press (Steam
+  // queues a second rungameid and starts the game again after it exits).
+  const ULONGLONG now = GetTickCount64();
+  if (last_launch_tick_ != 0 && now - last_launch_tick_ < kLaunchDedupMs &&
+      path == last_launch_path_) {
+    AppendScanTrace("launch_dedup_dropped path=" + Utf8FromUtf16(path.c_str()));
+    return true;
+  }
+  last_launch_tick_ = now;
+  last_launch_path_ = path;
+  AppendScanTrace("launch_dispatch path=" + Utf8FromUtf16(path.c_str()));
+  // Harness only: stand in for a slow protocol handler (Ally Steam), so a
+  // launch run inside the keyboard hook would overrun its timeout.
+  wchar_t delay[16];
+  const DWORD delay_len =
+      GetEnvironmentVariableW(L"HOMEDECK_LAUNCH_DELAY_MS", delay, 16);
+  if (delay_len > 0 && delay_len < 16) {
+    const unsigned long delay_ms = wcstoul(delay, nullptr, 10);
+    if (delay_ms > 0 && delay_ms <= 5000) {
+      Sleep(static_cast<DWORD>(delay_ms));
+    }
+  }
   const bool is_uri = LooksLikeLaunchUri(path);
   SHELLEXECUTEINFOW info{};
   info.cbSize = sizeof(info);
@@ -2749,6 +2900,8 @@ bool HomedeckWin32::Launch(const std::wstring& path,
   info.lpParameters = args.empty() ? nullptr : args.c_str();
   info.nShow = SW_SHOWNORMAL;
   if (!ShellExecuteExW(&info)) {
+    last_launch_tick_ = 0;
+    last_launch_path_.clear();
     return false;
   }
   if (info.hProcess != nullptr) {

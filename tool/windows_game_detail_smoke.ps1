@@ -18,9 +18,11 @@
 #   6. Relaunch on Home: {RIGHT} to the Bravo pin, bare `-` opens its page
 #      (pinned=yes), {ESC} returns focus to the Bravo pin.
 #   7. Fresh profile + a Steam fixture and a fake HKCU `steam:` protocol
-#      handler that logs each URI: UIA `game-detail-play`, Enter on the page
-#      and Enter on the tile each launch exactly that steam://rungameid once
-#      while a UIA client keeps polling.
+#      handler that logs each URI, and every launch held 1.2s like the
+#      Ally's Steam handler: UIA `game-detail-play`, Enter on the page, Enter
+#      on the tile and Enter in the Recents drawer each launch exactly that
+#      steam://rungameid once (no `launch_dedup_dropped` either) while a UIA
+#      client keeps polling.
 # WM_NULL probes (SendMessageTimeout 2s, SMTO_ABORTIFHUNG) run after every
 # key and poll, except for 4s after each Play: zero hung probes. Screenshots land in smoke-detail\.
 param(
@@ -200,6 +202,12 @@ function Start-HomeDeck() {
 # Play hands off to the existing ShellExecute launch path (fullscreen on
 # launch, console window of the fixture .cmd); probes resume 4s later.
 function Quiet-Launch() { $script:probeQuietUntil = (Get-Date).AddSeconds(4) }
+# App trace lines (`<epochMs> <event>`), e.g. detail_play_begin / _end.
+function TraceCount([string]$traceEvent) {
+  $trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (-not (Test-Path $trace)) { return 0 }
+  return @(Get-Content $trace | Where-Object { $_ -match " $traceEvent\b" }).Count
+}
 function Plays([string]$game) {
   $marker = Join-Path $markers "$game.txt"
   if (-not (Test-Path $marker)) { return 0 }
@@ -216,11 +224,15 @@ try {
   New-Item -ItemType Directory -Force -Path $programs, $scripts, $markers | Out-Null
   foreach ($game in 'Alpha', 'Bravo', 'Charlie') {
     $cmd = Join-Path $scripts "detail-$game.cmd"
-    [IO.File]::WriteAllText($cmd, ("@echo played>>`"{0}`"`r`n" -f (Join-Path $markers "$game.txt")))
+    $body = "@echo played>>`"{0}`"`r`n" -f (Join-Path $markers "$game.txt")
+    # Charlie is a native "game" that takes the foreground for ~6s (music
+    # must stay ducked while it is in front, and return after it exits).
+    if ($game -eq 'Charlie') { $body += "@ping -n 7 127.0.0.1 >nul`r`n" }
+    [IO.File]::WriteAllText($cmd, $body)
     $lnk = $shell.CreateShortcut((Join-Path $programs "Detail Game $game.lnk"))
     $lnk.TargetPath = $cmd
     $lnk.WorkingDirectory = $scripts
-    $lnk.WindowStyle = 7
+    $lnk.WindowStyle = $(if ($game -eq 'Charlie') { 1 } else { 7 })
     $lnk.Save()
   }
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
@@ -303,12 +315,32 @@ try {
   [void](Wait-Name 'detail_after_play_focus' 'library-folder-page' 'focused Detail Game Bravo')
   Key '{RIGHT}'
   [void](Wait-Name 'detail_folder_charlie' 'library-folder-page' 'focused Detail Game Charlie')
+  $nativeMusicBefore = ''
+  [void](WaitFor {
+    $first = UiaName 'music-state'
+    Start-Sleep -Milliseconds 1000
+    $script:nativeMusicBefore = UiaName 'music-state'
+    $first -eq $script:nativeMusicBefore -and $first.Contains('ducked=false')
+  } 15)
+  $nativeMusicBefore = UiaName 'music-state'
+  Check 'detail_native_music_before' ($nativeMusicBefore -match '^playing=(true|false) volume=[01]\.\d\d ducked=false$') ("music-state='{0}'" -f $nativeMusicBefore)
   Check 'detail_open_charlie_invoked' (Invoke-Id 'game-detail-open') 'InvokePattern'
   [void](Wait-State 'detail_state_charlie' 'game=Detail Game Charlie source=other pinned=no')
   Quiet-Launch
   Check 'detail_play_invoked' (Invoke-Id 'game-detail-play') 'InvokePattern'
   Check 'detail_play_uia_launched_charlie' (WaitFor { (Plays 'Charlie') -ge 1 } 15) ("charlie={0} alpha={1}" -f (Plays 'Charlie'), (Plays 'Alpha'))
   Wait-Closed 'detail_play_uia_closed_page'
+  Check 'detail_play_uia_path_settled' (WaitFor { (TraceCount 'detail_play_end') -ge 2 } 10) ("end={0}" -f (TraceCount 'detail_play_end'))
+  # Ally: a native game in front left music playing. 3s in, Charlie's
+  # window is still up: music must be ducked (or paused).
+  $playSw = [Diagnostics.Stopwatch]::StartNew()
+  $charlieUp = WaitFor { (Plays 'Charlie') -ge 1 } 1
+  while ($playSw.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 100 }
+  $inGame = UiaName 'music-state'
+  $fg = [HdDetail]::GetForegroundWindow()
+  Check 'detail_native_music_ducked_in_game' ($charlieUp -and ($inGame.Contains('ducked=true') -or $inGame.StartsWith('playing=false'))) ("music-state='{0}' homedeck_foreground={1}" -f $inGame, ($fg -eq $hwnd))
+  # Charlie exits (~6s): the watched process returns HomeDeck to the front.
+  [void](Wait-Name 'detail_native_music_back' 'music-state' $nativeMusicBefore 15)
 
   # 6: Home — relaunch (Home is the start tab), D-pad onto the Bravo pin.
   Stop-Process -Id $proc.Id -Force
@@ -364,8 +396,14 @@ try {
 
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
   $env:HOMEDECK_STEAM_ROOT = $steam
+  # Every Launch() waits 1.2s before ShellExecute, like the Ally's Steam
+  # handler: a launch run inside the keyboard hook overruns its timeout and
+  # Windows hands the same Enter on to Flutter, which launched again.
+  $env:HOMEDECK_LAUNCH_DELAY_MS = '1200'
   Start-HomeDeck
   Remove-Item Env:HOMEDECK_STEAM_ROOT
+  Remove-Item Env:HOMEDECK_LAUNCH_DELAY_MS
+  $dedupBefore = TraceCount 'launch_dedup_dropped'
   [void](Wait-Uia 'library-open' 30)
   Focus-HomeDeck
   $shell.SendKeys('s')
@@ -374,6 +412,19 @@ try {
   Check 'detail_steam_folder_open' (Invoke-Id 'library-folder-open') 'InvokePattern'
   [void](Wait-Name 'detail_steam_folder_one' 'library-folder-page' 'focused Detail Steam One' 15)
 
+  # Menu music before any launch (`music-state`: playing / volume / ducked);
+  # each return to HomeDeck must restore exactly this.
+  # Wait until it is settled (start-up fade-in done, same value 1s apart).
+  $musicBefore = ''
+  [void](WaitFor {
+    $first = UiaName 'music-state'
+    Start-Sleep -Milliseconds 1000
+    $script:musicBefore = UiaName 'music-state'
+    $first -eq $script:musicBefore -and $first.Contains('ducked=false')
+  } 15)
+  $musicBefore = UiaName 'music-state'
+  Check 'detail_music_state_peer' ($musicBefore -match '^playing=(true|false) volume=[01]\.\d\d ducked=false$') ("music-state='{0}'" -f $musicBefore)
+
   Check 'detail_steam_open_invoked' (Invoke-Id 'game-detail-open') 'InvokePattern'
   [void](Wait-State 'detail_steam_state' 'game=Detail Steam One source=steam pinned=no')
   Quiet-Launch
@@ -381,8 +432,10 @@ try {
   # Keep a UIA client busy (FindFirst every 200ms) while the launch runs.
   Check 'detail_steam_uia_play_launched' (WaitFor { (SteamLaunches '9200001') -ge 1 } 15) (SteamCounts)
   Wait-Closed 'detail_steam_uia_play_closed_page'
-  Start-Sleep -Milliseconds 1500
+  Start-Sleep -Milliseconds 3000
   Check 'detail_steam_uia_play_once' ((SteamLaunches '9200001') -eq 1 -and (SteamLaunches '9200002') -eq 0) (SteamCounts)
+  Focus-HomeDeck
+  [void](Wait-Name 'detail_music_back_after_uia_play' 'music-state' $musicBefore)
 
   Focus-HomeDeck
   Key '-'
@@ -391,7 +444,7 @@ try {
   Key '{ENTER}'
   Check 'detail_steam_enter_play_launched' (WaitFor { (SteamLaunches '9200001') -ge 2 } 15) (SteamCounts)
   Wait-Closed 'detail_steam_enter_play_closed_page'
-  Start-Sleep -Milliseconds 1500
+  Start-Sleep -Milliseconds 3000
   Check 'detail_steam_enter_play_once' ((SteamLaunches '9200001') -eq 2 -and (SteamLaunches '9200002') -eq 0) (SteamCounts)
 
   # Tile Enter after the page was open and closed (runner mirror path).
@@ -403,8 +456,35 @@ try {
   Quiet-Launch
   Key '{ENTER}'
   Check 'detail_steam_tile_enter_launched' (WaitFor { (SteamLaunches '9200002') -ge 1 } 15) (SteamCounts)
-  Start-Sleep -Milliseconds 1500
+  Start-Sleep -Milliseconds 3000
   Check 'detail_steam_tile_enter_once' ((SteamLaunches '9200002') -eq 1 -and (SteamLaunches '9200001') -eq 2) (SteamCounts)
+  Focus-HomeDeck
+  [void](Wait-Name 'detail_music_back_after_steam' 'music-state' $musicBefore)
+
+  # Recents drawer Enter: the drawer's first row is Two (latest launch).
+  [void](Wait-Uia 'recents-open' 15)
+  Check 'detail_steam_recents_open' (Invoke-Id 'recents-open') 'InvokePattern'
+  Start-Sleep -Milliseconds 800
+  Focus-HomeDeck
+  Quiet-Launch
+  $shell.SendKeys('{ENTER}')
+  Check 'detail_steam_recents_enter_launched' (WaitFor { (SteamLaunches '9200002') -ge 2 } 15) (SteamCounts)
+  Start-Sleep -Milliseconds 3000
+  Check 'detail_steam_recents_enter_once' ((SteamLaunches '9200002') -eq 2 -and (SteamLaunches '9200001') -eq 2) (SteamCounts)
+
+  # One confirm per press, so the runner's same-path guard never fired.
+  $dedup = (TraceCount 'launch_dedup_dropped') - $dedupBefore
+  Check 'detail_steam_no_duplicate_launch' ($dedup -eq 0) ("launch_dedup_dropped={0} dispatch={1}" -f $dedup, (TraceCount 'launch_dispatch'))
+  Focus-HomeDeck
+  [void](Wait-Name 'detail_music_back_after_recents' 'music-state' $musicBefore)
+
+  # Every detail Play (Bravo key, Charlie UIA, Steam UIA, Steam Enter) must
+  # finish its whole launch path (music duck + fullscreen), and none may be
+  # dropped as busy. A duck fade superseded by the unduck when the launched
+  # console hands focus back used to hang the path and drop the next Play.
+  $settled = WaitFor { (TraceCount 'detail_play_end') -ge 4 } 10
+  $playTrace = "begin={0} launched={1} end={2} dropped={3} fade_superseded={4}" -f (TraceCount 'detail_play_begin'), (TraceCount 'detail_play_launched'), (TraceCount 'detail_play_end'), (TraceCount 'detail_play_dropped'), (TraceCount 'music_fade_superseded')
+  Check 'detail_play_paths_settled' ($settled -and (TraceCount 'detail_play_begin') -eq 4 -and (TraceCount 'detail_play_dropped') -eq 0) $playTrace
 
   Check 'detail_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
