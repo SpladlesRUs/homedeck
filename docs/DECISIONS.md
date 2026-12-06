@@ -2632,13 +2632,28 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   walk racing the same-instant "show settings-open, hide
   settings-clear-recents" could see neither. Outgoing Settings peers now
   hide 250 ms after the incoming ones show (a show cancels a pending hide).
-- One Enter, one confirm. With the Enter mirror empty (an overlay open),
-  the runner sends `launchFocused` and also lets Enter reach Flutter. In
-  the Recents drawer both confirmed: the first launched the row and closed
-  the drawer, and the second launched the focused Library game (a CI
-  trace showed Alpha then Bravo 5 ms apart). A confirm from the other
-  source within 300 ms of one that ran is now dropped. A native request
-  that does nothing (most overlays) does not count.
+- One Enter, one launch. In the Recents drawer a single Enter launched the
+  row and then the focused Library game (a CI trace showed Alpha then
+  Bravo 1–5 ms apart). The keyboard hook runs HandleEnter, finds the
+  mirror empty, asks Dart, and lets the key through. Dart launches the row,
+  closes the drawer and restores the mirror, and then the same press
+  arrives as WM_KEYDOWN on the top-level window, where HandleEnter ran
+  again and ShellExecuted the restored path. The window path now skips a
+  press the hook already handled. Dart also drops a confirm from the other
+  source (runner `launchFocused` vs Flutter Enter) within 300 ms of one
+  that ran; a native request that does nothing (most overlays) does not
+  count.
+- Keys right after opening Settings (Ally FAIL @ a6ab566). From a focused
+  Library tile, an immediate bare Enter after Invoking `settings-open`
+  launched the tile, and an immediate Down + Enter did not clear. The
+  Invoke work is posted, and the runner's low-level hook runs ahead of
+  posted messages, so Enter still saw the tile's mirrored path. Now
+  `settings-open` Invoke sets the runner's `settings_open_` flag
+  synchronously (Dart's setSettingsPeers keeps it in sync), and while it is
+  set Enter posts `confirmFocused` instead of launching. In Dart, Settings
+  D-pad / confirm actions that arrive before the Settings rows exist are
+  queued and replayed in order once they do (one per microtask, so a
+  queued Down's focus move lands before a queued Enter).
 
 CI adds `tool/windows_settings_transition_stress.ps1`: 20 Settings open /
 close cycles from a focused Library folder game and 20 from Home. Every

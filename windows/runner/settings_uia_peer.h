@@ -49,6 +49,14 @@ class SettingsUiaPeer {
 
   bool toggle_on() const { return toggle_on_; }
 
+  // Runs synchronously inside Invoke, before the posted |on_activate|. Only
+  // for flipping native state that a key arriving right after Invoke must
+  // see (low-level hook callbacks run ahead of posted messages); it must not
+  // block, touch windows, or call Dart.
+  void SetOnInvokeNow(std::function<void()> callback) {
+    on_invoke_now_ = std::move(callback);
+  }
+
  private:
   friend class SettingsUiaProvider;
 
@@ -78,6 +86,7 @@ class SettingsUiaPeer {
   HWND hwnd_ = nullptr;
   SettingsUiaProvider* provider_ = nullptr;
   std::function<void()> on_activate_;
+  std::function<void()> on_invoke_now_;
   bool toggle_on_ = false;
   bool activating_ = false;
   bool hide_pending_ = false;

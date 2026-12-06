@@ -146,6 +146,9 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
   // IInvokeProvider
   IFACEMETHODIMP Invoke() override {
     if (peer_ != nullptr) {
+      if (peer_->on_invoke_now_) {
+        peer_->on_invoke_now_();
+      }
       peer_->PostActivate();
     }
     return S_OK;

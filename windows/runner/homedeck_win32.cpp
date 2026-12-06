@@ -1472,7 +1472,10 @@ bool HomedeckWin32::HandleWindowEnter() {
 
 bool HomedeckWin32::HandleEnter() {
   // Library remove confirm arms Enter → WM_HOMEDECK_CONFIRM (not launch).
-  if (remove_armed_) {
+  // Settings open (or its peer just Invoked): Enter belongs to Settings
+  // even before Dart has built it or cleared the mirror (Ally FAIL @ a6ab566
+  // launched the focused Library game on an immediate Enter).
+  if (remove_armed_ || settings_open_) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
       PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
@@ -1639,6 +1642,8 @@ bool HomedeckWin32::SetAutostart(bool enabled, const std::wstring& command) {
 void HomedeckWin32::SetSettingsPeers(bool settings_open, bool autostart) {
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   autostart_peer_.SetToggleState(autostart);
+  settings_open_ = settings_open;
+  settings_open_peer_.SetOnInvokeNow([this]() { settings_open_ = true; });
   settings_open_peer_.SetVisible(parent, !settings_open,
                                  [this]() { HandleSettingsOpenInvoke(); },
                                  kSettingsPeerSwapMs);

@@ -63,8 +63,13 @@ Read the Name with a fresh `FindFirst` on each poll.
    - PASS: `recents-state` reads `count=0 first=`, and
      `settings-clear-recents` is gone after `{ESC}`.
    - Launch one game again so the count is 1.
-   - **By keys, from a fresh Settings open:** Invoke `settings-open`, then
-     `{DOWN}` then `{ENTER}`.
+   - **Immediate Enter from a Library tile** (FAIL @ a6ab566; fixed): with
+     a Library game focused, Invoke `settings-open` and send `{ENTER}` at
+     once, with no wait. PASS: no game launches, `recents.json` is
+     unchanged, and `recents-state` is unchanged.
+   - **By keys, from a fresh Settings open:** with a Library game focused,
+     Invoke `settings-open`, then `{DOWN}` then `{ENTER}` at once, with no
+     settle wait (FAIL @ a6ab566; fixed).
      - Clear Recents is the first D-pad stop in Settings. Down/Up (D-pad or
        arrows) walk the rows, and Enter or A activates the focused row.
      - There is no confirm step.

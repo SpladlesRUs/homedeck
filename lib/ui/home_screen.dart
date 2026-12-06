@@ -2382,6 +2382,63 @@ class _HomeScreenState extends State<HomeScreen> {
         node.ancestors.contains(_settingsFocus);
   }
 
+  final _settingsKeyQueue = <VoidCallback>[];
+  bool _settingsKeyQueueScheduled = false;
+
+  bool get _settingsRowsReady =>
+      _settingsFocus.traversalDescendants.isNotEmpty;
+
+  /// Ally FAIL @ a6ab566: D-pad / Enter sent right after Settings opened
+  /// (before its first frame) found no Settings rows. Keys that arrive
+  /// before the rows exist are queued and replayed in order once they do.
+  void _whenSettingsReady(VoidCallback action) {
+    if (_settingsKeyQueue.isEmpty && _settingsRowsReady) {
+      action();
+      return;
+    }
+    _settingsKeyQueue.add(action);
+    _scheduleSettingsKeyQueue(0);
+  }
+
+  void _scheduleSettingsKeyQueue(int frames) {
+    if (_settingsKeyQueueScheduled && frames == 0) {
+      return;
+    }
+    _settingsKeyQueueScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_settingsOpen) {
+        _settingsKeyQueueScheduled = false;
+        _settingsKeyQueue.clear();
+        return;
+      }
+      if (!_settingsRowsReady && frames < 30) {
+        _scheduleSettingsKeyQueue(frames + 1);
+        return;
+      }
+      _settingsKeyQueueScheduled = false;
+      _drainSettingsKeyQueue();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// One action per microtask so a focus move from a queued Down is applied
+  /// before a queued Enter activates the focused row.
+  void _drainSettingsKeyQueue() {
+    if (!mounted || _settingsKeyQueue.isEmpty) {
+      return;
+    }
+    final action = _settingsKeyQueue.removeAt(0);
+    if (_settingsOpen) {
+      action();
+    } else {
+      _settingsKeyQueue.clear();
+      return;
+    }
+    if (_settingsKeyQueue.isNotEmpty) {
+      scheduleMicrotask(_drainSettingsKeyQueue);
+    }
+  }
+
   /// Up/down (and left/right) step through the Settings rows in reading
   /// order; the first press focuses the first row.
   void _moveSettingsFocus(TraversalDirection direction) {
@@ -2799,9 +2856,11 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_settingsOpen) {
-      if (!_activateSettingsRow()) {
-        setState(() => _settingsOpen = false);
-      }
+      _whenSettingsReady(() {
+        if (!_activateSettingsRow()) {
+          setState(() => _settingsOpen = false);
+        }
+      });
       return;
     }
     if (_addOpen) {
@@ -3286,7 +3345,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_settingsOpen && _failure == null) {
-      _moveSettingsFocus(direction);
+      _whenSettingsReady(() => _moveSettingsFocus(direction));
       return;
     }
     if (_overlayOpen) {

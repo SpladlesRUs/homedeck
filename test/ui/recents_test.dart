@@ -145,6 +145,63 @@ void main() {
     expect(harness.adapter.launchCount, launches);
   });
 
+  Future<Harness> recentsWithoutSettings(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final harness = await createHarnessForWidgets(tester);
+    await addSampleAppsForWidgets(tester, harness);
+    await pumpHomeDeck(tester, harness);
+    await _launchTile(tester, 'app-1');
+    await _launchTile(tester, 'app-2');
+    expect(HomeScreen.recentsPeerStatus, 'count=2 first=Tile 2');
+    return harness;
+  }
+
+  Future<void> openSettingsNoPump(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  }
+
+  testWidgets('Settings: Enter before its first frame never launches', (
+    tester,
+  ) async {
+    final harness = await recentsWithoutSettings(tester);
+    final launches = harness.adapter.launchCount;
+    await _settleConfirm(tester);
+
+    await openSettingsNoPump(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.adapter.launchCount, launches);
+    expect(HomeScreen.recentsPeerStatus, 'count=2 first=Tile 2');
+  });
+
+  testWidgets('Settings: Down + Enter before its first frame clears', (
+    tester,
+  ) async {
+    final harness = await recentsWithoutSettings(tester);
+    final launches = harness.adapter.launchCount;
+    await _settleConfirm(tester);
+
+    await openSettingsNoPump(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.adapter.launchCount, launches);
+    expect(harness.controller.recents.entries, isEmpty);
+    expect(HomeScreen.recentsPeerStatus, 'count=0 first=');
+    expect(find.byKey(const Key('settings-clear-recents')), findsOneWidget);
+  });
+
   testWidgets('Settings: gamepad D-pad down then A clears Recents', (
     tester,
   ) async {
