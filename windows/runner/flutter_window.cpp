@@ -225,7 +225,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // M70: keys posted to the top-level HWND type into an open Search, same
   // as the hook, instead of the bare-key actions below.
   if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) &&
-      win32_.SearchOpen()) {
+      win32_.TextEntryOpen()) {
     const bool mods = (GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
                       (GetKeyState(VK_MENU) & 0x8000) != 0 ||
                       (GetKeyState(VK_LWIN) & 0x8000) != 0 ||

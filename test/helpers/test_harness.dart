@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/app.dart';
 import 'package:homedeck/core/app_paths.dart';
+import 'package:homedeck/core/collections.dart';
 import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/device_status.dart';
 import 'package:homedeck/core/game_art_cache.dart';
@@ -147,6 +148,7 @@ Future<Harness> createHarness({
   GameArtCache? art,
   SilentMenuMusicPlayer? musicPlayer,
   RecentsStore Function(AppPaths paths)? recents,
+  CollectionsStore Function(AppPaths paths)? collections,
 }) async {
   final directory = Directory.systemTemp.createTempSync('homedeck_');
   addTearDown(() => _tryDeleteTemp(directory));
@@ -160,6 +162,7 @@ Future<Harness> createHarness({
     seedDemo: seedDemo,
     art: art,
     recents: recents?.call(paths),
+    collections: collections?.call(paths),
   );
   await controller.load();
   await controller.setAudioPrefs(
@@ -195,6 +198,7 @@ Future<Harness> createHarnessForWidgets(
   GameArtCache? art,
   SilentMenuMusicPlayer? musicPlayer,
   RecentsStore Function(AppPaths paths)? recents,
+  CollectionsStore Function(AppPaths paths)? collections,
 }) async {
   final harness = await tester.runAsync(
     () => createHarness(
@@ -203,6 +207,7 @@ Future<Harness> createHarnessForWidgets(
       art: art,
       musicPlayer: musicPlayer,
       recents: recents,
+      collections: collections,
     ),
   );
   return harness!;

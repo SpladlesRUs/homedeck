@@ -114,6 +114,16 @@ jobs:
           name: smoke-appearance
           path: smoke-appearance
           if-no-files-found: ignore
+      - name: Collections smoke (create two, add games, relaunch persists, launch once from a collection, rename, delete)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_collections_smoke.ps1
+      - name: Upload collections screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-collections
+          path: smoke-collections
+          if-no-files-found: ignore
       - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_autostart_smoke.ps1

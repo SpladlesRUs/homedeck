@@ -481,6 +481,14 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'collectionsPeer') {
+        final value = call.arguments;
+        final handler = onCollectionsPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
       if (call.method == 'searchChar') {
         final value = call.arguments;
         final handler = onSearchChar;
@@ -558,6 +566,28 @@ class WindowsNativeBridge {
     }
   }
 
+  static int _tileMenuPeerSeq = 0;
+
+  /// Show the M73 `tile-menu-state` Text peer (Name [status], e.g.
+  /// `row=menu-add-to-collection index=3 rows=12`) while the Start / `+`
+  /// menu is open; empty [status] hides it. Carries a rising `seq`.
+  static Future<void> setTileMenuPeer(String status) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_tileMenuPeerSeq;
+    try {
+      await _channel.invokeMethod<void>('setTileMenuPeer', <String, Object?>{
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   /// M70 Search UIA peer Invoked: `open`, `activate`, `next`, `previous`,
   /// `detail` or `back`.
   static void Function(String action)? onSearchPeer;
@@ -586,6 +616,50 @@ class WindowsNativeBridge {
       await _channel.invokeMethod<void>('setSearchPeers', <String, Object?>{
         'openVisible': openVisible,
         'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M73 collections UIA peer Invoked: `add`, `new`, `confirm`, `rename`,
+  /// `delete`, `remove` or `cancel`.
+  static void Function(String action)? onCollectionsPeer;
+
+  static int _collectionsPeerSeq = 0;
+
+  /// M73 collection peers (x slots 70-77). [status] is the
+  /// `collections-state` Name (empty hides it); each flag shows one button
+  /// peer: `collection-add`, `-new`, `-confirm` / `-cancel` ([overlay]),
+  /// `-rename` / `-delete` ([manage]) and `-remove`. [overlay] also makes
+  /// the runner consume Enter into one confirm; [typing] routes the hook's
+  /// letters, digits, space and Backspace to the name keyboard (as Search).
+  static Future<void> setCollectionPeers({
+    required String status,
+    bool add = false,
+    bool create = false,
+    bool overlay = false,
+    bool manage = false,
+    bool remove = false,
+    bool typing = false,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_collectionsPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setCollectionPeers', <String, Object?>{
+        'status': status,
+        'add': add,
+        'create': create,
+        'overlay': overlay,
+        'manage': manage,
+        'remove': remove,
+        'typing': typing,
         'seq': seq,
       });
     } on MissingPluginException {

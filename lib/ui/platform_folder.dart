@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:homedeck/core/generated_icon.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/branding.dart';
@@ -22,7 +24,16 @@ class FolderTile extends StatelessWidget {
     required this.onHover,
     required this.onOpen,
     this.moveMode = false,
+    this.collection = false,
+    this.covers = const [],
   });
+
+  /// M73 named collection: a bookmark badge and its games' [covers].
+  final bool collection;
+
+  /// Box art of the collection's first games (up to four): one fills the
+  /// tile, four make a 2×2 grid.
+  final List<File> covers;
 
   final String title;
   final String slug;
@@ -89,7 +100,9 @@ class FolderTile extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (asset != null)
+                          if (covers.isNotEmpty)
+                            _CoverMosaic(covers: covers)
+                          else if (asset != null)
                             Image.asset(asset, fit: BoxFit.cover)
                           else
                             Center(
@@ -100,6 +113,23 @@ class FolderTile extends StatelessWidget {
                                   fontWeight: FontWeight.w800,
                                   fontSize: 32 * metrics.scale,
                                 ),
+                              ),
+                            ),
+                          if (collection)
+                            Positioned(
+                              key: const Key('folder-collection-badge'),
+                              right: 6 * metrics.scale,
+                              top: 6 * metrics.scale,
+                              child: Icon(
+                                Icons.collections_bookmark_rounded,
+                                color: HomeDeckColors.cyan,
+                                size: 20 * metrics.scale,
+                                shadows: const [
+                                  Shadow(
+                                    color: Color(0xAA000000),
+                                    blurRadius: 6,
+                                  ),
+                                ],
                               ),
                             ),
                           if (moveMode && focused)
@@ -152,6 +182,51 @@ class FolderTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _CoverMosaic extends StatelessWidget {
+  const _CoverMosaic({required this.covers});
+
+  final List<File> covers;
+
+  Widget _image(File file) => Image(
+    image: ResizeImage(
+      FileImage(file),
+      width: 256,
+      policy: ResizeImagePolicy.fit,
+    ),
+    fit: BoxFit.cover,
+    gaplessPlayback: true,
+    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (covers.length < 4) {
+      return SizedBox.expand(
+        key: const Key('folder-collection-cover'),
+        child: _image(covers.first),
+      );
+    }
+    return Column(
+      key: const Key('folder-collection-mosaic'),
+      children: [
+        for (var row = 0; row < 2; row++)
+          Expanded(
+            child: Row(
+              children: [
+                for (var col = 0; col < 2; col++)
+                  Expanded(
+                    child: SizedBox.expand(
+                      child: _image(covers[row * 2 + col]),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
