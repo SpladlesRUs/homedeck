@@ -18,10 +18,11 @@
 #      window; recents-state count=1.
 #   3. Worker, Dart path: UIA `game-detail-play` with the same delay: zero
 #      probe timeouts, one more URI, one fixture process, foreground.
-#   4. Local .exe (.lnk fixture, no delay): Enter launches it on the worker
-#      (`path=exe thread=worker`), zero probe timeouts, HomeDeck enters
-#      fullscreen for the launch, and when the fixture exits the watch
-#      restores HomeDeck (windowed chrome, foreground, recents endedAt).
+#   4. Local .exe (.lnk fixture, 1s delay): Enter launches it on the worker
+#      (`path=exe thread=worker`), zero probe timeouts while it is in
+#      ShellExecute, HomeDeck enters fullscreen for the launch, and when the
+#      fixture exits the watch restores HomeDeck (windowed chrome,
+#      foreground, recents endedAt).
 # Screenshots land in smoke-launch\.
 param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
@@ -387,7 +388,10 @@ public static class SlowSteamHandlerMain {
   # 4: local .exe through a .lnk — worker launch, watch, restore on exit.
   Remove-Item -Force $fixtureLog -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
-  Start-HomeDeck @{ HOMEDECK_START_MENU_ROOT = $programs }
+  # The 1s delay is the window the probes measure: they stop before the
+  # result, so the fullscreen-on-launch resize after it (~250ms on CI) is
+  # not counted as a launch stall.
+  Start-HomeDeck @{ HOMEDECK_START_MENU_ROOT = $programs; HOMEDECK_LAUNCH_DELAY_MS = '1000' }
   [void](Wait-Uia 'library-open' 30)
   Focus-HomeDeck
   $shell.SendKeys('p')
@@ -400,8 +404,9 @@ public static class SlowSteamHandlerMain {
   Check 'launch_local_windowed_before' (-not [HdLaunch]::IsPopup($hwnd)) 'HomeDeck windowed before the launch'
   $mark = TraceCount
   $shell.SendKeys('{ENTER}')
-  $p = Probe-Launch 1500
+  $p = Probe-Launch 800
   Check 'launch_local_no_probe_timeouts' ($p.Timeouts -eq 0) ("timeouts={0} of {1} probes, max={2}ms" -f $p.Timeouts, $p.Probes, $p.MaxMs)
+  [void](WaitFor { @(TraceLines $mark | Where-Object { $_ -match '^launch_result ' }).Count -ge 1 } 10)
   $lines = TraceLines $mark
   Check 'launch_local_trace' (@($lines | Where-Object { $_ -match '^launch_dispatch path=exe thread=worker ' }).Count -eq 1 -and @($lines | Where-Object { $_ -match '^launch_result ok=true ' }).Count -eq 1) (($lines | Where-Object { $_ -match '^launch_' }) -join ' | ')
   Check 'launch_local_one_fixture' (WaitFor { (FixtureStarts) -eq 1 } 10) ("starts={0}" -f (FixtureStarts))
