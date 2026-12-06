@@ -112,7 +112,11 @@ class HomeScreen extends StatefulWidget {
     if (!Platform.isWindows) {
       return;
     }
-    if (await WindowsNativeBridge.launch(uri)) {
+    try {
+      if (await WindowsNativeBridge.launch(uri)) {
+        return;
+      }
+    } on LaunchInFlightException {
       return;
     }
     WindowsShell.open(uri);
@@ -4289,7 +4293,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final outcome = await _library.launch(app.id);
-    if (!mounted) {
+    if (!mounted || outcome is LaunchInFlight) {
       return;
     }
     onLaunched?.call();

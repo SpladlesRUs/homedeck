@@ -24,6 +24,12 @@ final class LaunchSuccess extends LaunchOutcome {
   const LaunchSuccess();
 }
 
+/// Dropped: another launch had not returned yet (one confirm, one launch).
+/// Neither a success (no Recents, duck or chrome) nor an error to show.
+final class LaunchInFlight extends LaunchOutcome {
+  const LaunchInFlight();
+}
+
 final class LaunchFailure extends LaunchOutcome {
   const LaunchFailure({
     required this.kind,

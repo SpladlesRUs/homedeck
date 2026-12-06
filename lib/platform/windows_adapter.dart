@@ -345,6 +345,8 @@ class WindowsAdapter implements PlatformAdapter {
         shortcut: true,
       );
       return const LaunchSuccess();
+    } on LaunchInFlightException {
+      return const LaunchInFlight();
     } on FileSystemException catch (error) {
       return _mapIoError(error, target.value);
     } catch (error) {

@@ -980,7 +980,10 @@ class WindowsNativeBridge {
     }
   }
 
-  /// ShellExecuteW via the runner. Returns false when unavailable / failed.
+  /// ShellExecuteW via the runner (on its launch worker thread; the result
+  /// arrives when ShellExecute returns). Returns false when unavailable /
+  /// failed. Throws [LaunchInFlightException] when the runner dropped it
+  /// because another launch has not returned yet.
   static Future<bool> launch(
     String path, {
     List<String> arguments = const [],
@@ -996,7 +999,10 @@ class WindowsNativeBridge {
       return result ?? false;
     } on MissingPluginException {
       return false;
-    } on PlatformException {
+    } on PlatformException catch (error) {
+      if (error.code == 'launch_in_flight') {
+        throw const LaunchInFlightException();
+      }
       return false;
     }
   }
@@ -1231,4 +1237,13 @@ class LibraryPeerState {
 
   @override
   int get hashCode => Object.hash(libraryTab, openFolder, folderStatus);
+}
+
+/// The runner dropped a `launch` because another launch had not returned
+/// yet. Callers must not fall back to another launch path.
+class LaunchInFlightException implements Exception {
+  const LaunchInFlightException();
+
+  @override
+  String toString() => 'LaunchInFlightException';
 }

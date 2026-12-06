@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -147,9 +148,9 @@ constexpr WPARAM kEmptyRescanKickPump = 6;       // any top-level message
 #endif
 
 // Posted by the WH_KEYBOARD_LL hook for a bare Enter on a mirrored tile.
-// The launch runs on the UI thread: ShellExecute and the fullscreen switch
-// can overrun the LL-hook timeout, and Windows then delivers the same Enter
-// to Flutter, which launched the tile a second time.
+// The UI thread hands the launch to the worker (M72): doing anything slow
+// inside the hook overruns the LL-hook timeout, and Windows then delivers
+// the same Enter to Flutter, which launched the tile a second time.
 #ifndef WM_HOMEDECK_LAUNCH_FOCUSED
 #define WM_HOMEDECK_LAUNCH_FOCUSED (WM_APP + 0x0E)
 #endif
@@ -242,6 +243,12 @@ constexpr WPARAM kEmptyRescanKickPump = 6;       // any top-level message
 #define WM_HOMEDECK_SEARCH_CHAR (WM_APP + 0xF0)
 #endif
 
+// M72: the launch worker thread finished ShellExecuteExW; LPARAM owns a
+// LaunchDonePayload (result and hProcess) for the UI thread.
+#ifndef WM_HOMEDECK_LAUNCH_DONE
+#define WM_HOMEDECK_LAUNCH_DONE (WM_APP + 0xF2)
+#endif
+
 // Native Win32 helpers for Ally: launch, F11 chrome, Enter→focused path,
 // PE/.lnk icon extraction, classic GetOpenFileName for Phase2 FindWindow,
 // bare S → Steam library scan, bare P → Start Menu Programs scan, bare R →
@@ -311,13 +318,34 @@ class HomedeckWin32 {
 
   bool IsFullscreen() const { return fullscreen_; }
 
-  // ShellExecuteEx the path (.exe / .lnk / URI). Returns true on success.
-  // Local .exe/.lnk: tracks the process handle and restores HomeDeck on exit
-  // when restore-on-exit is enabled. Store URIs (steam:// etc.) are
-  // best-effort launch only — no process wait / Steam overlay hooks.
-  bool Launch(const std::wstring& path, const std::wstring& args);
+  // ShellExecuteEx the path (.exe / .lnk / URI) on a launch worker thread;
+  // |done| runs on the UI thread with the result. Local .exe/.lnk: tracks
+  // the process handle (before |done|) and restores HomeDeck on exit when
+  // restore-on-exit is enabled. Store URIs (steam:// etc.) are best-effort
+  // launch only — no process wait / Steam overlay hooks. Returns false
+  // without dispatching (and never calls |done|) while another launch is in
+  // flight, or for the same path again within kLaunchDedupMs of its
+  // dispatch (a second delivery of one press): one confirm, one launch.
+  // |source| labels the drop trace.
+  bool Launch(const std::wstring& path, const std::wstring& args,
+              std::function<void(bool ok)> done, const char* source);
 
-  // Launch the path Dart last reported as focused (Enter / A).
+  // In flight or a same-path duplicate: traces the drop and returns true.
+  bool DropLaunch(const std::wstring& path, const char* source);
+
+  // Mirrored-tile Enter (hook post or window procedure): launch on the
+  // worker, then Recents notify and fullscreen on launch.
+  void LaunchMirrored(const std::wstring& path, const std::wstring& args);
+
+  // True while a dispatched launch has not reported back.
+  bool LaunchInFlight() const;
+
+  // UI-thread handler for WM_HOMEDECK_LAUNCH_DONE.
+  void HandleLaunchDone(LPARAM lparam);
+
+  // Launch the path Dart last reported as focused (Enter / A). Returns true
+  // when Enter is consumed: dispatched, or dropped because a launch is
+  // already in flight.
   bool LaunchFocused();
 
   // Remember the focused tile launch target for the keyboard hook.
@@ -668,6 +696,10 @@ class HomedeckWin32 {
   // kLaunchDedupMs is dropped (one confirm, one ShellExecute).
   ULONGLONG last_launch_tick_ = 0;
   std::wstring last_launch_path_;
+  // GetTickCount64() at the last dispatch of any path (0 = none, or it
+  // failed): a window-procedure Enter on the mirror within kLaunchDedupMs
+  // is a redelivered press and is dropped.
+  ULONGLONG last_any_launch_tick_ = 0;
   // Default ON — console feel; Dart mirrors Settings via setFullscreenOnLaunch.
   bool fullscreen_on_launch_ = true;
   // Default ON — return to launcher when a tracked local process exits.
@@ -679,6 +711,16 @@ class HomedeckWin32 {
   bool entered_fullscreen_for_launch_ = false;
   // Bumped on each new watch / destructor so stale exit posts are ignored.
   std::atomic<uint64_t> watch_generation_{0};
+  // The dispatched launch awaiting WM_HOMEDECK_LAUNCH_DONE (seq 0 = none).
+  struct PendingLaunch {
+    uint64_t seq = 0;
+    bool is_uri = false;
+    ULONGLONG dispatch_tick = 0;
+    std::wstring path;
+    std::function<void(bool ok)> done;
+  };
+  PendingLaunch pending_launch_;
+  uint64_t launch_seq_ = 0;
   HHOOK keyboard_hook_ = nullptr;
   // True while GetOpenFileName is modal — do not steal Enter/F11/A from OFN.
   bool picking_file_ = false;

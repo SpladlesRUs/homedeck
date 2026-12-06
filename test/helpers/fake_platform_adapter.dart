@@ -99,6 +99,7 @@ class FakePlatformAdapter implements PlatformAdapter {
   PickedLaunch? pick;
   LaunchFailure? validation;
   LaunchOutcome? launchResult;
+  Completer<void>? launchGate;
   List<DiscoveredApp> discoverResult;
   List<DiscoveredApp> discoverStartMenuResult;
   List<DiscoveredApp> discoverRomsResult;
@@ -180,6 +181,11 @@ class FakePlatformAdapter implements PlatformAdapter {
     final blocked = await validateTarget(target);
     if (blocked != null) {
       return blocked;
+    }
+    // Holds the launch "in ShellExecute" until the test completes it.
+    final gate = launchGate;
+    if (gate != null) {
+      await gate.future;
     }
     return launchResult ?? const LaunchSuccess();
   }

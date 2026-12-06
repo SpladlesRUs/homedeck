@@ -3037,6 +3037,99 @@ within 1.5× + 150ms of defaults. On the hosted runner all three read about
 1.85s, so the absolute figure is the harness's, not the app's. Checklist:
 `docs/proof/m71-ally-checklist.md`.
 
+### M72-core Launch off the UI thread
+
+On the Ally X every `steam://rungameid` launch froze the window for about
+1s (WM_NULL probes timed out at 1002–1008ms; local .exe launches did not).
+`HomedeckWin32::Launch` called `ShellExecuteExW` on the UI thread, and for
+a protocol handler the shell resolves and runs it (Steam's IPC) before it
+returns.
+
+- Every launch (URI, .exe, .lnk) now runs `ShellExecuteExW` on its own
+  short-lived worker thread, in an STA (`CoInitializeEx` apartment-
+  threaded, OLE1 DDE off) with `SEE_MASK_NOASYNC`, since the thread ends
+  right after. The worker posts `WM_HOMEDECK_LAUNCH_DONE` (result and
+  hProcess) back to the UI thread, which starts the process watch for a
+  local .exe / .lnk (URIs close the handle and are never watched) and
+  only then reports. Everything that followed the launch result still
+  follows it, in the same order: the Enter-mirror path notifies
+  `launchedFocused` (Recents) and enters fullscreen on launch; the Dart
+  path's `launch` method call now answers when the worker reports, so
+  Dart sees one result and runs Recents, the music duck, fullscreen and
+  the M68 detail close after it, as before.
+- One confirm, one launch. While a launch is in flight the runner drops
+  any new one: Enter on a mirrored tile is consumed and does nothing
+  (`launch_dropped in_flight path=native`), and a `launch` method call
+  fails with `launch_in_flight`, which Dart maps to a new `LaunchInFlight`
+  outcome (no Recents, duck, chrome or error dialog, and no fallback to the
+  FFI ShellExecute). `LibraryController.launch` drops a second Dart launch
+  the same way before it reaches the runner (`path=dart`). The old Enter
+  rules (M61 hook-pending, M67 `settings_opening_`, M68 consume, M69
+  act-on-first, M70 Search routing) run before this and are unchanged. A
+  launch that has not reported after 15s is treated as stale (a hung
+  handler) so HomeDeck cannot lock out launches for good.
+- M68 fix (#77) on top: the hook still only posts
+  `WM_HOMEDECK_LAUNCH_FOCUSED` and consumes Enter; the UI thread now hands
+  that launch to the worker (`LaunchMirrored`, shared with the window
+  procedure's Enter). #77's backstop stays in `Launch()`: the same path
+  again within 1.5s of its dispatch is dropped
+  (`launch_dedup_dropped path=...`). The stamp is the dispatch time, so a
+  duplicate is caught even while the first launch is still in
+  ShellExecute; a launch that reports failure clears it so a retry runs.
+  Both drops (in flight, duplicate) return without a result, so Dart gets
+  `LaunchInFlight` and records nothing.
+- The 1.5s any-path guard on mirrored Enter (from the M71 Enter-guard
+  branch) is kept, because the in-flight drop and the same-path dedupe do
+  not cover its case. When the UI thread is busy past the LL-hook timeout,
+  Windows redelivers the Enter as `WM_KEYDOWN` after the hook already
+  posted `WM_HOMEDECK_LAUNCH_FOCUSED`. Posted messages run first, so the
+  launch has already dispatched; a fast local launch may also have
+  reported, ending "in flight". If Dart has meanwhile moved the mirror to
+  another tile (a nudge, or the Recents reorder), the path differs and the
+  dedupe misses it, so that tile would launch. `LaunchFocused` (the
+  window-procedure Enter only; the hook path is a first delivery) now
+  drops a mirrored Enter within 1.5s of any dispatch
+  (`launch_focused_guard_dropped`). The guard is stamped at dispatch and
+  cleared when that launch fails.
+- A failed mirrored launch still falls back to Dart (`launchFocused`), as
+  when `Launch` returned false; Enter is now consumed either way.
+- Foreground: `AllowSetForegroundWindow(ASFW_ANY)` on the UI thread before
+  dispatch, again when a successful launch reports, and again when an
+  in-flight Enter is dropped (input cancels the grant), so the game or the
+  store client can take the foreground from a launch that ran on a
+  background thread.
+- Trace (`homedeck-m63-scan-trace.txt`, written by the runner):
+  `launch_dispatch path=<uri|exe> thread=worker ms=<n> target=<path>`
+  (UI-thread time to dispatch), `launch_result ok=<bool> ms=<n>` (time in
+  ShellExecuteExW on the worker), `launch_dropped in_flight
+  path=<native|channel|dart>` and `launch_dedup_dropped path=<path>`.
+- CI-only environment knobs, read at each launch: `HOMEDECK_LAUNCH_SYNC=1`
+  runs ShellExecuteExW on the UI thread as before (`thread=ui`), and #77's
+  `HOMEDECK_LAUNCH_DELAY_MS=<n>` (up to 5s) sleeps before it on whichever
+  thread runs it (the worker, normally). The delay stands in for Steam's slow handler:
+  an HKCU command handler, however slow, returns from ShellExecuteExW as
+  soon as CreateProcess does, so it cannot stall the old code by itself.
+
+CI adds `tool/windows_launch_thread_smoke.ps1`. A fake HKCU `steam:`
+handler (a GUI exe) logs the URI, sleeps 2s and starts a fixture window
+that activates itself. A control run with `HOMEDECK_LAUNCH_SYNC=1` and a
+2s delay must time out at least one WM_NULL probe (250ms timeout, every
+100ms), which proves the probe sees the stall. With the worker, and
+HomeDeck already fullscreen (F11, so the probes measure the launch and
+not the fullscreen-on-launch resize, which can take ~250ms on the CI
+runner after the result): tile Enter plus a second Enter 500ms into the
+launch, then UIA detail Play,
+each with zero probe timeouts, one `launch_dispatch thread=worker`, one
+URI, exactly one fixture process and the fixture window in the
+foreground. A local .lnk fixture launches on the worker, enters
+fullscreen, and on exit the watch restores windowed chrome, the
+foreground and Recents `endedAt`. A last phase launches local tile A
+(no delay) and, once it has reported, moves the mirror to tile B (a
+different exe) and posts a raw `WM_KEYDOWN` Enter, as a redelivery
+arrives. Within 1.5s it must be dropped by the guard (A only); after 1.5s
+the same post must launch B. Checklist:
+`docs/proof/m72-ally-checklist.md`.
+
 ### M73-core Collections (iiSU parity gap 8)
 
 Named collections of games, shown as their own Library folders.

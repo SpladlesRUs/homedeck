@@ -3,14 +3,14 @@
 # HOMEDECK_STORES_FIXTURE_ONLY=1; a Start Menu fixture with two .lnk
 # shortcuts to a tiny exe that appends a line to a counter file and exits
 # (the launch counter). Populate by Invoking `library-empty-rescan`.
-# Each round ($Rounds, default 5):
-#   1. Library folder → focus "Focus Game Alpha" → {ENTER} launches it once
-#      (counter +1, recents-state count=1).
-#   2. From that still-focused tile: Invoke `settings-open`, then {ENTER}
-#      at once. PASS: Settings stays open (`settings-clear-recents` shown)
-#      and nothing launches.
-#   3. {DOWN} {ENTER}. PASS: Clear Recents ran (recents-state count=0),
-#      Settings is still open, and nothing launches.
+# $Rounds rounds (default 5) with Recents empty, then $Rounds with one entry
+# (seeded by an {ENTER} launch of "Focus Game Alpha"). Each round:
+#   1. Library folder → focus "Focus Game Alpha".
+#   2. From that tile: Invoke `settings-open`, then {ENTER} at once. PASS:
+#      Settings stays open (`settings-clear-recents` shown), no launch (fixture
+#      counter and the runner's `launch_dispatch` trace), Recents unchanged.
+#   3. {DOWN} {ENTER}. PASS: Settings is still open and nothing launches;
+#      seeded rounds also see Clear Recents run (recents-state count=0).
 #   4. {ESC} closes Settings.
 # WM_NULL probes run after every key and poll: zero hung probes.
 param(
@@ -178,6 +178,12 @@ function Focus-Game([string]$game) {
   }
   return $false
 }
+$trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+# Runner ShellExecute dispatches (Launch() traces each one).
+function Dispatches() {
+  if (-not (Test-Path $trace)) { return 0 }
+  return @(Select-String -Path $trace -SimpleMatch 'launch_dispatch ').Count
+}
 function SettingsOpen() { return $null -ne (Find-Uia 'settings-clear-recents') }
 
 try {
@@ -200,6 +206,7 @@ try {
     $lnk.Save()
   }
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+  Remove-Item -Force $trace -ErrorAction SilentlyContinue
   Start-HomeDeck
 
   [void](Wait-Uia 'library-open' 30)
@@ -208,53 +215,64 @@ try {
   [void](WaitFor { $null -eq (Find-Uia 'library-rescanning') } 30)
   [void](WaitFor { (UiaName 'recents-state') -eq 'count=0 first=' } 15)
 
-  foreach ($round in 1..$Rounds) {
-    $tag = "r$round"
-    # 1: one real launch so Clear Recents is enabled (the first D-pad stop).
-    $focused = Focus-Game 'Focus Game Alpha'
-    Check "focus_${tag}_tile_focused" $focused ("game-art-state='{0}'" -f (UiaName 'game-art-state'))
-    if (-not $focused) { Shot "${tag}_focus_miss"; continue }
-    Start-Sleep -Milliseconds 1800
-    Focus-HomeDeck
-    $before = Launches
-    $shell.SendKeys('{ENTER}')
-    $launched = WaitFor { (Launches) -eq $before + 1 -and (UiaName 'recents-state') -eq 'count=1 first=Focus Game Alpha' } 20
-    Check "focus_${tag}_seed_launch" $launched ("launches {0} -> {1} recents='{2}'" -f $before, (Launches), (UiaName 'recents-state'))
-    Start-Sleep -Milliseconds 1800
-    Focus-HomeDeck
-    [void](WaitFor { (UiaName 'game-art-state').Contains('game=Focus Game Alpha') } 5)
+  # Empty Recents first (Clear Recents is disabled and skipped, so Down
+  # lands on the next row), then with one Recents entry (Down lands on
+  # Clear Recents).
+  foreach ($mode in 'empty', 'seeded') {
+    foreach ($round in 1..$Rounds) {
+      $tag = "${mode}_r$round"
+      $focused = Focus-Game 'Focus Game Alpha'
+      Check "focus_${tag}_tile_focused" $focused ("game-art-state='{0}'" -f (UiaName 'game-art-state'))
+      if (-not $focused) { Shot "${tag}_focus_miss"; continue }
+      if ($mode -eq 'seeded') {
+        # One real launch so Clear Recents is enabled (the first D-pad stop).
+        Start-Sleep -Milliseconds 1800
+        Focus-HomeDeck
+        $before = Launches
+        $shell.SendKeys('{ENTER}')
+        $launched = WaitFor { (Launches) -eq $before + 1 -and (UiaName 'recents-state') -eq 'count=1 first=Focus Game Alpha' } 20
+        Check "focus_${tag}_seed_launch" $launched ("launches {0} -> {1} recents='{2}'" -f $before, (Launches), (UiaName 'recents-state'))
+        [void](WaitFor { (UiaName 'game-art-state').Contains('game=Focus Game Alpha') } 5)
+      }
+      Start-Sleep -Milliseconds 1800
+      Focus-HomeDeck
+      $recentsBefore = UiaName 'recents-state'
 
-    # 2: from the focused tile, open Settings and press Enter at once.
-    $before = Launches
-    $open = Wait-Uia 'settings-open' 10
-    $pattern = $null
-    $invoked = $false
-    if ($open -and $open.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-      $pattern.Invoke()
-      $shell.SendKeys('{ENTER}')
-      $invoked = $true
+      # From the focused tile, open Settings and press Enter at once.
+      $before = Launches
+      $dispatchBefore = Dispatches
+      $open = Wait-Uia 'settings-open' 10
+      $pattern = $null
+      $invoked = $false
+      if ($open -and $open.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+        $pattern.Invoke()
+        $shell.SendKeys('{ENTER}')
+        $invoked = $true
+      }
+      Check "focus_${tag}_open_enter_sent" $invoked 'InvokePattern + immediate {ENTER}'
+      Start-Sleep -Milliseconds 1500
+      Probe
+      Check "focus_${tag}_enter_kept_settings" (SettingsOpen) ("settings-clear-recents shown={0}" -f (SettingsOpen))
+      Check "focus_${tag}_enter_swallowed" ((Launches) -eq $before -and (Dispatches) -eq $dispatchBefore -and (UiaName 'recents-state') -eq $recentsBefore) ("launches {0} -> {1} launch_dispatch +{2} recents='{3}'" -f $before, (Launches), ((Dispatches) - $dispatchBefore), (UiaName 'recents-state'))
+
+      # {DOWN} {ENTER} acts inside Settings.
+      Focus-HomeDeck
+      $shell.SendKeys('{DOWN}{ENTER}')
+      if ($mode -eq 'seeded') {
+        $acted = WaitFor { (UiaName 'recents-state') -eq 'count=0 first=' } 10
+        Check "focus_${tag}_down_enter_cleared" $acted ("recents='{0}'" -f (UiaName 'recents-state'))
+      }
+      Start-Sleep -Milliseconds 1500
+      Probe
+      Shot "${tag}_after_down_enter"
+      Check "focus_${tag}_down_enter_kept_settings" (SettingsOpen) ("settings-clear-recents shown={0}" -f (SettingsOpen))
+      Check "focus_${tag}_down_enter_no_launch" ((Launches) -eq $before -and (Dispatches) -eq $dispatchBefore) ("launches {0} -> {1} launch_dispatch +{2}" -f $before, (Launches), ((Dispatches) - $dispatchBefore))
+
+      # Esc closes Settings.
+      Focus-HomeDeck
+      Key '{ESC}'
+      Check "focus_${tag}_esc_closed" (WaitFor { -not (SettingsOpen) -and $null -ne (Find-Uia 'settings-open') } 10) 'settings-open back, clear peer hidden'
     }
-    Check "focus_${tag}_open_enter_sent" $invoked 'InvokePattern + immediate {ENTER}'
-    Start-Sleep -Milliseconds 1500
-    Probe
-    Check "focus_${tag}_enter_kept_settings" (SettingsOpen) ("settings-clear-recents shown={0}" -f (SettingsOpen))
-    Check "focus_${tag}_enter_no_launch" ((Launches) -eq $before) ("launches {0} -> {1}" -f $before, (Launches))
-
-    # 3: {DOWN} {ENTER} acts inside Settings (Clear Recents).
-    Focus-HomeDeck
-    $shell.SendKeys('{DOWN}{ENTER}')
-    $cleared = WaitFor { (UiaName 'recents-state') -eq 'count=0 first=' } 10
-    Start-Sleep -Milliseconds 1200
-    Probe
-    Shot "${tag}_after_down_enter"
-    Check "focus_${tag}_down_enter_cleared" $cleared ("recents='{0}'" -f (UiaName 'recents-state'))
-    Check "focus_${tag}_down_enter_kept_settings" (SettingsOpen) ("settings-clear-recents shown={0}" -f (SettingsOpen))
-    Check "focus_${tag}_down_enter_no_launch" ((Launches) -eq $before) ("launches {0} -> {1}" -f $before, (Launches))
-
-    # 4: Esc closes Settings.
-    Focus-HomeDeck
-    Key '{ESC}'
-    Check "focus_${tag}_esc_closed" (WaitFor { -not (SettingsOpen) -and $null -ne (Find-Uia 'settings-open') } 10) 'settings-open back, clear peer hidden'
   }
 
   Check 'focus_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
