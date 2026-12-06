@@ -3,15 +3,20 @@
 #   1. Fresh profile + a HOMEDECK_STEAM_ROOT fixture of $Games games with
 #      cover + hero art; bare `s` imports them. `appearance-state` reads the
 #      defaults (accent=#7AE7FF blur=10 bgopacity=25 ...).
-#   2. Invoke appearance-accent-next / -blur-next / -bgopacity-next: each
+#   2. In a Library folder (ring set to Solid so it does not animate):
+#      Invoke appearance-accent-next, then -blur-next with Settings open
+#      (the overlay blur covers the screen), then -bgopacity-next: each
 #      changes the Name and the screen (sampled pixel diff vs the previous
 #      screenshot).
 #   3. library.json carries the new values; relaunch: `appearance-state`
 #      reads the same values.
 #   4. Dynamic borders on, blur on: Library folder, D-pad through every page
-#      and back with WM_NULL probes after every key and poll: zero hung
-#      probes, focus-move latency logged; the ring picks up an art colour.
+#      and back with WM_NULL probes after every key: zero hung probes; the
+#      ring picks up an art colour.
 #   5. appearance-reset restores the defaults (Name + library.json).
+#   Focus-move latency (key → game-art-state Name) is sampled with blur 16,
+#   blur 16 + dynamic borders, and defaults; the appearance settings must not
+#   make it much slower than defaults.
 # Screenshots land in smoke-appearance\ (uploaded by CI).
 param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
@@ -112,7 +117,19 @@ function UiaName([string]$automationId) {
   if ($null -eq $el) { return '' }
   try { return [string]$el.Current.Name } catch { return '' }
 }
-function State() { return UiaName 'appearance-state' }
+# Peers are direct children of the main window: a Children search does not
+# walk (and load) the whole Flutter accessibility tree on the UI thread.
+function PeerName([string]$automationId) {
+  try {
+    $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $cond = New-Object Windows.Automation.PropertyCondition(
+      [Windows.Automation.AutomationElement]::AutomationIdProperty, $automationId)
+    $el = $root.FindFirst([Windows.Automation.TreeScope]::Children, $cond)
+    if ($null -eq $el) { return '' }
+    return [string]$el.Current.Name
+  } catch { return '' }
+}
+function State() { return PeerName 'appearance-state' }
 # Everything but the ring, which follows whatever is focused.
 function Look([string]$status) { return ($status -replace ' ring=\S+$', '') }
 function Invoke-Id([string]$automationId, [int]$timeoutSec = 15) {
@@ -168,17 +185,45 @@ function Write-Manifest([string]$steamapps, [string]$appId, [string]$name) {
 }
 # Invokes $id, waits for appearance-state to contain $expected, then checks
 # the screen moved versus $before. Returns the new screenshot.
-function Change([string]$label, [string]$id, [string]$expected, [string]$before) {
+function Change([string]$label, [string]$id, [string]$expected, [string]$before, [int]$minDiff = 150) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   Check "${label}_invoked" (Invoke-Id $id) "InvokePattern $id"
   $ok = WaitFor { (State).Contains($expected) } 10
   Check "${label}_state" $ok ("after {0:N0}ms name='{1}' expected~'{2}'" -f $sw.ElapsedMilliseconds, (State), $expected)
-  Start-Sleep -Milliseconds 900
+  Start-Sleep -Milliseconds 1200
   $after = Shot $label
-  $diff = [HdLook]::Diff($before, $after, 6)
-  Check "${label}_screen_changed" ($diff -gt 40) ("{0} sampled pixels differ" -f $diff)
+  $diff = [HdLook]::Diff($before, $after, 2)
+  Check "${label}_screen_changed" ($diff -ge $minDiff) ("{0} sampled pixels differ (need {1})" -f $diff, $minDiff)
   return $after
 }
+# Opens the first Library folder and waits for a focused game.
+function Open-Folder([string]$label) {
+  Check "${label}_library_open" (Invoke-Id 'library-open') 'InvokePattern'
+  [void](Wait-Uia 'library-folder-open' 15)
+  Check "${label}_folder_open" (Invoke-Id 'library-folder-open') 'InvokePattern'
+  Check "${label}_game_focused" (WaitFor { (PeerName 'game-art-state').Contains('game=Look Game') } 15) ("name='{0}'" -f (PeerName 'game-art-state'))
+  Focus-HomeDeck
+}
+# D-pad $keys; per key, ms until game-art-state names another game.
+function Walk([string]$label, [string[]]$keys) {
+  $ms = New-Object System.Collections.Generic.List[double]
+  foreach ($k in $keys) {
+    $before = PeerName 'game-art-state'
+    $t = [Diagnostics.Stopwatch]::StartNew()
+    $shell.SendKeys($k)
+    while ($t.ElapsedMilliseconds -lt 3000 -and (PeerName 'game-art-state') -eq $before) {
+      Start-Sleep -Milliseconds 30
+    }
+    $ms.Add($t.Elapsed.TotalMilliseconds)
+    Probe
+    Start-Sleep -Milliseconds 150
+  }
+  $sorted = @($ms | Sort-Object)
+  $r = [pscustomobject]@{ P50 = $sorted[[int]($sorted.Count / 2)]; Max = $sorted[-1]; Count = $sorted.Count }
+  Log ("  latency {0}: p50={1:N0}ms max={2:N0}ms over {3} moves" -f $label, $r.P50, $r.Max, $r.Count)
+  return $r
+}
+$sample = @('{DOWN}', '{DOWN}', '{DOWN}', '{RIGHT}', '{RIGHT}', '{DOWN}', '{UP}', '{LEFT}', '{LEFT}', '{UP}', '{UP}', '{UP}')
 
 $fixtureRoot = Join-Path $env:TEMP 'homedeck-smoke-appearance'
 try {
@@ -209,13 +254,26 @@ try {
   Check 'look_scan_s' (WaitFor { (AppCount) -ge $Games } 90) ("apps={0} after {1:N0}ms" -f (AppCount), $sw.ElapsedMilliseconds)
   Start-Sleep -Seconds 2
 
-  # 2: accent, blur, background opacity via UIA.
+  # 2: in a folder with a static (Solid) ring: accent, blur, bg opacity.
+  Open-Folder 'look_pre'
+  [void](Invoke-Id 'appearance-gradient-next')
+  [void](Invoke-Id 'appearance-gradient-next')
+  Check 'look_gradient_solid' (WaitFor { (State).Contains('gradient=solid ') } 10) ("name='{0}'" -f (State))
+  Start-Sleep -Seconds 2
   $shot = Shot '0_default'
   $shot = Change 'look_accent' 'appearance-accent-next' 'accent=#FF9E5E ' $shot
+  Check 'look_settings_open' (Invoke-Id 'settings-open') 'InvokePattern'
+  Start-Sleep -Milliseconds 1500
+  $shot = Shot '1_settings_blur10'
   $shot = Change 'look_blur' 'appearance-blur-next' 'blur=16 ' $shot
+  Focus-HomeDeck
+  Key '{ESC}'
+  Check 'look_settings_closed' (WaitFor { $null -eq (Find-Uia 'settings-run-setup') } 10) 'Settings closed'
+  Start-Sleep -Milliseconds 1500
+  $shot = Shot '2_blur16'
   $shot = Change 'look_bgopacity' 'appearance-bgopacity-next' 'bgopacity=50 ' $shot
   $changed = State
-  Check 'look_changed_state' ($changed -match 'accent=#FF9E5E .*blur=16 .*bgopacity=50 .*preset=sunset') ("name='{0}'" -f $changed)
+  Check 'look_changed_state' ($changed -match 'accent=#FF9E5E .*blur=16 gradient=solid bgopacity=50 .*preset=sunset') ("name='{0}'" -f $changed)
 
   # 3: persisted; relaunch reads the same look.
   $saved = WaitFor {
@@ -232,51 +290,40 @@ try {
   Start-Sleep -Seconds 1
   [void](Shot '1_relaunched')
 
-  # 4: borders + blur on; scroll the whole library.
+  # 4: blur 16, then + dynamic borders; scroll the whole library.
+  Open-Folder 'look_post'
+  $blurOnly = Walk 'blur16' $sample
   Check 'look_borders_invoked' (Invoke-Id 'appearance-borders-toggle') 'InvokePattern'
   Check 'look_borders_on' (WaitFor { (State).Contains('borders=on') } 10) ("name='{0}'" -f (State))
-  Check 'look_library_open' (Invoke-Id 'library-open') 'InvokePattern'
-  [void](Wait-Uia 'library-folder-open' 15)
-  Check 'look_folder_open' (Invoke-Id 'library-folder-open') 'InvokePattern'
-  [void](WaitFor { (UiaName 'game-art-state').Contains('game=Look Game') } 15)
   Focus-HomeDeck
   $ringed = WaitFor { (State) -match 'ring=#[0-9A-F]{6}$' } 10
   Check 'look_dynamic_ring' $ringed ("name='{0}'" -f (State))
   Start-Sleep -Milliseconds 600
-  [void](Shot '2_borders_folder')
+  [void](Shot '3_borders_folder')
+  $withBorders = Walk 'blur16+borders' $sample
 
   $hungBefore = $script:hung
   $probesBefore = $script:probes
-  $latencies = New-Object System.Collections.Generic.List[double]
   $rows = [Math]::Ceiling($Games / 3)
   $keys = @()
   foreach ($i in 1..($rows - 1)) { $keys += '{DOWN}' }
   foreach ($i in 1..($rows - 1)) { $keys += '{UP}' }
-  foreach ($k in $keys) {
-    $before = UiaName 'game-art-state'
-    $t = [Diagnostics.Stopwatch]::StartNew()
-    $shell.SendKeys($k)
-    while ($t.ElapsedMilliseconds -lt 2000 -and (UiaName 'game-art-state') -eq $before) {
-      Start-Sleep -Milliseconds 15
-    }
-    $latencies.Add($t.Elapsed.TotalMilliseconds)
-    Probe
-    Start-Sleep -Milliseconds 120
-  }
-  $sorted = $latencies | Sort-Object
-  $p50 = $sorted[[int]($sorted.Count / 2)]
-  $max = $sorted[-1]
-  Log ("  focus-move latency over {0} moves: p50={1:N0}ms max={2:N0}ms" -f $latencies.Count, $p50, $max)
-  Check 'look_focus_latency' ($max -lt 2000) ("p50={0:N0}ms max={1:N0}ms" -f $p50, $max)
-  Check 'look_no_hung_probes_scrolling' ($script:hung -eq $hungBefore) ("hung={0} of {1} probes with blur + dynamic borders on" -f ($script:hung - $hungBefore), ($script:probes - $probesBefore))
-  [void](Shot '3_after_scroll')
+  $full = Walk 'full-library blur16+borders' $keys
+  Check 'look_no_hung_probes_scrolling' ($script:hung -eq $hungBefore) ("hung={0} of {1} probes with blur + dynamic borders on, max move {2:N0}ms" -f ($script:hung - $hungBefore), ($script:probes - $probesBefore), $full.Max)
+  [void](Shot '4_after_scroll')
 
   # 5: reset to defaults.
   Check 'look_reset_invoked' (Invoke-Id 'appearance-reset') 'InvokePattern'
   $reset = WaitFor { (Look (State)) -eq (Look $defaults) } 10
   Check 'look_reset_state' $reset ("name='{0}' expected~'{1}'" -f (State), (Look $defaults))
   Check 'look_reset_json' (WaitFor { $j = LibJson; $null -ne $j -and $j.appearance.preset -eq 'homedeck' -and $j.backgroundOpacity -eq 25 -and -not $j.dynamicBorders } 10) 'library.json back to defaults'
-  [void](Shot '4_reset')
+  [void](Shot '5_reset')
+  Focus-HomeDeck
+  $defaultsWalk = Walk 'defaults' $sample
+  $budget = $defaultsWalk.P50 * 1.5 + 150
+  Check 'look_latency_blur' ($blurOnly.P50 -le $budget) ("p50 blur16={0:N0}ms vs defaults={1:N0}ms (budget {2:N0}ms)" -f $blurOnly.P50, $defaultsWalk.P50, $budget)
+  Check 'look_latency_borders' ($withBorders.P50 -le $budget) ("p50 blur16+borders={0:N0}ms vs defaults={1:N0}ms (budget {2:N0}ms)" -f $withBorders.P50, $defaultsWalk.P50, $budget)
+  Check 'look_latency_max' ($full.Max -lt 2000) ("max move over the full walk {0:N0}ms" -f $full.Max)
 
   Check 'look_no_hung_probes_total' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
