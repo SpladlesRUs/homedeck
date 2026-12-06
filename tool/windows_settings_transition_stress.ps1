@@ -32,6 +32,24 @@ public static class HdSettingsStress {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, uint tid);
+  [DllImport("kernel32.dll")] static extern bool GetThreadTimes(IntPtr h, out long c, out long e, out long k, out long u);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+  static IntPtr uiThread = IntPtr.Zero;
+  // CPU time (kernel + user, ms) of HomeDeck's window thread and of the
+  // calling harness thread, to attribute a slow FindAll to one side.
+  public static void OpenUiThread(IntPtr hwnd) {
+    uint pid; uint tid = GetWindowThreadProcessId(hwnd, out pid);
+    uiThread = OpenThread(0x0800, false, tid);
+  }
+  static long CpuMs(IntPtr h) {
+    long c, e, k, u;
+    if (h == IntPtr.Zero || !GetThreadTimes(h, out c, out e, out k, out u)) return -1;
+    return (k + u) / 10000;
+  }
+  public static long UiCpuMs() { return CpuMs(uiThread); }
+  public static long SelfCpuMs() { return CpuMs(GetCurrentThread()); }
   public static string Children(IntPtr p) {
     var sb = new StringBuilder();
     EnumChildWindows(p, (h, l) => { var c = new StringBuilder(256); GetClassName(h, c, 256); sb.AppendFormat("[{0}|v={1}] ", c, IsWindowVisible(h)); return true; }, IntPtr.Zero);
@@ -87,6 +105,14 @@ function LibJson() {
   try { return (Get-Content $lib -Raw | ConvertFrom-Json) } catch { return $null }
 }
 function AppCount() { $j = LibJson; if ($null -eq $j) { return 0 }; return @($j.apps).Count }
+# Finished bare-key imports (lib/core/scan_trace.dart). library.json has the
+# apps before the import returns, and its completion focuses the first game
+# (opening that folder if the Library is up), so navigate after this moves.
+function ScanEnds([string]$label) {
+  $t = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (-not (Test-Path $t)) { return 0 }
+  return @(Select-String -Path $t -SimpleMatch "scan_end $label ").Count
+}
 function HomePins() {
   $j = LibJson
   if ($null -eq $j -or $null -eq $j.home) { return 0 }
@@ -177,10 +203,18 @@ function Snapshot([string]$where) {
   }
   $activation = $cache.Activate()
   try {
+    $gc0 = @(0..2 | ForEach-Object { [GC]::CollectionCount($_) })
+    $self0 = [HdSettingsStress]::SelfCpuMs()
+    $ui0 = [HdSettingsStress]::UiCpuMs()
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
     $ms = $sw.ElapsedMilliseconds
+    if ($ms -ge 150) {
+      $gc = (0..2 | ForEach-Object { [GC]::CollectionCount($_) - $gc0[$_] }) -join '/'
+      Log ("  slow FindAll {0}ms/{1} els at {2}: harnessCpu={3}ms homedeckUiCpu={4}ms harnessGc0/1/2={5}" -f `
+          $ms, $all.Count, $where, ([HdSettingsStress]::SelfCpuMs() - $self0), ([HdSettingsStress]::UiCpuMs() - $ui0), $gc)
+    }
     if ($ms -gt $script:snapMaxMs) { $script:snapMaxMs = $ms; $script:snapMaxCount = $all.Count }
     if ($ms -gt $script:snapMaxAll) { $script:snapMaxAll = $ms; $script:snapMaxWhere = $where }
     $ids = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -312,10 +346,12 @@ try {
     $hwnd = $proc.MainWindowHandle
   }
   if ($hwnd -eq [IntPtr]::Zero) { throw 'HomeDeck window never appeared' }
+  [HdSettingsStress]::OpenUiThread($hwnd)
   [void](Wait-Uia 'library-open' 30)
   Focus-HomeDeck
+  $ends0 = ScanEnds 'steam'
   $shell.SendKeys('s')
-  Check 'settings_stress_imported' (WaitFor { (AppCount) -ge $games } 60) ("apps={0}" -f (AppCount))
+  Check 'settings_stress_imported' (WaitFor { (AppCount) -ge $games -and (ScanEnds 'steam') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
 
   [HdSettingsStress]::StartProbes($hwnd, 250, 1000)
 
