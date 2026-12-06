@@ -42,7 +42,10 @@ and `library-empty-rescan` are not shown. Read `setup-state` with a fresh
 Keys while setup is up: arrows move, `{ENTER}` selects (toggles the focused
 store, pick or sign-in switch, or presses the focused button), `{ESC}` goes
 back a step. On `stores`, `pins` and `autostart` focus starts on the first
-row. On `welcome`, focus starts on Get started.
+row, whether or not it is ticked. On `stores` that is always Epic Games,
+the first row in Rescan-all order (Epic, Steam, GOG, Ubisoft, EA,
+Battle.net, Xbox, ROMs, Start Menu). On `welcome`, focus starts on Get
+started.
 
 **Responsiveness probe** (same as M63): a background runspace calls
 `SendMessageTimeout(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 1000, &r)` every
@@ -79,7 +82,12 @@ overrides), with no bypass.
      `m69_stores.png` and list which rows read Found.
    - `{ESC}` → `step=welcome`. Invoke `setup-next` → `step=stores` with
      the same `stores=<n>`.
-   - `{ENTER}` → `stores=<n-1>` (first row off), `{ENTER}` → `stores=<n>`.
+   - The first `{ENTER}` toggles the focused first row, Epic Games. If Epic
+     read Found (ticked), the count goes to `stores=<n-1>`. If it is not
+     installed (unticked), it goes to `stores=<n+1>`. The second `{ENTER}`
+     puts it back to `stores=<n>`. Record which way it went. Leaving Epic
+     ticked on a machine without Epic is harmless, because its scan finds
+     nothing.
    - Invoke `setup-next`. Name becomes `step=scan …` (`setup-next`,
      `setup-back` and `setup-skip` are hidden), then `step=pins …` without
      any input. Record the ms from Invoke to `step=pins` and the
