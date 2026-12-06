@@ -56,6 +56,16 @@ jobs:
           name: smoke-detail
           path: smoke-detail
           if-no-files-found: ignore
+      - name: Search smoke (on-screen keyboard via D-pad keys, second result launches once, folder open, B order, - detail)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_search_smoke.ps1
+      - name: Upload search screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-search
+          path: smoke-search
+          if-no-files-found: ignore
       - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_autostart_smoke.ps1
