@@ -25,9 +25,9 @@ surface exists but a controller user hits a wall or a placeholder.
 | Hero / cover art (full-bleed hero of the focused game, box-art tiles) | done for local art (M65): Steam (`librarycache`, both layouts, plus custom grids), GOG Galaxy webcache, a user `art\<slug>\` override, exe icons, placeholder fallback. Home and folder backdrops show the hero with a crossfade. Tiles and the folder portrait show box art. Heroes toggles soft/sharp. Gaps: Epic has no local art (icon / placeholder), and there is no online scraper | `lib/core/game_art.dart`, `lib/core/game_art_cache.dart`, `lib/ui/app_tile.dart`, `lib/ui/menu_chrome.dart` `ArtBackdrop`, `lib/ui/library_view.dart` `_HeroPortrait` |
 | Game detail page (Details / − menu: art, Manage Media, Settings, achievements, Add to home) | done for the core page (M68): full-screen page with hero backdrop and cover, source and platform, install path, last played and play time (Steam), Play / Pin / Remove / Back on the D-pad; B returns to the same tile and page. Gaps: Manage Media is a help stub, no achievements or per-game settings | `lib/ui/game_detail_page.dart`, `lib/core/game_detail_info.dart`, `lib/ui/manage_media_panel.dart` |
 | Launch + return to home (music ducks, fullscreen, back to launcher on exit) | done — native ShellExecute, fullscreen on launch, restore when a tracked `.exe`/`.lnk` exits. Store URIs (`steam://`) are not waited on | `lib/platform/windows_adapter.dart`, `windows/runner/homedeck_win32.cpp` |
-| Controller-only navigation everywhere | partial — D-pad / A / B / LB / RB / Start / Back drive Home, Library, dock and overlays through XInput. Gaps: folder grids (above); Global Search has no D-pad selection (only the first hit opens) and no on-screen keyboard | `lib/core/gamepad.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/search_sheet.dart` |
+| Controller-only navigation everywhere | partial — D-pad / A / B / LB / RB / Start / Back drive Home, Library, dock and overlays through XInput, and Global Search has an on-screen keyboard (M70). Gaps: folder grids (above) | `lib/core/gamepad.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/search_sheet.dart` |
 | Themes / appearance (theme editor, layout Standard/Carousel/XMB, fonts, glass blur, selection gradient, heroes, platform icons, background opacity, dynamic borders) | missing — every Appearance panel is a preference stub with "is a stub" help copy; nothing changes on screen | `lib/ui/theme_editor_panel.dart`, `layout_selection_panel.dart`, `font_selection_panel.dart`, `glass_blur_panel.dart`, `selection_gradient_panel.dart`, `heroes_panel.dart`, `platform_icons_panel.dart`, `background_opacity_panel.dart`, `dynamic_borders_panel.dart` |
-| Global search (Y) | partial — opens, filters games and folders, A opens the first hit. No D-pad through results, no on-screen keyboard | `lib/ui/search_sheet.dart` |
+| Global search (Y) | done (M70) — on-screen keyboard on the D-pad (A / X / Y / B), physical typing, debounced filtering that ignores case and punctuation, D-pad / LB-RB through games and folders with cover art, A launches or opens the folder, `-` opens the detail page, B hides the keyboard then closes Search back on the same tile. Gaps: no recent searches, no fuzzy / typo matching, Latin letters and digits only on the on-screen keyboard | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart` |
 | Favorites (Add to home page) | done — Add to Home / Remove from Home, bare H | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
 | Collections | missing — "New Collection" adds an empty Home page; no named collections | `lib/ui/tile_menu.dart` `menu-new-page` |
 | Recents / app drawer | partial — the drawer opens (D / menu) but is always empty: launches are not recorded | `lib/ui/recents_panel.dart` |
@@ -69,8 +69,8 @@ plainer than iiSU.
    first scan. (Closed by M69, below.)
 
 Further down: Appearance panels are all stubs (6), Global Search has no
-D-pad selection or on-screen keyboard (7), no collections (8), sleep/resume
-has no explicit resume handling (9).
+D-pad selection or on-screen keyboard (7, closed by M70), no collections
+(8), sleep/resume has no explicit resume handling (9).
 
 ## M64 build
 
@@ -109,3 +109,16 @@ and start at sign-in (default off). It never shows again unless Settings
 (`setup-state`, `setup-next`, `setup-back`, `setup-skip`,
 `settings-run-setup`) drive it from the Ally harness. See
 `docs/DECISIONS.md` ("M69-core") and `docs/proof/m69-ally-checklist.md`.
+
+## M70 build
+
+M70 closes gap 7. Search (Y) opens with an on-screen keyboard when a
+controller is used (letters, digits, space, delete, clear, done on the
+D-pad and A / X / Y), and a physical keyboard types into it on Windows too
+(the runner hook no longer turns those letters into scans while Search is
+open). Filtering is debounced and runs on an index built once per open.
+D-pad and LB / RB move through games and folders with cover art. A
+launches a game or opens a folder, `-` opens the M68 detail page, and B
+hides the keyboard, then closes Search back on the tile that had focus.
+Native `search-*` UIA peers drive it in CI and on the Ally. See
+`docs/DECISIONS.md` ("M70-core") and `docs/proof/m70-ally-checklist.md`.

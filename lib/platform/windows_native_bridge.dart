@@ -442,7 +442,60 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'searchPeer') {
+        final value = call.arguments;
+        final handler = onSearchPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
+      if (call.method == 'searchChar') {
+        final value = call.arguments;
+        final handler = onSearchChar;
+        if (handler != null && value is String && value.isNotEmpty) {
+          handler(value);
+        }
+        return;
+      }
     });
+  }
+
+  /// M70 Search UIA peer Invoked: `open`, `activate`, `next`, `previous`,
+  /// `detail` or `back`.
+  static void Function(String action)? onSearchPeer;
+
+  /// M70: a key the runner hook took while Search is open — one lowercase
+  /// letter / digit / space, or `back` for Backspace.
+  static void Function(String key)? onSearchChar;
+
+  static int _searchPeerSeq = 0;
+
+  /// Show / hide the M70 `search-open` button ([openVisible]) and, while
+  /// Search is open (non-empty [status]), the `search-state` Text peer
+  /// (Name [status]) plus `search-result-activate` / `-next` / `-previous`
+  /// / `-detail` and `search-back`. A non-empty [status] also routes the
+  /// runner hook's letters, digits, space, Backspace and Enter to Search.
+  static Future<void> setSearchPeers({
+    required bool openVisible,
+    required String status,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_searchPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setSearchPeers', <String, Object?>{
+        'openVisible': openVisible,
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
   }
 
   /// M68 game detail UIA peer Invoked: `open`, `play`, `pin` or `back`.

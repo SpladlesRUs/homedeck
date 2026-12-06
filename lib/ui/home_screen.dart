@@ -9,6 +9,7 @@ import 'package:homedeck/core/empty_rescan_requests.dart';
 import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/game_detail_info.dart';
 import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/core/global_search.dart';
 import 'package:homedeck/core/grid_pager.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/library_groups.dart';
@@ -76,6 +77,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `game-detail-state` Name computed (empty = page closed); tests.
   static String gameDetailPeerStatus = '';
+
+  /// Last `search-state` Name computed (empty = Search closed); tests.
+  static String searchPeerStatus = '';
 
   /// Tests freeze the clock for screenshots.
   static DateTime Function() clock = DateTime.now;
@@ -157,7 +161,13 @@ class _HomeScreenState extends State<HomeScreen> {
   int _menuOpenEpoch = 0;
   Timer? _menuOpenRetry;
   bool _chipsFocused = false;
-  bool _searchOpen = false;
+
+  /// M70: the open Global Search (null = closed) and the library state its
+  /// index was built from.
+  SearchSession? _search;
+  Object? _searchIndexedState;
+  DateTime _searchConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool get _searchOpen => _search != null;
   bool _notificationsOpen = false;
   bool _friendsOpen = false;
   bool _recentsOpen = false;
@@ -212,6 +222,8 @@ class _HomeScreenState extends State<HomeScreen> {
     // callback path WH_KEYBOARD_LL uses on Windows (SendKeys never reach
     // HardwareKeyboard after idle-hide).
     WindowsNativeBridge.onNudge = _nudgeFromNative;
+    WindowsNativeBridge.onSearchPeer = _searchPeerFromNative;
+    WindowsNativeBridge.onSearchChar = _searchCharFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
       WindowsNativeBridge.onLaunchFocused = _launchFocusedFromNative;
@@ -295,6 +307,19 @@ class _HomeScreenState extends State<HomeScreen> {
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     if (identical(WindowsNativeBridge.onNudge, _nudgeFromNative)) {
       WindowsNativeBridge.onNudge = null;
+    }
+    if (identical(WindowsNativeBridge.onSearchPeer, _searchPeerFromNative)) {
+      WindowsNativeBridge.onSearchPeer = null;
+    }
+    if (identical(WindowsNativeBridge.onSearchChar, _searchCharFromNative)) {
+      WindowsNativeBridge.onSearchChar = null;
+    }
+    _search?.removeListener(_onSearch);
+    _search?.dispose();
+    if (Platform.isWindows && _sentSearchPeers != _noSearchPeers) {
+      unawaited(
+        WindowsNativeBridge.setSearchPeers(openVisible: false, status: ''),
+      );
     }
     if (Platform.isWindows) {
       if (identical(
@@ -953,7 +978,10 @@ class _HomeScreenState extends State<HomeScreen> {
     // Folder swap flushes library.json synchronously inside `_commit`;
     // still await the Future so the MethodChannel settles after in-memory
     // order update (Ally path).
-    if (_moveMode && _tab == HomeTab.allApps && !_insideFolder) {
+    if (_moveMode &&
+        !_searchOpen &&
+        _tab == HomeTab.allApps &&
+        !_insideFolder) {
       await _nudgeLibraryFolder(dir, metrics);
       return;
     }
@@ -1642,6 +1670,11 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) {
       setState(() {});
       _syncNativeFocusedLaunch();
+      final search = _search;
+      if (search != null && !identical(_searchIndexedState, _library.state)) {
+        _searchIndexedState = _library.state;
+        search.reindex();
+      }
     }
   }
 
@@ -1879,6 +1912,35 @@ class _HomeScreenState extends State<HomeScreen> {
     // mode cannot double-invoke via HardwareKeyboard + Shortcuts.
   };
 
+  /// While Search is open letters, digits and Backspace type through
+  /// `_onHardwareKey`, so bare-letter shortcuts (X groups, M move mode, …)
+  /// must not also fire.
+  Map<ShortcutActivator, Intent> get _searchShortcuts => {
+    const SingleActivator(LogicalKeyboardKey.enter):
+        const LaunchFocusedIntent(),
+    const SingleActivator(LogicalKeyboardKey.numpadEnter):
+        const LaunchFocusedIntent(),
+    const SingleActivator(LogicalKeyboardKey.gameButtonA):
+        const LaunchFocusedIntent(),
+    const SingleActivator(LogicalKeyboardKey.escape):
+        const DismissOverlayIntent(),
+    const SingleActivator(LogicalKeyboardKey.gameButtonB):
+        const DismissOverlayIntent(),
+    const SingleActivator(LogicalKeyboardKey.f11):
+        const ToggleFullscreenIntent(),
+    const SingleActivator(LogicalKeyboardKey.minus): const OpenDetailsIntent(),
+    const SingleActivator(LogicalKeyboardKey.gameButtonSelect):
+        const OpenDetailsIntent(),
+    const SingleActivator(LogicalKeyboardKey.gameButtonX):
+        const ToggleLibraryGroupIntent(),
+    const SingleActivator(LogicalKeyboardKey.gameButtonY):
+        const OpenSearchIntent(),
+    const SingleActivator(LogicalKeyboardKey.gameButtonLeft1):
+        const PrevTabIntent(),
+    const SingleActivator(LogicalKeyboardKey.gameButtonRight1):
+        const NextTabIntent(),
+  };
+
   Map<Type, Action<Intent>> _actions(HomeDeckMetrics metrics) {
     return {
       LaunchFocusedIntent: CallbackAction<LaunchFocusedIntent>(
@@ -2086,6 +2148,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_gamepad.isConnected && _isGamepadKey(event.logicalKey)) {
       return true;
     }
+    if (_searchTakesInput && _onSearchKey(event)) {
+      return true;
+    }
     // Ally Phase2 sends Enter/F11 to the focused HWND. When Shortcuts do not
     // see a focused FocusNode after sheet teardown, still launch or toggle
     // chrome. Leave Enter alone while an overlay is open so Add/Confirm
@@ -2120,7 +2185,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Arrows via HardwareKeyboard (same Ally-safe path as PageUp/Delete):
     // idle-hide can drop Shortcuts focus; move mode must not rely on
     // gamepad-only D-pad. Kept out of Shortcuts to avoid double-invoke.
-    if ((!_overlayOpen || _detailGameId != null) && mounted) {
+    if ((!_overlayOpen || _detailGameId != null || _searchOpen) && mounted) {
       final TraversalDirection? direction;
       if (key == LogicalKeyboardKey.arrowLeft) {
         direction = TraversalDirection.left;
@@ -2182,7 +2247,7 @@ class _HomeScreenState extends State<HomeScreen> {
       case GamepadButton.x:
         _toggleLibraryGroup();
       case GamepadButton.y:
-        _openSearch();
+        _openSearch(keyboard: true);
       case GamepadButton.lt:
       case GamepadButton.rt:
         break;
@@ -2190,6 +2255,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _shiftTab(int delta) {
+    if (_searchTakesInput) {
+      _moveSearchResult(delta);
+      return;
+    }
     if (_overlayOpen) {
       return;
     }
@@ -2271,37 +2340,267 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _openSearch() {
-    if (_failure != null ||
-        _pendingRemoveId != null ||
-        _detailGameId != null) {
+  /// Opens Global Search; with [keyboard] (controller Y, `search-open`) or
+  /// a connected controller the on-screen keyboard shows. Y while Search is
+  /// open types a space on the keyboard, or brings the keyboard back.
+  void _openSearch({bool keyboard = false}) {
+    if (_failure != null || _pendingRemoveId != null || _detailGameId != null) {
       return;
     }
-    setState(() => _searchOpen = true);
+    final open = _search;
+    if (open != null) {
+      _click(UiClick.select);
+      if (open.keyboardVisible) {
+        open.type(' ');
+      } else {
+        open.showKeyboard();
+      }
+      return;
+    }
+    _searchIndexedState = _library.state;
+    final mode = _libraryMode;
+    final session = SearchSession(
+      buildIndex: () => buildSearchIndex(_library.librarySections(mode)),
+      keyboardVisible: keyboard || _gamepad.isConnected,
+    )..addListener(_onSearch);
+    setState(() => _search = session);
+    _syncNativeFocusedLaunch();
+    _syncSearchPeers();
+  }
+
+  /// Search owns D-pad / A / B / X / Y / LB / RB / `-` and typing (not
+  /// while the detail page, a launch error or a remove confirm is on top).
+  bool get _searchTakesInput =>
+      _searchOpen &&
+      _detailGameId == null &&
+      _failure == null &&
+      _pendingRemoveId == null;
+
+  void _onSearch() {
+    if (mounted) {
+      _syncSearchPeers();
+    }
+  }
+
+  /// Closes Search. With [restoreFocus] the tile focused before it opened
+  /// gets focus (and the runner's Enter mirror) back.
+  void _closeSearch({bool restoreFocus = true}) {
+    final session = _search;
+    if (session == null) {
+      return;
+    }
+    session.removeListener(_onSearch);
+    setState(() => _search = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());
+    final focused = _focusedId;
+    if (restoreFocus && focused != null) {
+      _focusId(focused, click: false);
+    } else {
+      _syncNativeFocusedLaunch();
+    }
+    _syncSearchPeers();
+  }
+
+  /// Physical keys while Search is open (hosts where the runner hook did
+  /// not take them). Arrows, Esc and `-` use the shared paths.
+  bool _onSearchKey(KeyEvent event) {
+    final search = _search!;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.backspace) {
+      search.backspace();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.pageDown) {
+      _moveSearchResult(1);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.pageUp) {
+      _moveSearchResult(-1);
+      return true;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (!keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed &&
+        isSearchTypeable(event.character)) {
+      search.type(event.character!);
+      return true;
+    }
+    return false;
+  }
+
+  /// Runner hook letter / digit / space / Backspace while Search is open.
+  void _searchCharFromNative(String key) {
+    if (!mounted || !_searchTakesInput) {
+      return;
+    }
+    if (key == 'back') {
+      _search!.backspace();
+    } else if (isSearchTypeable(key)) {
+      _search!.type(key);
+    }
+  }
+
+  void _moveSearchResult(int delta) {
+    if (_search!.moveResult(delta)) {
+      _click(UiClick.move);
+    }
+  }
+
+  void _searchDirection(TraversalDirection direction) {
+    final search = _search!;
+    if (search.keyboardVisible) {
+      if (search.moveKey(direction)) {
+        _click(UiClick.move);
+      }
+      return;
+    }
+    switch (direction) {
+      case TraversalDirection.up:
+        _moveSearchResult(-1);
+      case TraversalDirection.down:
+        _moveSearchResult(1);
+      case TraversalDirection.left:
+      case TraversalDirection.right:
+        break;
+    }
+  }
+
+  /// A / Enter: press the focused key, or open the focused result.
+  void _searchConfirm() {
+    final search = _search!;
+    if (search.keyboardVisible) {
+      _click(UiClick.select);
+      search.pressKey();
+      return;
+    }
+    search.flush();
+    final hit = search.focusedHit;
+    if (hit != null) {
+      _activateSearchHit(hit);
+    }
+  }
+
+  /// B: hide the keyboard first, then close Search.
+  void _searchBack() {
+    final search = _search!;
+    _click(UiClick.back);
+    if (search.keyboardVisible) {
+      search.hideKeyboard();
+      return;
+    }
+    _closeSearch();
+  }
+
+  /// `-` / View: the M68 detail page for the focused game, over Search.
+  void _searchDetail() {
+    final search = _search!..flush();
+    final id = search.focusedHit?.app?.id;
+    final app = id == null ? null : _library.byId(id);
+    if (app != null) {
+      _openGameDetail(app);
+    }
+  }
+
+  /// Launches a game (focus goes back to the tile it was on) or opens a
+  /// folder in the Library.
+  void _activateSearchHit(SearchHit hit) {
+    _searchConfirmedAt = DateTime.now();
+    if (hit.isFolder) {
+      _click(UiClick.select);
+      _closeSearch(restoreFocus: false);
+      setState(() => _tab = HomeTab.allApps);
+      _openFolder(hit.title);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final id = _focusedId;
+        if (mounted && id != null && _insideFolder) {
+          _focusId(id, click: false);
+        }
+      });
+      return;
+    }
+    final app = _library.byId(hit.id);
+    if (app == null) {
+      return;
+    }
+    _click(UiClick.select);
+    _closeSearch();
+    unawaited(_launch(app));
+  }
+
+  /// M70 Search UIA peer Invoked.
+  void _searchPeerFromNative(String action) {
+    if (!mounted) {
+      return;
+    }
+    if (action == 'open') {
+      if (!_overlayOpen) {
+        _openSearch(keyboard: true);
+      }
+      return;
+    }
+    if (!_searchTakesInput) {
+      return;
+    }
+    final search = _search!;
+    switch (action) {
+      case 'activate':
+        search.flush();
+        final hit = search.focusedHit;
+        if (hit != null) {
+          _activateSearchHit(hit);
+        }
+      case 'next':
+        _moveSearchResult(1);
+      case 'previous':
+        _moveSearchResult(-1);
+      case 'detail':
+        _searchDetail();
+      case 'back':
+        _searchBack();
+    }
+  }
+
+  static const _noSearchPeers = (open: false, status: '');
+
+  /// Starts hidden; the first build shows `search-open`.
+  ({bool open, String status}) _sentSearchPeers = _noSearchPeers;
+
+  /// `search-open` while nothing is open; `search-state` (+ activate /
+  /// next / previous / detail / back) while Search is open and on top.
+  void _syncSearchPeers() {
+    final search = _search;
+    final status = search == null || _detailGameId != null ? '' : search.status;
+    final next = (open: search == null && !_overlayOpen, status: status);
+    HomeScreen.searchPeerStatus = status;
+    if (!Platform.isWindows || next == _sentSearchPeers) {
+      return;
+    }
+    _sentSearchPeers = next;
+    unawaited(
+      WindowsNativeBridge.setSearchPeers(
+        openVisible: next.open,
+        status: next.status,
+      ),
+    );
   }
 
   void _openNotifications() {
-    if (_failure != null ||
-        _pendingRemoveId != null ||
-        _detailGameId != null) {
+    if (_failure != null || _pendingRemoveId != null || _detailGameId != null) {
       return;
     }
     setState(() => _notificationsOpen = true);
   }
 
   void _openFriends() {
-    if (_failure != null ||
-        _pendingRemoveId != null ||
-        _detailGameId != null) {
+    if (_failure != null || _pendingRemoveId != null || _detailGameId != null) {
       return;
     }
     setState(() => _friendsOpen = true);
   }
 
   void _openRecents() {
-    if (_failure != null ||
-        _pendingRemoveId != null ||
-        _detailGameId != null) {
+    if (_failure != null || _pendingRemoveId != null || _detailGameId != null) {
       return;
     }
     setState(() => _recentsOpen = true);
@@ -2560,6 +2859,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _handleConfirm() {
     final now = DateTime.now();
+    if (_searchTakesInput && _search!.keyboardVisible) {
+      // On-screen keyboard: quick repeats are real presses ("oo"); only an
+      // echo of the same press is dropped. Stamping `_lastConfirm` keeps an
+      // echo of Done from opening the first result.
+      if (now.difference(_lastConfirm) < const Duration(milliseconds: 80)) {
+        return;
+      }
+      _lastConfirm = now;
+      _searchConfirm();
+      return;
+    }
     if (now.difference(_lastConfirm) < const Duration(milliseconds: 220)) {
       return;
     }
@@ -2567,6 +2877,12 @@ class _HomeScreenState extends State<HomeScreen> {
     // Runner Enter reaches Dart twice on the detail page (launchFocused and
     // the unconsumed key); a late second copy must not re-run the action.
     if (now.difference(_detailConfirmedAt) <
+        const Duration(milliseconds: 450)) {
+      return;
+    }
+    // Same for a Search result: a late copy must not launch the tile that
+    // got focus back when Search closed.
+    if (now.difference(_searchConfirmedAt) <
         const Duration(milliseconds: 450)) {
       return;
     }
@@ -2590,6 +2906,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_searchOpen) {
+      _searchConfirm();
       return;
     }
     if (_notificationsOpen) {
@@ -2708,8 +3025,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_searchOpen) {
-      _click(UiClick.back);
-      setState(() => _searchOpen = false);
+      _searchBack();
       return;
     }
     if (_notificationsOpen) {
@@ -2814,6 +3130,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openDetails() {
+    if (_searchTakesInput) {
+      _searchDetail();
+      return;
+    }
     if (_overlayOpen) {
       return;
     }
@@ -2919,6 +3239,8 @@ class _HomeScreenState extends State<HomeScreen> {
     void close() {
       if (mounted && _detailGameId == app.id) {
         _closeGameDetail();
+        // Opened from a Search result: the launch ends Search too.
+        _closeSearch();
       }
     }
 
@@ -3327,6 +3649,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _toggleLibraryGroup() {
+    if (_searchTakesInput) {
+      // X in Search deletes a character.
+      _click(UiClick.back);
+      _search!.backspace();
+      return;
+    }
     if (_overlayOpen || _tab != HomeTab.allApps || _insideFolder) {
       return;
     }
@@ -3343,6 +3671,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _bumpDockActivity();
     if (_detailGameId != null && _pendingRemoveId == null) {
       _moveGameDetail(direction);
+      return;
+    }
+    if (_searchTakesInput) {
+      _searchDirection(direction);
       return;
     }
     if (_overlayOpen) {
@@ -3735,11 +4067,12 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncLibraryPeers(metrics);
         _syncGameArtPeer();
         _syncGameDetailPeers();
+        _syncSearchPeers();
       }
     });
 
     return Shortcuts(
-      shortcuts: _shortcuts,
+      shortcuts: _searchOpen ? _searchShortcuts : _shortcuts,
       child: Actions(
         actions: _actions(metrics),
         child: FocusTraversalGroup(
@@ -3895,10 +4228,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 _syncNativeFocusedLaunch();
                               },
                         onSearch: () {
-                          setState(() {
-                            _markMenuClosed();
-                            _searchOpen = true;
-                          });
+                          setState(() => _markMenuClosed());
+                          _openSearch();
                         },
                         onRecents: () {
                           setState(() {
@@ -4226,24 +4557,16 @@ class _HomeScreenState extends State<HomeScreen> {
                           });
                         },
                       ),
-                    if (_searchOpen)
+                    if (_search case final search?)
                       GlobalSearchSheet(
+                        session: search,
                         controller: _library,
-                        mode: _libraryMode,
                         scale: metrics.scale,
-                        onClose: () => setState(() => _searchOpen = false),
-                        onOpenFolder: (title) {
-                          setState(() {
-                            _searchOpen = false;
-                            _tab = HomeTab.allApps;
-                          });
-                          _openFolder(title);
+                        onClose: () {
+                          _click(UiClick.back);
+                          _closeSearch();
                         },
-                        onOpenApp: (app) {
-                          setState(() => _searchOpen = false);
-                          _focusId(app.id, click: false);
-                          _launch(app);
-                        },
+                        onActivate: _activateSearchHit,
                       ),
                     if (_notificationsOpen)
                       NotificationsPanel(
