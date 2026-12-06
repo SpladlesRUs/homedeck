@@ -67,9 +67,12 @@ class IconCache {
   }
 
   /// Single durable write used by ready seed and every tile PNG.
-  void writeBytesSync(File file, Uint8List bytes) {
+  ///
+  /// [flush] false skips FlushFileBuffers (the bytes are still complete for
+  /// readers) for regenerable placeholders written on the UI isolate.
+  void writeBytesSync(File file, Uint8List bytes, {bool flush = true}) {
     final payload = Uint8List.fromList(bytes);
-    writeBytesToPathSync(file.path, payload);
+    writeBytesToPathSync(file.path, payload, flush: flush);
     _kickNativeWrite(file.path, payload);
   }
 
@@ -118,15 +121,19 @@ class IconCache {
   }
 
   /// Temp + copy + final flushed overwrite. Isolate-safe (no instance state).
-  static void writeBytesToPathSync(String path, Uint8List payload) {
+  static void writeBytesToPathSync(
+    String path,
+    Uint8List payload, {
+    bool flush = true,
+  }) {
     final file = File(path);
     file.parent.createSync(recursive: true);
     final temp = File('$path.tmp');
-    temp.writeAsBytesSync(payload, flush: true);
+    temp.writeAsBytesSync(payload, flush: flush);
     try {
       temp.copySync(file.path);
     } on FileSystemException {
-      file.writeAsBytesSync(payload, flush: true);
+      file.writeAsBytesSync(payload, flush: flush);
     }
     if (temp.existsSync()) {
       try {
@@ -135,7 +142,7 @@ class IconCache {
         // Best-effort.
       }
     }
-    file.writeAsBytesSync(payload, flush: true);
+    file.writeAsBytesSync(payload, flush: flush);
   }
 
   void _kickNativeWrite(String absolutePath, Uint8List bytes) {

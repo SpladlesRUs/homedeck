@@ -1576,7 +1576,6 @@ class _HomeScreenState extends State<HomeScreen> {
           .writeAsStringSync(
             '${DateTime.now().millisecondsSinceEpoch} $event\n',
             mode: FileMode.append,
-            flush: true,
           );
     } catch (_) {}
   }

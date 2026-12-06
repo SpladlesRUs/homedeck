@@ -59,9 +59,15 @@ class PreferencesRepository {
     saveSync(state);
   }
 
-  /// Same durable write as [save], synchronous for Ally SendKeys races and
+  /// Same write as [save], synchronous for Ally SendKeys races and
   /// fake-async widget tests that cannot await a chained Future.
-  void saveSync(HomeDeckState state) {
+  ///
+  /// [flush] false still leaves library.json complete and readable by other
+  /// processes when this returns; it only skips FlushFileBuffers, which on
+  /// the merged UI/window thread stalled input for up to 1.6s on CI (cdb
+  /// stack in NtFlushBuffersFile on library.json). Callers that skip it must
+  /// follow with [flushOffThread].
+  void saveSync(HomeDeckState state, {bool flush = true}) {
     final file = paths.libraryJsonFile();
     final dir = file.parent;
     dir.createSync(recursive: true);
@@ -98,11 +104,11 @@ class PreferencesRepository {
     // as library.json, but always finish with a direct overwrite as well so
     // Windows rename quirks cannot hide the file from Ally.
     final temp = File(p.join(dir.path, 'library.json.tmp'));
-    temp.writeAsStringSync(payload, flush: true);
+    temp.writeAsStringSync(payload, flush: flush);
     try {
       temp.copySync(file.path);
     } on FileSystemException {
-      file.writeAsStringSync(payload, flush: true);
+      file.writeAsStringSync(payload, flush: flush);
     }
     if (temp.existsSync()) {
       try {
@@ -112,15 +118,35 @@ class PreferencesRepository {
       }
     }
     // Final authoritative write — guarantees library.json bytes on disk.
-    file.writeAsStringSync(payload, flush: true);
+    file.writeAsStringSync(payload, flush: flush);
     if (!file.existsSync() || file.lengthSync() <= 0) {
       throw FileSystemException(
         'library.json was not present after save',
         file.path,
       );
     }
-    _verifyRoundTrip(file, toWrite);
+    _verifyRoundTrip(file, toWrite, flush: flush);
   }
+
+  /// FlushFileBuffers on library.json via [offThread], after a
+  /// `saveSync(flush: false)`. It never rewrites the file, so it cannot put
+  /// an older snapshot over a newer UI-isolate write.
+  Future<void> flushOffThread(OffThreadRunner offThread) {
+    return offThread(_flushTask(paths.libraryFile));
+  }
+
+  static void Function() _flushTask(String path) => () {
+    final file = File(path);
+    if (!file.existsSync()) {
+      return;
+    }
+    final raf = file.openSync(mode: FileMode.append);
+    try {
+      raf.flushSync();
+    } finally {
+      raf.closeSync();
+    }
+  };
 
   /// [saveSync] for scan imports: encode + flushed write + round-trip check
   /// run via [offThread]. Only for states whose apps[] is non-empty (imports
@@ -179,7 +205,7 @@ class PreferencesRepository {
     }
   }
 
-  void _verifyRoundTrip(File file, HomeDeckState state) {
+  void _verifyRoundTrip(File file, HomeDeckState state, {bool flush = true}) {
     try {
       final raw = file.readAsStringSync();
       final decoded = jsonDecode(raw);
@@ -196,7 +222,7 @@ class PreferencesRepository {
         // Rewrite once more — Ally saw empty apps[] despite a successful add.
         file.writeAsStringSync(
           const JsonEncoder.withIndent('  ').convert(state.toJson()),
-          flush: true,
+          flush: flush,
         );
         final again = file.readAsStringSync();
         final decodedAgain = jsonDecode(again);
