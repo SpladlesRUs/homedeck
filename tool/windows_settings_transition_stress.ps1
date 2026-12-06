@@ -15,7 +15,8 @@
 param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
   [int]$Iterations = 20,
-  [switch]$NoGlassBlur
+  [switch]$NoGlassBlur,
+  [string]$SelectionStyle = ''
 )
 $ErrorActionPreference = 'Stop'
 Add-Type @"
@@ -358,9 +359,12 @@ try {
   $games = 6
   foreach ($n in 1..$games) { Write-Manifest $steamapps ("92000{0:D2}" -f $n) ("Settings Stress Game {0:D2}" -f $n) }
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
-  if ($NoGlassBlur) {
+  if ($NoGlassBlur -or $SelectionStyle) {
+    $seed = @{ apps = @() }
+    if ($NoGlassBlur) { $seed.glassBlur = $false }
+    if ($SelectionStyle) { $seed.appearance = @{ selectionStyle = $SelectionStyle } }
     New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
-    Set-Content -Path $lib -Value '{"apps":[],"glassBlur":false}' -Encoding ascii
+    Set-Content -Path $lib -Value ($seed | ConvertTo-Json -Compress) -Encoding ascii
   }
   $env:HOMEDECK_STEAM_ROOT = $steam
   $proc = Start-Process $Exe -PassThru
@@ -386,6 +390,13 @@ try {
   Check 'settings_stress_folder_open' (Invoke-Id 'library-folder-open') 'InvokePattern'
   $inFolder = WaitFor { $null -ne (Find-Uia 'library-folder-page') -and (UiaName 'game-art-state') -match 'game=' } 15
   Check 'settings_stress_folder_game_focused' $inFolder ("art='{0}' page='{1}'" -f (UiaName 'game-art-state'), (UiaName 'library-folder-page'))
+  Start-Sleep -Milliseconds 500
+  $idleApp0 = [HdSettingsStress]::AppCpuMs(); $idleUi0 = [HdSettingsStress]::UiCpuMs(); $idleSys0 = [HdSettingsStress]::SysCpuMs()
+  Start-Sleep -Seconds 2
+  $idleSys1 = [HdSettingsStress]::SysCpuMs()
+  Log ("  idle focused game, 2s: homedeckAllCpu={0}ms homedeckUiCpu={1}ms systemBusy={2}%" -f `
+      ([HdSettingsStress]::AppCpuMs() - $idleApp0), ([HdSettingsStress]::UiCpuMs() - $idleUi0),
+      [int](100 * ($idleSys1[0] - $idleSys0[0]) / [Math]::Max(1, $idleSys1[1] - $idleSys0[1])))
   Shot 'library_folder'
   # Diagnostic only: FindFirst polls instead of whole-tree FindAll.
   $script:light = $true
