@@ -7,6 +7,7 @@ import 'package:homedeck/core/autostart.dart';
 import 'package:homedeck/core/device_status.dart';
 import 'package:homedeck/core/empty_rescan_requests.dart';
 import 'package:homedeck/core/game_art.dart';
+import 'package:homedeck/core/game_detail_info.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/grid_pager.dart';
 import 'package:homedeck/core/library_controller.dart';
@@ -25,6 +26,7 @@ import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/platform/windows_shell.dart';
 import 'package:homedeck/ui/add_tile_sheet.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/game_detail_page.dart';
 import 'package:homedeck/ui/home_grid.dart';
 import 'package:homedeck/ui/home_pager.dart';
 import 'package:homedeck/ui/intents.dart';
@@ -71,6 +73,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `game-art-state` Name computed (empty = hidden); read by tests.
   static String gameArtPeerStatus = '';
+
+  /// Last `game-detail-state` Name computed (empty = page closed); tests.
+  static String gameDetailPeerStatus = '';
 
   /// Tests freeze the clock for screenshots.
   static DateTime Function() clock = DateTime.now;
@@ -137,6 +142,13 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _rescanAllBusy = false;
   final EmptyRescanRequests _emptyRescanRequests = EmptyRescanRequests();
   bool _detailsOpen = false;
+
+  /// M68: game whose full-screen detail page is open (over the unchanged
+  /// tab / page / focused tile), and the selected action on it.
+  String? _detailGameId;
+  GameDetailAction _detailAction = GameDetailAction.play;
+  DateTime _detailConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  final _detailInfo = GameDetailInfoLoader();
   bool _addOpen = false;
   bool _menuOpen = false;
 
@@ -192,6 +204,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _library.addListener(_onLibrary);
     _library.art.addListener(_onArt);
+    _detailInfo.addListener(_onDetailInfo);
     _window.addListener(_onWindowMode);
     widget.music?.addListener(_onLibrary);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
@@ -240,6 +253,7 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onOpenSettings = _openSettingsFromNative;
       WindowsNativeBridge.onAutostartChanged = _autostartChangedFromNative;
       WindowsNativeBridge.onLibraryPeer = _libraryPeerFromNative;
+      WindowsNativeBridge.onGameDetailPeer = _gameDetailPeerFromNative;
       final startAtSignIn = _library.state.window.startAtSignIn;
       unawaited(
         WindowsNativeBridge.setSettingsPeers(
@@ -424,12 +438,29 @@ class _HomeScreenState extends State<HomeScreen> {
       if (_sentGameArtPeer.isNotEmpty) {
         unawaited(WindowsNativeBridge.setGameArtPeer(''));
       }
+      if (identical(
+        WindowsNativeBridge.onGameDetailPeer,
+        _gameDetailPeerFromNative,
+      )) {
+        WindowsNativeBridge.onGameDetailPeer = null;
+      }
+      if (_sentGameDetailPeers != _noGameDetailPeers) {
+        unawaited(
+          WindowsNativeBridge.setGameDetailPeers(
+            openVisible: false,
+            status: '',
+          ),
+        );
+      }
     }
     _clock?.cancel();
     _gamepad.stop();
     _status.stop();
     _library.removeListener(_onLibrary);
     _library.art.removeListener(_onArt);
+    _detailInfo
+      ..removeListener(_onDetailInfo)
+      ..dispose();
     _window.removeListener(_onWindowMode);
     widget.music?.removeListener(_onLibrary);
     unawaited(_clicks.dispose());
@@ -447,6 +478,10 @@ class _HomeScreenState extends State<HomeScreen> {
     // Library remove confirm / failure: Enter confirms via `_handleConfirm`
     // even though `_overlayOpen` is true (must not no-op and leave armed).
     if (_pendingRemoveId != null || _failure != null) {
+      _handleConfirm();
+      return;
+    }
+    if (_detailGameId != null) {
       _handleConfirm();
       return;
     }
@@ -772,6 +807,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _heroesOpen ||
         _platformIconsOpen ||
         _backgroundOpacityOpen ||
+        _detailGameId != null ||
         _failure != null) {
       return;
     }
@@ -797,6 +833,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// re-asserts open across one frame + brief delay so Ally UIA does not soft
   /// miss the title under contested FG.
   Future<void> _openMenu() async {
+    if (_detailGameId != null) {
+      return;
+    }
     final epoch = ++_menuOpenEpoch;
     _menuOpenRetry?.cancel();
     _menuOpenRetry = null;
@@ -1657,6 +1696,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _failure != null ||
       _settingsOpen ||
       _detailsOpen ||
+      _detailGameId != null ||
       _addOpen ||
       _menuOpen ||
       _searchOpen ||
@@ -2080,7 +2120,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Arrows via HardwareKeyboard (same Ally-safe path as PageUp/Delete):
     // idle-hide can drop Shortcuts focus; move mode must not rely on
     // gamepad-only D-pad. Kept out of Shortcuts to avoid double-invoke.
-    if (!_overlayOpen && mounted) {
+    if ((!_overlayOpen || _detailGameId != null) && mounted) {
       final TraversalDirection? direction;
       if (key == LogicalKeyboardKey.arrowLeft) {
         direction = TraversalDirection.left;
@@ -2232,28 +2272,36 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openSearch() {
-    if (_failure != null || _pendingRemoveId != null) {
+    if (_failure != null ||
+        _pendingRemoveId != null ||
+        _detailGameId != null) {
       return;
     }
     setState(() => _searchOpen = true);
   }
 
   void _openNotifications() {
-    if (_failure != null || _pendingRemoveId != null) {
+    if (_failure != null ||
+        _pendingRemoveId != null ||
+        _detailGameId != null) {
       return;
     }
     setState(() => _notificationsOpen = true);
   }
 
   void _openFriends() {
-    if (_failure != null || _pendingRemoveId != null) {
+    if (_failure != null ||
+        _pendingRemoveId != null ||
+        _detailGameId != null) {
       return;
     }
     setState(() => _friendsOpen = true);
   }
 
   void _openRecents() {
-    if (_failure != null || _pendingRemoveId != null) {
+    if (_failure != null ||
+        _pendingRemoveId != null ||
+        _detailGameId != null) {
       return;
     }
     setState(() => _recentsOpen = true);
@@ -2516,6 +2564,12 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _lastConfirm = now;
+    // Runner Enter reaches Dart twice on the detail page (launchFocused and
+    // the unconsumed key); a late second copy must not re-run the action.
+    if (now.difference(_detailConfirmedAt) <
+        const Duration(milliseconds: 450)) {
+      return;
+    }
     if (_failure != null) {
       setState(() {
         _failure = null;
@@ -2528,6 +2582,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _pendingRemoveId = null);
       _library.remove(id);
       unawaited(_clearRemoveArmedAndSyncLaunch());
+      return;
+    }
+    if (_detailGameId != null) {
+      _detailConfirmedAt = now;
+      _runGameDetailAction(_detailAction);
       return;
     }
     if (_searchOpen) {
@@ -2643,6 +2702,11 @@ class _HomeScreenState extends State<HomeScreen> {
       unawaited(_clearRemoveArmedAndSyncLaunch());
       return;
     }
+    if (_detailGameId != null) {
+      _click(UiClick.back);
+      _closeGameDetail();
+      return;
+    }
     if (_searchOpen) {
       _click(UiClick.back);
       setState(() => _searchOpen = false);
@@ -2753,6 +2817,11 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_overlayOpen) {
       return;
     }
+    final game = _focusedRecord;
+    if (game != null) {
+      _openGameDetail(game);
+      return;
+    }
     if (_focusedRecord == null &&
         !isNowPlayingId(_focusedId ?? '') &&
         !isFolderFocusId(_focusedId ?? '') &&
@@ -2760,6 +2829,217 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     setState(() => _detailsOpen = true);
+  }
+
+  /// M68: full-screen detail page for [app] over the current tab. Tab,
+  /// Home page, open folder and focused tile are left as they are, so B
+  /// returns to the exact tile and page.
+  void _openGameDetail(AppRecord app) {
+    _click(UiClick.select);
+    setState(() {
+      _detailGameId = app.id;
+      _detailAction = GameDetailAction.play;
+    });
+    // Store facts are read off-thread, and never while a scan is running.
+    if (!_anyScanBusy) {
+      _detailInfo.request(app);
+    }
+    _syncNativeFocusedLaunch();
+    _syncGameDetailPeers();
+  }
+
+  void _closeGameDetail() {
+    final id = _detailGameId;
+    if (id == null) {
+      return;
+    }
+    setState(() => _detailGameId = null);
+    final focused = _focusedId;
+    if (_tab == HomeTab.home && !_library.isOnHome(id)) {
+      // Unpinned from the page: the Home tile is gone.
+      _focusFirstForTab();
+    } else if (focused != null) {
+      _focusId(focused, click: false);
+    } else {
+      _syncNativeFocusedLaunch();
+    }
+    _syncGameDetailPeers();
+  }
+
+  void _moveGameDetail(TraversalDirection direction) {
+    const actions = GameDetailAction.values;
+    final from = actions.indexOf(_detailAction);
+    final next = switch (direction) {
+      TraversalDirection.left || TraversalDirection.up => from - 1,
+      TraversalDirection.right || TraversalDirection.down => from + 1,
+    }.clamp(0, actions.length - 1);
+    if (next != from) {
+      _click(UiClick.move);
+      setState(() => _detailAction = actions[next]);
+    }
+  }
+
+  void _runGameDetailAction(GameDetailAction action) {
+    final id = _detailGameId;
+    final app = id == null ? null : _library.byId(id);
+    if (app == null) {
+      _closeGameDetail();
+      return;
+    }
+    if (_detailAction != action) {
+      setState(() => _detailAction = action);
+    }
+    switch (action) {
+      case GameDetailAction.play:
+        // Same launch path as A on the tile (Recents, music duck, chrome).
+        // The page stays up until the launch has reached the runner.
+        if (_detailLaunching) {
+          return;
+        }
+        _click(UiClick.select);
+        unawaited(_playFromDetail(app));
+      case GameDetailAction.pin:
+        _click(UiClick.select);
+        unawaited(_toggleGameDetailPin(app.id));
+      case GameDetailAction.remove:
+        _click(UiClick.select);
+        _closeGameDetail();
+        setState(() => _pendingRemoveId = app.id);
+        _syncNativeFocusedLaunch();
+      case GameDetailAction.back:
+        _click(UiClick.back);
+        _closeGameDetail();
+    }
+  }
+
+  bool _detailLaunching = false;
+
+  Future<void> _playFromDetail(AppRecord app) async {
+    _detailLaunching = true;
+    void close() {
+      if (mounted && _detailGameId == app.id) {
+        _closeGameDetail();
+      }
+    }
+
+    try {
+      await _launch(app, onLaunched: close);
+    } finally {
+      _detailLaunching = false;
+    }
+    close();
+  }
+
+  bool _detailPinBusy = false;
+
+  Future<void> _toggleGameDetailPin(String id) async {
+    if (_detailPinBusy) {
+      return;
+    }
+    _detailPinBusy = true;
+    try {
+      if (_library.isOnHome(id)) {
+        await _library.unpinFromHome(id);
+      } else {
+        await _library.pinToHome(id);
+      }
+    } finally {
+      _detailPinBusy = false;
+    }
+    if (mounted) {
+      _syncGameDetailPeers();
+    }
+  }
+
+  /// M68 game detail UIA peer Invoked (`open` / `play` / `pin` / `back`).
+  void _gameDetailPeerFromNative(String action) {
+    if (!mounted) {
+      return;
+    }
+    if (action == 'open') {
+      final game = _focusedRecord;
+      if (game != null && !_overlayOpen) {
+        _openGameDetail(game);
+      }
+      return;
+    }
+    if (_detailGameId == null ||
+        _failure != null ||
+        _pendingRemoveId != null) {
+      return;
+    }
+    switch (action) {
+      case 'play':
+        _runGameDetailAction(GameDetailAction.play);
+      case 'pin':
+        _runGameDetailAction(GameDetailAction.pin);
+      case 'back':
+        _runGameDetailAction(GameDetailAction.back);
+    }
+  }
+
+  void _onDetailInfo() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  static const _noGameDetailPeers = (open: false, status: '');
+
+  /// Starts hidden so an empty library never calls the runner.
+  ({bool open, String status}) _sentGameDetailPeers = _noGameDetailPeers;
+
+  /// `game-detail-open` while a game tile is focused and nothing is open;
+  /// `game-detail-state` (+ play / pin / back) while the page is open.
+  void _syncGameDetailPeers() {
+    final id = _detailGameId;
+    final app = id == null ? null : _library.byId(id);
+    if (id != null && app == null) {
+      // Removed while the page was open (e.g. Delete → confirm).
+      _closeGameDetail();
+      return;
+    }
+    final status = app == null
+        ? ''
+        : gameDetailStatus(app, pinned: _library.isOnHome(app.id));
+    final next = (
+      open: app == null && !_overlayOpen && _focusedRecord != null,
+      status: status,
+    );
+    HomeScreen.gameDetailPeerStatus = status;
+    if (!Platform.isWindows || next == _sentGameDetailPeers) {
+      return;
+    }
+    _sentGameDetailPeers = next;
+    unawaited(
+      WindowsNativeBridge.setGameDetailPeers(
+        openVisible: next.open,
+        status: next.status,
+      ),
+    );
+  }
+
+  Widget? _gameDetailPage(HomeDeckMetrics metrics) {
+    final id = _detailGameId;
+    final app = id == null ? null : _library.byId(id);
+    if (app == null) {
+      return null;
+    }
+    final info = _detailInfo.infoFor(app.id);
+    return GameDetailPage(
+      app: app,
+      pinned: _library.isOnHome(app.id),
+      selected: _detailAction,
+      scale: metrics.scale,
+      now: _now,
+      art: _library.artFor(app),
+      icon: _library.iconFile(app),
+      info: info,
+      lastPlayed: info?.lastPlayed,
+      playTime: info?.playTime,
+      heroStrong: _library.state.heroesEnabled,
+      onAction: _runGameDetailAction,
+    );
   }
 
   AppRecord? get _focusedRecord {
@@ -2844,7 +3124,7 @@ class _HomeScreenState extends State<HomeScreen> {
             : 'HomeDeck');
   }
 
-  Future<void> _launch(AppRecord app) async {
+  Future<void> _launch(AppRecord app, {VoidCallback? onLaunched}) async {
     if (_moveMode) {
       setState(() => _moveMode = false);
       return;
@@ -2853,6 +3133,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) {
       return;
     }
+    onLaunched?.call();
     if (outcome is LaunchSuccess) {
       await widget.music?.duck();
       await _enterFullscreenOnLaunchIfEnabled();
@@ -3060,6 +3341,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onDirection(TraversalDirection direction, HomeDeckMetrics metrics) {
     _bumpDockActivity();
+    if (_detailGameId != null && _pendingRemoveId == null) {
+      _moveGameDetail(direction);
+      return;
+    }
     if (_overlayOpen) {
       return;
     }
@@ -3449,6 +3734,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) {
         _syncLibraryPeers(metrics);
         _syncGameArtPeer();
+        _syncGameDetailPeers();
       }
     });
 
@@ -3888,10 +4174,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         onDetails: focused == null
                             ? null
                             : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _detailsOpen = true;
-                                });
+                                setState(() => _markMenuClosed());
+                                _openGameDetail(focused);
                               },
                         onRemoveFromLibrary: focused == null
                             ? null
@@ -4261,6 +4545,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 _syncNativeFocusedLaunch();
                               },
                       ),
+                    ?_gameDetailPage(metrics),
                     if (_pendingRemoveId != null)
                       _RemoveConfirm(
                         name:

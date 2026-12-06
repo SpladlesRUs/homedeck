@@ -974,6 +974,38 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setGameDetailPeers") {
+          std::string status;
+          bool open_visible = false;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto open_it = args->find(flutter::EncodableValue("openVisible"));
+            if (open_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&open_it->second)) {
+                open_visible = *flag;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetGameDetailPeers(seq, open_visible, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setGameArtPeer") {
           std::string status;
           int64_t seq = 0;
@@ -1431,6 +1463,15 @@ bool HomedeckWin32::HandleEnter() {
       return true;
     }
   }
+  // M68 game detail page: one confirm runs the selected action. Consumed so
+  // Flutter's Enter cannot deliver a second, late copy (it toggled Pin back).
+  if (game_detail_open_) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
   // Prefer the mirrored path (no Dart round-trip). When a path is mirrored,
   // always ShellExecute and consume Enter. When empty, ask Dart (focus may
   // exist but mirror raced) and do *not* consume so Add-sheet Confirm / OFN
@@ -1693,6 +1734,37 @@ void HomedeckWin32::NotifySetupPeer(const char* action) {
   if (channel_ != nullptr) {
     channel_->InvokeMethod(
         "setupPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
+}
+
+void HomedeckWin32::SetGameDetailPeers(int64_t seq, bool open_visible,
+                                       const std::wstring& status) {
+  if (seq <= game_detail_seq_) {
+    return;
+  }
+  game_detail_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool page_open = !status.empty();
+  game_detail_open_ = page_open;
+  game_detail_open_peer_.SetVisible(
+      parent, open_visible, [this]() { NotifyGameDetailPeer("open"); });
+  if (page_open) {
+    game_detail_state_peer_.SetName(status);
+  }
+  game_detail_state_peer_.SetVisible(parent, page_open, nullptr);
+  game_detail_play_peer_.SetVisible(
+      parent, page_open, [this]() { NotifyGameDetailPeer("play"); });
+  game_detail_pin_peer_.SetVisible(
+      parent, page_open, [this]() { NotifyGameDetailPeer("pin"); });
+  game_detail_back_peer_.SetVisible(
+      parent, page_open, [this]() { NotifyGameDetailPeer("back"); });
+}
+
+void HomedeckWin32::NotifyGameDetailPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "gameDetailPeer",
         std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
 }

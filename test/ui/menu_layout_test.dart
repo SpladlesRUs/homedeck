@@ -2863,11 +2863,12 @@ void main() {
 
     await tester.tap(find.byKey(const Key('details-open-hit')));
     await tester.pump();
-    expect(find.byKey(const Key('details-menu')), findsOneWidget);
-    expect(find.byKey(const Key('details-title')), findsOneWidget);
-    expect(find.byKey(const Key('details-remove-from-home')), findsOneWidget);
-    expect(find.byKey(const Key('details-remove')), findsOneWidget);
-    expect(find.byKey(const Key('details-close')), findsOneWidget);
+    // M68: a game tile opens the full-screen detail page.
+    expect(find.byKey(const Key('game-detail-page')), findsOneWidget);
+    expect(find.byKey(const Key('game-detail-title')), findsOneWidget);
+    expect(find.text('Unpin from Home'), findsOneWidget);
+    expect(find.byKey(const Key('game-detail-action-remove')), findsOneWidget);
+    expect(find.byKey(const Key('game-detail-action-back')), findsOneWidget);
   });
 
   testWidgets('OpenDetailsIntent (-) opens Details menu', (tester) async {
@@ -2884,8 +2885,8 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.minus);
     await tester.pump();
-    expect(find.byKey(const Key('details-menu')), findsOneWidget);
-    expect(find.byKey(const Key('details-remove-from-home')), findsOneWidget);
+    expect(find.byKey(const Key('game-detail-page')), findsOneWidget);
+    expect(find.text('Unpin from Home'), findsOneWidget);
   });
 
   testWidgets('native openDetails callback opens Details menu', (tester) async {
@@ -2909,8 +2910,8 @@ void main() {
       await open();
     }
     await tester.pump();
-    expect(find.byKey(const Key('details-menu')), findsOneWidget);
-    expect(find.byKey(const Key('details-remove-from-home')), findsOneWidget);
+    expect(find.byKey(const Key('game-detail-page')), findsOneWidget);
+    expect(find.text('Unpin from Home'), findsOneWidget);
   });
 
   testWidgets('Delete unpins focused Home tile without menu', (tester) async {
@@ -3845,27 +3846,27 @@ void main() {
     await tester.pump();
     harness.gamepad.emit(GamepadButton.back);
     await tester.pump();
-    expect(find.byKey(const Key('details-menu')), findsOneWidget);
-    expect(find.byKey(const Key('details-add-to-home')), findsOneWidget);
-    expect(find.byKey(const Key('details-remove')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('details-add-to-home')));
+    // M68: the detail page pins / unpins in place; B returns to the folder.
+    expect(find.byKey(const Key('game-detail-page')), findsOneWidget);
+    expect(find.text('Pin to Home'), findsOneWidget);
+    expect(find.byKey(const Key('game-detail-action-remove')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('game-detail-action-pin')));
     await tester.pump();
-    // M56-core: Details Add to Home lands on Home with the new tile focused.
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
     expect(harness.controller.isOnHome('app-1'), isTrue);
-    expect(find.byKey(const Key('details-menu')), findsNothing);
-    expect(find.byKey(const Key('library-folders')), findsNothing);
-    expect(find.byKey(const Key('home-empty')), findsNothing);
-    expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
+    expect(find.text('Unpin from Home'), findsOneWidget);
+    harness.gamepad.emit(GamepadButton.b);
+    await tester.pump();
+    expect(find.byKey(const Key('game-detail-page')), findsNothing);
+    expect(find.byKey(const Key('folder-interior')), findsOneWidget);
     expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
 
-    await tester.tap(find.byKey(const ValueKey('tile-app-1')));
-    await tester.pump();
     await tester.tap(find.byKey(const Key('details-open-hit')));
     await tester.pump();
-    expect(find.byKey(const Key('details-remove-from-home')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('details-remove-from-home')));
+    await tester.tap(find.byKey(const Key('game-detail-action-pin')));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
     expect(harness.controller.isOnHome('app-1'), isFalse);
   });
