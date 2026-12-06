@@ -2592,9 +2592,10 @@ all. M69 adds a controller-driven setup on first launch: welcome → stores
   which is after the old screen's dispose.
 - Input. D-pad / arrows move, A / Enter selects, B / Esc goes back a step,
   Start is Next. On Windows the runner hook consumes arrows (`nudge`) and
-  Esc (`dismissOverlay`). Enter reaches Dart twice, through the hook
-  (`launchFocused`, because the mirror is empty) and as a key event, so one
-  of the two within 250ms is dropped.
+  Esc (`dismissOverlay`). One Enter reaches Dart up to three times: as
+  `launchFocused` from both the hook and the window procedure (the mirror is
+  empty) and as a key event. Only the first within 250ms acts; otherwise a
+  toggle flips twice and looks dead.
 - Stores. Detected stores start ticked. Detection checks whether any root
   the scanner would read exists (the scanners' own candidate-root lists,
   including the `HOMEDECK_*_ROOT` fixtures), off the UI isolate, with no

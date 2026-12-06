@@ -160,10 +160,7 @@ void main() {
     expect(FirstRunSetup.peerStatus, isEmpty);
     expect(harness.controller.home.slots.whereType<String>(), picked);
     expect(harness.controller.state.window.startAtSignIn, isFalse);
-    expect(
-      await tester.runAsync(store.readCompleted),
-      isTrue,
-    );
+    expect(await tester.runAsync(store.readCompleted), isTrue);
     final next = await tester.runAsync(
       () => store.shouldShow(skip: false, libraryHasApps: true),
     );

@@ -485,7 +485,25 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
 
   // ---- input ---------------------------------------------------------------
 
-  static const _nativeEnterWindow = Duration(milliseconds: 250);
+  static const _enterWindow = Duration(milliseconds: 250);
+
+  /// One Enter press reaches setup up to three times on Windows: the
+  /// Flutter key event plus `launchFocused` from both the runner's
+  /// keyboard hook and its window procedure. Act on the first only.
+  void _enter({required bool native}) {
+    final now = DateTime.now();
+    final recentNative = now.difference(_lastNativeEnter) < _enterWindow;
+    final recentKey = now.difference(_lastKeyEnter) < _enterWindow;
+    if (native) {
+      _lastNativeEnter = now;
+    } else {
+      _lastKeyEnter = now;
+    }
+    if (recentNative || (native && recentKey)) {
+      return;
+    }
+    _activate();
+  }
 
   bool _onKey(KeyEvent event) {
     if (!mounted || (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
@@ -498,12 +516,8 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
         key == LogicalKeyboardKey.space) {
-      // Windows also sends the same Enter through the runner hook
-      // (`launchFocused`); act once.
-      final now = DateTime.now();
-      _lastKeyEnter = now;
-      if (now.difference(_lastNativeEnter) >= _nativeEnterWindow) {
-        _activate();
+      if (event is KeyDownEvent) {
+        _enter(native: false);
       }
       return true;
     }
@@ -591,11 +605,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
     if (!mounted) {
       return;
     }
-    final now = DateTime.now();
-    _lastNativeEnter = now;
-    if (now.difference(_lastKeyEnter) >= _nativeEnterWindow) {
-      _activate();
-    }
+    _enter(native: true);
   }
 
   void _peerFromNative(String action) {
