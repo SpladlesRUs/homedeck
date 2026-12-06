@@ -580,6 +580,8 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _library.recordLaunchByPath(path, preferId: _focusedId);
+    // Every launch ducks, not only when a blur follows.
+    unawaited(widget.music?.duck(launch: true));
   }
 
   /// Runner: the tracked process of the latest launch exited.
@@ -3791,7 +3793,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     onLaunched?.call();
     if (outcome is LaunchSuccess) {
-      await widget.music?.duck();
+      await widget.music?.duck(launch: true);
       await _enterFullscreenOnLaunchIfEnabled();
       return;
     }

@@ -85,6 +85,7 @@ class MenuMusicController extends ChangeNotifier {
     AudioPrefs prefs = const AudioPrefs(),
     this.fadeIn = const Duration(milliseconds: 800),
     this.fadeOut = const Duration(milliseconds: 400),
+    this.launchGrace = const Duration(seconds: 6),
     Future<void> Function(AudioPrefs prefs)? persist,
     this.onState,
   }) : _player = player,
@@ -97,6 +98,10 @@ class MenuMusicController extends ChangeNotifier {
   final List<String> tracks;
   final Duration fadeIn;
   final Duration fadeOut;
+
+  /// After a launch duck, HomeDeck can still be in front while the game
+  /// starts; the foreground poll leaves the duck alone this long.
+  final Duration launchGrace;
   final Future<void> Function(AudioPrefs prefs)? _persist;
 
   /// [stateLabel] after every fade and player state change (runner
@@ -114,6 +119,7 @@ class MenuMusicController extends ChangeNotifier {
   // Bumped by every duck and unduck; a step superseded by the next one
   // stops (a late duck pause must not silence an unduck that resumed).
   var _duckGen = 0;
+  DateTime? _launchDuckAt;
   var _disposed = false;
   Timer? _fade;
   Completer<void>? _fadeDone;
@@ -214,7 +220,17 @@ class MenuMusicController extends ChangeNotifier {
     await _safe(() => _player.setVolume(next));
   }
 
-  Future<void> duck() async {
+  /// True for [launchGrace] after `duck(launch: true)`, until an unduck.
+  bool get inLaunchGrace {
+    final at = _launchDuckAt;
+    return at != null && DateTime.now().difference(at) < launchGrace;
+  }
+
+  /// [launch]: a game was just started (starts [inLaunchGrace]).
+  Future<void> duck({bool launch = false}) async {
+    if (launch) {
+      _launchDuckAt = DateTime.now();
+    }
     if (_disposed || _ducked) {
       return;
     }
@@ -232,6 +248,7 @@ class MenuMusicController extends ChangeNotifier {
       return;
     }
     _ducked = false;
+    _launchDuckAt = null;
     final gen = ++_duckGen;
     if (!_prefs.musicEnabled) {
       _report('music_unduck');

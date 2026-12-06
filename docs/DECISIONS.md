@@ -2760,6 +2760,19 @@ followed, so the music never unducked. Blur and inactive now duck only when
 the runner's `isForeground` (any HomeDeck window in front) is false and no
 focus / resume arrived meanwhile; paused / detached still duck.
 
+Ally (82595cf): that filter let music play under a native game. The blur was
+checked while HomeDeck was still in front and nothing checked again once the
+game window took the foreground (a stray focus had unducked). A Recents
+launch also once stayed ducked after a return with no focus event. Music now
+follows the real foreground: every launch ducks explicitly (Dart `_launch`
+and the runner's native Enter), focus / blur / lifecycle changes check
+`isForeground` at 0, 250ms and 1s, and a 1s poll ducks when another app is in
+front and unducks when HomeDeck is (no focus event needed). A launch duck is
+held 6s while HomeDeck is still in front, so a game that starts slowly does
+not get menu music. The detail smoke's Charlie fixture now keeps a visible
+window for ~6s: music must read ducked 3s after its detail Play and return
+to the pre-launch `music-state` after it exits.
+
 ### M69-core First-run setup
 
 Parity gap 5: a new Ally user landed on empty Home and had to find Rescan

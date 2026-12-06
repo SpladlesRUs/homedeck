@@ -222,11 +222,15 @@ try {
   New-Item -ItemType Directory -Force -Path $programs, $scripts, $markers | Out-Null
   foreach ($game in 'Alpha', 'Bravo', 'Charlie') {
     $cmd = Join-Path $scripts "detail-$game.cmd"
-    [IO.File]::WriteAllText($cmd, ("@echo played>>`"{0}`"`r`n" -f (Join-Path $markers "$game.txt")))
+    $body = "@echo played>>`"{0}`"`r`n" -f (Join-Path $markers "$game.txt")
+    # Charlie is a native "game" that takes the foreground for ~6s (music
+    # must stay ducked while it is in front, and return after it exits).
+    if ($game -eq 'Charlie') { $body += "@ping -n 7 127.0.0.1 >nul`r`n" }
+    [IO.File]::WriteAllText($cmd, $body)
     $lnk = $shell.CreateShortcut((Join-Path $programs "Detail Game $game.lnk"))
     $lnk.TargetPath = $cmd
     $lnk.WorkingDirectory = $scripts
-    $lnk.WindowStyle = 7
+    $lnk.WindowStyle = $(if ($game -eq 'Charlie') { 1 } else { 7 })
     $lnk.Save()
   }
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
@@ -309,6 +313,15 @@ try {
   [void](Wait-Name 'detail_after_play_focus' 'library-folder-page' 'focused Detail Game Bravo')
   Key '{RIGHT}'
   [void](Wait-Name 'detail_folder_charlie' 'library-folder-page' 'focused Detail Game Charlie')
+  $nativeMusicBefore = ''
+  [void](WaitFor {
+    $first = UiaName 'music-state'
+    Start-Sleep -Milliseconds 1000
+    $script:nativeMusicBefore = UiaName 'music-state'
+    $first -eq $script:nativeMusicBefore -and $first.Contains('ducked=false')
+  } 15)
+  $nativeMusicBefore = UiaName 'music-state'
+  Check 'detail_native_music_before' ($nativeMusicBefore -match '^playing=(true|false) volume=[01]\.\d\d ducked=false$') ("music-state='{0}'" -f $nativeMusicBefore)
   Check 'detail_open_charlie_invoked' (Invoke-Id 'game-detail-open') 'InvokePattern'
   [void](Wait-State 'detail_state_charlie' 'game=Detail Game Charlie source=other pinned=no')
   Quiet-Launch
@@ -316,6 +329,16 @@ try {
   Check 'detail_play_uia_launched_charlie' (WaitFor { (Plays 'Charlie') -ge 1 } 15) ("charlie={0} alpha={1}" -f (Plays 'Charlie'), (Plays 'Alpha'))
   Wait-Closed 'detail_play_uia_closed_page'
   Check 'detail_play_uia_path_settled' (WaitFor { (TraceCount 'detail_play_end') -ge 2 } 10) ("end={0}" -f (TraceCount 'detail_play_end'))
+  # Ally: a native game in front left music playing. 3s in, Charlie's
+  # window is still up: music must be ducked (or paused).
+  $playSw = [Diagnostics.Stopwatch]::StartNew()
+  $charlieUp = WaitFor { (Plays 'Charlie') -ge 1 } 1
+  while ($playSw.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 100 }
+  $inGame = UiaName 'music-state'
+  $fg = [HdDetail]::GetForegroundWindow()
+  Check 'detail_native_music_ducked_in_game' ($charlieUp -and ($inGame.Contains('ducked=true') -or $inGame.StartsWith('playing=false'))) ("music-state='{0}' homedeck_foreground={1}" -f $inGame, ($fg -eq $hwnd))
+  # Charlie exits (~6s): the watched process returns HomeDeck to the front.
+  [void](Wait-Name 'detail_native_music_back' 'music-state' $nativeMusicBefore 15)
 
   # 6: Home — relaunch (Home is the start tab), D-pad onto the Bravo pin.
   Stop-Process -Id $proc.Id -Force
