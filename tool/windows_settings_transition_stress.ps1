@@ -32,6 +32,40 @@ public static class HdSettingsStress {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, uint tid);
+  [DllImport("kernel32.dll")] static extern bool GetThreadTimes(IntPtr h, out long c, out long e, out long k, out long u);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);
+  [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long k, out long u);
+  static IntPtr uiThread = IntPtr.Zero;
+  static IntPtr appProcess = IntPtr.Zero;
+  // CPU time (kernel + user, ms) of HomeDeck's window thread, all of its
+  // threads, and the calling harness thread, to attribute a slow FindAll.
+  public static void OpenUiThread(IntPtr hwnd) {
+    uint pid; uint tid = GetWindowThreadProcessId(hwnd, out pid);
+    uiThread = OpenThread(0x0800, false, tid);
+    appProcess = OpenProcess(0x1000, false, pid);
+  }
+  public static long AppCpuMs() {
+    long c, e, k, u;
+    if (appProcess == IntPtr.Zero || !GetProcessTimes(appProcess, out c, out e, out k, out u)) return -1;
+    return (k + u) / 10000;
+  }
+  // [busy, total] CPU ms summed over all cores (kernel time includes idle).
+  public static long[] SysCpuMs() {
+    long idle, k, u;
+    if (!GetSystemTimes(out idle, out k, out u)) return new long[] { -1, -1 };
+    return new long[] { (k + u - idle) / 10000, (k + u) / 10000 };
+  }
+  static long CpuMs(IntPtr h) {
+    long c, e, k, u;
+    if (h == IntPtr.Zero || !GetThreadTimes(h, out c, out e, out k, out u)) return -1;
+    return (k + u) / 10000;
+  }
+  public static long UiCpuMs() { return CpuMs(uiThread); }
+  public static long SelfCpuMs() { return CpuMs(GetCurrentThread()); }
   public static string Children(IntPtr p) {
     var sb = new StringBuilder();
     EnumChildWindows(p, (h, l) => { var c = new StringBuilder(256); GetClassName(h, c, 256); sb.AppendFormat("[{0}|v={1}] ", c, IsWindowVisible(h)); return true; }, IntPtr.Zero);
@@ -87,6 +121,14 @@ function LibJson() {
   try { return (Get-Content $lib -Raw | ConvertFrom-Json) } catch { return $null }
 }
 function AppCount() { $j = LibJson; if ($null -eq $j) { return 0 }; return @($j.apps).Count }
+# Finished bare-key imports (lib/core/scan_trace.dart). library.json has the
+# apps before the import returns, and its completion focuses the first game
+# (opening that folder if the Library is up), so navigate after this moves.
+function ScanEnds([string]$label) {
+  $t = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (-not (Test-Path $t)) { return 0 }
+  return @(Select-String -Path $t -SimpleMatch "scan_end $label ").Count
+}
 function HomePins() {
   $j = LibJson
   if ($null -eq $j -or $null -eq $j.home) { return 0 }
@@ -166,6 +208,8 @@ $script:snapMaxMs = 0
 $script:snapMaxCount = 0
 $script:snapMaxAll = 0
 $script:snapMaxWhere = ''
+$script:snapMaxStarved = 0
+$script:snapMaxStarvedWhere = ''
 function Snapshot([string]$where) {
   $script:snapshots++
   if ($script:light) {
@@ -177,12 +221,34 @@ function Snapshot([string]$where) {
   }
   $activation = $cache.Activate()
   try {
+    $gc0 = @(0..2 | ForEach-Object { [GC]::CollectionCount($_) })
+    $self0 = [HdSettingsStress]::SelfCpuMs()
+    $ui0 = [HdSettingsStress]::UiCpuMs()
+    $app0 = [HdSettingsStress]::AppCpuMs()
+    $sys0 = [HdSettingsStress]::SysCpuMs()
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
     $ms = $sw.ElapsedMilliseconds
+    $sys1 = [HdSettingsStress]::SysCpuMs()
+    $sysPct = if ($sys1[1] -gt $sys0[1]) { [int](100 * ($sys1[0] - $sys0[0]) / ($sys1[1] - $sys0[1])) } else { -1 }
+    $uiCpu = [HdSettingsStress]::UiCpuMs() - $ui0
+    $appCpu = [HdSettingsStress]::AppCpuMs() - $app0
+    # Starved: HomeDeck's window thread was mostly idle while the runner's
+    # CPU was saturated, either system-wide or by HomeDeck's other threads
+    # (WARP rasterizing the transition). See the settings FindAll entry in
+    # docs/DECISIONS.md.
+    $starved = $uiCpu * 2 -lt $ms -and ($sysPct -ge 90 -or ($appCpu - $uiCpu) -ge 2 * $ms)
+    if ($ms -ge 150) {
+      $gc = (0..2 | ForEach-Object { [GC]::CollectionCount($_) - $gc0[$_] }) -join '/'
+      Log ("  slow FindAll {0}ms/{1} els at {2}: harnessCpu={3}ms homedeckUiCpu={4}ms homedeckAllCpu={5}ms systemBusy={6}% starved={7} harnessGc0/1/2={8}" -f `
+          $ms, $all.Count, $where, ([HdSettingsStress]::SelfCpuMs() - $self0), $uiCpu,
+          $appCpu, $sysPct, $starved, $gc)
+    }
     if ($ms -gt $script:snapMaxMs) { $script:snapMaxMs = $ms; $script:snapMaxCount = $all.Count }
-    if ($ms -gt $script:snapMaxAll) { $script:snapMaxAll = $ms; $script:snapMaxWhere = $where }
+    if ($starved) {
+      if ($ms -gt $script:snapMaxStarved) { $script:snapMaxStarved = $ms; $script:snapMaxStarvedWhere = $where }
+    } elseif ($ms -gt $script:snapMaxAll) { $script:snapMaxAll = $ms; $script:snapMaxWhere = $where }
     $ids = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($e in $all) { [void]$ids.Add([string]$e.Cached.AutomationId) }
     return , $ids
@@ -312,10 +378,12 @@ try {
     $hwnd = $proc.MainWindowHandle
   }
   if ($hwnd -eq [IntPtr]::Zero) { throw 'HomeDeck window never appeared' }
+  [HdSettingsStress]::OpenUiThread($hwnd)
   [void](Wait-Uia 'library-open' 30)
   Focus-HomeDeck
+  $ends0 = ScanEnds 'steam'
   $shell.SendKeys('s')
-  Check 'settings_stress_imported' (WaitFor { (AppCount) -ge $games } 60) ("apps={0}" -f (AppCount))
+  Check 'settings_stress_imported' (WaitFor { (AppCount) -ge $games -and (ScanEnds 'steam') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
 
   [HdSettingsStress]::StartProbes($hwnd, 250, 1000)
 
@@ -324,6 +392,13 @@ try {
   Check 'settings_stress_folder_open' (Invoke-Id 'library-folder-open') 'InvokePattern'
   $inFolder = WaitFor { $null -ne (Find-Uia 'library-folder-page') -and (UiaName 'game-art-state') -match 'game=' } 15
   Check 'settings_stress_folder_game_focused' $inFolder ("art='{0}' page='{1}'" -f (UiaName 'game-art-state'), (UiaName 'library-folder-page'))
+  Start-Sleep -Milliseconds 500
+  $idleApp0 = [HdSettingsStress]::AppCpuMs(); $idleUi0 = [HdSettingsStress]::UiCpuMs(); $idleSys0 = [HdSettingsStress]::SysCpuMs()
+  Start-Sleep -Seconds 2
+  $idleSys1 = [HdSettingsStress]::SysCpuMs()
+  Log ("  idle focused game, 2s: homedeckAllCpu={0}ms homedeckUiCpu={1}ms systemBusy={2}%" -f `
+      ([HdSettingsStress]::AppCpuMs() - $idleApp0), ([HdSettingsStress]::UiCpuMs() - $idleUi0),
+      [int](100 * ($idleSys1[0] - $idleSys0[0]) / [Math]::Max(1, $idleSys1[1] - $idleSys0[1])))
   Shot 'library_folder'
   # Diagnostic only: FindFirst polls instead of whole-tree FindAll.
   $script:light = $true
@@ -350,6 +425,7 @@ try {
   $hungLog = @([HdSettingsStress]::HungLog) -join ', '
   Check 'settings_stress_no_hung_probes' ([HdSettingsStress]::Hung -eq 0) ("hung={0} of {1} probes (250ms cadence, 1000ms timeout) {2}" -f [HdSettingsStress]::Hung, [HdSettingsStress]::Probes, $hungLog)
   Check 'settings_stress_findall_fast' ($script:snapMaxAll -lt 200) ("slowest whole-tree FindAll {0}ms at {1} (limit 200ms)" -f $script:snapMaxAll, $script:snapMaxWhere)
+  Check 'settings_stress_findall_fast_starved' ($script:snapMaxStarved -lt 500) ("slowest FindAll while the CPU was saturated and the window thread mostly idle {0}ms at {1} (limit 500ms)" -f $script:snapMaxStarved, $script:snapMaxStarvedWhere)
   Check 'settings_stress_no_uia_errors' ($script:uiaErrors -eq 0) ("{0} UIA error(s) in {1} whole-tree snapshots" -f $script:uiaErrors, $script:snapshots)
 } finally {
   [HdSettingsStress]::StopProbes()

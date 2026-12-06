@@ -68,6 +68,13 @@ function AppCount() {
   if (-not (Test-Path $lib)) { return 0 }
   try { return @((Get-Content $lib -Raw | ConvertFrom-Json).apps).Count } catch { return 0 }
 }
+# Finished bare-key imports (lib/core/scan_trace.dart). library.json has the
+# apps before the import returns, and its completion focuses the first game
+# (opening that folder if the Library is up), so navigate after this moves.
+function ScanEnds([string]$label) {
+  if (-not (Test-Path $trace)) { return 0 }
+  return @(Select-String -Path $trace -SimpleMatch "scan_end $label ").Count
+}
 function RecentsJson() {
   if (-not (Test-Path $recentsFile)) { return $null }
   try { return (Get-Content $recentsFile -Raw | ConvertFrom-Json) } catch { return $null }
@@ -320,8 +327,9 @@ public static class SlowSteamHandlerMain {
     Start-HomeDeck $envs
     [void](Wait-Uia 'library-open' 30)
     Focus-HomeDeck
+    $ends0 = ScanEnds 'steam'
     $shell.SendKeys('s')
-    Check "${label}_steam_scan" (WaitFor { (AppCount) -ge 1 } 60) ("apps={0}" -f (AppCount))
+    Check "${label}_steam_scan" (WaitFor { (AppCount) -ge 1 -and (ScanEnds 'steam') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
     [void](Invoke-Id 'library-open')
     [void](Invoke-Id 'library-folder-open')
     [void](Wait-Name "${label}_steam_focused" 'library-folder-page' 'focused Launch Steam Slow' 15)
@@ -412,8 +420,9 @@ public static class SlowSteamHandlerMain {
   Start-HomeDeck @{ HOMEDECK_START_MENU_ROOT = $programs; HOMEDECK_LAUNCH_DELAY_MS = '1000' }
   [void](Wait-Uia 'library-open' 30)
   Focus-HomeDeck
+  $ends0 = ScanEnds 'start_menu'
   $shell.SendKeys('p')
-  Check 'launch_local_scan_p' (WaitFor { (AppCount) -ge 1 } 60) ("apps={0}" -f (AppCount))
+  Check 'launch_local_scan_p' (WaitFor { (AppCount) -ge 1 -and (ScanEnds 'start_menu') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
   [void](Invoke-Id 'library-open')
   [void](Invoke-Id 'library-folder-open')
   [void](Wait-Name 'launch_local_focused' 'library-folder-page' 'focused Launch Local Fixture' 15)
@@ -450,8 +459,9 @@ public static class SlowSteamHandlerMain {
   Start-HomeDeck @{ HOMEDECK_START_MENU_ROOT = $guardPrograms }
   [void](Wait-Uia 'library-open' 30)
   Focus-HomeDeck
+  $ends0 = ScanEnds 'start_menu'
   $shell.SendKeys('p')
-  Check 'launch_guard_scan_p' (WaitFor { (AppCount) -ge 2 } 60) ("apps={0}" -f (AppCount))
+  Check 'launch_guard_scan_p' (WaitFor { (AppCount) -ge 2 -and (ScanEnds 'start_menu') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
   [void](Invoke-Id 'library-open')
   [void](Invoke-Id 'library-folder-open')
   [void](Wait-Name 'launch_guard_focused_a' 'library-folder-page' 'focused Guard Fixture A' 15)
