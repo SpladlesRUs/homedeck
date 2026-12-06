@@ -2624,6 +2624,16 @@ runner; Play's close runs once. The trace logs `detail_play_begin` /
 checks every detail Play's path ends with none dropped. Real Steam keeps focus
 past the fade, which is why the Ally never showed it.
 
+Follow-up (Ally, b574e64): once the superseded duck returned, it went on to
+pause the player after the unduck had resumed it, so menu music stayed
+silent after a game. Every duck / unduck now bumps a generation, and a
+superseded step stops: a duck does not pause, an unduck does not fade up.
+After every fade (done or superseded) and every play / pause / resume / stop
+the trace logs `music_<event> playing=<bool> volume=<0-1> ducked=<bool>`, and
+the runner shows the same text in the `music-state` Text peer (x slot 40).
+The detail smoke records `music-state` before the first Steam launch and
+requires the same value after each return to HomeDeck.
+
 ### M69-core First-run setup
 
 Parity gap 5: a new Ally user landed on empty Home and had to find Rescan

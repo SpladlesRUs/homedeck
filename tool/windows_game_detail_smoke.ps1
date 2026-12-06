@@ -381,6 +381,13 @@ try {
   Check 'detail_steam_folder_open' (Invoke-Id 'library-folder-open') 'InvokePattern'
   [void](Wait-Name 'detail_steam_folder_one' 'library-folder-page' 'focused Detail Steam One' 15)
 
+  # Menu music before any launch (`music-state`: playing / volume / ducked);
+  # each return to HomeDeck must restore exactly this.
+  $musicBefore = ''
+  [void](WaitFor { $script:musicBefore = UiaName 'music-state'; $script:musicBefore.Contains('ducked=false') } 10)
+  $musicBefore = UiaName 'music-state'
+  Check 'detail_music_state_peer' ($musicBefore -match '^playing=(true|false) volume=[01]\.\d\d ducked=false$') ("music-state='{0}'" -f $musicBefore)
+
   Check 'detail_steam_open_invoked' (Invoke-Id 'game-detail-open') 'InvokePattern'
   [void](Wait-State 'detail_steam_state' 'game=Detail Steam One source=steam pinned=no')
   Quiet-Launch
@@ -390,6 +397,8 @@ try {
   Wait-Closed 'detail_steam_uia_play_closed_page'
   Start-Sleep -Milliseconds 1500
   Check 'detail_steam_uia_play_once' ((SteamLaunches '9200001') -eq 1 -and (SteamLaunches '9200002') -eq 0) (SteamCounts)
+  Focus-HomeDeck
+  [void](Wait-Name 'detail_music_back_after_uia_play' 'music-state' $musicBefore)
 
   Focus-HomeDeck
   Key '-'
@@ -412,6 +421,8 @@ try {
   Check 'detail_steam_tile_enter_launched' (WaitFor { (SteamLaunches '9200002') -ge 1 } 15) (SteamCounts)
   Start-Sleep -Milliseconds 1500
   Check 'detail_steam_tile_enter_once' ((SteamLaunches '9200002') -eq 1 -and (SteamLaunches '9200001') -eq 2) (SteamCounts)
+  Focus-HomeDeck
+  [void](Wait-Name 'detail_music_back_after_steam' 'music-state' $musicBefore)
 
   # Every detail Play (Bravo key, Charlie UIA, Steam UIA, Steam Enter) must
   # finish its whole launch path (music duck + fullscreen), and none may be

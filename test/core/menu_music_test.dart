@@ -76,6 +76,51 @@ void main() {
   });
 
   test(
+    'duck and unduck cut short mid-fade end playing at the user volume',
+    () async {
+      // Ally: launch ducks, return unducks mid-fade, then focus flickers
+      // (lost and regained) mid-fade. A superseded duck's late pause left the
+      // music silent after the unduck had resumed it.
+      final player = SilentMenuMusicPlayer();
+      final states = <String>[];
+      final music = MenuMusicController(
+        player: player,
+        randomInt: (max) => 0,
+        prefs: const AudioPrefs(musicVolume: 0.35),
+        fadeIn: const Duration(milliseconds: 160),
+        fadeOut: const Duration(milliseconds: 160),
+        onState: states.add,
+      );
+      await music.start();
+      expect(music.stateLabel, 'playing=true volume=0.35 ducked=false');
+
+      final steps = <Future<void>>[music.duck()];
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      steps.add(music.unduck());
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      steps.add(music.duck());
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      steps.add(music.unduck());
+      await Future.wait(steps).timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+
+      expect(music.isDucked, isFalse);
+      expect(player.playing, isTrue);
+      expect(music.playerPlaying, isTrue);
+      expect(music.outputVolume, closeTo(0.35, 1e-9));
+      expect(player.volumes.last, closeTo(0.35, 1e-9));
+      expect(music.stateLabel, 'playing=true volume=0.35 ducked=false');
+      expect(states.last, music.stateLabel);
+
+      // A full duck still pauses at 0.
+      await music.duck();
+      expect(player.playing, isFalse);
+      expect(music.stateLabel, 'playing=false volume=0.00 ducked=true');
+      music.dispose();
+    },
+  );
+
+  test(
     'disabled music does not start and player errors are swallowed',
     () async {
       final player = _ThrowingPlayer();

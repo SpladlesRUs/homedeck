@@ -547,6 +547,7 @@ class WindowsNativeBridge {
   }
 
   static int _gameArtPeerSeq = 0;
+  static int _musicStatePeerSeq = 0;
 
   /// Show (non-empty [status]) or hide the M65 `game-art-state` UIA peer.
   /// Name is [status], e.g. `art=steam hero=yes game=Portal 2`.
@@ -554,6 +555,27 @@ class WindowsNativeBridge {
   /// Each call carries a rising `seq`: calls made from different contexts
   /// (post-frame vs. art listener) can reach the runner out of order, and
   /// the runner drops any call older than the last one it applied.
+  /// `music-state` Text peer: `playing=<bool> volume=<0-1> ducked=<bool>`
+  /// (see [MenuMusicController.stateLabel]). Rising `seq` like
+  /// [setGameArtPeer].
+  static Future<void> setMusicStatePeer(String status) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_musicStatePeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setMusicStatePeer',
+        <String, Object?>{'status': status, 'seq': seq},
+      );
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   static Future<void> setGameArtPeer(String status) async {
     if (!Platform.isWindows) {
       return;
