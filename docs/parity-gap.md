@@ -36,7 +36,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread (M63) | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
 | Menu music + UI sounds | done — ten-track playlist, duck on launch / focus loss | `lib/core/menu_music.dart`, `lib/core/ui_clicks.dart` |
 | Sleep / resume | partial — music ducks/unducks on lifecycle and window focus, XInput re-polls a reconnected pad, library flushes on pause. No explicit `WM_POWERBROADCAST` handling (no re-scan, no focus-ring heal, no foreground reclaim after resume) | `lib/app.dart`, `lib/platform/windows_xinput.dart` |
-| First-run setup (onboarding: theme, ROM folder, scan, shortcuts) | missing — first launch shows empty Home → Open Library → Empty Library with Add game / Rescan all (M54/M60). No guided setup | `lib/ui/home_empty_view.dart`, `lib/ui/library_empty_view.dart` |
+| First-run setup (onboarding: theme, ROM folder, scan, shortcuts) | done (M69) — controller-driven setup on first launch: pick stores (detected ones ticked), scan with progress, pin games with cover art, start at sign-in (default off). Settings "Run setup again". No theme or ROM-folder step yet (Appearance is still a stub; the ROM folder stays in Settings) | `lib/ui/first_run_setup.dart`, `lib/core/first_run.dart` |
 | Start as the default home (launch at sign-in) | done (M62) | `lib/core/autostart.dart`, `windows/runner/homedeck_win32.cpp` |
 
 Previously out-of-scope stubs, rechecked on `134f23f`: **game hero art is
@@ -66,7 +66,7 @@ plainer than iiSU.
    last played, no per-game launch options. iiSU's − menu is a full page.
 5. **No first-run setup.** A new Ally user lands on empty Home and has to
    find Rescan all. iiSU's onboarding picks theme, ROM folder and runs the
-   first scan.
+   first scan. (Closed by M69, below.)
 
 Further down: Appearance panels are all stubs (6), Global Search has no
 D-pad selection or on-screen keyboard (7), no collections (8), sleep/resume
@@ -98,3 +98,15 @@ UI thread. The Recents drawer lists the last 20 with cover art and
 relaunches through the same path. Games that leave the library drop out.
 `recents-open` and `recents-state` UIA peers serve the Ally harness. See
 `docs/DECISIONS.md` ("M67-core") and `docs/proof/m67-ally-checklist.md`.
+
+## M69 build
+
+M69 closes gap 5. A fresh profile opens a controller-driven setup instead of
+empty Home: welcome, stores (detected ones ticked), the scan with progress
+(same off-thread import pipeline as Rescan all), pin games with cover art,
+and start at sign-in (default off). It never shows again unless Settings
+"Run setup again" is used. Harnesses that start from a deleted AppData pass
+`--skip-first-run` or `HOMEDECK_SKIP_FIRST_RUN=1`. Native UIA peers
+(`setup-state`, `setup-next`, `setup-back`, `setup-skip`,
+`settings-run-setup`) drive it from the Ally harness. See
+`docs/DECISIONS.md` ("M69-core") and `docs/proof/m69-ally-checklist.md`.

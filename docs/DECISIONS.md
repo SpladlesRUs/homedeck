@@ -2674,6 +2674,78 @@ Invoke in every iteration: remove both games with Delete + Enter, then
 Invoke again. It must populate via path=rescan with a higher seq, and both
 acks must be `via=channel`. Checklist: `docs/proof/m67-ally-checklist.md`.
 
+### M69-core First-run setup
+
+Parity gap 5: a new Ally user landed on empty Home and had to find Rescan
+all. M69 adds a controller-driven setup on first launch: welcome → stores
+→ scan → pins → start at sign-in → Home.
+
+- When it shows. `setup.json` in the support directory holds
+  `{"completed": bool}`. No file means setup was never seen: it shows,
+  unless the library already has games (an install from before M69), which
+  is marked done silently. `completed: false` (Settings "Run setup again",
+  or a quit mid-setup after a re-run) shows it again. Finish and Skip write
+  `completed: true`.
+- Bypass. `--skip-first-run` or `HOMEDECK_SKIP_FIRST_RUN=1` skips the
+  decision entirely: no read, no write, straight to Home. Every CI smoke
+  except the first-run one runs with the env set at job level, and the Ally
+  M60 harness must pass one of them (it deletes AppData and expects the
+  empty Library with `library-empty-rescan`).
+- Setup replaces Home instead of overlaying it (`HomeDeckApp` swaps the
+  `home:` widget). While setup is up, Home is not mounted, so none of its
+  scan, empty-rescan, art or Library-peer wiring runs, and the runner's
+  bare scan keys (`s`, `e`, …) hit null handlers. Home's code changes are
+  one constructor parameter that feeds the Settings row. The native
+  force-wake drain and the empty-rescan kick chain are untouched.
+- The screens swap in one frame, so the incoming screen starts before the
+  outgoing one disposes. Native callbacks are already cleared by identity.
+  The gamepad is shared through `SharedGamepad` views, so the outgoing
+  screen's `stop()` cannot detach the incoming screen. Setup starts its
+  gamepad, clears the runner's Enter mirror (so Enter cannot ShellExecute a
+  game Home left mirrored) and publishes its peers after the first frame,
+  which is after the old screen's dispose.
+- Input. D-pad / arrows move, A / Enter selects, B / Esc goes back a step,
+  Start is Next. On Windows the runner hook consumes arrows (`nudge`) and
+  Esc (`dismissOverlay`). One Enter reaches Dart up to three times: as
+  `launchFocused` from both the hook and the window procedure (the mirror is
+  empty) and as a key event. Only the first within 250ms acts; otherwise a
+  toggle flips twice and looks dead.
+- Stores. Detected stores start ticked. Detection checks whether any root
+  the scanner would read exists (the scanners' own candidate-root lists,
+  including the `HOMEDECK_*_ROOT` fixtures), off the UI isolate, with no
+  registry reads or walks. A Steam install found only through the registry
+  is not pre-ticked; the user can tick it.
+- Scan. The ticked stores run in Rescan all order (Start Menu last) through
+  the same `LibraryController.import*` calls, so discovery and icon writes
+  stay off the UI thread (M63). Art stays inactive until the scan is done
+  and the pins step is up. When the scan ends, setup moves to the pins step
+  by itself. B and Skip are disabled while it runs.
+- Pins. A grid of every Library game with M65 cover art (placeholder while
+  pending). Up to 15 picks (Home page 1). Games already on Home show a Home
+  badge and cannot be unpicked here. Finish pins them in pick order.
+- Start at sign-in defaults off (the current setting on a re-run). Finish
+  writes the preference only. Home's existing launch-time sync writes or
+  removes the Run value from it, exactly as Settings does.
+- Skip finishes with defaults: no new pins, sign-in setting unchanged.
+  Games a scan already imported stay in the Library.
+- UIA. Native peers `setup-state` (Text, Name
+  `step=<welcome|stores|scan|pins|autostart> stores=<ticked> pins=<picked>`),
+  `setup-back` (not on welcome), `setup-skip` and `setup-next` (not while
+  scanning). While setup shows, the runner hides `settings-open` /
+  `settings-autostart`. `settings-run-setup` shows with Settings open. Invoke
+  posts `setupPeer` (`next` / `back` / `skip` / `run`) to Dart.
+
+CI adds `tool/windows_first_run_smoke.ps1`. It uses a fresh profile with no
+bypass and fixture stores (Epic, and Steam with art, plus an empty Start
+Menu root). It goes welcome → Esc back → stores, toggles a store off and on
+with Enter, scans to pins, picks 2 with Enter / {RIGHT} / Enter, leaves
+autostart off (no Run value) and finishes. It then checks that library.json
+has the 2 pins and that {RIGHT} on Home lands on the first one, relaunches
+(no setup), re-runs from `settings-run-setup` (Back, then Skip, pins kept),
+relaunches again, and finally checks that the bypass on a fresh profile goes
+straight to Home without writing `setup.json`.
+Checklist: `docs/proof/m69-ally-checklist.md`.
+
 
 Keyboard:
 

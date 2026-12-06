@@ -900,6 +900,41 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setSetupPeers" || method == "setRunSetupPeer") {
+          std::string status;
+          bool back = false;
+          bool skip = false;
+          bool next = false;
+          bool visible = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto read_flag = [args](const char* key, bool* out) {
+              auto it = args->find(flutter::EncodableValue(key));
+              if (it != args->end()) {
+                if (const auto* flag = std::get_if<bool>(&it->second)) {
+                  *out = *flag;
+                }
+              }
+            };
+            read_flag("back", &back);
+            read_flag("skip", &skip);
+            read_flag("next", &next);
+            read_flag("visible", &visible);
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+          }
+          if (method == "setSetupPeers") {
+            SetSetupPeers(Utf8ToWide(status), back, skip, next);
+          } else {
+            SetRunSetupPeer(visible);
+          }
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setAutostart") {
           bool enabled = false;
           std::string command;
@@ -1757,6 +1792,40 @@ void HomedeckWin32::HandleAutostartToggle() {
   if (channel_ != nullptr) {
     channel_->InvokeMethod("autostartChanged",
                            std::make_unique<flutter::EncodableValue>(next));
+  }
+}
+
+void HomedeckWin32::SetSetupPeers(const std::wstring& status, bool back,
+                                  bool skip, bool next) {
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool visible = !status.empty();
+  if (visible) {
+    setup_state_peer_.SetName(status);
+    settings_open_peer_.SetVisible(parent, false, nullptr);
+    autostart_peer_.SetVisible(parent, false, nullptr);
+    clear_recents_peer_.SetVisible(parent, false, nullptr);
+    run_setup_peer_.SetVisible(parent, false, nullptr);
+  }
+  setup_state_peer_.SetVisible(parent, visible, nullptr);
+  setup_back_peer_.SetVisible(parent, visible && back,
+                              [this]() { NotifySetupPeer("back"); });
+  setup_skip_peer_.SetVisible(parent, visible && skip,
+                              [this]() { NotifySetupPeer("skip"); });
+  setup_next_peer_.SetVisible(parent, visible && next,
+                              [this]() { NotifySetupPeer("next"); });
+}
+
+void HomedeckWin32::SetRunSetupPeer(bool visible) {
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  run_setup_peer_.SetVisible(parent, visible,
+                             [this]() { NotifySetupPeer("run"); });
+}
+
+void HomedeckWin32::NotifySetupPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "setupPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
 }
 

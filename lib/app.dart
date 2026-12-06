@@ -1,11 +1,16 @@
 import 'dart:async';
 
 import 'package:homedeck/core/device_status.dart';
+import 'package:homedeck/core/first_run.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/menu_music.dart';
+import 'package:homedeck/core/off_thread.dart';
+import 'package:homedeck/core/shared_gamepad.dart';
 import 'package:homedeck/core/window_mode.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/first_run_setup.dart';
 import 'package:homedeck/ui/home_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,6 +23,10 @@ class HomeDeckApp extends StatefulWidget {
     this.deviceStatus,
     this.music,
     this.autostart = false,
+    this.firstRun,
+    this.showFirstRun = false,
+    this.offThread = runInline,
+    this.detectStores,
   });
 
   final LibraryController controller;
@@ -30,14 +39,39 @@ class HomeDeckApp extends StatefulWidget {
   /// fullscreen console mode on Home, whatever the saved chrome.
   final bool autostart;
 
+  /// M69 first-run flag store. Null hides Settings "Run setup again".
+  final FirstRunStore? firstRun;
+
+  /// Open first-run setup instead of Home on launch.
+  final bool showFirstRun;
+
+  /// Runs setup's store detection off the UI isolate.
+  final OffThreadRunner offThread;
+
+  /// Test seam for setup's installed-store detection.
+  final Future<Map<String, bool>> Function()? detectStores;
+
   @override
   State<HomeDeckApp> createState() => _HomeDeckAppState();
 }
 
 class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
+  late bool _setupActive = widget.firstRun != null && widget.showFirstRun;
+  GamepadSource? _homeGamepad;
+  GamepadSource? _setupGamepad;
+
   @override
   void initState() {
     super.initState();
+    final gamepad = widget.gamepad;
+    if (gamepad != null) {
+      final shared = SharedGamepad(gamepad);
+      _homeGamepad = shared.view();
+      _setupGamepad = shared.view();
+    }
+    if (widget.firstRun != null) {
+      WindowsNativeBridge.onRunSetup = _runSetup;
+    }
     WidgetsBinding.instance.addObserver(this);
     widget.windowMode.addFocusListener(_onWindowFocus);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -53,9 +87,28 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (identical(WindowsNativeBridge.onRunSetup, _runSetup)) {
+      WindowsNativeBridge.onRunSetup = null;
+    }
     WidgetsBinding.instance.removeObserver(this);
     widget.windowMode.removeFocusListener(_onWindowFocus);
     super.dispose();
+  }
+
+  /// Settings "Run setup again" (row or `settings-run-setup` peer).
+  void _runSetup() {
+    final store = widget.firstRun;
+    if (store == null || _setupActive || !mounted) {
+      return;
+    }
+    unawaited(store.reset());
+    setState(() => _setupActive = true);
+  }
+
+  void _setupDone() {
+    if (mounted) {
+      setState(() => _setupActive = false);
+    }
   }
 
   void _onWindowFocus(bool focused) {
@@ -85,17 +138,28 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final store = widget.firstRun;
     return MaterialApp(
       title: 'HomeDeck',
       debugShowCheckedModeBanner: false,
       theme: homeDeckTheme(),
-      home: HomeScreen(
-        controller: widget.controller,
-        windowMode: widget.windowMode,
-        gamepad: widget.gamepad,
-        deviceStatus: widget.deviceStatus,
-        music: widget.music,
-      ),
+      home: _setupActive && store != null
+          ? FirstRunSetup(
+              controller: widget.controller,
+              store: store,
+              gamepad: _setupGamepad,
+              offThread: widget.offThread,
+              detectStores: widget.detectStores,
+              onDone: _setupDone,
+            )
+          : HomeScreen(
+              controller: widget.controller,
+              windowMode: widget.windowMode,
+              gamepad: _homeGamepad,
+              deviceStatus: widget.deviceStatus,
+              music: widget.music,
+              onRunSetup: store == null ? null : _runSetup,
+            ),
     );
   }
 }

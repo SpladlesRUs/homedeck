@@ -8,6 +8,10 @@ jobs:
   windows-test-build:
     name: Windows test and release build
     runs-on: windows-latest
+    env:
+      # M69: smokes start from a deleted AppData and expect the empty
+      # Library, not first-run setup. The first-run smoke clears this.
+      HOMEDECK_SKIP_FIRST_RUN: "1"
     steps:
       - name: Check out
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -65,6 +69,16 @@ jobs:
       - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_autostart_smoke.ps1
+      - name: First-run smoke (fresh profile walks setup via UIA + keys; pins on Home; no re-show; Settings re-run)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_first_run_smoke.ps1
+      - name: Upload first-run screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-first-run
+          path: smoke-first-run
+          if-no-files-found: ignore
       - name: Upload smoke diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
