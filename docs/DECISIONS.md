@@ -2931,8 +2931,11 @@ CI adds `tool/windows_launch_thread_smoke.ps1`. A fake HKCU `steam:`
 handler (a GUI exe) logs the URI, sleeps 2s and starts a fixture window
 that activates itself. A control run with `HOMEDECK_LAUNCH_SYNC=1` and a
 2s delay must time out at least one WM_NULL probe (250ms timeout, every
-100ms), which proves the probe sees the stall. With the worker: tile
-Enter plus a second Enter 500ms into the launch, then UIA detail Play,
+100ms), which proves the probe sees the stall. With the worker, and
+HomeDeck already fullscreen (F11, so the probes measure the launch and
+not the fullscreen-on-launch resize, which can take ~250ms on the CI
+runner after the result): tile Enter plus a second Enter 500ms into the
+launch, then UIA detail Play,
 each with zero probe timeouts, one `launch_dispatch thread=worker`, one
 URI, exactly one fixture process and the fixture window in the
 foreground. A local .lnk fixture launches on the worker, enters

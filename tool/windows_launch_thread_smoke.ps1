@@ -8,7 +8,9 @@
 #      as before M72. UIA `game-detail-play` must stall the window: at least
 #      one WM_NULL probe (250ms timeout, every 100ms) times out. This proves
 #      the probe sees the stall the worker thread removes.
-#   2. Worker: tile Enter on the Steam fixture, a second Enter 500ms later
+#   2. Worker (HomeDeck already fullscreen via F11, so the probes measure the
+#      launch, not the fullscreen-on-launch resize): tile Enter on the Steam
+#      fixture, a second Enter 500ms later
 #      (in flight). Zero WM_NULL probe timeouts over the whole launch; trace
 #      `launch_dispatch path=uri thread=worker` once, `launch_result ok=true
 #      ms>=1900` once, `launch_dropped in_flight`; one URI logged, exactly
@@ -324,10 +326,16 @@ public static class SlowSteamHandlerMain {
   Stop-Fixtures
   Remove-Item -Force $fixtureLog, $uriLog -ErrorAction SilentlyContinue
 
-  # 2: worker — tile Enter (runner mirror path) plus a second Enter in flight.
+  # 2: worker — tile Enter plus a second Enter in flight. HomeDeck goes
+  # fullscreen first (F11): the fullscreen-on-launch resize is a separate
+  # UI-thread step (up to ~250ms on this runner) after the result, not the
+  # ShellExecute stall this measures. Step 4 covers fullscreen on launch.
   Open-SteamGame 'launch_enter' $steamEnv
   Focus-HomeDeck
-  Start-Sleep -Milliseconds 500
+  Key '{F11}'
+  Check 'launch_enter_fullscreen_first' (WaitFor { [HdLaunch]::IsPopup($hwnd) } 5) 'F11 before the Steam launches'
+  Focus-HomeDeck
+  Start-Sleep -Milliseconds 800
   $mark = TraceCount
   $shell.SendKeys('{ENTER}')
   $p = Probe-Launch 7000 500
