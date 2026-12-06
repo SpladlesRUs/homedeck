@@ -2667,6 +2667,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _sentRecentsPeers = next;
+    ScanTrace.write('recents_peer open=${next.open} status=${next.status}');
     unawaited(
       WindowsNativeBridge.setRecentsPeers(
         openVisible: next.open,
