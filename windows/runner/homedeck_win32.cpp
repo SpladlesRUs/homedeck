@@ -1178,6 +1178,8 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
         if (instance_->HandleEnter()) {
           return 1;
         }
+        instance_->hook_enter_tick_ = GetTickCount();
+        instance_->hook_enter_pending_ = true;
       }
       // Ally M9: Menu/Details Remove is not UIA-reachable. Bare Delete /
       // Backspace → unpin (Home) or Library remove confirm (same as
@@ -1453,6 +1455,19 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
     }
   }
   return CallNextHookEx(nullptr, n_code, w_param, l_param);
+}
+
+bool HomedeckWin32::HandleWindowEnter() {
+  // The hook already handled this press without consuming it (it asked
+  // Dart). By the time WM_KEYDOWN arrives Dart may have closed the overlay
+  // and restored the mirror, so a second HandleEnter would ShellExecute the
+  // focused game (Recents drawer launched the row, then the Library game).
+  if (hook_enter_pending_ && GetTickCount() - hook_enter_tick_ < 1000) {
+    hook_enter_pending_ = false;
+    return false;
+  }
+  hook_enter_pending_ = false;
+  return HandleEnter();
 }
 
 bool HomedeckWin32::HandleEnter() {

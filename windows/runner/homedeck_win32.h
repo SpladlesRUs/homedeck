@@ -328,6 +328,10 @@ class HomedeckWin32 {
   // while HomeDeck should own the key (caller still checks foreground).
   bool HandleEnter();
 
+  // WM_KEYDOWN Enter on the top-level window: HandleEnter unless the
+  // keyboard hook already handled this press.
+  bool HandleWindowEnter();
+
   // Extract associated / PE icon as PNG bytes (empty optional on failure).
   static std::optional<std::vector<uint8_t>> ExtractIconPng(
       const std::wstring& path, int size);
@@ -653,6 +657,9 @@ class HomedeckWin32 {
                                       L"settings-clear-recents",
                                       L"Clear Recents", 13};
   int64_t recents_seq_ = 0;
+  // Set when the hook ran HandleEnter for a press it did not consume.
+  bool hook_enter_pending_ = false;
+  DWORD hook_enter_tick_ = 0;
   // `playClick` WAVs by frequency; PlaySound(SND_ASYNC) reads them while
   // playing, so they live as long as the runner.
   std::map<int32_t, std::vector<uint8_t>> click_wavs_;
