@@ -30,6 +30,7 @@ class SettingsStub extends StatelessWidget {
     this.onRestoreOnExit,
     this.startAtSignIn = false,
     this.onStartAtSignIn,
+    this.onRunSetup,
     this.musicEnabled = true,
     this.musicVolume = 0.35,
     this.uiClicksEnabled = true,
@@ -79,6 +80,9 @@ class SettingsStub extends StatelessWidget {
   final ValueChanged<bool>? onRestoreOnExit;
   final bool startAtSignIn;
   final ValueChanged<bool>? onStartAtSignIn;
+
+  /// M69 "Run setup again"; null hides the row and its UIA peer.
+  final VoidCallback? onRunSetup;
   final bool musicEnabled;
   final double musicVolume;
   final bool uiClicksEnabled;
@@ -120,6 +124,7 @@ class SettingsStub extends StatelessWidget {
   Widget build(BuildContext context) {
     return _SettingsPeerSync(
       startAtSignIn: startAtSignIn,
+      runSetup: onRunSetup != null,
       child: _buildPanel(context),
     );
   }
@@ -219,6 +224,8 @@ class SettingsStub extends StatelessWidget {
                             value: startAtSignIn,
                             onChanged: onStartAtSignIn ?? (_) {},
                           ),
+                          if (onRunSetup != null)
+                            _RunSetupRow(onPressed: onRunSetup!),
                           _ToggleRow(
                             key: const Key('settings-music-enabled'),
                             label: 'Menu music',
@@ -822,10 +829,17 @@ class SettingsStub extends StatelessWidget {
 /// Mirrors Settings open/closed and the autostart value into the runner's
 /// native UIA peers (`settings-open` / `settings-autostart`).
 class _SettingsPeerSync extends StatefulWidget {
-  const _SettingsPeerSync({required this.startAtSignIn, required this.child});
+  const _SettingsPeerSync({
+    required this.startAtSignIn,
+    required this.child,
+    this.runSetup = false,
+  });
 
   final bool startAtSignIn;
   final Widget child;
+
+  /// Show the M69 `settings-run-setup` peer while Settings is open.
+  final bool runSetup;
 
   @override
   State<_SettingsPeerSync> createState() => _SettingsPeerSyncState();
@@ -868,10 +882,53 @@ class _SettingsPeerSyncState extends State<_SettingsPeerSync> {
         autostart: widget.startAtSignIn,
       ),
     );
+    if (widget.runSetup) {
+      unawaited(
+        WindowsNativeBridge.setRunSetupPeer(visible: _mounted > 0),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// Key, Semantics identifier, and native UIA AutomationId of the M69
+/// "Run setup again" row.
+const String kSettingsRunSetupId = 'settings-run-setup';
+
+class _RunSetupRow extends StatelessWidget {
+  const _RunSetupRow({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      identifier: kSettingsRunSetupId,
+      child: ListTile(
+        key: const Key(kSettingsRunSetupId),
+        contentPadding: EdgeInsets.zero,
+        title: const Text(
+          'Run setup again',
+          style: TextStyle(
+            color: HomeDeckColors.ink,
+            fontWeight: FontWeight.w700,
+            fontSize: 22,
+          ),
+        ),
+        subtitle: const Text(
+          'Scan stores, pick Home pins and the sign-in option step by step',
+          style: TextStyle(color: HomeDeckColors.muted),
+        ),
+        trailing: const Icon(
+          Icons.restart_alt_rounded,
+          color: HomeDeckColors.cyanDeep,
+        ),
+        onTap: onPressed,
+      ),
+    );
+  }
 }
 
 class _ToggleRow extends StatelessWidget {
