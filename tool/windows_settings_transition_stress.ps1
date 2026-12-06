@@ -36,12 +36,28 @@ public static class HdSettingsStress {
   [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, uint tid);
   [DllImport("kernel32.dll")] static extern bool GetThreadTimes(IntPtr h, out long c, out long e, out long k, out long u);
   [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);
+  [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long k, out long u);
   static IntPtr uiThread = IntPtr.Zero;
-  // CPU time (kernel + user, ms) of HomeDeck's window thread and of the
-  // calling harness thread, to attribute a slow FindAll to one side.
+  static IntPtr appProcess = IntPtr.Zero;
+  // CPU time (kernel + user, ms) of HomeDeck's window thread, all of its
+  // threads, and the calling harness thread, to attribute a slow FindAll.
   public static void OpenUiThread(IntPtr hwnd) {
     uint pid; uint tid = GetWindowThreadProcessId(hwnd, out pid);
     uiThread = OpenThread(0x0800, false, tid);
+    appProcess = OpenProcess(0x1000, false, pid);
+  }
+  public static long AppCpuMs() {
+    long c, e, k, u;
+    if (appProcess == IntPtr.Zero || !GetProcessTimes(appProcess, out c, out e, out k, out u)) return -1;
+    return (k + u) / 10000;
+  }
+  // [busy, total] CPU ms summed over all cores (kernel time includes idle).
+  public static long[] SysCpuMs() {
+    long idle, k, u;
+    if (!GetSystemTimes(out idle, out k, out u)) return new long[] { -1, -1 };
+    return new long[] { (k + u - idle) / 10000, (k + u) / 10000 };
   }
   static long CpuMs(IntPtr h) {
     long c, e, k, u;
@@ -206,14 +222,19 @@ function Snapshot([string]$where) {
     $gc0 = @(0..2 | ForEach-Object { [GC]::CollectionCount($_) })
     $self0 = [HdSettingsStress]::SelfCpuMs()
     $ui0 = [HdSettingsStress]::UiCpuMs()
+    $app0 = [HdSettingsStress]::AppCpuMs()
+    $sys0 = [HdSettingsStress]::SysCpuMs()
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
     $ms = $sw.ElapsedMilliseconds
     if ($ms -ge 150) {
       $gc = (0..2 | ForEach-Object { [GC]::CollectionCount($_) - $gc0[$_] }) -join '/'
-      Log ("  slow FindAll {0}ms/{1} els at {2}: harnessCpu={3}ms homedeckUiCpu={4}ms harnessGc0/1/2={5}" -f `
-          $ms, $all.Count, $where, ([HdSettingsStress]::SelfCpuMs() - $self0), ([HdSettingsStress]::UiCpuMs() - $ui0), $gc)
+      $sys1 = [HdSettingsStress]::SysCpuMs()
+      $sysPct = if ($sys1[1] -gt $sys0[1]) { [int](100 * ($sys1[0] - $sys0[0]) / ($sys1[1] - $sys0[1])) } else { -1 }
+      Log ("  slow FindAll {0}ms/{1} els at {2}: harnessCpu={3}ms homedeckUiCpu={4}ms homedeckAllCpu={5}ms systemBusy={6}% harnessGc0/1/2={7}" -f `
+          $ms, $all.Count, $where, ([HdSettingsStress]::SelfCpuMs() - $self0), ([HdSettingsStress]::UiCpuMs() - $ui0),
+          ([HdSettingsStress]::AppCpuMs() - $app0), $sysPct, $gc)
     }
     if ($ms -gt $script:snapMaxMs) { $script:snapMaxMs = $ms; $script:snapMaxCount = $all.Count }
     if ($ms -gt $script:snapMaxAll) { $script:snapMaxAll = $ms; $script:snapMaxWhere = $where }
