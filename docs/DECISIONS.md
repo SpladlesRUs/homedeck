@@ -3180,23 +3180,26 @@ always uploaded.
 - Settings `settings_stress_findall_fast` (CI environment; the limit is
   split, not raised). 2 of 57 main runs failed it, and #79 hit 256ms and
   205ms. Every slow FindAll was timed with harness and window-thread CPU
-  (GetThreadTimes) and HomeDeck process and system CPU. Over ~1,680
-  Settings cycles on CI, 203 FindAlls took 150ms or more. 202 of them ran
-  while the runner was at 90% CPU or more and HomeDeck's window thread
-  used under half the FindAll's time (15–63ms typical). HomeDeck's other
-  threads used a median 2.9 cores, which is WARP rasterizing the Settings
-  transition on the 4-vCPU runner. All 41 that reached 200ms (max 370ms)
-  were in that starved case. A glass-blur-off run was no better (p99 235ms
-  against 202ms), and neither was a solid, non-animated focus ring (p99
-  171ms against 162ms), because the open/close animation itself keeps
-  WARP busy. The 200ms limit was set against UIA calls queued behind
-  UI-thread work (the M67 click-sound stall took 1.2–1.5s). It still
-  applies to every FindAll that is not starved. A starved FindAll (system
-  at 90% or more, window thread under half the wall time) is held to
-  500ms instead (`settings_stress_findall_fast_starved`): 1.35× the worst
-  starved time seen, and well under the 1.2s the real regression showed.
-  The window-thread condition keeps UI-thread busy work under the 200ms
-  limit even on a saturated runner. The 1000ms hung-probe check is
+  (GetThreadTimes) and HomeDeck process and system CPU. Over ~1,960
+  Settings cycles on CI, 209 FindAlls took 150ms or more. In 208 of them,
+  HomeDeck's window thread used under half the FindAll's time (15–63ms
+  typical) while the CPU was saturated. In 202, HomeDeck's other threads
+  used 2 cores or more (median 2.8 cores), which is WARP rasterizing the
+  Settings transition on the 4-vCPU runner. In the other 6, the system was
+  at 98–100% with HomeDeck at about 1.9 cores. The one exception took
+  162ms with the window thread busy for 94ms. All 43 that reached 200ms
+  (max 370ms) were in the starved case. A glass-blur-off
+  run was no better (p99 235ms against 202ms), and neither was a solid,
+  non-animated focus ring (p99 171ms against 162ms), because the
+  open/close animation itself keeps WARP busy. The 200ms limit was set
+  against UIA calls queued behind UI-thread work (the M67 click-sound stall
+  took 1.2–1.5s). It still applies to every FindAll that is not starved. A
+  starved FindAll (window thread under half the wall time, and the system
+  at 90% or more or HomeDeck's non-UI threads at 2 cores or more) is held
+  to 500ms instead (`settings_stress_findall_fast_starved`). That is 1.35×
+  the worst starved time seen, and well under the 1.2s the real regression
+  showed. The window-thread condition keeps UI-thread busy work under the
+  200ms limit even on a saturated runner. The 1000ms hung-probe check is
   unchanged.
 - Noted, not changed: with the Sweep focus ring (the default), the
   focused tile animates every frame. On the CI runner that costs about 3.6
