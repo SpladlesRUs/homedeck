@@ -544,7 +544,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Runner WH_KEYBOARD_LL / WM_KEYDOWN Enter when mirrored path was empty.
   Future<void> _launchFocusedFromNative() async {
-    ScanTrace.write('m71dbg native_launch_focused focused=$_focusedId');
     if (!mounted) {
       return;
     }
@@ -3054,7 +3053,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Runner waited on a tracked local process and restored chrome/foreground.
   Future<void> _gameExitedFromNative() async {
-    ScanTrace.write('m71dbg game_exited focused=$_focusedId');
     if (!mounted) {
       return;
     }
@@ -3752,10 +3750,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _launch(AppRecord app, {VoidCallback? onLaunched}) async {
-    ScanTrace.write(
-      'm71dbg launch id=${app.id} name=${app.displayName} '
-      'stack=${StackTrace.current.toString().split('\n').take(8).join(' | ')}',
-    );
     if (_moveMode) {
       setState(() => _moveMode = false);
       return;
