@@ -284,6 +284,10 @@ class CollectionDeleteConfirm extends StatelessWidget {
     required this.scale,
     required this.onConfirm,
     required this.onCancel,
+    this.keyPrefix = 'collection-delete',
+    this.title = 'Delete collection?',
+    this.hint = 'Its games stay in your Library.',
+    this.confirmLabel = 'Delete',
   });
 
   final String name;
@@ -291,16 +295,23 @@ class CollectionDeleteConfirm extends StatelessWidget {
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
 
+  /// Keys `<prefix>-confirm` (the sheet), `<prefix>-ok`, `<prefix>-cancel`;
+  /// the M73 remove-from-collection confirm uses `collection-remove`.
+  final String keyPrefix;
+  final String title;
+  final String hint;
+  final String confirmLabel;
+
   @override
   Widget build(BuildContext context) {
     return _Card(
-      sheetKey: const Key('collection-delete-confirm'),
+      sheetKey: Key('$keyPrefix-confirm'),
       scale: scale,
       maxWidth: 560,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('Delete collection?', style: _title(scale)),
+          Text(title, style: _title(scale)),
           SizedBox(height: 10 * scale),
           Text(
             name,
@@ -311,13 +322,13 @@ class CollectionDeleteConfirm extends StatelessWidget {
             ),
           ),
           SizedBox(height: 6 * scale),
-          Text('Its games stay in your Library.', style: _hint(scale)),
+          Text(hint, style: _hint(scale)),
           SizedBox(height: 22 * scale),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               TextButton(
-                key: const Key('collection-delete-cancel'),
+                key: Key('$keyPrefix-cancel'),
                 onPressed: onCancel,
                 child: const Text(
                   'Cancel  ·  B',
@@ -326,13 +337,13 @@ class CollectionDeleteConfirm extends StatelessWidget {
               ),
               const SizedBox(width: 16),
               FilledButton(
-                key: const Key('collection-delete-ok'),
+                key: Key('$keyPrefix-ok'),
                 onPressed: onConfirm,
                 style: FilledButton.styleFrom(
                   backgroundColor: HomeDeckColors.danger,
                   foregroundColor: Colors.white,
                 ),
-                child: const Text('Delete  ·  A'),
+                child: Text('$confirmLabel  ·  A'),
               ),
             ],
           ),

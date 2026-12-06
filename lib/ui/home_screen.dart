@@ -85,6 +85,9 @@ class HomeScreen extends StatefulWidget {
   /// Last `collections-state` Name computed (empty = hidden); tests.
   static String collectionsPeerStatus = '';
 
+  /// Last `tile-menu-state` Name computed (empty = menu closed); tests.
+  static String tileMenuPeerStatus = '';
+
   /// Last `appearance-state` Name computed; read by tests.
   static String appearancePeerStatus = '';
 
@@ -166,6 +169,11 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _addOpen = false;
   bool _menuOpen = false;
 
+  /// D-pad row in the Start / `+` menu ([TileMenu.entries]); -1 = none, so
+  /// A on a fresh open does nothing (same rule as Settings).
+  int _menuRow = -1;
+  DateTime _menuConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
   /// Bumped on every menu close / new open so delayed open retries cannot
   /// re-show TileMenu after Esc / row navigation under Ally FG churn.
   int _menuOpenEpoch = 0;
@@ -186,12 +194,17 @@ class _HomeScreenState extends State<HomeScreen> {
   ({String id, int row})? _collectionOptions;
   CollectionNameEntry? _naming;
   String? _collectionDeleteId;
+
+  /// Remove-from-collection confirm (Delete / `collection-remove` inside a
+  /// collection).
+  ({String collectionId, String gameId})? _collectionRemove;
   DateTime _collectionConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool get _collectionOverlayOpen =>
       _collectionPicker != null ||
       _collectionOptions != null ||
       _naming != null ||
-      _collectionDeleteId != null;
+      _collectionDeleteId != null ||
+      _collectionRemove != null;
   bool _notificationsOpen = false;
   bool _friendsOpen = false;
   bool _recentsOpen = false;
@@ -898,11 +911,431 @@ class _HomeScreenState extends State<HomeScreen> {
   /// ToddlerDesk briefly steals FG (elevated AsHotplugCtrl stays owner-side).
   Future<void> _openMenuFromNative() => _openMenu();
 
+  /// The Start / `+` menu for the current tab and focused tile. The D-pad
+  /// walks [TileMenu.entries] through [_menuRow].
+  TileMenu _tileMenu(double scale, {int selected = -1}) {
+    final focused = _focusedRecord;
+    return TileMenu(
+      scale: scale,
+      selected: selected,
+      title: _tab == HomeTab.home
+          ? 'Customize Home'
+          : _tab == HomeTab.allApps
+          ? 'Customize Platforms'
+          : _selectedTitle,
+      app: focused,
+      onHome: _tab == HomeTab.home,
+      pinned:
+              focused != null &&
+              _library.isOnHome(focused.id),
+      onClose: () => setState(() => _markMenuClosed()),
+      onAddGame: () {
+        setState(() {
+          _markMenuClosed();
+          _addOpen = true;
+        });
+        _syncNativeFocusedLaunch();
+      },
+      // Library +: iiSU Add Console → same Add sheet as Add game.
+      onAddConsole: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() {
+                _markMenuClosed();
+                _addOpen = true;
+              });
+              _syncNativeFocusedLaunch();
+            },
+      onSearch: () {
+        setState(() => _markMenuClosed());
+        _openSearch();
+      },
+      onRecents: () {
+        setState(_markMenuClosed);
+        _openRecents();
+      },
+      onWidgets: _tab != HomeTab.home
+          ? null
+          : () {
+              setState(() {
+                _markMenuClosed();
+                _widgetsOpen = true;
+              });
+            },
+      // Library + menu: Steam / Start Menu / ROM + storefront
+      // rescans (same import paths as Settings / harness).
+          onRescanAll:
+              _tab != HomeTab.allApps || _rescanAllBusy
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              _onRescanAllPressed();
+            },
+      onScanSteam: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              unawaited(_scanSteamLibrary());
+            },
+      onScanStartMenu: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              unawaited(_scanStartMenu());
+            },
+      onScanRoms: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              unawaited(_scanRomFolder());
+            },
+      onScanEpic: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              unawaited(_scanEpicLibrary());
+            },
+      onScanGog: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              unawaited(_scanGogLibrary());
+            },
+      onScanUbisoft: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              unawaited(_scanUbisoftLibrary());
+            },
+      onScanEa: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              unawaited(_scanEaLibrary());
+            },
+      onScanBattlenet: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              unawaited(_scanBattlenetLibrary());
+            },
+      onScanXbox: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              unawaited(_scanXboxLibrary());
+            },
+      onReorder: _tab != HomeTab.home
+          ? null
+          : () {
+              setState(() {
+                _markMenuClosed();
+                _moveMode = true;
+              });
+            },
+      // Library (root or inside folder): Ally often opens +
+      // while a folder is still open — title stays Customize
+      // Platforms but root-only wiring hid Reorder consoles.
+      onReorderConsoles: _tab != HomeTab.allApps
+          ? null
+          : () {
+              unawaited(_beginReorderConsoles());
+            },
+      // Library +: iiSU Hide Empty Consoles — toggle preference.
+      onHideEmptyPlatforms: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              unawaited(
+                _library.setHideEmptyPlatforms(
+                  !_library.state.hideEmptyPlatforms,
+                ),
+              );
+            },
+          hideEmptyPlatforms:
+              _library.state.hideEmptyPlatforms,
+      // Library +: iiSU Dynamic Borders — open stub panel.
+      onDynamicBorders: _tab != HomeTab.allApps
+          ? null
+          : () {
+                  _openAppearancePanel(
+                    AppearancePanelKind.dynamicBorders,
+                  );
+            },
+      // Library +: iiSU Manage Media — local artwork help only.
+      onManageMedia: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() {
+                _markMenuClosed();
+                _manageMediaOpen = true;
+              });
+            },
+      // Home + Library +: iiSU Layout selection — open stub panel.
+      onLayoutSelection:
+              (_tab != HomeTab.home &&
+                  _tab != HomeTab.allApps)
+          ? null
+          : () {
+                  _openAppearancePanel(
+                    AppearancePanelKind.layout,
+                  );
+            },
+      // Home + Library +: iiSU Glass blur — open stub panel.
+      onGlassBlur:
+              (_tab != HomeTab.home &&
+                  _tab != HomeTab.allApps)
+          ? null
+          : () {
+                  _openAppearancePanel(
+                    AppearancePanelKind.glassBlur,
+                  );
+            },
+      // Home + Library +: iiSU Heroes — open stub panel.
+      onHeroes:
+              (_tab != HomeTab.home &&
+                  _tab != HomeTab.allApps)
+          ? null
+          : () {
+                  _openAppearancePanel(
+                    AppearancePanelKind.heroes,
+                  );
+            },
+      onRefreshHome: _tab != HomeTab.home
+          ? null
+          : () {
+              setState(() {
+                _markMenuClosed();
+                _moveMode = false;
+              });
+              _goToPage(0);
+            },
+      onNewCollection:
+          !_collections.loaded ||
+              (_tab != HomeTab.home &&
+                  _tab != HomeTab.allApps)
+          ? null
+          : _openNaming,
+      onAddToCollection:
+          focused == null || !_collections.loaded
+          ? null
+          : () => _openCollectionPicker(focused),
+      onRemoveFromCollection:
+          focused == null ||
+              !(_openCollection?.apps.any(
+                    (app) => app.id == focused.id,
+                  ) ??
+                  false)
+          ? null
+          : () {
+              setState(_markMenuClosed);
+              _removeFromOpenCollection();
+            },
+      onRenameCollection: _focusedCollectionSection == null
+          ? null
+          : () => _openRename(
+              _focusedCollectionSection!.collectionId!,
+            ),
+      onDeleteCollection: _focusedCollectionSection == null
+          ? null
+          : () => _askDeleteCollection(
+              _focusedCollectionSection!.collectionId!,
+            ),
+      onNewPage: _tab != HomeTab.home
+          ? null
+          : () {
+              setState(() {
+                _markMenuClosed();
+                _extraHomePages += 1;
+              });
+            },
+      onSettings: () {
+        setState(() {
+          _markMenuClosed();
+          _settingsOpen = true;
+        });
+      },
+      onManageLibrary: _tab != HomeTab.allApps
+          ? null
+          : () {
+              setState(() {
+                _markMenuClosed();
+                _settingsOpen = true;
+              });
+            },
+      // Home + Library +: iiSU Theme editor — open stub panel.
+      onThemeEditor:
+              (_tab != HomeTab.home &&
+                  _tab != HomeTab.allApps)
+          ? null
+          : () {
+                  _openAppearancePanel(
+                    AppearancePanelKind.themeEditor,
+                  );
+            },
+      // Home + Library +: iiSU Font selection — open stub panel.
+      onFontSelection:
+              (_tab != HomeTab.home &&
+                  _tab != HomeTab.allApps)
+          ? null
+          : () {
+                  _openAppearancePanel(
+                    AppearancePanelKind.font,
+                  );
+            },
+      // Home + Library +: iiSU Selection gradient — open stub panel.
+      onSelectionGradient:
+              (_tab != HomeTab.home &&
+                  _tab != HomeTab.allApps)
+          ? null
+          : () {
+                  _openAppearancePanel(
+                    AppearancePanelKind.selectionGradient,
+                  );
+            },
+      // Home + Library +: iiSU Platform icons — open stub panel.
+      onPlatformIcons:
+              (_tab != HomeTab.home &&
+                  _tab != HomeTab.allApps)
+          ? null
+          : () {
+                  _openAppearancePanel(
+                    AppearancePanelKind.platformIcons,
+                  );
+            },
+      // Home + Library +: iiSU Background opacity — open stub panel.
+      onBackgroundOpacity:
+              (_tab != HomeTab.home &&
+                  _tab != HomeTab.allApps)
+          ? null
+          : () {
+                  _openAppearancePanel(
+                    AppearancePanelKind.backgroundOpacity,
+                  );
+            },
+      onWifi: () {
+        setState(() => _markMenuClosed());
+        unawaited(
+          HomeScreen.openSystemSettingsUri(
+            'ms-settings:network-wifi',
+          ),
+        );
+      },
+      onBluetooth: () {
+        setState(() => _markMenuClosed());
+        unawaited(
+          HomeScreen.openSystemSettingsUri(
+            'ms-settings:bluetooth',
+          ),
+        );
+      },
+      onExit: () => _window.close(),
+      onAddToHome: focused == null
+          ? null
+          : () {
+              // M56-core: same land-on-Home path as CTA / bare H.
+              setState(() => _markMenuClosed());
+              unawaited(_pinFocusedToHome());
+            },
+      onRemoveFromHome: focused == null
+          ? null
+          : () {
+              _library.unpinFromHome(focused.id);
+              setState(() => _markMenuClosed());
+            },
+      onMove: focused == null || _tab != HomeTab.home
+          ? null
+          : () {
+              setState(() {
+                _markMenuClosed();
+                _moveMode = true;
+              });
+            },
+      onDetails: focused == null
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              _openGameDetail(focused);
+            },
+      onRemoveFromLibrary: focused == null
+          ? null
+          : () {
+              setState(() {
+                _markMenuClosed();
+                _pendingRemoveId = focused.id;
+              });
+              _syncNativeFocusedLaunch();
+            },
+    );
+  }
+
+  /// Up / Down walk the menu rows (from none, Down is the first row and Up
+  /// the last); Left / Right do nothing.
+  void _moveMenuRow(TraversalDirection direction) {
+    final delta = switch (direction) {
+      TraversalDirection.up => -1,
+      TraversalDirection.down => 1,
+      _ => 0,
+    };
+    final count = _tileMenu(1).entries.length;
+    if (delta == 0 || count == 0) {
+      return;
+    }
+    final next = _menuRow < 0
+        ? (delta > 0 ? 0 : count - 1)
+        : (_menuRow + delta).clamp(0, count - 1);
+    if (next == _menuRow) {
+      return;
+    }
+    _click(UiClick.move);
+    setState(() => _menuRow = next);
+  }
+
+  /// A / Enter on the menu: run the D-pad row, once.
+  void _activateMenuRow(DateTime now) {
+    final entries = _tileMenu(1).entries;
+    if (_menuRow < 0 || _menuRow >= entries.length) {
+      return;
+    }
+    _menuConfirmedAt = now;
+    _click(UiClick.select);
+    entries[_menuRow].onTap();
+  }
+
+  /// `tile-menu-state` Name: `row=<menu-id|none> index=<i> rows=<n>`, empty
+  /// while the menu is closed.
+  String _tileMenuPeerStatus() {
+    if (!_menuOpen) {
+      return '';
+    }
+    final entries = _tileMenu(1).entries;
+    final row = _menuRow >= 0 && _menuRow < entries.length
+        ? entries[_menuRow].id
+        : 'none';
+    return 'row=$row index=$_menuRow rows=${entries.length}';
+  }
+
+  String? _sentTileMenuPeer;
+
+  void _syncTileMenuPeer() {
+    final status = _tileMenuPeerStatus();
+    HomeScreen.tileMenuPeerStatus = status;
+    if (!Platform.isWindows || status == _sentTileMenuPeer) {
+      return;
+    }
+    if (_sentTileMenuPeer == null && status.isEmpty) {
+      return;
+    }
+    _sentTileMenuPeer = status;
+    unawaited(WindowsNativeBridge.setTileMenuPeer(status));
+  }
+
   void _markMenuClosed() {
     _menuOpenEpoch++;
     _menuOpenRetry?.cancel();
     _menuOpenRetry = null;
     _menuOpen = false;
+    _menuRow = -1;
   }
 
   /// Shared open for OEM_PLUS / OpenMenuIntent / gamepad Start / menu-open-hit.
@@ -2244,6 +2677,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // idle-hide can drop Shortcuts focus; move mode must not rely on
     // gamepad-only D-pad. Kept out of Shortcuts to avoid double-invoke.
     if ((!_overlayOpen ||
+            _menuOpen ||
             _collectionOverlayOpen ||
             _recentsOpen ||
             _settingsOpen ||
@@ -3180,10 +3614,13 @@ class _HomeScreenState extends State<HomeScreen> {
         const Duration(milliseconds: 450)) {
       return;
     }
-    // And for a collection sheet: one Enter can reach Dart up to three
-    // times, and a late copy must not act on the next sheet or tile.
+    // And for a collection sheet or a menu row: one Enter can reach Dart
+    // up to three times, and a late copy must not act on the next sheet or
+    // tile.
     if (now.difference(_collectionConfirmedAt) <
-        const Duration(milliseconds: 450)) {
+            const Duration(milliseconds: 450) ||
+        now.difference(_menuConfirmedAt) <
+            const Duration(milliseconds: 450)) {
       return;
     }
     if (_failure != null) {
@@ -3238,7 +3675,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_menuOpen) {
-      setState(() => _markMenuClosed());
+      _activateMenuRow(now);
       return;
     }
     if (_settingsOpen) {
@@ -4169,6 +4606,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _collectionOptions = null;
       _naming = null;
       _collectionDeleteId = null;
+      _collectionRemove = null;
     });
     _afterCollectionOverlay();
   }
@@ -4207,6 +4645,8 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     } else if (_collectionDeleteId != null) {
       _confirmDeleteCollection();
+    } else if (_collectionRemove != null) {
+      _confirmRemoveFromCollection();
     }
   }
 
@@ -4270,10 +4710,17 @@ class _HomeScreenState extends State<HomeScreen> {
     _collectionConfirmedAt = DateTime.now();
     _click(UiClick.select);
     if (collection.gameIds.contains(picker.gameId)) {
-      _leaveCollection(collection.id, picker.gameId);
-    } else {
-      _collections.add(collection.id, picker.gameId);
+      setState(() {
+        _collectionPicker = null;
+        _collectionRemove = (
+          collectionId: collection.id,
+          gameId: picker.gameId,
+        );
+      });
+      _afterCollectionOverlay();
+      return;
     }
+    _collections.add(collection.id, picker.gameId);
     _closeCollectionOverlay();
   }
 
@@ -4388,8 +4835,8 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  /// Delete / `collection-remove` inside a collection: out of it, no
-  /// confirm (the game stays in the Library). False outside one.
+  /// Delete / `collection-remove` inside a collection: asks to take the
+  /// focused game out of it (it stays in the Library). False outside one.
   bool _removeFromOpenCollection() {
     final open = _openCollection;
     final app = _focusedRecord;
@@ -4398,10 +4845,28 @@ class _HomeScreenState extends State<HomeScreen> {
         !open.apps.any((other) => other.id == app.id)) {
       return false;
     }
-    _click(UiClick.back);
-    _leaveCollection(open.collectionId!, app.id);
-    _syncCollectionPeers();
+    _collectionConfirmedAt = DateTime.now();
+    _click(UiClick.select);
+    setState(() {
+      _markMenuClosed();
+      _collectionRemove = (collectionId: open.collectionId!, gameId: app.id);
+    });
+    _afterCollectionOverlay();
     return true;
+  }
+
+  void _confirmRemoveFromCollection() {
+    final remove = _collectionRemove;
+    if (remove == null) {
+      return;
+    }
+    _collectionConfirmedAt = DateTime.now();
+    _click(UiClick.back);
+    _closeCollectionOverlay();
+    if (_collections.byId(remove.collectionId) != null) {
+      _leaveCollection(remove.collectionId, remove.gameId);
+    }
+    _syncCollectionPeers();
   }
 
   /// Physical keys while the name keyboard is open.
@@ -4496,7 +4961,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ui = 'picker';
       detail = picker.row == 0 || picker.row > all.length
           ? 'row=new'
-          : 'row=${all[picker.row - 1].name}';
+          : 'row=${quoteCollectionName(all[picker.row - 1].name)}';
     } else if (_collectionOptions case final options?) {
       ui = 'options';
       detail = options.row == 0 ? 'row=rename' : 'row=delete';
@@ -4505,7 +4970,13 @@ class _HomeScreenState extends State<HomeScreen> {
       detail = naming.status;
     } else if (_collectionDeleteId case final id?) {
       ui = 'delete';
-      detail = 'name=${_collections.byId(id)?.name ?? ''}';
+      detail = 'name=${quoteCollectionName(_collections.byId(id)?.name ?? '')}';
+    } else if (_collectionRemove case final remove?) {
+      ui = 'remove';
+      final from = _collections.byId(remove.collectionId)?.name ?? '';
+      final game = _library.byId(remove.gameId)?.displayName ?? '';
+      // The game last: unlike a collection name it may hold a quote.
+      detail = 'from=${quoteCollectionName(from)} game="$game"';
     }
     return collectionsStatus(
       all,
@@ -4643,6 +5114,19 @@ class _HomeScreenState extends State<HomeScreen> {
         onCancel: _collectionBack,
       );
     }
+    if (_collectionRemove case final remove?) {
+      final from = _collections.byId(remove.collectionId)?.name ?? '';
+      return CollectionDeleteConfirm(
+        keyPrefix: 'collection-remove',
+        title: 'Remove from collection?',
+        name: _library.byId(remove.gameId)?.displayName ?? '',
+        hint: 'Takes it out of $from. It stays in your Library.',
+        confirmLabel: 'Remove',
+        scale: scale,
+        onConfirm: _confirmRemoveFromCollection,
+        onCancel: _collectionBack,
+      );
+    }
     return null;
   }
 
@@ -4698,6 +5182,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_settingsOpen && _failure == null) {
       _whenSettingsReady(() => _moveSettingsFocus(direction));
+      return;
+    }
+    if (_menuOpen && _failure == null && _pendingRemoveId == null) {
+      _moveMenuRow(direction);
       return;
     }
     if (_overlayOpen) {
@@ -5100,6 +5588,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncGameDetailPeers();
         _syncSearchPeers();
         _syncCollectionPeers();
+        _syncTileMenuPeer();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
       }
@@ -5247,357 +5736,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onDismiss: _dismiss,
                       ),
                     if (_menuOpen)
-                      TileMenu(
-                        scale: metrics.scale,
-                        title: _tab == HomeTab.home
-                            ? 'Customize Home'
-                            : _tab == HomeTab.allApps
-                            ? 'Customize Platforms'
-                            : _selectedTitle,
-                        app: focused,
-                        onHome: _tab == HomeTab.home,
-                        pinned:
-                                focused != null &&
-                                _library.isOnHome(focused.id),
-                        onClose: () => setState(() => _markMenuClosed()),
-                        onAddGame: () {
-                          setState(() {
-                            _markMenuClosed();
-                            _addOpen = true;
-                          });
-                          _syncNativeFocusedLaunch();
-                        },
-                        // Library +: iiSU Add Console → same Add sheet as Add game.
-                        onAddConsole: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _addOpen = true;
-                                });
-                                _syncNativeFocusedLaunch();
-                              },
-                        onSearch: () {
-                          setState(() => _markMenuClosed());
-                          _openSearch();
-                        },
-                        onRecents: () {
-                          setState(_markMenuClosed);
-                          _openRecents();
-                        },
-                        onWidgets: _tab != HomeTab.home
-                            ? null
-                            : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _widgetsOpen = true;
-                                });
-                              },
-                        // Library + menu: Steam / Start Menu / ROM + storefront
-                        // rescans (same import paths as Settings / harness).
-                            onRescanAll:
-                                _tab != HomeTab.allApps || _rescanAllBusy
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                _onRescanAllPressed();
-                              },
-                        onScanSteam: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                unawaited(_scanSteamLibrary());
-                              },
-                        onScanStartMenu: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                unawaited(_scanStartMenu());
-                              },
-                        onScanRoms: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                unawaited(_scanRomFolder());
-                              },
-                        onScanEpic: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                unawaited(_scanEpicLibrary());
-                              },
-                        onScanGog: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                unawaited(_scanGogLibrary());
-                              },
-                        onScanUbisoft: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                unawaited(_scanUbisoftLibrary());
-                              },
-                        onScanEa: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                unawaited(_scanEaLibrary());
-                              },
-                        onScanBattlenet: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                unawaited(_scanBattlenetLibrary());
-                              },
-                        onScanXbox: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                unawaited(_scanXboxLibrary());
-                              },
-                        onReorder: _tab != HomeTab.home
-                            ? null
-                            : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _moveMode = true;
-                                });
-                              },
-                        // Library (root or inside folder): Ally often opens +
-                        // while a folder is still open — title stays Customize
-                        // Platforms but root-only wiring hid Reorder consoles.
-                        onReorderConsoles: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                unawaited(_beginReorderConsoles());
-                              },
-                        // Library +: iiSU Hide Empty Consoles — toggle preference.
-                        onHideEmptyPlatforms: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                unawaited(
-                                  _library.setHideEmptyPlatforms(
-                                    !_library.state.hideEmptyPlatforms,
-                                  ),
-                                );
-                              },
-                            hideEmptyPlatforms:
-                                _library.state.hideEmptyPlatforms,
-                        // Library +: iiSU Dynamic Borders — open stub panel.
-                        onDynamicBorders: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                    _openAppearancePanel(
-                                      AppearancePanelKind.dynamicBorders,
-                                    );
-                              },
-                        // Library +: iiSU Manage Media — local artwork help only.
-                        onManageMedia: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _manageMediaOpen = true;
-                                });
-                              },
-                        // Home + Library +: iiSU Layout selection — open stub panel.
-                        onLayoutSelection:
-                                (_tab != HomeTab.home &&
-                                    _tab != HomeTab.allApps)
-                            ? null
-                            : () {
-                                    _openAppearancePanel(
-                                      AppearancePanelKind.layout,
-                                    );
-                              },
-                        // Home + Library +: iiSU Glass blur — open stub panel.
-                        onGlassBlur:
-                                (_tab != HomeTab.home &&
-                                    _tab != HomeTab.allApps)
-                            ? null
-                            : () {
-                                    _openAppearancePanel(
-                                      AppearancePanelKind.glassBlur,
-                                    );
-                              },
-                        // Home + Library +: iiSU Heroes — open stub panel.
-                        onHeroes:
-                                (_tab != HomeTab.home &&
-                                    _tab != HomeTab.allApps)
-                            ? null
-                            : () {
-                                    _openAppearancePanel(
-                                      AppearancePanelKind.heroes,
-                                    );
-                              },
-                        onRefreshHome: _tab != HomeTab.home
-                            ? null
-                            : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _moveMode = false;
-                                });
-                                _goToPage(0);
-                              },
-                        onNewCollection:
-                            !_collections.loaded ||
-                                (_tab != HomeTab.home &&
-                                    _tab != HomeTab.allApps)
-                            ? null
-                            : _openNaming,
-                        onAddToCollection:
-                            focused == null || !_collections.loaded
-                            ? null
-                            : () => _openCollectionPicker(focused),
-                        onRemoveFromCollection:
-                            focused == null ||
-                                !(_openCollection?.apps.any(
-                                      (app) => app.id == focused.id,
-                                    ) ??
-                                    false)
-                            ? null
-                            : () {
-                                setState(_markMenuClosed);
-                                _removeFromOpenCollection();
-                              },
-                        onRenameCollection: _focusedCollectionSection == null
-                            ? null
-                            : () => _openRename(
-                                _focusedCollectionSection!.collectionId!,
-                              ),
-                        onDeleteCollection: _focusedCollectionSection == null
-                            ? null
-                            : () => _askDeleteCollection(
-                                _focusedCollectionSection!.collectionId!,
-                              ),
-                        onNewPage: _tab != HomeTab.home
-                            ? null
-                            : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _extraHomePages += 1;
-                                });
-                              },
-                        onSettings: () {
-                          setState(() {
-                            _markMenuClosed();
-                            _settingsOpen = true;
-                          });
-                        },
-                        onManageLibrary: _tab != HomeTab.allApps
-                            ? null
-                            : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _settingsOpen = true;
-                                });
-                              },
-                        // Home + Library +: iiSU Theme editor — open stub panel.
-                        onThemeEditor:
-                                (_tab != HomeTab.home &&
-                                    _tab != HomeTab.allApps)
-                            ? null
-                            : () {
-                                    _openAppearancePanel(
-                                      AppearancePanelKind.themeEditor,
-                                    );
-                              },
-                        // Home + Library +: iiSU Font selection — open stub panel.
-                        onFontSelection:
-                                (_tab != HomeTab.home &&
-                                    _tab != HomeTab.allApps)
-                            ? null
-                            : () {
-                                    _openAppearancePanel(
-                                      AppearancePanelKind.font,
-                                    );
-                              },
-                        // Home + Library +: iiSU Selection gradient — open stub panel.
-                        onSelectionGradient:
-                                (_tab != HomeTab.home &&
-                                    _tab != HomeTab.allApps)
-                            ? null
-                            : () {
-                                    _openAppearancePanel(
-                                      AppearancePanelKind.selectionGradient,
-                                    );
-                              },
-                        // Home + Library +: iiSU Platform icons — open stub panel.
-                        onPlatformIcons:
-                                (_tab != HomeTab.home &&
-                                    _tab != HomeTab.allApps)
-                            ? null
-                            : () {
-                                    _openAppearancePanel(
-                                      AppearancePanelKind.platformIcons,
-                                    );
-                              },
-                        // Home + Library +: iiSU Background opacity — open stub panel.
-                        onBackgroundOpacity:
-                                (_tab != HomeTab.home &&
-                                    _tab != HomeTab.allApps)
-                            ? null
-                            : () {
-                                    _openAppearancePanel(
-                                      AppearancePanelKind.backgroundOpacity,
-                                    );
-                              },
-                        onWifi: () {
-                          setState(() => _markMenuClosed());
-                          unawaited(
-                            HomeScreen.openSystemSettingsUri(
-                              'ms-settings:network-wifi',
-                            ),
-                          );
-                        },
-                        onBluetooth: () {
-                          setState(() => _markMenuClosed());
-                          unawaited(
-                            HomeScreen.openSystemSettingsUri(
-                              'ms-settings:bluetooth',
-                            ),
-                          );
-                        },
-                        onExit: () => _window.close(),
-                        onAddToHome: focused == null
-                            ? null
-                            : () {
-                                // M56-core: same land-on-Home path as CTA / bare H.
-                                setState(() => _markMenuClosed());
-                                unawaited(_pinFocusedToHome());
-                              },
-                        onRemoveFromHome: focused == null
-                            ? null
-                            : () {
-                                _library.unpinFromHome(focused.id);
-                                setState(() => _markMenuClosed());
-                              },
-                        onMove: focused == null || _tab != HomeTab.home
-                            ? null
-                            : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _moveMode = true;
-                                });
-                              },
-                        onDetails: focused == null
-                            ? null
-                            : () {
-                                setState(() => _markMenuClosed());
-                                _openGameDetail(focused);
-                              },
-                        onRemoveFromLibrary: focused == null
-                            ? null
-                            : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _pendingRemoveId = focused.id;
-                                });
-                                _syncNativeFocusedLaunch();
-                              },
-                      ),
+                      _tileMenu(metrics.scale, selected: _menuRow),
                     if (_addOpen)
                       AddTileSheet(
                         controller: _library,

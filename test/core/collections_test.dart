@@ -140,7 +140,7 @@ void main() {
     const b = GameCollection(id: 'c2', name: 'B b');
     expect(
       collectionsStatus(const []),
-      'count=0 names= focused= items=0 ui=none',
+      'count=0 names= focused="" items=0 ui=none',
     );
     expect(
       collectionsStatus(
@@ -148,10 +148,17 @@ void main() {
         focused: a,
         focusedItems: 2,
         ui: 'name',
-        detail: 'key=done text=B b',
+        detail: 'key=done text="B b"',
       ),
-      'count=2 names=A|B b focused=A items=2 ui=name key=done text=B b',
+      'count=2 names="A"|"B b" focused="A" items=2 ui=name '
+      'key=done text="B b"',
     );
+  });
+
+  test('names never hold the quote or bar that delimit them', () {
+    expect(normalizeCollectionName(' My "Best" | Games '), 'My Best Games');
+    expect(GameCollection.fromJson({'id': 'c1', 'name': 'A|"B"'})!.name, 'AB');
+    expect(GameCollection.fromJson({'id': 'c1', 'name': '"|"'}), isNull);
   });
 
   test('name entry: starts on Done, capitalises words, caps the length', () {

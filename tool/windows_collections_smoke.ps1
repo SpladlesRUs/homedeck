@@ -5,7 +5,8 @@
 #   1. Fresh profile + a Start Menu fixture: Alpha Kart, Bravo Kart and
 #      Charlie Kart, shortcuts to .cmd scripts that append to their own
 #      marker file. Bare `p` imports them; `collections-state` reads
-#      "count=0 names=" and collections.json does not exist yet.
+#      "count=0 names= " and collections.json does not exist yet. Names in
+#      `collections-state` are always double-quoted ("Racing"|"Collection 1").
 #   2. Library → Native folder on Alpha. Invoke `collection-add` (picker),
 #      `collection-new` (name keyboard), SendKeys "racing" types through the
 #      hook, {ENTER} on Done saves "Racing" holding Alpha.
@@ -13,7 +14,9 @@
 #      Add to collection, {ENTER} opens the picker; `collection-new` +
 #      {ENTER} keeps the default "Collection 1" (with Bravo). {ESC} closes
 #      the page.
-#   4. {RIGHT} to Charlie, `collection-add`, {DOWN} to Racing, {ENTER}:
+#   4. {RIGHT} to Charlie, bare `=` opens the tile menu (`tile-menu-state`
+#      row=none; {ENTER} there does nothing), {DOWN} walks to Add to
+#      collection, {ENTER} opens the picker once, {DOWN} to Racing, {ENTER}:
 #      Racing holds Alpha and Charlie. collections.json says so.
 #   5. Relaunch: `collections-state` comes back from collections.json.
 #   6. Library root: D-pad to the Racing folder (after the Native folder),
@@ -270,15 +273,15 @@ try {
   [void](Wait-Ui 'collections_picker_open' 'ui=picker row=new')
   Check 'collections_confirm_peer_shown' ($null -ne (Wait-Uia 'collection-confirm' 5)) 'collection-confirm while a sheet is open'
   Check 'collections_new_invoked' (Invoke-Id 'collection-new') 'InvokePattern'
-  [void](Wait-Ui 'collections_name_open' 'ui=name key=done text=')
+  [void](Wait-Ui 'collections_name_open' 'ui=name key=done text=""')
   Shot 'name_keyboard'
   Focus-HomeDeck
   $before = AppCount
   foreach ($k in 'r', 'a', 'c', 'i', 'n', 'g') { Key $k }
-  [void](Wait-Ui 'collections_typed' 'ui=name key=done text=Racing')
+  [void](Wait-Ui 'collections_typed' 'ui=name key=done text="Racing"')
   Check 'collections_typing_no_scan' ((AppCount) -eq $before) ("apps={0} (was {1})" -f (AppCount), $before)
   Key '{ENTER}'
-  [void](Wait-State 'collections_racing_created' 'count=1 names=Racing ')
+  [void](Wait-State 'collections_racing_created' 'count=1 names="Racing" ')
   [void](Wait-Ui 'collections_racing_closed' 'ui=none')
   Check 'collections_confirm_peer_hidden' (Wait-Gone 'collection-confirm' 5) 'collection-confirm hidden at rest'
   [void](Wait-Folder 'collections_focus_kept' 'Alpha Kart')
@@ -295,11 +298,11 @@ try {
   [void](Wait-Ui 'collections_detail_picker' 'ui=picker row=new')
   Shot 'picker_over_detail'
   Check 'collections_detail_new_invoked' (Invoke-Id 'collection-new') 'InvokePattern'
-  [void](Wait-Ui 'collections_detail_name' 'ui=name key=done text=')
+  [void](Wait-Ui 'collections_detail_name' 'ui=name key=done text=""')
   After-Open
   Focus-HomeDeck
   Key '{ENTER}'
-  [void](Wait-State 'collections_default_created' 'count=2 names=Racing|Collection 1 ')
+  [void](Wait-State 'collections_default_created' 'count=2 names="Racing"|"Collection 1" ')
   Check 'collections_detail_still_open' ((UiaName 'game-detail-state').StartsWith('game=Bravo Kart ')) ("game-detail-state='{0}'" -f (UiaName 'game-detail-state'))
   Key '{ESC}'
   Check 'collections_detail_closed' (Wait-Gone 'game-detail-state' 10) 'detail page closed'
@@ -309,11 +312,28 @@ try {
   Focus-HomeDeck
   Key '{RIGHT}'
   [void](Wait-Folder 'collections_folder_charlie' 'Charlie Kart')
-  Check 'collections_add_charlie_invoked' (Invoke-Id 'collection-add') 'InvokePattern'
+  # Through the tile menu on the D-pad alone.
+  Key '='
+  [void](Wait-Name 'collections_menu_open' 'tile-menu-state' { param($n) $n.StartsWith('row=none ') } 'row=none' 10)
+  Shot 'tile_menu'
+  Key '{ENTER}'
+  Start-Sleep -Milliseconds 300
+  Check 'collections_menu_enter_no_row' ((UiaName 'tile-menu-state').StartsWith('row=none ') -and ((UiaName 'collections-state').EndsWith('ui=none'))) ("tile-menu-state='{0}'" -f (UiaName 'tile-menu-state'))
+  $onRow = $false
+  foreach ($i in 1..30) {
+    Key '{DOWN}'
+    if ((UiaName 'tile-menu-state').StartsWith('row=menu-add-to-collection ')) { $onRow = $true; break }
+  }
+  Check 'collections_menu_dpad_row' $onRow ("tile-menu-state='{0}'" -f (UiaName 'tile-menu-state'))
+  Shot 'tile_menu_row'
+  Key '{ENTER}'
   [void](Wait-Ui 'collections_charlie_picker' 'ui=picker row=new')
+  Check 'collections_menu_closed' (Wait-Gone 'tile-menu-state' 5) 'tile-menu-state hidden once the picker opens'
+  Start-Sleep -Milliseconds 600
+  Check 'collections_menu_enter_once' ((UiaName 'collections-state').EndsWith('ui=picker row=new')) ("collections-state='{0}'" -f (UiaName 'collections-state'))
   Focus-HomeDeck
   Key '{DOWN}'
-  [void](Wait-Ui 'collections_picker_racing' 'ui=picker row=Racing')
+  [void](Wait-Ui 'collections_picker_racing' 'ui=picker row="Racing"')
   After-Open
   Key '{ENTER}'
   [void](Wait-Ui 'collections_picker_closed' 'ui=none')
@@ -326,7 +346,7 @@ try {
   Start-Sleep -Seconds 1
   Start-HomeDeck
   [void](Wait-Uia 'library-open' 30)
-  [void](Wait-State 'collections_persisted' 'count=2 names=Racing|Collection 1 ' 30)
+  [void](Wait-State 'collections_persisted' 'count=2 names="Racing"|"Collection 1" ' 30)
   Shot 'relaunch'
 
   # 6: open Racing from the Library root; A launches once; B back.
@@ -334,9 +354,9 @@ try {
   Focus-HomeDeck
   $onRacing = $false
   foreach ($i in 1..6) {
-    if ((UiaName 'collections-state').Contains('focused=Racing items=2')) { $onRacing = $true; break }
+    if ((UiaName 'collections-state').Contains('focused="Racing" items=2')) { $onRacing = $true; break }
     Key '{RIGHT}'
-    $onRacing = WaitFor { (UiaName 'collections-state').Contains('focused=Racing items=2') } 2
+    $onRacing = WaitFor { (UiaName 'collections-state').Contains('focused="Racing" items=2') } 2
     if ($onRacing) { break }
   }
   Check 'collections_root_focus_racing' $onRacing ("collections-state='{0}'" -f (UiaName 'collections-state'))
@@ -356,27 +376,27 @@ try {
   Focus-HomeDeck
   Key '{ESC}'
   Check 'collections_b_back_to_root' (Wait-Gone 'library-folder-page' 10) 'Library root'
-  [void](Wait-Name 'collections_b_same_tile' 'collections-state' { param($n) $n.Contains('focused=Racing items=2') } 'focused=Racing')
+  [void](Wait-Name 'collections_b_same_tile' 'collections-state' { param($n) $n.Contains('focused="Racing" items=2') } 'focused=Racing')
 
   # 7: rename on the keyboard.
   Check 'collections_rename_invoked' (Invoke-Id 'collection-rename') 'InvokePattern'
-  [void](Wait-Ui 'collections_rename_open' 'ui=name key=done text=Racing')
+  [void](Wait-Ui 'collections_rename_open' 'ui=name key=done text="Racing"')
   Focus-HomeDeck
   foreach ($i in 1..6) { Key '{BACKSPACE}' }
   foreach ($k in 'k', 'a', 'r', 't') { Key $k }
-  [void](Wait-Ui 'collections_rename_typed' 'ui=name key=done text=Kart')
+  [void](Wait-Ui 'collections_rename_typed' 'ui=name key=done text="Kart"')
   Key '{ENTER}'
-  [void](Wait-State 'collections_renamed' 'count=2 names=Kart|Collection 1 focused=Kart items=2 ui=none')
+  [void](Wait-State 'collections_renamed' 'count=2 names="Kart"|"Collection 1" focused="Kart" items=2 ui=none')
 
   # 8: delete, one Enter.
   Check 'collections_delete_invoked' (Invoke-Id 'collection-delete') 'InvokePattern'
-  [void](Wait-Ui 'collections_delete_confirm' 'ui=delete name=Kart')
+  [void](Wait-Ui 'collections_delete_confirm' 'ui=delete name="Kart"')
   Shot 'delete_confirm'
   After-Open
   Focus-HomeDeck
   $plays = PlayCounts
   Key '{ENTER}'
-  [void](Wait-State 'collections_deleted' 'count=1 names=Collection 1 ')
+  [void](Wait-State 'collections_deleted' 'count=1 names="Collection 1" ')
   Start-Sleep -Milliseconds 1500
   Check 'collections_delete_no_folder_open' ($null -eq (Find-Uia 'library-folder-page')) 'no folder opened by a late Enter'
   Check 'collections_delete_no_launch' ((PlayCounts) -eq $plays) (PlayCounts)

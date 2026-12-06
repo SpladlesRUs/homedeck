@@ -58,6 +58,7 @@ class TileMenu extends StatelessWidget {
     this.onMove,
     this.onDetails,
     this.onRemoveFromLibrary,
+    this.selected = -1,
   });
 
   final double scale;
@@ -146,6 +147,285 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onDetails;
   final VoidCallback? onRemoveFromLibrary;
 
+  /// D-pad row ([entries] index); -1 = none (a fresh open, A does nothing).
+  final int selected;
+
+  /// Rows in display order; [selected] indexes this list.
+  List<TileMenuEntry> get entries => [
+    TileMenuEntry(
+      key: const Key('menu-add-game'),
+      label: 'Add game',
+      onTap: onAddGame,
+    ),
+    if (onAddConsole != null)
+      TileMenuEntry(
+        key: const Key('menu-add-console'),
+        label: 'Add Console',
+        onTap: onAddConsole!,
+      ),
+    if (onWidgets != null)
+      TileMenuEntry(
+        key: const Key('menu-widgets'),
+        label: 'Widgets',
+        onTap: onWidgets!,
+      ),
+    if (onSearch != null)
+      TileMenuEntry(
+        key: const Key('menu-search'),
+        label: 'Global Search',
+        onTap: onSearch!,
+      ),
+    if (onRecents != null)
+      TileMenuEntry(
+        key: const Key('menu-recents'),
+        label: 'Recents',
+        onTap: onRecents!,
+      ),
+    if (onReorder != null)
+      TileMenuEntry(
+        key: const Key('menu-reorder'),
+        label: 'Reorder home',
+        onTap: onReorder!,
+      ),
+    if (onReorderConsoles != null)
+      TileMenuEntry(
+        key: const Key('menu-reorder-consoles'),
+        label: 'Reorder consoles',
+        onTap: onReorderConsoles!,
+      ),
+    if (onHideEmptyPlatforms != null)
+      TileMenuEntry(
+        key: const Key('menu-hide-empty-platforms'),
+        label: 'Hide empty platforms',
+        onTap: onHideEmptyPlatforms!,
+        checked: hideEmptyPlatforms,
+      ),
+    if (onRefreshHome != null)
+      TileMenuEntry(
+        key: const Key('menu-refresh-home'),
+        label: 'Refresh Home',
+        onTap: onRefreshHome!,
+      ),
+    if (onNewCollection != null)
+      TileMenuEntry(
+        key: const Key('menu-new-collection'),
+        label: 'New collection',
+        onTap: onNewCollection!,
+      ),
+    if (onNewPage != null)
+      TileMenuEntry(
+        key: const Key('menu-new-page'),
+        label: 'New Home page',
+        onTap: onNewPage!,
+      ),
+    if (app != null && !pinned && onAddToHome != null)
+      TileMenuEntry(
+        key: const Key('menu-add-to-home'),
+        label: 'Add to Home',
+        onTap: onAddToHome!,
+      ),
+    if (app != null && pinned && onRemoveFromHome != null)
+      TileMenuEntry(
+        key: const Key('menu-remove-from-home'),
+        label: 'Remove from Home',
+        onTap: onRemoveFromHome!,
+      ),
+    if (onHome && app != null && onMove != null)
+      TileMenuEntry(
+        key: const Key('menu-move'),
+        label: 'Move',
+        onTap: onMove!,
+      ),
+    if (app != null && onDetails != null)
+      TileMenuEntry(
+        key: const Key('menu-details'),
+        label: 'Details',
+        onTap: onDetails!,
+      ),
+    if (app != null && onAddToCollection != null)
+      TileMenuEntry(
+        key: const Key('menu-add-to-collection'),
+        label: 'Add to collection',
+        onTap: onAddToCollection!,
+      ),
+    if (app != null && onRemoveFromCollection != null)
+      TileMenuEntry(
+        key: const Key('menu-remove-from-collection'),
+        label: 'Remove from collection',
+        onTap: onRemoveFromCollection!,
+      ),
+    if (onRenameCollection != null)
+      TileMenuEntry(
+        key: const Key('menu-rename-collection'),
+        label: 'Rename collection',
+        onTap: onRenameCollection!,
+      ),
+    if (onDeleteCollection != null)
+      TileMenuEntry(
+        key: const Key('menu-delete-collection'),
+        label: 'Delete collection',
+        onTap: onDeleteCollection!,
+      ),
+    if (onRemoveFromLibrary != null)
+      TileMenuEntry(
+        key: const Key('menu-remove-library'),
+        label: 'Remove from Library',
+        onTap: onRemoveFromLibrary!,
+      ),
+    // Library rescans after tile actions so Add to Home /
+    // Details stay on-screen when many storefront rows
+    // force the menu to scroll.
+    if (onRescanAll != null)
+      TileMenuEntry(
+        key: const Key('menu-rescan-all'),
+        label: 'Rescan all',
+        onTap: onRescanAll!,
+      ),
+    if (onScanSteam != null)
+      TileMenuEntry(
+        key: const Key('menu-scan-steam'),
+        label: 'Rescan Steam',
+        onTap: onScanSteam!,
+      ),
+    if (onScanStartMenu != null)
+      TileMenuEntry(
+        key: const Key('menu-scan-start-menu'),
+        label: 'Rescan Start Menu',
+        onTap: onScanStartMenu!,
+      ),
+    if (onScanRoms != null)
+      TileMenuEntry(
+        key: const Key('menu-scan-roms'),
+        label: 'Rescan ROM folder',
+        onTap: onScanRoms!,
+      ),
+    if (onScanEpic != null)
+      TileMenuEntry(
+        key: const Key('menu-scan-epic'),
+        label: 'Rescan Epic Games',
+        onTap: onScanEpic!,
+      ),
+    if (onScanGog != null)
+      TileMenuEntry(
+        key: const Key('menu-scan-gog'),
+        label: 'Rescan GOG',
+        onTap: onScanGog!,
+      ),
+    if (onScanUbisoft != null)
+      TileMenuEntry(
+        key: const Key('menu-scan-ubisoft'),
+        label: 'Rescan Ubisoft Connect',
+        onTap: onScanUbisoft!,
+      ),
+    if (onScanEa != null)
+      TileMenuEntry(
+        key: const Key('menu-scan-ea'),
+        label: 'Rescan EA App',
+        onTap: onScanEa!,
+      ),
+    if (onScanBattlenet != null)
+      TileMenuEntry(
+        key: const Key('menu-scan-battlenet'),
+        label: 'Rescan Battle.net',
+        onTap: onScanBattlenet!,
+      ),
+    if (onScanXbox != null)
+      TileMenuEntry(
+        key: const Key('menu-scan-xbox'),
+        label: 'Rescan Xbox / Microsoft Store',
+        onTap: onScanXbox!,
+      ),
+    TileMenuEntry(
+      key: const Key('menu-settings'),
+      label: 'Settings',
+      onTap: onSettings,
+    ),
+    if (onManageLibrary != null)
+      TileMenuEntry(
+        key: const Key('menu-manage-library'),
+        label: 'Manage Library',
+        onTap: onManageLibrary!,
+      ),
+    if (onThemeEditor != null)
+      TileMenuEntry(
+        key: const Key('menu-theme-editor'),
+        label: 'Theme editor',
+        onTap: onThemeEditor!,
+      ),
+    if (onLayoutSelection != null)
+      TileMenuEntry(
+        key: const Key('menu-layout-selection'),
+        label: 'Layout selection',
+        onTap: onLayoutSelection!,
+      ),
+    if (onFontSelection != null)
+      TileMenuEntry(
+        key: const Key('menu-font-selection'),
+        label: 'Font selection',
+        onTap: onFontSelection!,
+      ),
+    if (onGlassBlur != null)
+      TileMenuEntry(
+        key: const Key('menu-glass-blur'),
+        label: 'Glass blur',
+        onTap: onGlassBlur!,
+      ),
+    if (onSelectionGradient != null)
+      TileMenuEntry(
+        key: const Key('menu-selection-gradient'),
+        label: 'Selection gradient',
+        onTap: onSelectionGradient!,
+      ),
+    if (onHeroes != null)
+      TileMenuEntry(
+        key: const Key('menu-heroes'),
+        label: 'Heroes',
+        onTap: onHeroes!,
+      ),
+    if (onPlatformIcons != null)
+      TileMenuEntry(
+        key: const Key('menu-platform-icons'),
+        label: 'Platform icons',
+        onTap: onPlatformIcons!,
+      ),
+    if (onBackgroundOpacity != null)
+      TileMenuEntry(
+        key: const Key('menu-background-opacity'),
+        label: 'Background opacity',
+        onTap: onBackgroundOpacity!,
+      ),
+    if (onDynamicBorders != null)
+      TileMenuEntry(
+        key: const Key('menu-dynamic-borders'),
+        label: 'Dynamic Borders',
+        onTap: onDynamicBorders!,
+      ),
+    if (onManageMedia != null)
+      TileMenuEntry(
+        key: const Key('menu-manage-media'),
+        label: 'Manage Media',
+        onTap: onManageMedia!,
+      ),
+    if (onWifi != null)
+      TileMenuEntry(
+        key: const Key('menu-wifi'),
+        label: 'Wi-Fi',
+        onTap: onWifi!,
+      ),
+    if (onBluetooth != null)
+      TileMenuEntry(
+        key: const Key('menu-bluetooth'),
+        label: 'Bluetooth',
+        onTap: onBluetooth!,
+      ),
+    TileMenuEntry(
+      key: const Key('settings-exit'),
+      label: 'Exit  ·  Power',
+      onTap: onExit,
+      danger: true,
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     return Actions(
@@ -192,278 +472,8 @@ class TileMenu extends StatelessWidget {
                             ),
                           ),
                           SizedBox(height: 12 * scale),
-                          _row(
-                            key: const Key('menu-add-game'),
-                            label: 'Add game',
-                            onTap: onAddGame,
-                          ),
-                          if (onAddConsole != null)
-                            _row(
-                              key: const Key('menu-add-console'),
-                              label: 'Add Console',
-                              onTap: onAddConsole!,
-                            ),
-                          if (onWidgets != null)
-                            _row(
-                              key: const Key('menu-widgets'),
-                              label: 'Widgets',
-                              onTap: onWidgets!,
-                            ),
-                          if (onSearch != null)
-                            _row(
-                              key: const Key('menu-search'),
-                              label: 'Global Search',
-                              onTap: onSearch!,
-                            ),
-                          if (onRecents != null)
-                            _row(
-                              key: const Key('menu-recents'),
-                              label: 'Recents',
-                              onTap: onRecents!,
-                            ),
-                          if (onReorder != null)
-                            _row(
-                              key: const Key('menu-reorder'),
-                              label: 'Reorder home',
-                              onTap: onReorder!,
-                            ),
-                          if (onReorderConsoles != null)
-                            _row(
-                              key: const Key('menu-reorder-consoles'),
-                              label: 'Reorder consoles',
-                              onTap: onReorderConsoles!,
-                            ),
-                          if (onHideEmptyPlatforms != null)
-                            _row(
-                              key: const Key('menu-hide-empty-platforms'),
-                              label: 'Hide empty platforms',
-                              onTap: onHideEmptyPlatforms!,
-                              checked: hideEmptyPlatforms,
-                            ),
-                          if (onRefreshHome != null)
-                            _row(
-                              key: const Key('menu-refresh-home'),
-                              label: 'Refresh Home',
-                              onTap: onRefreshHome!,
-                            ),
-                          if (onNewCollection != null)
-                            _row(
-                              key: const Key('menu-new-collection'),
-                              label: 'New collection',
-                              onTap: onNewCollection!,
-                            ),
-                          if (onNewPage != null)
-                            _row(
-                              key: const Key('menu-new-page'),
-                              label: 'New Home page',
-                              onTap: onNewPage!,
-                            ),
-                          if (app != null && !pinned && onAddToHome != null)
-                            _row(
-                              key: const Key('menu-add-to-home'),
-                              label: 'Add to Home',
-                              onTap: onAddToHome!,
-                            ),
-                          if (app != null && pinned && onRemoveFromHome != null)
-                            _row(
-                              key: const Key('menu-remove-from-home'),
-                              label: 'Remove from Home',
-                              onTap: onRemoveFromHome!,
-                            ),
-                          if (onHome && app != null && onMove != null)
-                            _row(
-                              key: const Key('menu-move'),
-                              label: 'Move',
-                              onTap: onMove!,
-                            ),
-                          if (app != null && onDetails != null)
-                            _row(
-                              key: const Key('menu-details'),
-                              label: 'Details',
-                              onTap: onDetails!,
-                            ),
-                          if (app != null && onAddToCollection != null)
-                            _row(
-                              key: const Key('menu-add-to-collection'),
-                              label: 'Add to collection',
-                              onTap: onAddToCollection!,
-                            ),
-                          if (app != null && onRemoveFromCollection != null)
-                            _row(
-                              key: const Key('menu-remove-from-collection'),
-                              label: 'Remove from collection',
-                              onTap: onRemoveFromCollection!,
-                            ),
-                          if (onRenameCollection != null)
-                            _row(
-                              key: const Key('menu-rename-collection'),
-                              label: 'Rename collection',
-                              onTap: onRenameCollection!,
-                            ),
-                          if (onDeleteCollection != null)
-                            _row(
-                              key: const Key('menu-delete-collection'),
-                              label: 'Delete collection',
-                              onTap: onDeleteCollection!,
-                            ),
-                          if (onRemoveFromLibrary != null)
-                            _row(
-                              key: const Key('menu-remove-library'),
-                              label: 'Remove from Library',
-                              onTap: onRemoveFromLibrary!,
-                            ),
-                          // Library rescans after tile actions so Add to Home /
-                          // Details stay on-screen when many storefront rows
-                          // force the menu to scroll.
-                          if (onRescanAll != null)
-                            _row(
-                              key: const Key('menu-rescan-all'),
-                              label: 'Rescan all',
-                              onTap: onRescanAll!,
-                            ),
-                          if (onScanSteam != null)
-                            _row(
-                              key: const Key('menu-scan-steam'),
-                              label: 'Rescan Steam',
-                              onTap: onScanSteam!,
-                            ),
-                          if (onScanStartMenu != null)
-                            _row(
-                              key: const Key('menu-scan-start-menu'),
-                              label: 'Rescan Start Menu',
-                              onTap: onScanStartMenu!,
-                            ),
-                          if (onScanRoms != null)
-                            _row(
-                              key: const Key('menu-scan-roms'),
-                              label: 'Rescan ROM folder',
-                              onTap: onScanRoms!,
-                            ),
-                          if (onScanEpic != null)
-                            _row(
-                              key: const Key('menu-scan-epic'),
-                              label: 'Rescan Epic Games',
-                              onTap: onScanEpic!,
-                            ),
-                          if (onScanGog != null)
-                            _row(
-                              key: const Key('menu-scan-gog'),
-                              label: 'Rescan GOG',
-                              onTap: onScanGog!,
-                            ),
-                          if (onScanUbisoft != null)
-                            _row(
-                              key: const Key('menu-scan-ubisoft'),
-                              label: 'Rescan Ubisoft Connect',
-                              onTap: onScanUbisoft!,
-                            ),
-                          if (onScanEa != null)
-                            _row(
-                              key: const Key('menu-scan-ea'),
-                              label: 'Rescan EA App',
-                              onTap: onScanEa!,
-                            ),
-                          if (onScanBattlenet != null)
-                            _row(
-                              key: const Key('menu-scan-battlenet'),
-                              label: 'Rescan Battle.net',
-                              onTap: onScanBattlenet!,
-                            ),
-                          if (onScanXbox != null)
-                            _row(
-                              key: const Key('menu-scan-xbox'),
-                              label: 'Rescan Xbox / Microsoft Store',
-                              onTap: onScanXbox!,
-                            ),
-                          _row(
-                            key: const Key('menu-settings'),
-                            label: 'Settings',
-                            onTap: onSettings,
-                          ),
-                          if (onManageLibrary != null)
-                            _row(
-                              key: const Key('menu-manage-library'),
-                              label: 'Manage Library',
-                              onTap: onManageLibrary!,
-                            ),
-                          if (onThemeEditor != null)
-                            _row(
-                              key: const Key('menu-theme-editor'),
-                              label: 'Theme editor',
-                              onTap: onThemeEditor!,
-                            ),
-                          if (onLayoutSelection != null)
-                            _row(
-                              key: const Key('menu-layout-selection'),
-                              label: 'Layout selection',
-                              onTap: onLayoutSelection!,
-                            ),
-                          if (onFontSelection != null)
-                            _row(
-                              key: const Key('menu-font-selection'),
-                              label: 'Font selection',
-                              onTap: onFontSelection!,
-                            ),
-                          if (onGlassBlur != null)
-                            _row(
-                              key: const Key('menu-glass-blur'),
-                              label: 'Glass blur',
-                              onTap: onGlassBlur!,
-                            ),
-                          if (onSelectionGradient != null)
-                            _row(
-                              key: const Key('menu-selection-gradient'),
-                              label: 'Selection gradient',
-                              onTap: onSelectionGradient!,
-                            ),
-                          if (onHeroes != null)
-                            _row(
-                              key: const Key('menu-heroes'),
-                              label: 'Heroes',
-                              onTap: onHeroes!,
-                            ),
-                          if (onPlatformIcons != null)
-                            _row(
-                              key: const Key('menu-platform-icons'),
-                              label: 'Platform icons',
-                              onTap: onPlatformIcons!,
-                            ),
-                          if (onBackgroundOpacity != null)
-                            _row(
-                              key: const Key('menu-background-opacity'),
-                              label: 'Background opacity',
-                              onTap: onBackgroundOpacity!,
-                            ),
-                          if (onDynamicBorders != null)
-                            _row(
-                              key: const Key('menu-dynamic-borders'),
-                              label: 'Dynamic Borders',
-                              onTap: onDynamicBorders!,
-                            ),
-                          if (onManageMedia != null)
-                            _row(
-                              key: const Key('menu-manage-media'),
-                              label: 'Manage Media',
-                              onTap: onManageMedia!,
-                            ),
-                          if (onWifi != null)
-                            _row(
-                              key: const Key('menu-wifi'),
-                              label: 'Wi-Fi',
-                              onTap: onWifi!,
-                            ),
-                          if (onBluetooth != null)
-                            _row(
-                              key: const Key('menu-bluetooth'),
-                              label: 'Bluetooth',
-                              onTap: onBluetooth!,
-                            ),
-                          _row(
-                            key: const Key('settings-exit'),
-                            label: 'Exit  ·  Power',
-                            onTap: onExit,
-                            danger: true,
-                          ),
+                          for (final (i, entry) in entries.indexed)
+                            _row(entry, selected: i == selected),
                           Align(
                             alignment: Alignment.centerRight,
                             child: TextButton(
@@ -484,36 +494,97 @@ class TileMenu extends StatelessWidget {
     );
   }
 
-  Widget _row({
-    required Key key,
-    required String label,
-    required VoidCallback onTap,
-    bool danger = false,
-    bool checked = false,
-  }) {
+  Widget _row(TileMenuEntry entry, {required bool selected}) {
+    final key = entry.key;
     // Ally UIA: expose AutomationId (identifier) + Name + Invoke. ListTile
     // Key alone is not a reliable Windows AutomationId.
     final String? id = key is ValueKey<String> ? key.value : null;
-    return Semantics(
+    final row = Semantics(
       key: key,
       identifier: id,
       button: true,
-      label: label,
-      onTap: onTap,
+      selected: selected,
+      label: entry.label,
+      onTap: entry.onTap,
       excludeSemantics: true,
       child: ListTile(
+        selected: selected,
+        selectedTileColor: HomeDeckColors.cyan.withValues(alpha: 0.14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: selected ? HomeDeckColors.cyan : Colors.transparent,
+            width: 2,
+          ),
+        ),
         title: Text(
-          label,
+          entry.label,
           style: TextStyle(
-            color: danger ? HomeDeckColors.danger : Colors.white,
+            color: entry.danger ? HomeDeckColors.danger : Colors.white,
             fontWeight: FontWeight.w700,
           ),
         ),
-        trailing: checked
+        trailing: entry.checked
             ? const Icon(Icons.check, color: HomeDeckColors.cyan)
             : null,
-        onTap: onTap,
+        onTap: entry.onTap,
       ),
     );
+    if (!selected) {
+      return row;
+    }
+    return _EnsureVisible(key: ValueKey('${id ?? 'row'}-selected'), child: row);
   }
+}
+
+/// One TileMenu row.
+class TileMenuEntry {
+  const TileMenuEntry({
+    required this.key,
+    required this.label,
+    required this.onTap,
+    this.danger = false,
+    this.checked = false,
+  });
+
+  final Key key;
+  final String label;
+  final VoidCallback onTap;
+  final bool danger;
+  final bool checked;
+
+  /// AutomationId-style id (`menu-...`).
+  String get id {
+    final k = key;
+    return k is ValueKey<String> ? k.value : '';
+  }
+}
+
+/// Scrolls the D-pad selected row into view when it is first shown.
+class _EnsureVisible extends StatefulWidget {
+  const _EnsureVisible({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_EnsureVisible> createState() => _EnsureVisibleState();
+}
+
+class _EnsureVisibleState extends State<_EnsureVisible> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        Scrollable.ensureVisible(
+          context,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 120),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

@@ -557,6 +557,8 @@ class HomedeckWin32 {
   // WM_HOMEDECK_CONFIRM (consumed); while |typing|, the hook sends letters /
   // digits / space / Backspace to Dart `searchChar` (the name keyboard).
   // Stale |seq| is ignored.
+  // M73: Start / `+` menu D-pad row (`tile-menu-state`); empty hides it.
+  void SetTileMenuPeer(int64_t seq, const std::wstring& status);
   void SetCollectionPeers(int64_t seq, const std::wstring& status, bool add,
                           bool create, bool overlay, bool manage, bool remove,
                           bool typing);
@@ -856,6 +858,10 @@ class HomedeckWin32 {
   SettingsUiaPeer collection_cancel_peer_{SettingsUiaPeer::Kind::kButton,
                                           L"HomeDeckCollectionCancelUiaPeer",
                                           L"collection-cancel", L"Cancel", 77};
+  SettingsUiaPeer tile_menu_state_peer_{SettingsUiaPeer::Kind::kText,
+                                        L"HomeDeckTileMenuStateUiaPeer",
+                                        L"tile-menu-state", L"", 78};
+  int64_t tile_menu_seq_ = 0;
   int64_t collections_seq_ = 0;
   bool collection_overlay_ = false;
   bool collection_typing_ = false;

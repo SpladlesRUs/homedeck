@@ -1166,6 +1166,31 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setTileMenuPeer") {
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetTileMenuPeer(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setAppearancePeers") {
           std::string status;
           int64_t seq = 0;
@@ -2241,6 +2266,19 @@ void HomedeckWin32::NotifySearchPeer(const char* action) {
         "searchPeer",
         std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
+}
+
+void HomedeckWin32::SetTileMenuPeer(int64_t seq, const std::wstring& status) {
+  if (seq <= tile_menu_seq_) {
+    return;
+  }
+  tile_menu_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool visible = !status.empty();
+  if (visible) {
+    tile_menu_state_peer_.SetName(status);
+  }
+  tile_menu_state_peer_.SetVisible(parent, visible, nullptr);
 }
 
 void HomedeckWin32::SetCollectionPeers(int64_t seq, const std::wstring& status,

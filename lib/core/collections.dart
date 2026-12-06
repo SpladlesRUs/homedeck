@@ -35,8 +35,9 @@ class GameCollection {
       return null;
     }
     final id = raw['id'];
-    final name = raw['name'];
-    if (id is! String || id.isEmpty || name is! String || name.isEmpty) {
+    final rawName = raw['name'];
+    final name = rawName is String ? normalizeCollectionName(rawName) : '';
+    if (id is! String || id.isEmpty || name.isEmpty) {
       return null;
     }
     final games = raw['games'];
@@ -69,10 +70,14 @@ class GameCollection {
 /// Longest collection name the on-screen keyboard accepts.
 const collectionNameMaxLength = 32;
 
-/// [raw] trimmed, inner whitespace collapsed and cut to
+/// [raw] without `"` or `|` (they delimit names in `collections-state`),
+/// trimmed, inner whitespace collapsed and cut to
 /// [collectionNameMaxLength].
 String normalizeCollectionName(String raw) {
-  final collapsed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final collapsed = raw
+      .replaceAll(RegExp(r'["|]'), '')
+      .trim()
+      .replaceAll(RegExp(r'\s+'), ' ');
   if (collapsed.length <= collectionNameMaxLength) {
     return collapsed;
   }
@@ -113,6 +118,7 @@ class CollectionsStore extends ChangeNotifier {
   bool _pruneWanted = true;
   bool _saveQueued = false;
   int _nextId = 1;
+
   /// Read / write chain. Started on first use, so it runs in the zone of
   /// the first activation rather than the one that built the store.
   Future<void>? _work;
@@ -434,11 +440,18 @@ class CollectionsStore extends ChangeNotifier {
   };
 }
 
+/// A name in `collections-state`: always in double quotes, which (like
+/// `|`) can never appear inside one.
+String quoteCollectionName(String name) => '"$name"';
+
 /// `collections-state` UIA Name (M73):
-/// `count=<n> names=<a|b> focused=<name> items=<k> ui=<mode>[ <detail>]`.
-/// [focused] is the collection focused on the Library root or open;
-/// [ui] is `none`, `picker`, `name` or `delete`, and [detail] its
-/// selection (`row=…`, `key=… text=…`, `name=…`).
+/// `count=<n> names="<a>"|"<b>" focused="<name>" items=<k> ui=<mode>[ <detail>]`.
+/// Every name is quoted
+/// ([quoteCollectionName]); `names=` is empty with no collections and
+/// `focused=""` when none is focused. [focused] is the collection focused
+/// on the Library root or open; [ui] is `none`, `picker`, `options`,
+/// `name`, `delete` or `remove`, and [detail] its selection (`row=…`,
+/// `key=… text="…"`, `name="…"`, `game="…" from="…"`).
 String collectionsStatus(
   List<GameCollection> collections, {
   GameCollection? focused,
@@ -446,10 +459,11 @@ String collectionsStatus(
   String ui = 'none',
   String detail = '',
 }) {
-  final names = [for (final c in collections) c.name].join('|');
+  final names = [for (final c in collections) quoteCollectionName(c.name)];
   final buffer = StringBuffer()
-    ..write('count=${collections.length} names=$names ')
-    ..write('focused=${focused?.name ?? ''} items=$focusedItems ui=$ui');
+    ..write('count=${collections.length} names=${names.join('|')} ')
+    ..write('focused=${quoteCollectionName(focused?.name ?? '')} ')
+    ..write('items=$focusedItems ui=$ui');
   if (detail.isNotEmpty) {
     buffer.write(' $detail');
   }

@@ -29,7 +29,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Themes / appearance (theme editor, layout Standard/Carousel/XMB, fonts, glass blur, selection gradient, heroes, platform icons, background opacity, dynamic borders) | done except layouts (M71) — theme presets and accent / background / text colours, bundled fonts, glass blur on/off and strength, selection ring style and colours, background dim, dynamic borders from the focused game's art, platform badges and heroes all apply live, persist and survive relaunch. Layout is Standard only: **Carousel and XMB are "Coming soon"** and cannot be picked | `lib/ui/appearance_panel.dart`, `lib/core/appearance.dart`, `lib/core/border_colors.dart`, `lib/core/models/appearance_prefs.dart` |
 | Global search (Y) | done (M70) — on-screen keyboard on the D-pad (A / X / Y / B), physical typing, debounced filtering that ignores case and punctuation, D-pad / LB-RB through games and folders with cover art, A launches or opens the folder, `-` opens the detail page, B hides the keyboard then closes Search back on the same tile. Gaps: no recent searches, no fuzzy / typo matching, Latin letters and digits only on the on-screen keyboard | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart` |
 | Favorites (Add to home page) | done — Add to Home / Remove from Home, bare H | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
-| Collections | done (M73) — named collections as Library folders after the store / console folders, with box-art covers. Add from the detail page (or the tile menu), new / rename on the on-screen keyboard, Delete takes a game out, delete with a confirm, persisted in `collections.json`; games that leave the library drop out. Gaps: a collection cannot be pinned to Home yet, no reordering inside a collection, collections are not search results | `lib/core/collections.dart`, `lib/ui/collection_sheets.dart`, `lib/ui/library_view.dart` |
+| Collections | done (M73) — named collections as Library folders after the store / console folders, with box-art covers. Add from the detail page or the tile menu (now D-pad navigable), new / rename on the on-screen keyboard, Delete takes a game out after a confirm, delete with a confirm, persisted in `collections.json`; games that leave the library drop out. Gaps: a collection cannot be pinned to Home yet (deferred: Home slots hold app ids only, so it needs a second slot kind), no reordering inside a collection, collections are not search results | `lib/core/collections.dart`, `lib/ui/collection_sheets.dart`, `lib/ui/library_view.dart` |
 | Recents / app drawer | done (M67) — every launch is recorded and persisted. The drawer (D / menu) lists the last 20, most recent first, with cover art. It is D-pad navigable, A relaunches, and Settings can clear it. No Home "jump back in" row yet | `lib/core/recents.dart`, `lib/ui/recents_panel.dart` |
 | Achievements (Trophies tab), Friends, Notifications | partial — chrome and panels exist; data is empty / placeholder | `lib/ui/achievements_view.dart`, `friends_panel.dart`, `notifications_panel.dart` |
 | Settings | done for Windows needs — fullscreen, borderless, restore on exit, music / clicks / volume, per-store scans, ROM folder, start at sign-in (M62) | `lib/ui/settings_stub.dart` |
@@ -151,13 +151,17 @@ the Ally. See `docs/DECISIONS.md` ("M71-core") and
 M73 closes gap 8. Collections are named sets of games shown as their own
 Library folders after the store and console folders, with the box art of
 their games on the tile. From a game's detail page, "Add to collection"
-opens a picker: New collection (named on the M70 on-screen keyboard, or the
-default "Collection 1" with one A) or any existing collection (A again
-takes the game out). Inside a collection A launches through the same path,
-`-` opens the detail page, B returns to the same tile and Delete takes the
-game out. `-` on a collection folder renames or deletes it. They persist in
+and the tile menu's "Add to collection" (the tile menu now walks its rows
+on the D-pad) open a picker: New collection (named on the M70 on-screen
+keyboard, or the default "Collection 1" with one A) or any existing
+collection (A again asks to take the game out). Inside a collection A
+launches through the same path, `-` opens the detail page, B returns to
+the same tile and Delete asks, then takes the game out. `-` on a
+collection folder renames or deletes it. They persist in
 `collections.json`, written off the UI thread, and games that leave the
 library drop out. The old Home "New Collection" row (an empty Home page)
-is now "New Home page". Pinning a collection to Home is a follow-up. Native
-`collection-*` UIA peers drive it in CI and on the Ally. See
+is now "New Home page". Pinning a collection to Home stays deferred: Home
+slots hold app ids only, so it needs a second slot kind with its own tile,
+launch and reorder rules (follow-up). Native `collection-*` and
+`tile-menu-state` UIA peers drive it in CI and on the Ally. See
 `docs/DECISIONS.md` ("M73-core") and `docs/proof/m73-ally-checklist.md`.

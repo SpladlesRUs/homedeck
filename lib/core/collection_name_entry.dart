@@ -38,8 +38,8 @@ class CollectionNameEntry {
     return name.isEmpty ? placeholder : name;
   }
 
-  /// `key=<k> text=<t>` for `collections-state` (text last: it has spaces).
-  String get status => 'key=$focusedKey text=$_text';
+  /// `key=<k> text="<t>"` for `collections-state`.
+  String get status => 'key=$focusedKey text=${quoteCollectionName(_text)}';
 
   /// Letters start a word in upper case ("racing games" → "Racing Games").
   void type(String raw) {

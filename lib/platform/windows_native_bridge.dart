@@ -566,6 +566,28 @@ class WindowsNativeBridge {
     }
   }
 
+  static int _tileMenuPeerSeq = 0;
+
+  /// Show the M73 `tile-menu-state` Text peer (Name [status], e.g.
+  /// `row=menu-add-to-collection index=3 rows=12`) while the Start / `+`
+  /// menu is open; empty [status] hides it. Carries a rising `seq`.
+  static Future<void> setTileMenuPeer(String status) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_tileMenuPeerSeq;
+    try {
+      await _channel.invokeMethod<void>('setTileMenuPeer', <String, Object?>{
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   /// M70 Search UIA peer Invoked: `open`, `activate`, `next`, `previous`,
   /// `detail` or `back`.
   static void Function(String action)? onSearchPeer;
