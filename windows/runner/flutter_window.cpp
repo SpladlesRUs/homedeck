@@ -214,7 +214,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
   if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) &&
       wparam == VK_RETURN) {
-    if (win32_.HandleEnter()) {
+    if (win32_.HandleWindowEnter()) {
       return 0;
     }
   }

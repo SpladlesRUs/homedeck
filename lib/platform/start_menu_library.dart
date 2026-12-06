@@ -5,6 +5,7 @@ import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/store_fixtures.dart';
 import 'package:homedeck/platform/windows_io.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:path/path.dart' as p;
@@ -58,6 +59,9 @@ class StartMenuScanner {
     final forced = env['HOMEDECK_START_MENU_ROOT']?.trim();
     if (forced != null && forced.isNotEmpty) {
       return [WindowsPaths.normalize(forced)];
+    }
+    if (storesFixtureOnly()) {
+      return const [];
     }
     final out = <String>[];
     final seen = <String>{};

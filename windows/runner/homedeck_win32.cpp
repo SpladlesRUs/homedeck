@@ -6,6 +6,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <mmsystem.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -21,6 +22,7 @@
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "comdlg32.lib")
+#pragma comment(lib, "winmm.lib")
 
 namespace {
 
@@ -33,6 +35,12 @@ constexpr wchar_t kRunValueName[] = L"HomeDeck";
 constexpr char kAutostartFlag[] = "--autostart";
 constexpr UINT_PTR kAutostartForegroundTimerId = 0x4D62;
 constexpr UINT kAutostartForegroundRetryMs = 3000;
+// Outgoing Settings peers stay visible this long after the incoming ones
+// show, so a UIA walk racing the swap always finds one of them.
+constexpr UINT kSettingsPeerSwapMs = 250;
+// Upper bound on the `settings-open` Invoke → Dart gap; Dart clearing the
+// launch mirror for the open Settings normally ends it much sooner.
+constexpr DWORD kSettingsOpeningMs = 2000;
 
 // M66 empty-rescan request: timer id shared with FlutterWindow WM_TIMER.
 constexpr UINT_PTR kEmptyRescanRetimerId = 0x4552;  // 'ER'
@@ -547,6 +555,7 @@ HomedeckWin32* HomedeckWin32::instance_ = nullptr;
 
 HomedeckWin32::~HomedeckWin32() {
   RemoveHook();
+  PlaySoundW(nullptr, nullptr, 0);
   // Invalidate any in-flight WaitForSingleObject → PostMessage restore.
   watch_generation_.fetch_add(1);
   empty_rescan_watch_->stop.store(true);
@@ -649,6 +658,36 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
                 flutter::EncodableValue(Utf8FromUtf16(arguments.c_str()));
           }
           result->Success(flutter::EncodableValue(out));
+          return;
+        }
+        if (method == "playClick") {
+          bool ok = false;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto hz_it = map->find(flutter::EncodableValue("hz"));
+            auto wav_it = map->find(flutter::EncodableValue("wav"));
+            const auto* hz = hz_it != map->end()
+                                 ? std::get_if<int32_t>(&hz_it->second)
+                                 : nullptr;
+            const auto* wav =
+                wav_it != map->end()
+                    ? std::get_if<std::vector<uint8_t>>(&wav_it->second)
+                    : nullptr;
+            if (hz != nullptr && wav != nullptr && !wav->empty()) {
+              // SND_ASYNC reads the buffer while playing, so it stays alive
+              // in click_wavs_; a new click just replaces the current one.
+              auto& buffer = click_wavs_[*hz];
+              if (buffer.empty()) {
+                buffer = *wav;
+              }
+              // A failure (no audio device) still reports true: the tick is
+              // best-effort and must never fall back to the plugin path.
+              PlaySoundW(reinterpret_cast<LPCWSTR>(buffer.data()), nullptr,
+                         SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+              ok = true;
+            }
+          }
+          result->Success(flutter::EncodableValue(ok));
           return;
         }
         if (method == "setFocusedLaunch") {
@@ -1092,6 +1131,38 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setRecentsPeers") {
+          std::string status;
+          bool open_visible = false;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto open_it = args->find(flutter::EncodableValue("openVisible"));
+            if (open_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&open_it->second)) {
+                open_visible = *flag;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetRecentsPeers(seq, open_visible, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "pickOpenFile") {
           // Ally Phase2: file_selector IFileDialog never produced a
           // FindWindow-able "Open" after SendKeys a → apps=[] / no tile PNG.
@@ -1238,6 +1309,8 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
         if (instance_->HandleEnter()) {
           return 1;
         }
+        instance_->hook_enter_tick_ = GetTickCount();
+        instance_->hook_enter_pending_ = true;
       }
       // M70: while Global Search is open, letters / digits / space /
       // Backspace type into it instead of the bare-key actions below
@@ -1530,9 +1603,28 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
   return CallNextHookEx(nullptr, n_code, w_param, l_param);
 }
 
+bool HomedeckWin32::HandleWindowEnter() {
+  // The hook already handled this press without consuming it (it asked
+  // Dart). By the time WM_KEYDOWN arrives Dart may have closed the overlay
+  // and restored the mirror, so a second HandleEnter would ShellExecute the
+  // focused game (Recents drawer launched the row, then the Library game).
+  if (hook_enter_pending_ && GetTickCount() - hook_enter_tick_ < 1000) {
+    hook_enter_pending_ = false;
+    return false;
+  }
+  hook_enter_pending_ = false;
+  return HandleEnter();
+}
+
 bool HomedeckWin32::HandleEnter() {
   // Library remove confirm arms Enter → WM_HOMEDECK_CONFIRM (not launch).
-  if (remove_armed_) {
+  // `settings-open` was just Invoked: Enter belongs to Settings even before
+  // Dart has opened it and cleared the mirror (Ally FAIL @ a6ab566 launched
+  // the focused Library game on an immediate Enter).
+  const bool settings_opening =
+      settings_opening_ &&
+      GetTickCount() - settings_opening_tick_ < kSettingsOpeningMs;
+  if (remove_armed_ || settings_opening) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
       PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
@@ -1578,6 +1670,7 @@ bool HomedeckWin32::LaunchFocused() {
   if (!Launch(focused_path_, focused_args_)) {
     return false;
   }
+  NotifyLaunchedFocused(focused_path_);
   // Ally Enter launches here without Dart — enter F11 chrome when Settings
   // “Fullscreen on launch” is ON (default). Esc/F11 still exit as today.
   if (fullscreen_on_launch_ && !fullscreen_) {
@@ -1590,6 +1683,9 @@ void HomedeckWin32::SetFocusedLaunch(const std::wstring& path,
                                      const std::wstring& args) {
   focused_path_ = path;
   focused_args_ = args;
+  if (path.empty()) {
+    settings_opening_ = false;
+  }
 }
 
 void HomedeckWin32::SetFullscreenOnLaunch(bool enabled) {
@@ -1658,6 +1754,7 @@ void HomedeckWin32::HandleGameExit(uint64_t generation) {
     return;
   }
   watching_active_ = false;
+  NotifyGameSessionEnded();
   if (!restore_on_exit_) {
     entered_fullscreen_for_launch_ = false;
     return;
@@ -1716,10 +1813,27 @@ bool HomedeckWin32::SetAutostart(bool enabled, const std::wstring& command) {
 void HomedeckWin32::SetSettingsPeers(bool settings_open, bool autostart) {
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   autostart_peer_.SetToggleState(autostart);
+  settings_open_peer_.SetOnInvokeNow([this]() {
+    settings_opening_ = true;
+    settings_opening_tick_ = GetTickCount();
+  });
   settings_open_peer_.SetVisible(parent, !settings_open,
-                                 [this]() { HandleSettingsOpenInvoke(); });
+                                 [this]() { HandleSettingsOpenInvoke(); },
+                                 kSettingsPeerSwapMs);
   autostart_peer_.SetVisible(parent, settings_open,
-                             [this]() { HandleAutostartToggle(); });
+                             [this]() { HandleAutostartToggle(); },
+                             kSettingsPeerSwapMs);
+  clear_recents_peer_.SetVisible(parent, settings_open,
+                                 [this]() { NotifyRecentsPeer("clear"); },
+                                 kSettingsPeerSwapMs);
+}
+
+void HomedeckWin32::NotifyRecentsPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "recentsPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
 }
 
 void HomedeckWin32::SetLibraryPeers(bool library_tab,
@@ -1773,6 +1887,21 @@ void HomedeckWin32::SetMusicStatePeer(int64_t seq,
   music_state_peer_.SetVisible(parent, !status.empty(), nullptr);
 }
 
+void HomedeckWin32::SetRecentsPeers(int64_t seq, bool open_visible,
+                                    const std::wstring& status) {
+  if (seq <= recents_seq_) {
+    return;
+  }
+  recents_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  recents_open_peer_.SetVisible(parent, open_visible,
+                                [this]() { NotifyRecentsPeer("open"); });
+  if (!status.empty()) {
+    recents_state_peer_.SetName(status);
+  }
+  recents_state_peer_.SetVisible(parent, !status.empty(), nullptr);
+}
+
 void HomedeckWin32::NotifyLibraryPeer(const char* action) {
   if (channel_ != nullptr) {
     channel_->InvokeMethod(
@@ -1783,11 +1912,13 @@ void HomedeckWin32::NotifyLibraryPeer(const char* action) {
 
 void HomedeckWin32::HandleSettingsOpenInvoke() {
   // Publish the toggle now so the harness does not wait on a Dart round-trip;
-  // Dart's setSettingsPeers(settingsOpen: true) then hides settings-open
-  // (never DestroyWindow the Invoked peer inside Invoke()).
+  // Dart's setSettingsPeers(settingsOpen: true) then hides settings-open.
+  // Runs from the peer's posted activation, outside the UIA Invoke call.
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   autostart_peer_.SetVisible(parent, true,
                              [this]() { HandleAutostartToggle(); });
+  clear_recents_peer_.SetVisible(parent, true,
+                                 [this]() { NotifyRecentsPeer("clear"); });
   if (channel_ != nullptr) {
     channel_->InvokeMethod("openSettings", nullptr);
   }
@@ -1812,6 +1943,7 @@ void HomedeckWin32::SetSetupPeers(const std::wstring& status, bool back,
     setup_state_peer_.SetName(status);
     settings_open_peer_.SetVisible(parent, false, nullptr);
     autostart_peer_.SetVisible(parent, false, nullptr);
+    clear_recents_peer_.SetVisible(parent, false, nullptr);
     run_setup_peer_.SetVisible(parent, false, nullptr);
   }
   setup_state_peer_.SetVisible(parent, visible, nullptr);
@@ -2779,4 +2911,20 @@ void HomedeckWin32::NotifyGameExited() {
     return;
   }
   channel_->InvokeMethod("gameExited", nullptr);
+}
+
+void HomedeckWin32::NotifyGameSessionEnded() {
+  if (channel_ == nullptr) {
+    return;
+  }
+  channel_->InvokeMethod("gameSessionEnded", nullptr);
+}
+
+void HomedeckWin32::NotifyLaunchedFocused(const std::wstring& path) {
+  if (channel_ == nullptr || path.empty()) {
+    return;
+  }
+  channel_->InvokeMethod(
+      "launchedFocused",
+      std::make_unique<flutter::EncodableValue>(Utf8FromUtf16(path.c_str())));
 }

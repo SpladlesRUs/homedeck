@@ -14,6 +14,7 @@ import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/preferences_repository.dart';
+import 'package:homedeck/core/recents.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_io.dart';
 import 'package:homedeck/ui/home_screen.dart';
@@ -145,6 +146,7 @@ Future<Harness> createHarness({
   bool seedDemo = false,
   GameArtCache? art,
   SilentMenuMusicPlayer? musicPlayer,
+  RecentsStore Function(AppPaths paths)? recents,
 }) async {
   final directory = Directory.systemTemp.createTempSync('homedeck_');
   addTearDown(() => _tryDeleteTemp(directory));
@@ -157,6 +159,7 @@ Future<Harness> createHarness({
     idFactory: SequentialIds().call,
     seedDemo: seedDemo,
     art: art,
+    recents: recents?.call(paths),
   );
   await controller.load();
   await controller.setAudioPrefs(
@@ -191,6 +194,7 @@ Future<Harness> createHarnessForWidgets(
   bool seedDemo = false,
   GameArtCache? art,
   SilentMenuMusicPlayer? musicPlayer,
+  RecentsStore Function(AppPaths paths)? recents,
 }) async {
   final harness = await tester.runAsync(
     () => createHarness(
@@ -198,6 +202,7 @@ Future<Harness> createHarnessForWidgets(
       seedDemo: seedDemo,
       art: art,
       musicPlayer: musicPlayer,
+      recents: recents,
     ),
   );
   return harness!;

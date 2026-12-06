@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <functional>
+#include <optional>
 #include <string>
 
 class SettingsUiaProvider;
@@ -17,8 +18,10 @@ class SettingsUiaProvider;
 //             `settings-autostart`); ToggleState mirrors SetToggleState.
 //   kText   → Text, no patterns; Name is a status line (M64
 //             `library-folder-page`).
-// |on_activate| runs on the UI thread on Invoke / Toggle. Unlike the
-// empty-rescan peer it never drains the Flutter task runner.
+// |on_activate| runs on the UI thread from a message posted by Invoke /
+// Toggle, never inside the UIA call. Unlike the empty-rescan peer it never
+// drains the Flutter task runner. Hiding keeps the HWND (SW_HIDE drops it
+// from the UIA tree); it is destroyed only with the peer.
 class SettingsUiaPeer {
  public:
   enum class Kind { kButton, kToggle, kText };
@@ -30,8 +33,11 @@ class SettingsUiaPeer {
   SettingsUiaPeer(const SettingsUiaPeer&) = delete;
   SettingsUiaPeer& operator=(const SettingsUiaPeer&) = delete;
 
+  // |hide_delay_ms| > 0 hides later (a show before then cancels it), so a
+  // peer swap overlaps: UIA walks HWND children client-side, and a walk
+  // racing a same-instant show/hide pair could otherwise see neither.
   void SetVisible(HWND parent, bool visible,
-                  std::function<void()> on_activate);
+                  std::function<void()> on_activate, UINT hide_delay_ms = 0);
 
   bool IsVisible() const { return hwnd_ != nullptr && IsWindowVisible(hwnd_); }
 
@@ -43,13 +49,32 @@ class SettingsUiaPeer {
 
   bool toggle_on() const { return toggle_on_; }
 
+  // Runs synchronously inside Invoke, before the posted |on_activate|. Only
+  // for flipping native state that a key arriving right after Invoke must
+  // see (low-level hook callbacks run ahead of posted messages); it must not
+  // block, touch windows, or call Dart.
+  void SetOnInvokeNow(std::function<void()> callback) {
+    on_invoke_now_ = std::move(callback);
+  }
+
  private:
   friend class SettingsUiaProvider;
 
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam,
                                   LPARAM lparam);
   ATOM RegisterClassIfNeeded();
+  struct Request {
+    HWND parent;
+    bool visible;
+    std::function<void()> on_activate;
+    UINT hide_delay_ms;
+  };
+
+  void ApplyVisible(HWND parent, bool visible,
+                    std::function<void()> on_activate, UINT hide_delay_ms);
   void Destroy();
+  void CancelPendingHide();
+  void PostActivate();
   void Activate();
 
   const Kind kind_;
@@ -61,7 +86,12 @@ class SettingsUiaPeer {
   HWND hwnd_ = nullptr;
   SettingsUiaProvider* provider_ = nullptr;
   std::function<void()> on_activate_;
+  std::function<void()> on_invoke_now_;
   bool toggle_on_ = false;
+  bool activating_ = false;
+  bool hide_pending_ = false;
+  bool in_set_visible_ = false;
+  std::optional<Request> deferred_;
 };
 
 #endif  // RUNNER_SETTINGS_UIA_PEER_H_

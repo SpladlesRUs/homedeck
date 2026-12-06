@@ -30,7 +30,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Global search (Y) | done (M70) — on-screen keyboard on the D-pad (A / X / Y / B), physical typing, debounced filtering that ignores case and punctuation, D-pad / LB-RB through games and folders with cover art, A launches or opens the folder, `-` opens the detail page, B hides the keyboard then closes Search back on the same tile. Gaps: no recent searches, no fuzzy / typo matching, Latin letters and digits only on the on-screen keyboard | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart` |
 | Favorites (Add to home page) | done — Add to Home / Remove from Home, bare H | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
 | Collections | missing — "New Collection" adds an empty Home page; no named collections | `lib/ui/tile_menu.dart` `menu-new-page` |
-| Recents / app drawer | partial — the drawer opens (D / menu) but is always empty: launches are not recorded | `lib/ui/recents_panel.dart` |
+| Recents / app drawer | done (M67) — every launch is recorded and persisted. The drawer (D / menu) lists the last 20, most recent first, with cover art. It is D-pad navigable, A relaunches, and Settings can clear it. No Home "jump back in" row yet | `lib/core/recents.dart`, `lib/ui/recents_panel.dart` |
 | Achievements (Trophies tab), Friends, Notifications | partial — chrome and panels exist; data is empty / placeholder | `lib/ui/achievements_view.dart`, `friends_panel.dart`, `notifications_panel.dart` |
 | Settings | done for Windows needs — fullscreen, borderless, restore on exit, music / clicks / volume, per-store scans, ROM folder, start at sign-in (M62) | `lib/ui/settings_stub.dart` |
 | Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread (M63) | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
@@ -61,7 +61,7 @@ plainer than iiSU.
    give real art with no scraper or network.
 3. **Recents are never recorded.** The app drawer and "jump back in" flow
    are empty, so the second-most-common launcher action (relaunch the last
-   game) needs a trip through Library.
+   game) needs a trip through Library. *Closed by M67 (below).*
 4. **No game detail page.** Details is a small action card: no art, no
    last played, no per-game launch options. iiSU's − menu is a full page.
 5. **No first-run setup.** A new Ally user lands on empty Home and has to
@@ -88,6 +88,16 @@ reports the source for the Ally harness. Resolution and decoding stay off
 the UI thread. Epic has no local art source and keeps the icon or the
 placeholder. See `docs/DECISIONS.md` ("M65-core") and
 `docs/proof/m65-ally-checklist.md`.
+
+## M67 build
+
+M67 closes gap 3. Launches from Home, Library, folders, search and the
+drawer are recorded with a timestamp, plus the session end when the runner
+tracks the game process. They are kept in `recents.json`, written off the
+UI thread. The Recents drawer lists the last 20 with cover art and
+relaunches through the same path. Games that leave the library drop out.
+`recents-open` and `recents-state` UIA peers serve the Ally harness. See
+`docs/DECISIONS.md` ("M67-core") and `docs/proof/m67-ally-checklist.md`.
 
 ## M68 build
 

@@ -26,6 +26,9 @@ class AppPaths {
   /// M65 resolved-art index (cache of local art paths per game).
   String get artIndexFile => _ctx.join(supportRoot, 'art_index.json');
 
+  /// M67 recently launched games.
+  String get recentsFile => _ctx.join(supportRoot, 'recents.json');
+
   /// M65 user art overrides: `art/<title-slug>/cover.*` and `hero.*`.
   String get customArtDirectory => _ctx.join(supportRoot, 'art');
 

@@ -1,24 +1,40 @@
+import 'dart:io';
+
+import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/intents.dart';
+import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Empty-state copy for the Recents / app drawer slide-over.
 const String kRecentsEmptyCopy = 'No recent apps';
 
-/// Recents / app-drawer slide-over (iiSU chrome parity). Empty list is OK;
-/// no Android / Play Games scrapers — chrome only. Optional recent
-/// [AppRecord] titles may be passed when an in-memory list exists.
+/// `recents-state` UIA Name: `count=<n> first=<name>` (M67).
+String recentsStatus(List<AppRecord> recents) =>
+    'count=${recents.length} first=${recents.isEmpty ? '' : recents.first.displayName}';
+
+/// Recents / app-drawer slide-over (iiSU "jump back in"). Lists recently
+/// launched library games, most recent first, with their cover art.
+/// [selected] is driven by HomeScreen's D-pad / arrows; A / Enter launches
+/// it through the normal launch path ([onLaunch]); a tap selects and
+/// launches.
 class RecentsPanel extends StatelessWidget {
   const RecentsPanel({
     super.key,
     required this.scale,
     required this.onClose,
-    this.titles = const <String>[],
+    this.apps = const <AppRecord>[],
+    this.selected = 0,
+    this.coverFor,
+    this.onLaunch,
   });
 
   final double scale;
   final VoidCallback onClose;
-  final List<String> titles;
+  final List<AppRecord> apps;
+  final int selected;
+  final File? Function(AppRecord app)? coverFor;
+  final ValueChanged<AppRecord>? onLaunch;
 
   @override
   Widget build(BuildContext context) {
@@ -96,7 +112,7 @@ class RecentsPanel extends StatelessWidget {
                         ),
                         SizedBox(height: 16 * scale),
                         Expanded(
-                          child: titles.isEmpty
+                          child: apps.isEmpty
                               ? Center(
                                   child: Semantics(
                                     key: const Key('recents-empty'),
@@ -113,28 +129,12 @@ class RecentsPanel extends StatelessWidget {
                                     ),
                                   ),
                                 )
-                              : ListView.separated(
-                                  itemCount: titles.length,
-                                  separatorBuilder: (_, _) => Divider(
-                                    color: Colors.white.withValues(alpha: 0.08),
-                                    height: 1,
-                                  ),
-                                  itemBuilder: (context, index) {
-                                    return Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        vertical: 12 * scale,
-                                      ),
-                                      child: Text(
-                                        titles[index],
-                                        key: Key('recents-line-$index'),
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 14 * scale,
-                                        ),
-                                      ),
-                                    );
-                                  },
+                              : _RecentsList(
+                                  apps: apps,
+                                  selected: selected.clamp(0, apps.length - 1),
+                                  scale: scale,
+                                  coverFor: coverFor,
+                                  onLaunch: onLaunch,
                                 ),
                         ),
                       ],
@@ -143,6 +143,183 @@ class RecentsPanel extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentsList extends StatefulWidget {
+  const _RecentsList({
+    required this.apps,
+    required this.selected,
+    required this.scale,
+    this.coverFor,
+    this.onLaunch,
+  });
+
+  final List<AppRecord> apps;
+  final int selected;
+  final double scale;
+  final File? Function(AppRecord app)? coverFor;
+  final ValueChanged<AppRecord>? onLaunch;
+
+  @override
+  State<_RecentsList> createState() => _RecentsListState();
+}
+
+class _RecentsListState extends State<_RecentsList> {
+  final _keys = <int, GlobalKey>{};
+
+  GlobalKey _keyFor(int index) => _keys.putIfAbsent(index, GlobalKey.new);
+
+  @override
+  void didUpdateWidget(covariant _RecentsList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected != widget.selected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final context = _keys[widget.selected]?.currentContext;
+        if (context != null && context.mounted) {
+          Scrollable.ensureVisible(
+            context,
+            alignment: 0.5,
+            duration: const Duration(milliseconds: 120),
+          );
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = widget.scale;
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var index = 0; index < widget.apps.length; index++)
+            _RecentRow(
+              key: _keyFor(index),
+              index: index,
+              app: widget.apps[index],
+              selected: index == widget.selected,
+              scale: scale,
+              cover: widget.coverFor?.call(widget.apps[index]),
+              onTap: widget.onLaunch == null
+                  ? null
+                  : () => widget.onLaunch!(widget.apps[index]),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecentRow extends StatelessWidget {
+  const _RecentRow({
+    super.key,
+    required this.index,
+    required this.app,
+    required this.selected,
+    required this.scale,
+    this.cover,
+    this.onTap,
+  });
+
+  final int index;
+  final AppRecord app;
+  final bool selected;
+  final double scale;
+  final File? cover;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final coverWidth = 54 * scale;
+    final coverHeight = 72 * scale;
+    final face = Container(
+      width: coverWidth,
+      height: coverHeight,
+      color: backdropColorFor(app.id),
+      alignment: Alignment.center,
+      child: Text(
+        app.displayName.isEmpty ? '?' : app.displayName[0].toUpperCase(),
+        style: TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w800,
+          fontSize: 22 * scale,
+        ),
+      ),
+    );
+    final file = cover;
+    return Semantics(
+      key: Key('recents-line-$index'),
+      button: true,
+      selected: selected,
+      label: app.displayName,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          margin: EdgeInsets.symmetric(vertical: 4 * scale),
+          padding: EdgeInsets.all(8 * scale),
+          decoration: BoxDecoration(
+            color: selected
+                ? HomeDeckColors.cyan.withValues(alpha: 0.18)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? HomeDeckColors.cyan : Colors.transparent,
+              width: 2,
+            ),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  width: coverWidth,
+                  height: coverHeight,
+                  child: file == null
+                      ? face
+                      : Image(
+                          image: ResizeImage(
+                            FileImage(file),
+                            width: (coverWidth * 2).round(),
+                          ),
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, _, _) => face,
+                        ),
+                ),
+              ),
+              SizedBox(width: 14 * scale),
+              Expanded(
+                child: Text(
+                  app.displayName,
+                  key: Key('recents-title-$index'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    fontSize: 15 * scale,
+                  ),
+                ),
+              ),
+              if (selected)
+                Text(
+                  'A',
+                  style: TextStyle(
+                    color: HomeDeckColors.cyan,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13 * scale,
+                  ),
+                ),
+            ],
           ),
         ),
       ),
