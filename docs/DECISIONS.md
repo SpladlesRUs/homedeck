@@ -3001,9 +3001,6 @@ reads them back on launch.
   (all appearance settings back to defaults). Invoke posts `appearancePeer`
   to Dart. The force-wake drain and the empty-rescan kick chain are
   untouched.
-- Overlay glass blurs the backdrop art (`ImageFiltered`, a static layer)
-  rather than adding a full-screen `BackdropFilter`. The dock keeps its
-  small clipped filter.
 
 CI adds `tool/windows_appearance_smoke.ps1`, which runs on a 56-game Steam
 fixture with art:

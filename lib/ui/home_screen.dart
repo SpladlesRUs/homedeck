@@ -4426,8 +4426,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         imageFile: _tab == HomeTab.allApps ? null : artFile,
                         heroFile: heroFile,
                         heroStrong: _library.state.heroesEnabled,
-                        // Overlay glass (the opaque detail page needs none).
-                        glass: _overlayOpen && _detailGameId == null,
                       ),
                     ),
                     Column(
@@ -4521,6 +4519,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       onSelect: _handleConfirm,
                       onMenu: () => unawaited(_openMenu()),
                     ),
+                        // One shared glass layer under every overlay (the
+                        // full-screen detail page is opaque and needs none).
+                        if (_overlayOpen && _detailGameId == null)
+                          const Positioned.fill(
+                            key: Key('overlay-glass'),
+                            child: IgnorePointer(
+                              child: GlassBlur(child: SizedBox.expand()),
+                            ),
+                          ),
                     if (_failure != null)
                       LaunchErrorView(
                         key: const Key('launch-error-dialog'),
