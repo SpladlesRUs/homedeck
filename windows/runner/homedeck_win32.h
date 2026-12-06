@@ -657,9 +657,10 @@ class HomedeckWin32 {
                                       L"settings-clear-recents",
                                       L"Clear Recents", 13};
   int64_t recents_seq_ = 0;
-  // Settings is open per Dart, or `settings-open` was just Invoked; Enter
-  // then confirms in Settings instead of launching.
-  bool settings_open_ = false;
+  // Set inside the `settings-open` Invoke, cleared when Dart empties the
+  // launch mirror; meanwhile Enter confirms in Settings instead of launching.
+  bool settings_opening_ = false;
+  DWORD settings_opening_tick_ = 0;
   // Set when the hook ran HandleEnter for a press it did not consume.
   bool hook_enter_pending_ = false;
   DWORD hook_enter_tick_ = 0;

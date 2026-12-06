@@ -340,7 +340,8 @@ try {
 
   # 5b (Ally FAIL @ a6ab566): from a focused Library tile, Invoke
   # settings-open and send Enter at once. It must not launch the tile.
-  $tileFocused = Focus-Game 'Recents Game Bravo'
+  # Alpha: Focus-Game only steps right, and step 7 refocuses Alpha.
+  $tileFocused = Focus-Game 'Recents Game Alpha'
   Check 'recents_immediate_enter_tile_focused' $tileFocused ("game-art-state='{0}'" -f (UiaName 'game-art-state'))
   Focus-HomeDeck
   $beforeJson = Get-Content $recentsFile -Raw

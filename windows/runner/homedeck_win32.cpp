@@ -38,6 +38,9 @@ constexpr UINT kAutostartForegroundRetryMs = 3000;
 // Outgoing Settings peers stay visible this long after the incoming ones
 // show, so a UIA walk racing the swap always finds one of them.
 constexpr UINT kSettingsPeerSwapMs = 250;
+// Upper bound on the `settings-open` Invoke → Dart gap; Dart clearing the
+// launch mirror for the open Settings normally ends it much sooner.
+constexpr DWORD kSettingsOpeningMs = 2000;
 
 // M66 empty-rescan request: timer id shared with FlutterWindow WM_TIMER.
 constexpr UINT_PTR kEmptyRescanRetimerId = 0x4552;  // 'ER'
@@ -1472,10 +1475,13 @@ bool HomedeckWin32::HandleWindowEnter() {
 
 bool HomedeckWin32::HandleEnter() {
   // Library remove confirm arms Enter → WM_HOMEDECK_CONFIRM (not launch).
-  // Settings open (or its peer just Invoked): Enter belongs to Settings
-  // even before Dart has built it or cleared the mirror (Ally FAIL @ a6ab566
-  // launched the focused Library game on an immediate Enter).
-  if (remove_armed_ || settings_open_) {
+  // `settings-open` was just Invoked: Enter belongs to Settings even before
+  // Dart has opened it and cleared the mirror (Ally FAIL @ a6ab566 launched
+  // the focused Library game on an immediate Enter).
+  const bool settings_opening =
+      settings_opening_ &&
+      GetTickCount() - settings_opening_tick_ < kSettingsOpeningMs;
+  if (remove_armed_ || settings_opening) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
       PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
@@ -1515,6 +1521,9 @@ void HomedeckWin32::SetFocusedLaunch(const std::wstring& path,
                                      const std::wstring& args) {
   focused_path_ = path;
   focused_args_ = args;
+  if (path.empty()) {
+    settings_opening_ = false;
+  }
 }
 
 void HomedeckWin32::SetFullscreenOnLaunch(bool enabled) {
@@ -1642,8 +1651,10 @@ bool HomedeckWin32::SetAutostart(bool enabled, const std::wstring& command) {
 void HomedeckWin32::SetSettingsPeers(bool settings_open, bool autostart) {
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   autostart_peer_.SetToggleState(autostart);
-  settings_open_ = settings_open;
-  settings_open_peer_.SetOnInvokeNow([this]() { settings_open_ = true; });
+  settings_open_peer_.SetOnInvokeNow([this]() {
+    settings_opening_ = true;
+    settings_opening_tick_ = GetTickCount();
+  });
   settings_open_peer_.SetVisible(parent, !settings_open,
                                  [this]() { HandleSettingsOpenInvoke(); },
                                  kSettingsPeerSwapMs);

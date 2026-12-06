@@ -2648,9 +2648,12 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   launched the tile, and an immediate Down + Enter did not clear. The
   Invoke work is posted, and the runner's low-level hook runs ahead of
   posted messages, so Enter still saw the tile's mirrored path. Now
-  `settings-open` Invoke sets the runner's `settings_open_` flag
-  synchronously (Dart's setSettingsPeers keeps it in sync), and while it is
-  set Enter posts `confirmFocused` instead of launching. In Dart, Settings
+  `settings-open` Invoke sets the runner's `settings_opening_` flag
+  synchronously, and while it is set Enter posts `confirmFocused` instead of
+  launching. It clears when Dart empties the launch mirror for the open
+  Settings (an overlay), or after 2 s. Syncing a Settings-open flag from
+  setSettingsPeers instead made the next `settings-open` Invoke stall ~2 s
+  in CI (UIA timeout), so the runner does not do that. In Dart, Settings
   D-pad / confirm actions that arrive before the Settings rows exist are
   queued and replayed in order once they do (one per microtask, so a
   queued Down's focus move lands before a queued Enter).
