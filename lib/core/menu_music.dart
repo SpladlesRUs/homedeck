@@ -99,6 +99,10 @@ class MenuMusicController extends ChangeNotifier {
   var _playing = false;
   var _disposed = false;
   Timer? _fade;
+  Completer<void>? _fadeDone;
+  // Bumped by every duck and unduck; a step superseded by the next one
+  // stops (a late duck pause must not silence an unduck that resumed).
+  var _duckGen = 0;
   StreamSubscription<void>? _completeSub;
   double _outputVolume = 0;
 
@@ -185,7 +189,11 @@ class MenuMusicController extends ChangeNotifier {
       return;
     }
     _ducked = true;
+    final gen = ++_duckGen;
     await _fadeTo(0, fadeOut);
+    if (gen != _duckGen) {
+      return;
+    }
     await _safe(() => _player.pause());
   }
 
@@ -194,10 +202,14 @@ class MenuMusicController extends ChangeNotifier {
       return;
     }
     _ducked = false;
+    final gen = ++_duckGen;
     if (!_prefs.musicEnabled) {
       return;
     }
     await _safe(() => _player.resume());
+    if (gen != _duckGen) {
+      return;
+    }
     await _fadeTo(_prefs.musicVolume, fadeIn);
   }
 
@@ -211,6 +223,10 @@ class MenuMusicController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _fade?.cancel();
+    final fading = _fadeDone;
+    if (fading != null && !fading.isCompleted) {
+      fading.complete();
+    }
     unawaited(_completeSub?.cancel());
     unawaited(_safe(() => _player.dispose()));
     super.dispose();
@@ -269,6 +285,13 @@ class MenuMusicController extends ChangeNotifier {
 
   Future<void> _fadeTo(double target, Duration duration) async {
     _fade?.cancel();
+    // A superseded fade still completes, or its caller (duck in the launch
+    // path) never returns.
+    final superseded = _fadeDone;
+    if (superseded != null && !superseded.isCompleted) {
+      superseded.complete();
+    }
+    _fadeDone = null;
     final from = _outputVolume;
     if (duration <= Duration.zero || from == target) {
       _outputVolume = target;
@@ -278,6 +301,7 @@ class MenuMusicController extends ChangeNotifier {
     const steps = 8;
     final step = Duration(microseconds: duration.inMicroseconds ~/ steps);
     final completer = Completer<void>();
+    _fadeDone = completer;
     var i = 0;
     _fade = Timer.periodic(step, (timer) {
       i += 1;

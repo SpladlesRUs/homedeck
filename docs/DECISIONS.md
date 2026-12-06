@@ -2943,6 +2943,14 @@ fullscreen, and on exit the watch restores windowed chrome, the
 foreground and Recents `endedAt`. Checklist:
 `docs/proof/m72-ally-checklist.md`.
 
+With the UI thread free during ShellExecute, the M68 detail smoke hit
+PR #77's stuck-duck race more often: the fake handler's console takes
+focus and gives it back inside the 400ms duck fade, the unduck cancelled
+the fade without completing it, `_launch` never returned and later detail
+Plays were dropped. This branch carries #77's core of the fix: a
+superseded fade (and dispose) completes its future, and a duck / unduck
+generation stops a superseded duck from pausing after an unduck resumed.
+
 
 Keyboard:
 

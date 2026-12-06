@@ -53,6 +53,27 @@ void main() {
   });
 
   test(
+    'an unduck during the duck fade returns the duck and keeps playing',
+    () async {
+      final player = SilentMenuMusicPlayer();
+      final music = MenuMusicController(
+        player: player,
+        randomInt: (max) => 0,
+        fadeIn: const Duration(milliseconds: 80),
+        fadeOut: const Duration(milliseconds: 400),
+      );
+      await music.start();
+      final duck = music.duck();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await music.unduck();
+      await duck.timeout(const Duration(seconds: 1));
+      expect(music.isDucked, isFalse);
+      expect(player.pauseCount, 0);
+      music.dispose();
+    },
+  );
+
+  test(
     'disabled music does not start and player errors are swallowed',
     () async {
       final player = _ThrowingPlayer();
