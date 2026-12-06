@@ -210,6 +210,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Timer? _dockIdleTimer;
   DateTime _now = HomeScreen.clock();
   DateTime _lastConfirm = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _lastConfirmFromRunner = false;
   final _focusNodes = <String, FocusNode>{};
   final _clicks = UiClickPlayer();
 
@@ -234,6 +235,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onNudge = _nudgeFromNative;
     WindowsNativeBridge.onSearchPeer = _searchPeerFromNative;
     WindowsNativeBridge.onSearchChar = _searchCharFromNative;
+    WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
       WindowsNativeBridge.onLaunchFocused = _launchFocusedFromNative;
@@ -257,7 +259,6 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onOpenRecents = _openRecentsFromNative;
       WindowsNativeBridge.onGotoAchievements = _gotoAchievementsFromNative;
       WindowsNativeBridge.onDismissOverlay = _dismissOverlayFromNative;
-      WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
       WindowsNativeBridge.onGameExited = _gameExitedFromNative;
       WindowsNativeBridge.onEmptyRescan = _emptyRescanFromNative;
       // Ally Enter ShellExecutes natively — mirror Settings prefs so the
@@ -326,6 +327,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (identical(WindowsNativeBridge.onSearchChar, _searchCharFromNative)) {
       WindowsNativeBridge.onSearchChar = null;
+    }
+    if (identical(
+      WindowsNativeBridge.onConfirmFocused,
+      _confirmFocusedFromNative,
+    )) {
+      WindowsNativeBridge.onConfirmFocused = null;
     }
     _search?.removeListener(_onSearch);
     _search?.dispose();
@@ -436,12 +443,6 @@ class _HomeScreenState extends State<HomeScreen> {
         _dismissOverlayFromNative,
       )) {
         WindowsNativeBridge.onDismissOverlay = null;
-      }
-      if (identical(
-        WindowsNativeBridge.onConfirmFocused,
-        _confirmFocusedFromNative,
-      )) {
-        WindowsNativeBridge.onConfirmFocused = null;
       }
       if (identical(WindowsNativeBridge.onGameExited, _gameExitedFromNative)) {
         WindowsNativeBridge.onGameExited = null;
@@ -607,7 +608,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) {
       return;
     }
-    _handleConfirm();
+    _handleConfirm(fromRunner: true);
   }
 
   /// Runner WH_KEYBOARD_LL `A` opened classic Open (or HOMEDECK_ADD_PATH) and
@@ -3134,16 +3135,22 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _handleConfirm() {
+  /// [fromRunner]: the runner's consumed Enter (WM_HOMEDECK_CONFIRM), which
+  /// arrives exactly once per press.
+  void _handleConfirm({bool fromRunner = false}) {
     final now = DateTime.now();
+    final bothFromRunner = fromRunner && _lastConfirmFromRunner;
     if (_searchTakesInput && _search!.keyboardVisible) {
       // On-screen keyboard: quick repeats are real presses ("oo"); only an
       // echo of the same press is dropped. Stamping `_lastConfirm` keeps an
-      // echo of Done from opening the first result.
-      if (now.difference(_lastConfirm) < const Duration(milliseconds: 80)) {
+      // echo of Done from opening the first result. Two runner confirms are
+      // two presses however close (native clicks no longer slow them down).
+      if (!bothFromRunner &&
+          now.difference(_lastConfirm) < const Duration(milliseconds: 80)) {
         return;
       }
       _lastConfirm = now;
+      _lastConfirmFromRunner = fromRunner;
       _searchConfirm();
       return;
     }
@@ -3151,6 +3158,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _lastConfirm = now;
+    _lastConfirmFromRunner = fromRunner;
     // Runner Enter reaches Dart twice on the detail page (launchFocused and
     // the unconsumed key); a late second copy must not re-run the action.
     if (now.difference(_detailConfirmedAt) <
