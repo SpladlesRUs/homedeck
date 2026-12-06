@@ -37,6 +37,11 @@ under the HomeDeck window, with a fresh `FindFirst` on each poll.
 | `collection-remove` | Button | A game is focused inside a collection | Opens the remove confirm (same as Delete) |
 | `tile-menu-state` | Text | The tile menu is open | `row=<menu-id\|none> index=<i> rows=<n>` (the id is the row's AutomationId) |
 
+**All `collection-*` peers and `collections-state` are hidden while
+Settings, the tile menu, Search or any other overlay is open**, except the
+game detail page and the collection sheets themselves (Add to collection
+works from there). They come back when the overlay closes.
+
 **Names are always double-quoted.** A collection name can never contain
 `"` or `|` (the store drops both), so parse names with `"([^"]*)"`:
 `names=` lists them in creation order joined with `|` (empty with no
@@ -139,6 +144,9 @@ it is not a HomeDeck FAIL.
    launch log), no other game starts (check again after 5s). Close G1,
    bring HomeDeck back. `-`: the detail page opens on G1; `{ESC}`: back on
    G1 in Racing. `{ESC}`: Library root with `focused="Racing" items=2`.
+   Invoke `settings-open`: PASS: `collections-state`, `collection-add` and
+   `collection-new` are absent while Settings is open; `{ESC}` brings
+   `collections-state` back with `focused="Racing" items=2`.
 5. **Remove from a collection (confirm).** `{ENTER}` into Racing,
    `{RIGHT}` to G3, bare `{DELETE}`. PASS: `collections-state` ends
    `ui=remove from="Racing" game="<G3>"`, the Library remove confirm does

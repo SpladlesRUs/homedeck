@@ -443,6 +443,8 @@ void main() {
     await _enterThreeTimes(tester);
     expect(menu, findsOneWidget);
     expect(HomeScreen.tileMenuPeerStatus, startsWith('row=none '));
+    // Past the 220 ms repeat guard: the next Enter is a new press.
+    await _afterConfirm(tester);
 
     await _press(harness, tester, GamepadButton.dpadDown);
     expect(HomeScreen.tileMenuPeerStatus, startsWith('row=${ids.first} '));
@@ -480,6 +482,38 @@ void main() {
     await _press(harness, tester, GamepadButton.b);
     expect(menu, findsNothing);
     expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
+  });
+
+  testWidgets('collection peers hide under Settings and the tile menu, and '
+      'stay on the detail page', (tester) async {
+    _setView(tester);
+    final harness = await _library(tester, 2);
+    await _pump(tester, harness);
+    _store(harness).create('Racing');
+    await _openLibrary(tester);
+    await tester.tap(find.byKey(const Key('folder-native')));
+    await tester.pump();
+    await tester.pump();
+    expect(HomeScreen.collectionsPeerStatus, startsWith('count=1 '));
+
+    await _press(harness, tester, GamepadButton.start);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+    expect(HomeScreen.collectionsPeerStatus, isEmpty);
+    await tester.ensureVisible(find.byKey(const Key('menu-settings')));
+    await tester.tap(find.byKey(const Key('menu-settings')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('tile-menu')), findsNothing);
+    expect(HomeScreen.collectionsPeerStatus, isEmpty);
+
+    await _press(harness, tester, GamepadButton.b);
+    await tester.pump();
+    expect(HomeScreen.collectionsPeerStatus, startsWith('count=1 '));
+
+    await _press(harness, tester, GamepadButton.back);
+    expect(_detailPage, findsOneWidget);
+    expect(HomeScreen.collectionsPeerStatus, startsWith('count=1 '));
   });
 
   testWidgets('collection peers: add / new / confirm / remove drive the '

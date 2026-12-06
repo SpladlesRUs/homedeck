@@ -5004,8 +5004,15 @@ class _HomeScreenState extends State<HomeScreen> {
   })?
   _sentCollectionPeers;
 
+  /// Settings, the tile menu, Search and the other overlays hide every
+  /// collection peer (they cannot act there, and the UIA tree stays as
+  /// small as without collections). The detail page and the collection
+  /// sheets keep them: Add to collection works from there.
+  bool get _collectionPeersHidden =>
+      _overlayOpen && !_collectionOverlayOpen && _detailGameId == null;
+
   void _syncCollectionPeers() {
-    final status = _collectionsPeerStatus();
+    final status = _collectionPeersHidden ? '' : _collectionsPeerStatus();
     HomeScreen.collectionsPeerStatus = status;
     final on = status.isNotEmpty;
     final blocked = _failure != null || _pendingRemoveId != null;

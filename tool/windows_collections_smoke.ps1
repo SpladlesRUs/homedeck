@@ -10,6 +10,8 @@
 #   2. Library → Native folder on Alpha. Invoke `collection-add` (picker),
 #      `collection-new` (name keyboard), SendKeys "racing" types through the
 #      hook, {ENTER} on Done saves "Racing" holding Alpha.
+#      Settings (`settings-open`) hides collections-state, collection-add
+#      and collection-new; {ESC} brings them back.
 #   3. {RIGHT} to Bravo, bare `-` opens the detail page, {RIGHT}{RIGHT} to
 #      Add to collection, {ENTER} opens the picker; `collection-new` +
 #      {ENTER} keeps the default "Collection 1" (with Bravo). {ESC} closes
@@ -286,6 +288,18 @@ try {
   Check 'collections_confirm_peer_hidden' (Wait-Gone 'collection-confirm' 5) 'collection-confirm hidden at rest'
   [void](Wait-Folder 'collections_focus_kept' 'Alpha Kart')
 
+  # 2b: Settings hides every collection peer (the M66 Settings tree stays
+  # as it is without collections); Esc brings them back.
+  Check 'collections_settings_invoked' (Invoke-Id 'settings-open') 'InvokePattern'
+  [void](Wait-Gone 'settings-open' 10)
+  $hidden = WaitFor { ($null -eq (Find-Uia 'collections-state')) -and ($null -eq (Find-Uia 'collection-add')) -and ($null -eq (Find-Uia 'collection-new')) } 5
+  Check 'collections_peers_hidden_under_settings' $hidden 'collections-state / collection-add / collection-new absent while Settings is open'
+  Focus-HomeDeck
+  Key '{ESC}'
+  [void](Wait-Uia 'settings-open' 10)
+  Check 'collections_peers_back_after_settings' (($null -ne (Wait-Uia 'collections-state' 5)) -and ($null -ne (Wait-Uia 'collection-add' 5))) 'collections-state and collection-add back after Esc'
+  [void](Wait-Folder 'collections_settings_focus_kept' 'Alpha Kart')
+
   # 3: detail page → Add to collection → New collection → default name.
   Focus-HomeDeck
   Key '{RIGHT}'
@@ -318,7 +332,8 @@ try {
   Shot 'tile_menu'
   Key '{ENTER}'
   Start-Sleep -Milliseconds 300
-  Check 'collections_menu_enter_no_row' ((UiaName 'tile-menu-state').StartsWith('row=none ') -and ((UiaName 'collections-state').EndsWith('ui=none'))) ("tile-menu-state='{0}'" -f (UiaName 'tile-menu-state'))
+  Check 'collections_menu_enter_no_row' ((UiaName 'tile-menu-state').StartsWith('row=none ') -and ($null -eq (Find-Uia 'collection-confirm'))) ("tile-menu-state='{0}'" -f (UiaName 'tile-menu-state'))
+  Check 'collections_peers_hidden_under_menu' (($null -eq (Find-Uia 'collections-state')) -and ($null -eq (Find-Uia 'collection-add')) -and ($null -eq (Find-Uia 'collection-new'))) 'collections-state / collection-add / collection-new absent while the tile menu is open'
   $onRow = $false
   foreach ($i in 1..30) {
     Key '{DOWN}'

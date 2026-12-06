@@ -3236,7 +3236,11 @@ Named collections of games, shown as their own Library folders.
   a sheet is open `collection-confirm` (picker row / options row / save the
   name / confirm delete) and `collection-cancel`, `collection-rename` and
   `collection-delete` (a collection focused or open), `collection-remove`
-  (a game focused inside a collection). Updates carry a seq.
+  (a game focused inside a collection). Updates carry a seq. Every
+  collection peer, `collections-state` included, is hidden while Settings,
+  the tile menu, Search or any other overlay is open (they cannot act
+  there, and the Settings UIA tree stays the size it is without
+  collections); the detail page and the collection sheets keep them.
 
 CI adds `tool/windows_collections_smoke.ps1` (fixture-only, first run
 skipped): creates two collections (one typed through the hook, one with
