@@ -547,6 +547,23 @@ class HomedeckWin32 {
 
   bool SearchOpen() const { return search_open_; }
 
+  // M73 collections (x slots 70-77; 78-79 reserved). |status| non-empty
+  // shows `collections-state` (Text, Name `count=<n> names=<a|b>
+  // focused=<name> items=<k> ui=<mode>[ <detail>]`); each flag shows one
+  // Button: |add| `collection-add`, |create| `collection-new`, |overlay|
+  // `collection-confirm` + `collection-cancel`, |manage| `collection-rename`
+  // + `collection-delete`, |remove| `collection-remove`. Invoke posts
+  // `collectionsPeer` to Dart. While |overlay|, Enter posts one
+  // WM_HOMEDECK_CONFIRM (consumed); while |typing|, the hook sends letters /
+  // digits / space / Backspace to Dart `searchChar` (the name keyboard).
+  // Stale |seq| is ignored.
+  void SetCollectionPeers(int64_t seq, const std::wstring& status, bool add,
+                          bool create, bool overlay, bool manage, bool remove,
+                          bool typing);
+
+  // Search or the collection name keyboard takes typed keys.
+  bool TextEntryOpen() const { return search_open_ || collection_typing_; }
+
   // Search key for |vk| (lowercase ASCII, or VK_BACK), 0 when |vk| does
   // not type into Search.
   static wchar_t SearchCharForKey(DWORD vk);
@@ -596,6 +613,7 @@ class HomedeckWin32 {
   void NotifySetupPeer(const char* action);
   void NotifyGameDetailPeer(const char* action);
   void NotifySearchPeer(const char* action);
+  void NotifyCollectionsPeer(const char* action);
   void HandleSettingsOpenInvoke();
   void HandleAutostartToggle();
   void ClaimAutostartForeground();
@@ -770,6 +788,43 @@ class HomedeckWin32 {
                                     L"search-back", L"Back", 56};
   int64_t search_seq_ = 0;
   bool search_open_ = false;
+  SettingsUiaPeer collections_state_peer_{SettingsUiaPeer::Kind::kText,
+                                          L"HomeDeckCollectionsStateUiaPeer",
+                                          L"collections-state", L"", 70};
+  SettingsUiaPeer collection_add_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckCollectionAddUiaPeer",
+                                       L"collection-add", L"Add to collection",
+                                       71};
+  SettingsUiaPeer collection_new_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckCollectionNewUiaPeer",
+                                       L"collection-new", L"New collection",
+                                       72};
+  SettingsUiaPeer collection_confirm_peer_{SettingsUiaPeer::Kind::kButton,
+                                           L"HomeDeckCollectionConfirmUiaPeer",
+                                           L"collection-confirm", L"Confirm",
+                                           73};
+  SettingsUiaPeer collection_rename_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckCollectionRenameUiaPeer",
+                                          L"collection-rename",
+                                          L"Rename collection", 74};
+  SettingsUiaPeer collection_delete_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckCollectionDeleteUiaPeer",
+                                          L"collection-delete",
+                                          L"Delete collection", 75};
+  SettingsUiaPeer collection_remove_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckCollectionRemoveUiaPeer",
+                                          L"collection-remove",
+                                          L"Remove from collection", 76};
+  SettingsUiaPeer collection_cancel_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckCollectionCancelUiaPeer",
+                                          L"collection-cancel", L"Cancel", 77};
+  int64_t collections_seq_ = 0;
+  bool collection_overlay_ = false;
+  bool collection_typing_ = false;
+  // A collection peer that opens a sheet was just Invoked: Enter belongs
+  // to the sheet before Dart has reported it open.
+  bool collection_opening_ = false;
+  DWORD collection_opening_tick_ = 0;
   SettingsUiaPeer game_art_peer_{SettingsUiaPeer::Kind::kText,
                                  L"HomeDeckGameArtUiaPeer", L"game-art-state",
                                  L"", 10};

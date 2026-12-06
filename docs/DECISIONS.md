@@ -2940,6 +2940,99 @@ no Add dialog, app count unchanged) and launches through
 and closes the detail page from a result. WM_NULL probes run throughout,
 and no probe may hang. Checklist: `docs/proof/m70-ally-checklist.md`.
 
+### M73-core Collections (iiSU parity gap 8)
+
+Named collections of games, shown as their own Library folders.
+
+- Model. `CollectionsStore` (`lib/core/collections.dart`) holds
+  collections in creation order: an id (`c1`, `c2`, …), a name and the
+  game ids in the order they were added. A game can be in any number of
+  collections and stays in its store / console folder too.
+- Storage. `collections.json` (`{"version":1,"collections":[...]}`), next
+  to `library.json` and `recents.json`. Same pattern as M67 Recents: read
+  and written in an isolate, written to `collections.json.tmp` then
+  renamed, writes coalesced, and no IO while the store is inactive (the
+  art gate: no scan busy and a non-empty library). So nothing runs on the
+  scan / commit path or during the M60 empty rescan. Edits wait until the
+  first read; the UI only offers them then.
+- Drop-out. Library Remove forgets the game in every collection at once.
+  On activation and after Rescan all the store drops ids that are no
+  longer in the library (never against an empty library).
+- Names. Up to 32 characters, trimmed. An empty name becomes the first
+  free "Collection N". Names must stay unique among Library folders: a
+  name whose folder slug matches a store / console folder (Steam, Native,
+  …) or another collection gets " 2", " 3", … appended. HomeScreen finds
+  folders by title, so the store / console code paths need no change.
+- Library. `libraryFolders(mode)` is `librarySections(mode)` plus one
+  section per collection, after the store / console folders, in both
+  By console and By app. Store / console reorder (M38) and the M64 paging
+  keep using `librarySections`, so collections never take part in folder
+  swaps. The folder tile shows the box art of the first games (one cover
+  full-bleed, a 2×2 mosaic from four) and a bookmark badge. Inside, A
+  launches through `_launch`, `-` opens the M68 detail page, B returns to
+  the same tile, and LB / RB / paging work as in any folder. An empty
+  collection shows a hint.
+- Controller path (the tile menu has no D-pad navigation, so nothing
+  depends on it):
+  - Add: the M68 detail page has a new action, "Add to collection",
+    between Pin and Remove (Right ×1 is still Pin; Left from Back is still
+    Remove). It opens a picker: "New collection", then every collection,
+    with a check on the ones holding the game. A on a collection adds the
+    game, or takes it out when checked.
+  - New: the picker's first row opens the name keyboard (the M70 layout,
+    now a shared `OnScreenKeyboard`). The cursor starts on Done (labelled
+    Save), so A at once keeps the shown default name. A types the key, X
+    deletes, Y types a space, Start saves, B cancels. Physical keys type
+    (the runner hook routes letters, digits, space and Backspace to the
+    name while it is open, as for Search).
+  - Remove: Delete (bare Delete / Backspace) inside a collection takes
+    the focused game out of the collection, with no confirm (the game
+    stays in the Library). Focus moves to the game that takes its place.
+  - Rename / delete: `-` on a collection folder at the Library root opens
+    Rename / Delete collection. Delete asks for a confirm; the games stay.
+- Tile menu (touch / UIA): Add to collection and Remove from collection on
+  a game, New collection on Home and Library, Rename / Delete collection on
+  a collection folder or inside one.
+- Home "New Collection" (decision). The old Home menu row of that name
+  only added an empty Home page. It is renamed "New Home page" and keeps
+  its key (`menu-new-page`); "New collection" now creates a named
+  collection on both tabs.
+- Pin a collection to Home: deferred. Home slots hold app ids, so pinning
+  a collection needs a second slot kind (and a Home tile, launch and
+  reorder story for it). That does not fit cleanly in this change; it is
+  a follow-up.
+- One action per press. On Windows one Enter can reach Dart up to three
+  times (runner confirm, `launchFocused`, the Flutter key). While any
+  collection sheet is open the runner consumes Enter and posts one
+  `WM_HOMEDECK_CONFIRM`. A peer that opens a sheet (`collection-add`,
+  `-new`, `-rename`, `-delete`) sets a short native "opening" flag on
+  Invoke, so an Enter that beats Dart's update is consumed too. In Dart,
+  any confirm within 450 ms of a press that opened, closed or acted on a
+  sheet is dropped (like the M68 / M70 guards), so a late copy cannot
+  confirm the next sheet (Delete → confirm), type on the keyboard it just
+  opened, or open the folder that takes the deleted one's place. The
+  name keyboard keeps the M70 80 ms echo rule between presses.
+- UIA (x slots 70–77; 78–79 reserved). `collections-state` (Text, Name
+  `count=<n> names=<a|b> focused=<name> items=<k> ui=<mode>[ <detail>]`,
+  hidden until the store has loaded). `ui` is `none`, `picker row=<new|
+  name>`, `options row=<rename|delete>`, `name key=<k> text=<t>` or
+  `delete name=<n>`; `focused` / `items` are the collection focused at the
+  root or open. Buttons: `collection-add` (a game is focused, or a detail
+  page is open), `collection-new` (nothing open, or the picker), and while
+  a sheet is open `collection-confirm` (picker row / options row / save the
+  name / confirm delete) and `collection-cancel`, `collection-rename` and
+  `collection-delete` (a collection focused or open), `collection-remove`
+  (a game focused inside a collection). Updates carry a seq.
+
+CI adds `tool/windows_collections_smoke.ps1` (fixture-only, first run
+skipped): creates two collections (one typed through the hook, one with
+the default name from the detail page), adds a third game through the
+picker, checks `collections.json`, relaunches and checks the state comes
+back, opens the collection from the Library root and launches from it
+(fake launch counter exactly 1), renames, deletes with one Enter (no
+folder opens, nothing launches), and asserts zero hung WM_NULL probes.
+Checklist: `docs/proof/m73-ally-checklist.md`.
+
 
 Keyboard:
 
@@ -2947,6 +3040,7 @@ Keyboard:
 - Enter launches (Add sheet also handles Enter / A via `LaunchFocusedIntent`;
   Library remove confirm uses Enter → `confirmFocused`, not ShellExecute)
 - Delete / Backspace unpins from Home; in Library it asks to remove the game
+  (inside an M73 collection it takes the game out of the collection)
   (Ally: `WM_HOMEDECK_REMOVE` — same as UI Remove; menu UIA not required)
 - Esc dismisses overlays (Ally: `WM_HOMEDECK_DISMISS` — same as
   DismissOverlayIntent; idle-hide safe)

@@ -29,7 +29,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Themes / appearance (theme editor, layout Standard/Carousel/XMB, fonts, glass blur, selection gradient, heroes, platform icons, background opacity, dynamic borders) | missing — every Appearance panel is a preference stub with "is a stub" help copy; nothing changes on screen | `lib/ui/theme_editor_panel.dart`, `layout_selection_panel.dart`, `font_selection_panel.dart`, `glass_blur_panel.dart`, `selection_gradient_panel.dart`, `heroes_panel.dart`, `platform_icons_panel.dart`, `background_opacity_panel.dart`, `dynamic_borders_panel.dart` |
 | Global search (Y) | done (M70) — on-screen keyboard on the D-pad (A / X / Y / B), physical typing, debounced filtering that ignores case and punctuation, D-pad / LB-RB through games and folders with cover art, A launches or opens the folder, `-` opens the detail page, B hides the keyboard then closes Search back on the same tile. Gaps: no recent searches, no fuzzy / typo matching, Latin letters and digits only on the on-screen keyboard | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart` |
 | Favorites (Add to home page) | done — Add to Home / Remove from Home, bare H | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
-| Collections | missing — "New Collection" adds an empty Home page; no named collections | `lib/ui/tile_menu.dart` `menu-new-page` |
+| Collections | done (M73) — named collections as Library folders after the store / console folders, with box-art covers. Add from the detail page (or the tile menu), new / rename on the on-screen keyboard, Delete takes a game out, delete with a confirm, persisted in `collections.json`; games that leave the library drop out. Gaps: a collection cannot be pinned to Home yet, no reordering inside a collection, collections are not search results | `lib/core/collections.dart`, `lib/ui/collection_sheets.dart`, `lib/ui/library_view.dart` |
 | Recents / app drawer | done (M67) — every launch is recorded and persisted. The drawer (D / menu) lists the last 20, most recent first, with cover art. It is D-pad navigable, A relaunches, and Settings can clear it. No Home "jump back in" row yet | `lib/core/recents.dart`, `lib/ui/recents_panel.dart` |
 | Achievements (Trophies tab), Friends, Notifications | partial — chrome and panels exist; data is empty / placeholder | `lib/ui/achievements_view.dart`, `friends_panel.dart`, `notifications_panel.dart` |
 | Settings | done for Windows needs — fullscreen, borderless, restore on exit, music / clicks / volume, per-store scans, ROM folder, start at sign-in (M62) | `lib/ui/settings_stub.dart` |
@@ -70,7 +70,7 @@ plainer than iiSU.
 
 Further down: Appearance panels are all stubs (6), Global Search has no
 D-pad selection or on-screen keyboard (7, closed by M70), no collections
-(8), sleep/resume has no explicit resume handling (9).
+(8, closed by M73), sleep/resume has no explicit resume handling (9).
 
 ## M64 build
 
@@ -132,3 +132,19 @@ launches a game or opens a folder, `-` opens the M68 detail page, and B
 hides the keyboard, then closes Search back on the tile that had focus.
 Native `search-*` UIA peers drive it in CI and on the Ally. See
 `docs/DECISIONS.md` ("M70-core") and `docs/proof/m70-ally-checklist.md`.
+
+## M73 build
+
+M73 closes gap 8. Collections are named sets of games shown as their own
+Library folders after the store and console folders, with the box art of
+their games on the tile. From a game's detail page, "Add to collection"
+opens a picker: New collection (named on the M70 on-screen keyboard, or the
+default "Collection 1" with one A) or any existing collection (A again
+takes the game out). Inside a collection A launches through the same path,
+`-` opens the detail page, B returns to the same tile and Delete takes the
+game out. `-` on a collection folder renames or deletes it. They persist in
+`collections.json`, written off the UI thread, and games that leave the
+library drop out. The old Home "New Collection" row (an empty Home page)
+is now "New Home page". Pinning a collection to Home is a follow-up. Native
+`collection-*` UIA peers drive it in CI and on the Ally. See
+`docs/DECISIONS.md` ("M73-core") and `docs/proof/m73-ally-checklist.md`.
