@@ -3090,6 +3090,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openDetails() {
+    if (_recentsOpen && _failure == null && _pendingRemoveId == null) {
+      // Details on a Recents row: the drawer gives way to its detail page.
+      final recents = _library.recentApps;
+      if (recents.isNotEmpty) {
+        final app = recents[_recentsIndex.clamp(0, recents.length - 1)];
+        _closeRecents();
+        _openGameDetail(app);
+      }
+      return;
+    }
     if (_overlayOpen) {
       return;
     }
@@ -3309,11 +3319,31 @@ class _HomeScreenState extends State<HomeScreen> {
       art: _library.artFor(app),
       icon: _library.iconFile(app),
       info: info,
-      lastPlayed: info?.lastPlayed,
+      lastPlayed: _lastPlayed(app, info),
       playTime: info?.playTime,
       heroStrong: _library.state.heroesEnabled,
       onAction: _runGameDetailAction,
     );
+  }
+
+  /// The newer of the store's last played and HomeDeck's own Recents entry
+  /// (session end when tracked, else the launch).
+  DateTime? _lastPlayed(AppRecord app, GameDetailInfo? info) {
+    DateTime? recent;
+    for (final entry in _library.recents.entries) {
+      if (entry.id == app.id) {
+        recent = entry.endedAt ?? entry.launchedAt;
+        break;
+      }
+    }
+    final store = info?.lastPlayed;
+    if (recent == null) {
+      return store;
+    }
+    if (store == null) {
+      return recent;
+    }
+    return recent.isAfter(store) ? recent : store;
   }
 
   AppRecord? get _focusedRecord {

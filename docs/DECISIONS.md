@@ -2655,6 +2655,11 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   D-pad / confirm actions that arrive before the Settings rows exist are
   queued and replayed in order once they do (one per microtask, so a
   queued Down's focus move lands before a queued Enter).
+- M68 detail page. Details (`-`, gamepad Back) on a Recents row closes the
+  drawer and opens that game's detail page (B returns to the focused tile,
+  not the drawer). The page's "Last played" is the newer of the store's
+  value and the game's Recents entry (session end when tracked, else the
+  launch), so native games show it too.
 
 CI adds `tool/windows_settings_transition_stress.ps1`: 20 Settings open /
 close cycles from a focused Library folder game and 20 from Home. Every

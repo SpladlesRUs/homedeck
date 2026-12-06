@@ -81,6 +81,47 @@ void main() {
     expect(harness.controller.home, homeBefore);
   });
 
+  testWidgets('- on a Recents row opens its detail page, which shows last '
+      'played from Recents', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final harness = await createHarnessForWidgets(tester);
+    await addSampleAppsForWidgets(tester, harness);
+    await pumpHomeDeck(tester, harness);
+    await _launchTile(tester, 'app-1');
+    await _launchTile(tester, 'app-2');
+    final launches = harness.adapter.launchCount;
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.dpadDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+    await tester.pump();
+
+    expect(find.byKey(const Key('recents-drawer')), findsNothing);
+    expect(find.byKey(const Key('game-detail-page')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('game-detail-title'))).data,
+      'Tile 1',
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('game-detail-last-played')),
+        matching: find.textContaining('Today'),
+      ),
+      findsOneWidget,
+    );
+
+    harness.gamepad.emit(GamepadButton.b);
+    await tester.pump();
+    expect(find.byKey(const Key('game-detail-page')), findsNothing);
+    expect(harness.adapter.launchCount, launches);
+  });
+
   testWidgets('Settings Clear Recents empties the list', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
