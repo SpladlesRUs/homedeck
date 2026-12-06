@@ -146,6 +146,19 @@ class HomeDeckAppearance {
   Color get text => Color(prefs.text);
   String? get fontFamily => fontFamilyFor(fontId);
 
+  /// Opaque surface of solid panels (Settings): the theme background,
+  /// lifted slightly so it separates from the scrim behind it.
+  Color get panel => Color.alphaBlend(const Color(0x1AFFFFFF), background);
+
+  /// Body text on [panel]; at least [kMinTextContrast] for any colours.
+  Color get panelText => readableOn(panel, text);
+
+  /// Secondary text (hints, scan results) on [panel].
+  Color get panelMuted => readableOn(panel, Color.lerp(text, panel, 0.25)!);
+
+  /// Section headings on [panel], in the accent when it reads.
+  Color get panelHeading => readableOn(panel, accent);
+
   /// Backdrop blur sigma, 0 when glass blur is off.
   double get blurSigma => glassBlur ? prefs.blurStrength.toDouble() : 0;
 
@@ -210,6 +223,34 @@ class HomeDeckAppearance {
     dynamicBorders,
     platformIcons,
   );
+}
+
+/// WCAG AA minimum for body text.
+const double kMinTextContrast = 4.5;
+
+/// WCAG contrast ratio (1–21) of two opaque colours.
+double contrastRatio(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  final hi = la > lb ? la : lb;
+  final lo = la > lb ? lb : la;
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/// [preferred] when it reaches [min] contrast on [background], otherwise
+/// white or near-black, whichever reads better.
+Color readableOn(
+  Color background,
+  Color preferred, {
+  double min = kMinTextContrast,
+}) {
+  final bg = background.withValues(alpha: 1);
+  if (contrastRatio(preferred.withValues(alpha: 1), bg) >= min) {
+    return preferred;
+  }
+  const light = Color(0xFFFFFFFF);
+  const dark = Color(0xFF0E141E);
+  return contrastRatio(light, bg) >= contrastRatio(dark, bg) ? light : dark;
 }
 
 /// Next (`delta > 0`) or previous entry of [values] after [current]; wraps,

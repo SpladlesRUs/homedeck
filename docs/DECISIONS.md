@@ -3001,9 +3001,16 @@ reads them back on launch.
   (all appearance settings back to defaults). Invoke posts `appearancePeer`
   to Dart. The force-wake drain and the empty-rescan kick chain are
   untouched.
+- Settings is a solid panel in the theme background (lifted 10% toward
+  white), not white. Its labels, hints and headings use the theme text and
+  accent, falling back to white or near-black when they would read below
+  WCAG AA 4.5:1 (`readableOn` in `lib/core/appearance.dart`). The other
+  overlays were already dark glass with light text.
+  `test/ui/settings_contrast_test.dart` renders Settings under every preset
+  and checks each label against the panel.
 
 CI adds `tool/windows_appearance_smoke.ps1`, which runs on a 56-game Steam
-fixture with art:
+fixture with art (`HOMEDECK_STORES_FIXTURE_ONLY=1`, so no real store games):
 
 - In a folder with a Solid (static) ring, it Invokes accent, then blur
   with Settings open, then background opacity. After each it checks

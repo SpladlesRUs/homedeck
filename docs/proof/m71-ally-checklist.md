@@ -116,6 +116,12 @@ listed place.
     walk with `appearance-reset` defaults (run it too and report both), and
     no move above 500ms. Repeat on Home across all pins. Restore defaults
     with `appearance-reset` afterwards.
+13. **Readable overlays.** For each preset (`appearance-accent-next` ×5
+    cycles HomeDeck, Sunset, Forest, Sakura, Mono), open Settings
+    (`settings-open`), screenshot, `{ESC}`; also open the tile menu, Recents,
+    Search, a game detail page and one Appearance panel at the default
+    preset. PASS: every label is clearly readable against its panel (no
+    light-on-light or dark-on-dark text).
 
 CI (`tool/windows_appearance_smoke.ps1`) runs gates 2, 4 (blur=16), 6
 (bgopacity=50), 7, 11 and 12 on a 56-game Steam fixture with art on every

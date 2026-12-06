@@ -1,7 +1,8 @@
 # CI smoke for M71 "Appearance panels take effect".
 # Drives the release build through UIA (same as the Ally harness):
 #   1. Fresh profile + a HOMEDECK_STEAM_ROOT fixture of $Games games with
-#      cover + hero art; bare `s` imports them. `appearance-state` reads the
+#      cover + hero art (HOMEDECK_STORES_FIXTURE_ONLY=1, so no real store
+#      games); bare `s` imports them. `appearance-state` reads the
 #      defaults (accent=#7AE7FF blur=10 bgopacity=25 ...).
 #   2. In a Library folder (ring set to Solid so it does not animate):
 #      Invoke appearance-accent-next, then -blur-next with Settings open
@@ -243,6 +244,8 @@ try {
   }
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
   $env:HOMEDECK_STEAM_ROOT = $steam
+  # Only the fixture: no real Steam / Start Menu / other stores on the box.
+  $env:HOMEDECK_STORES_FIXTURE_ONLY = '1'
   Start-HomeDeck
 
   [void](Wait-Uia 'library-open' 30)
@@ -329,6 +332,7 @@ try {
   Check 'look_no_hung_probes_total' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
   Remove-Item Env:HOMEDECK_STEAM_ROOT -ErrorAction SilentlyContinue
+  Remove-Item Env:HOMEDECK_STORES_FIXTURE_ONLY -ErrorAction SilentlyContinue
   if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   Remove-Item -Recurse -Force $fixtureRoot -ErrorAction SilentlyContinue
 }
