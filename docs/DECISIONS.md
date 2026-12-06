@@ -2651,9 +2651,7 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   `settings-open` Invoke sets the runner's `settings_opening_` flag
   synchronously, and while it is set Enter posts `confirmFocused` instead of
   launching. It clears when Dart empties the launch mirror for the open
-  Settings (an overlay), or after 2 s. Syncing a Settings-open flag from
-  setSettingsPeers instead made the next `settings-open` Invoke stall ~2 s
-  in CI (UIA timeout), so the runner does not do that. In Dart, Settings
+  Settings (an overlay), or after 2 s. In Dart, Settings
   D-pad / confirm actions that arrive before the Settings rows exist are
   queued and replayed in order once they do (one per microtask, so a
   queued Down's focus move lands before a queued Enter).
