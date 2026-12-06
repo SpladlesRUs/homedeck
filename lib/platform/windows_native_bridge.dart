@@ -857,6 +857,21 @@ class WindowsNativeBridge {
     }
   }
 
+  /// Whether a HomeDeck window is the foreground window; null off the runner.
+  static Future<bool?> isForeground() async {
+    if (!Platform.isWindows) {
+      return null;
+    }
+    _ensureListening();
+    try {
+      return await _channel.invokeMethod<bool>('isForeground');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// Ally Delete→Enter: while [armed], Enter confirms Library remove instead
   /// of ShellExecute. Cleared after Home unpin or confirm/cancel.
   static Future<void> setRemoveArmed(bool armed) async {

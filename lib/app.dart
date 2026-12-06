@@ -6,6 +6,7 @@ import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/menu_music.dart';
 import 'package:homedeck/core/off_thread.dart';
+import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/shared_gamepad.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
@@ -111,22 +112,43 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     }
   }
 
+  // Bumped by every focus / resume, so a blur check that resolves after the
+  // window came back does not duck.
+  var _focusSeq = 0;
+
   void _onWindowFocus(bool focused) {
     if (focused) {
+      _focusSeq++;
       widget.music?.unduck();
     } else {
-      widget.music?.duck();
+      unawaited(_duckUnlessForeground());
     }
+  }
+
+  /// Blur / inactive also arrive while HomeDeck stays in front (focus moved
+  /// within our own windows) and no focus event follows, so music stayed
+  /// ducked on the launcher. Duck only when another app is in front.
+  Future<void> _duckUnlessForeground() async {
+    final seq = _focusSeq;
+    if (await WindowsNativeBridge.isForeground() ?? false) {
+      ScanTrace.write('music_duck_skipped foreground');
+      return;
+    }
+    if (seq != _focusSeq) {
+      return;
+    }
+    await widget.music?.duck();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.resumed:
+        _focusSeq++;
         widget.music?.unduck();
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
-        widget.music?.duck();
+        unawaited(_duckUnlessForeground());
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
         widget.music?.duck();

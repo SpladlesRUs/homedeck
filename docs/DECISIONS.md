@@ -2634,6 +2634,13 @@ the runner shows the same text in the `music-state` Text peer (x slot 40).
 The detail smoke records `music-state` before the first Steam launch and
 requires the same value after each return to HomeDeck.
 
+That check also caught a second way to stay ducked (on main too): a window
+blur / lifecycle inactive arrived while HomeDeck stayed the foreground app
+(the harness re-activating an already active window), and no focus event
+followed, so the music never unducked. Blur and inactive now duck only when
+the runner's `isForeground` (any HomeDeck window in front) is false and no
+focus / resume arrived meanwhile; paused / detached still duck.
+
 ### M69-core First-run setup
 
 Parity gap 5: a new Ally user landed on empty Home and had to find Rescan

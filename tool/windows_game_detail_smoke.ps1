@@ -383,8 +383,14 @@ try {
 
   # Menu music before any launch (`music-state`: playing / volume / ducked);
   # each return to HomeDeck must restore exactly this.
+  # Wait until it is settled (start-up fade-in done, same value 1s apart).
   $musicBefore = ''
-  [void](WaitFor { $script:musicBefore = UiaName 'music-state'; $script:musicBefore.Contains('ducked=false') } 10)
+  [void](WaitFor {
+    $first = UiaName 'music-state'
+    Start-Sleep -Milliseconds 1000
+    $script:musicBefore = UiaName 'music-state'
+    $first -eq $script:musicBefore -and $first.Contains('ducked=false')
+  } 15)
   $musicBefore = UiaName 'music-state'
   Check 'detail_music_state_peer' ($musicBefore -match '^playing=(true|false) volume=[01]\.\d\d ducked=false$') ("music-state='{0}'" -f $musicBefore)
 

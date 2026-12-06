@@ -814,6 +814,10 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
         // Dart menu-open / pin paths reclaim our HWND after brief non-elevated
         // FG steals (ToddlerDesk). Elevated AsHotplugCtrl typically ignores
         // SetForegroundWindow — owner-side, not a product kill target.
+        if (method == "isForeground") {
+          result->Success(flutter::EncodableValue(IsOurForeground()));
+          return;
+        }
         if (method == "bringToForeground") {
           BringHomeDeckToForeground();
           result->Success(flutter::EncodableValue(IsOurForeground()));
