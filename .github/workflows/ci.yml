@@ -43,7 +43,7 @@ jobs:
           $loops = [int]'${{ inputs.loops }}'
           $results = @()
           foreach ($i in 1..$loops) {
-            foreach ($s in @('windows_settings_transition_stress.ps1 -Iterations 20', 'windows_key_smoke.ps1', 'windows_recents_smoke.ps1')) {
+            foreach ($s in @('windows_settings_transition_stress.ps1 -Iterations 20', 'windows_settings_transition_stress.ps1 -Iterations 20 -NoGlassBlur')) {
               Write-Host "===== round $i $s ($(Get-Date -Format HH:mm:ss.fff))"
               $args2 = $s -split ' '
               powershell -NoProfile -ExecutionPolicy Bypass -File ".\tool\$($args2[0])" @($args2 | Select-Object -Skip 1)
