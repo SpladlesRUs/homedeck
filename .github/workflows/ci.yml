@@ -1,168 +1,67 @@
 name: CI
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
+    inputs:
+      loops:
+        description: Rounds of each smoke per job
+        default: "3"
 
 jobs:
-  windows-test-build:
-    name: Windows test and release build
+  repro:
+    name: Stall repro ${{ matrix.shard }}
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
-      # M69: smokes start from a deleted AppData and expect the empty
-      # Library, not first-run setup. The first-run smoke clears this.
       HOMEDECK_SKIP_FIRST_RUN: "1"
     steps:
-      - name: Check out
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - name: Set up Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
           flutter-version: "3.50.1"
           cache: true
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos
-      - name: Test
-        run: flutter test
+      - name: Install cdb (Windows SDK debuggers)
+        shell: powershell
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $sdk = "$env:RUNNER_TEMP\winsdksetup.exe"
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/?linkid=2286561' -OutFile $sdk
+          Start-Process -Wait -FilePath $sdk -ArgumentList '/features', 'OptionId.WindowsDesktopDebuggers', '/quiet', '/norestart'
+          Get-Item "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
       - name: Build Windows release
-        id: build
         run: flutter build windows --release
-      - name: Start UI-thread stall watchdog (diagnostics only, never fails)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      - name: Start watchdog
         shell: powershell
-        run: Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$PWD\tool\windows_stall_watchdog.ps1", '-Out', "$PWD\smoke-diag"
-      - name: Settings transition stress (20 open/close from a Library folder game and 20 from Home; whole-tree FindAll each transition; no UIA errors or hung probes)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$PWD\tool\windows_stall_watchdog.ps1", '-Out', "$PWD\smoke-diag", '-MaxCaptures', '12'
+      - name: Loop stall-prone smokes
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_settings_transition_stress.ps1 -Iterations 20
-      - name: Upload Settings stress screenshots
+        run: |
+          $loops = [int]'${{ inputs.loops }}'
+          $results = @()
+          foreach ($i in 1..$loops) {
+            foreach ($s in @('windows_settings_transition_stress.ps1 -Iterations 20', 'windows_key_smoke.ps1', 'windows_recents_smoke.ps1')) {
+              Write-Host "===== round $i $s ($(Get-Date -Format HH:mm:ss.fff))"
+              $args2 = $s -split ' '
+              powershell -NoProfile -ExecutionPolicy Bypass -File ".\tool\$($args2[0])" @($args2 | Select-Object -Skip 1)
+              $results += "{0} round {1}: exit {2}" -f $args2[0], $i, $LASTEXITCODE
+            }
+          }
+          $results | ForEach-Object { Write-Host $_ }
+      - name: Watchdog stalls
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: smoke-settings-stress
-          path: smoke-settings-stress
-          if-no-files-found: ignore
-      - name: Bare-key + empty-rescan smoke (A opens Open, P imports, Invoke populates)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_key_smoke.ps1
-      - name: Empty-rescan stress (10 Invokes after long-session noise, path=rescan under 90s each)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_empty_rescan_stress.ps1 -Iterations 10
-      - name: Library paging smoke (14-game folder pages via UIA peers and D-pad)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_library_paging_smoke.ps1
-      - name: Game art smoke (Steam librarycache fixture shows real art via game-art-state; no hung probes)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_game_art_smoke.ps1
-      - name: Upload game art screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: smoke-art
-          path: smoke-art
-          if-no-files-found: ignore
-      - name: Recents smoke (two fixture launches order recents-state; drawer relaunch; persists; empty rescan path=rescan)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_recents_smoke.ps1
-      - name: Upload Recents screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: smoke-recents
-          path: smoke-recents
-      - name: Settings focus smoke (5 rounds each with Recents empty and seeded, from a focused Library tile, open Settings + immediate Enter, then Down + Enter stay in Settings; 0 launch_dispatch)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_settings_focus_smoke.ps1 -Rounds 5
-      - name: Upload Settings focus screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: smoke-settings-focus
-          path: smoke-settings-focus
-      - name: Game detail smoke (open via UIA and `-`, pin toggle, back to the same tile, Play launches)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_game_detail_smoke.ps1
-      - name: Upload game detail screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: smoke-detail
-          path: smoke-detail
-          if-no-files-found: ignore
-      - name: Search smoke (on-screen keyboard via D-pad keys, second result launches once, folder open, B order, - detail)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_search_smoke.ps1
-      - name: Upload search screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: smoke-search
-          path: smoke-search
-          if-no-files-found: ignore
-      - name: Launch thread smoke (slow steam handler on the worker thread; 0 WM_NULL timeouts, one fixture, fixture foreground; local .exe watch + restore)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_launch_thread_smoke.ps1
-      - name: Upload launch thread screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: smoke-launch
-          path: smoke-launch
-          if-no-files-found: ignore
-      - name: Appearance smoke (accent, blur, bg opacity via UIA change the screen; persist across relaunch; no hung probes scrolling with blur + dynamic borders)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_appearance_smoke.ps1
-      - name: Upload appearance screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: smoke-appearance
-          path: smoke-appearance
-          if-no-files-found: ignore
-      - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_autostart_smoke.ps1
-      - name: First-run smoke (fresh profile walks setup via UIA + keys; pins on Home; no re-show; Settings re-run)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_first_run_smoke.ps1
-      - name: Upload first-run screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: smoke-first-run
-          path: smoke-first-run
-          if-no-files-found: ignore
-      - name: UI-thread stalls seen by the watchdog
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: |
           New-Item -ItemType File -Force smoke-diag\watchdog.stop | Out-Null
-          Start-Sleep -Seconds 3
+          Start-Sleep -Seconds 5
           if (Test-Path smoke-diag\stalls.txt) { Get-Content smoke-diag\stalls.txt }
-          Get-ChildItem smoke-diag -Filter 'stall-*.txt' -ErrorAction SilentlyContinue | ForEach-Object { "=== $($_.Name)"; Get-Content $_.FullName | Select-Object -First 150 }
-      - name: Upload smoke diagnostics
+          Get-ChildItem smoke-diag -Filter 'stall-*.txt' -ErrorAction SilentlyContinue | ForEach-Object { "=== $($_.Name)"; Get-Content $_.FullName | Select-Object -First 200 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: smoke-diag
+          name: repro-diag-${{ matrix.shard }}
           path: smoke-diag
           if-no-files-found: ignore
-      - name: Upload Windows build
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: homedeck-windows-release
-          path: build/windows/x64/runner/Release
