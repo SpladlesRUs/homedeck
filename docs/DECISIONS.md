@@ -2632,6 +2632,13 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   walk racing the same-instant "show settings-open, hide
   settings-clear-recents" could see neither. Outgoing Settings peers now
   hide 250 ms after the incoming ones show (a show cancels a pending hide).
+- One Enter, one confirm. With the Enter mirror empty (an overlay open),
+  the runner sends `launchFocused` and also lets Enter reach Flutter. In
+  the Recents drawer both confirmed: the first launched the row and closed
+  the drawer, and the second launched the focused Library game (a CI
+  trace showed Alpha then Bravo 5 ms apart). A confirm from the other
+  source within 300 ms of one that ran is now dropped. A native request
+  that does nothing (most overlays) does not count.
 
 CI adds `tool/windows_settings_transition_stress.ps1`: 20 Settings open /
 close cycles from a focused Library folder game and 20 from Home. Every

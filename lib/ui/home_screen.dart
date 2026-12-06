@@ -445,9 +445,7 @@ class _HomeScreenState extends State<HomeScreen> {
       )) {
         WindowsNativeBridge.onRecentsPeer = null;
       }
-      unawaited(
-        WindowsNativeBridge.setLibraryPeers(const LibraryPeerState()),
-      );
+      unawaited(WindowsNativeBridge.setLibraryPeers(const LibraryPeerState()));
       if (_sentGameArtPeer.isNotEmpty) {
         unawaited(WindowsNativeBridge.setGameArtPeer(''));
       }
@@ -480,14 +478,38 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     // Library remove confirm / failure: Enter confirms via `_handleConfirm`
     // even though `_overlayOpen` is true (must not no-op and leave armed).
-    if (_pendingRemoveId != null || _failure != null || _recentsOpen) {
-      _handleConfirm();
-      return;
-    }
-    if (_overlayOpen) {
+    final confirms =
+        _pendingRemoveId != null ||
+        _failure != null ||
+        _recentsOpen ||
+        !_overlayOpen;
+    if (!confirms || _isSecondConfirmOfPress(fromNative: true)) {
       return;
     }
     _handleConfirm();
+  }
+
+  final _confirmClock = Stopwatch()..start();
+  int? _lastConfirmMs;
+  bool _lastConfirmNative = false;
+
+  /// When the runner's Enter mirror is empty it asks Dart to launch
+  /// (`launchFocused`) and still lets the key reach Flutter, so one press
+  /// can confirm twice in either order. The first one may close an overlay
+  /// (a Recents launch), and the second would then launch the focused
+  /// Library game. Drop a confirm from the other source within 300 ms.
+  bool _isSecondConfirmOfPress({required bool fromNative}) {
+    final now = _confirmClock.elapsedMilliseconds;
+    final last = _lastConfirmMs;
+    final duplicate =
+        last != null && _lastConfirmNative != fromNative && now - last < 300;
+    if (duplicate) {
+      _lastConfirmMs = null;
+      return true;
+    }
+    _lastConfirmMs = now;
+    _lastConfirmNative = fromNative;
+    return false;
   }
 
   /// Runner bare Enter ShellExecuted the mirrored focused [path] itself.
@@ -1548,15 +1570,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _writeAllyBreadcrumb(String event) {
     try {
-      final dir = Platform.environment['TEMP'] ??
+      final dir =
+          Platform.environment['TEMP'] ??
           Platform.environment['TMP'] ??
           Directory.systemTemp.path;
       File('$dir${Platform.pathSeparator}homedeck-m60-ally-breadcrumb.txt')
           .writeAsStringSync(
-        '${DateTime.now().millisecondsSinceEpoch} $event\n',
-        mode: FileMode.append,
-        flush: true,
-      );
+            '${DateTime.now().millisecondsSinceEpoch} $event\n',
+            mode: FileMode.append,
+            flush: true,
+          );
     } catch (_) {}
   }
 
@@ -1626,9 +1649,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Steam-before-Epic (FIX7) still missed Ally's ~90s populate wait when
   /// Steam/registry I/O burned the window; epic-only fallback then found
   /// the same manifests. Start Menu / ROM stay last (huge Programs walk).
-  Future<void> _runRescanAllDiscovery({
-    required Future<void> holdBusy,
-  }) async {
+  Future<void> _runRescanAllDiscovery({required Future<void> holdBusy}) async {
     final trace = ScanTrace.begin('rescan_all');
     try {
       final scans = <Future<void> Function()>[
@@ -1915,6 +1936,9 @@ class _HomeScreenState extends State<HomeScreen> {
     return {
       LaunchFocusedIntent: CallbackAction<LaunchFocusedIntent>(
         onInvoke: (_) {
+          if (_isSecondConfirmOfPress(fromNative: false)) {
+            return null;
+          }
           _handleConfirm();
           return null;
         },
@@ -2361,7 +2385,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Up/down (and left/right) step through the Settings rows in reading
   /// order; the first press focuses the first row.
   void _moveSettingsFocus(TraversalDirection direction) {
-    final forward = direction == TraversalDirection.down ||
+    final forward =
+        direction == TraversalDirection.down ||
         direction == TraversalDirection.right;
     final from = _settingsHasFocus
         ? FocusManager.instance.primaryFocus!
@@ -3652,8 +3677,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final File? artFile = focused == null
         ? null
         : (focusedArt?.artCover ?? _library.iconFile(focused));
-    final File? heroFile =
-        _tab == HomeTab.home || _insideFolder ? focusedArt?.heroFile : null;
+    final File? heroFile = _tab == HomeTab.home || _insideFolder
+        ? focusedArt?.heroFile
+        : null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _syncLibraryPeers(metrics);
@@ -4236,8 +4262,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_themeEditorOpen)
                       ThemeEditorPanel(
                         scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _themeEditorOpen = false),
+                        onClose: () => setState(() => _themeEditorOpen = false),
                         hintsEnabled: _library.state.themeEditorHints,
                         onToggleHints: () {
                           unawaited(
@@ -4270,14 +4295,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_glassBlurOpen)
                       GlassBlurPanel(
                         scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _glassBlurOpen = false),
+                        onClose: () => setState(() => _glassBlurOpen = false),
                         enabled: _library.state.glassBlur,
                         onToggle: () {
                           unawaited(
-                            _library.setGlassBlur(
-                              !_library.state.glassBlur,
-                            ),
+                            _library.setGlassBlur(!_library.state.glassBlur),
                           );
                         },
                       ),
@@ -4298,8 +4320,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_heroesOpen)
                       HeroesPanel(
                         scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _heroesOpen = false),
+                        onClose: () => setState(() => _heroesOpen = false),
                         enabled: _library.state.heroesEnabled,
                         onToggle: () {
                           unawaited(
