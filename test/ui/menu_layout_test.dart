@@ -3221,13 +3221,30 @@ void main() {
     harness.gamepad.emit(GamepadButton.y);
     await tester.pump();
     expect(find.byKey(const Key('global-search')), findsOneWidget);
+    // Opened with a controller: the on-screen keyboard is up.
+    expect(find.byKey(const Key('search-keyboard')), findsOneWidget);
+    for (final key in [
+      LogicalKeyboardKey.keyS,
+      LogicalKeyboardKey.keyT,
+      LogicalKeyboardKey.keyA,
+      LogicalKeyboardKey.keyR,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('star▏'), findsOneWidget);
     expect(
-      find.text('Press A to open   Press X to navigate   Press B to close'),
+      find.descendant(
+        of: find.byKey(const Key('global-search')),
+        matching: find.text('Star Pilot'),
+      ),
       findsOneWidget,
     );
-    await tester.enterText(find.byKey(const Key('search-field')), 'Star');
+    // B hides the keyboard, then closes Search.
+    harness.gamepad.emit(GamepadButton.b);
     await tester.pump();
-    expect(find.text('Star Pilot'), findsOneWidget);
+    expect(find.byKey(const Key('search-keyboard')), findsNothing);
     harness.gamepad.emit(GamepadButton.b);
     await tester.pump();
     expect(find.byKey(const Key('global-search')), findsNothing);
@@ -3254,7 +3271,7 @@ void main() {
       tester.semantics.tap(find.semantics.byLabel('Open search'));
       await tester.pump();
       expect(find.byKey(const Key('global-search')), findsOneWidget);
-      expect(find.byKey(const Key('search-field')), findsOneWidget);
+      expect(find.byKey(const Key('search-query')), findsOneWidget);
     } finally {
       semantics.dispose();
     }
@@ -3277,7 +3294,7 @@ void main() {
         tester.semantics.tap(find.semantics.byLabel('Open search'));
         await tester.pump();
         expect(find.byKey(const Key('global-search')), findsOneWidget);
-        expect(find.byKey(const Key('search-field')), findsOneWidget);
+        expect(find.byKey(const Key('search-query')), findsOneWidget);
       } finally {
         semantics.dispose();
       }
@@ -3286,7 +3303,7 @@ void main() {
     await open();
     await tester.pump();
     expect(find.byKey(const Key('global-search')), findsOneWidget);
-    expect(find.byKey(const Key('search-field')), findsOneWidget);
+    expect(find.byKey(const Key('search-query')), findsOneWidget);
   });
 
   testWidgets(

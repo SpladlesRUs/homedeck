@@ -2803,6 +2803,81 @@ relaunches again, and finally checks that the bypass on a fresh profile goes
 straight to Home without writing `setup.json`.
 Checklist: `docs/proof/m69-ally-checklist.md`.
 
+### M70-core Global Search with the D-pad and an on-screen keyboard
+
+Parity gap 7: Search (Y) filtered games and folders, but A only opened the
+first hit and there was no way to type with a controller. Worse, on
+Windows the runner hook ate most bare letters (`s` scanned Steam, `a`
+opened Add, Backspace asked to remove), so even a physical keyboard could
+not type most queries.
+
+- Model. `SearchSession` (`lib/core/global_search.dart`) holds the query,
+  the results, the focused result and the keyboard cursor. The index
+  (every folder then its games, in Library order, with a letters-and-digits
+  key per title) is built once when Search opens and again only when the
+  library state changes. Keystrokes update the query at once; filtering
+  runs 120ms after the last keystroke. Moving or activating flushes a
+  pending filter first, so A right after typing acts on the new list.
+  Matching ignores case, spaces and punctuation ("half life" finds
+  Half-Life). Titles that start with the query come first, then titles
+  that contain it, each in Library order.
+- On-screen keyboard: digits, QWERTY rows, then Space / ⌫ / Clear / Done.
+  It shows when Search opens from the controller (XInput Y, `search-open`)
+  or while a controller is connected. Moving up or down clamps the column
+  to the shorter row; edges stop. A presses the key, X deletes, Y types a
+  space, Done or B hides the keyboard. LB / RB always move the focused
+  result, so a user can type and pick without leaving the keyboard.
+- Without the keyboard: D-pad up / down (and PageUp / PageDown) move the
+  focused result, A opens it, `-` / View opens the M68 detail page for it
+  over Search (B on the page comes back to Search; Play there closes
+  both), Y brings the keyboard back, X deletes, B closes Search.
+- A game result launches through the normal `_launch`. Search closes first
+  and focus goes back to the tile that had it before Search opened (the
+  runner's Enter mirror too). A folder result closes Search, switches to
+  the Library tab and opens that folder on its first game. B always closes
+  the keyboard first, then Search, restoring the old focus.
+- Typing on Windows. While Search is open (the `search-state` peer has a
+  Name) the runner hook sends bare letters, digits, space and Backspace to
+  Dart as `searchChar` instead of their bare-key actions, and consumes
+  them. The window procedure does the same for keys posted to the
+  top-level HWND. Arrows, Esc and `-` keep their existing messages
+  (`nudge`, `dismissOverlay`, `openDetails`), which Dart routes to Search.
+  Other hosts type through `HardwareKeyboard`, and the HomeScreen shortcut
+  map shrinks to Enter / Esc / `-` / gamepad keys while Search is open, so
+  `x`, `m`, `a`, … cannot also fire their shortcuts.
+- One confirm acts once. While Search is open the runner consumes Enter and
+  posts a single `confirmFocused` (the mirror is cleared anyway), so the
+  hook, the window procedure and the key event cannot all deliver it.
+  Opening a result also ignores another confirm for 450ms, so a late copy
+  cannot launch the tile that just got focus back. On the keyboard only an
+  echo within 80ms is dropped (not the usual 220ms), so a quick "oo" still
+  types twice.
+- UIA (native runner peers, x slots 50–56; setup uses 20–24, detail
+  30–34): `search-open` (Invoke opens Search with the
+  keyboard; visible while nothing is open), `search-state` (Text,
+  `query=<q> results=<n> focused=<name> keyboard=<on|off>[ key=<k>]`),
+  `search-result-activate`, `search-result-next`, `search-result-previous`,
+  `search-result-detail` and `search-back`. There is no peer per key: the
+  harness types the way a controller does, arrows to the key and Enter,
+  reading `key=` from `search-state` after each step, or with bare letters
+  for the physical-keyboard path. While a detail page is on top of Search
+  the Search peers hide and the hook stops taking letters.
+- Results draw the M65 cover (or the tile icon) at 96px decode width in
+  fixed-height rows, so a big library list is lazy and the focused row is
+  scrolled into view without measuring.
+
+CI adds `tool/windows_search_smoke.ps1`. Start Menu fixture: Moon Kart,
+Moon Kart Turbo and Sun Kart, `.cmd` shortcuts that write a marker. From
+Sun Kart in the Native folder it opens Search through `search-open`, types
+"moon" on the on-screen keyboard with arrows and Enter only, B hides the
+keyboard, {DOWN} picks the second result and {ENTER} launches exactly Moon
+Kart Turbo once. Focus is back on Sun Kart, and Enter there launches Sun
+Kart. It then checks B order, types "sun kart" with bare letters (no scan,
+no Add dialog, app count unchanged) and launches through
+`search-result-activate`, opens the Native folder from a result, and opens
+and closes the detail page from a result. WM_NULL probes run throughout,
+and no probe may hang. Checklist: `docs/proof/m70-ally-checklist.md`.
+
 
 Keyboard:
 

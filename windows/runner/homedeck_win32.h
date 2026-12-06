@@ -226,6 +226,14 @@ constexpr WPARAM kEmptyRescanKickPump = 6;       // any top-level message
 #define WM_HOMEDECK_NUDGE (WM_APP + 0x24)
 #endif
 
+// M70: posted by the WH_KEYBOARD_LL hook while Global Search is open for a
+// bare letter / digit / space (wParam = lowercase ASCII) or Backspace
+// (wParam = VK_BACK). Those keys type into Search instead of running the
+// bare-key actions above.
+#ifndef WM_HOMEDECK_SEARCH_CHAR
+#define WM_HOMEDECK_SEARCH_CHAR (WM_APP + 0xF0)
+#endif
+
 // Native Win32 helpers for Ally: launch, F11 chrome, Enter→focused path,
 // PE/.lnk icon extraction, classic GetOpenFileName for Phase2 FindWindow,
 // bare S → Steam library scan, bare P → Start Menu Programs scan, bare R →
@@ -515,6 +523,25 @@ class HomedeckWin32 {
   void SetGameDetailPeers(int64_t seq, bool open_visible,
                           const std::wstring& status);
 
+  // M70: `search-open` Button (shown while |open_visible|) and, while Search
+  // is open (non-empty |status|), the `search-state` Text peer (Name
+  // `query=<q> results=<n> focused=<name> keyboard=<on|off>[ key=<k>]`)
+  // plus `search-result-activate` / `-next` / `-previous` / `-detail` and
+  // `search-back`. Invoke posts `searchPeer` to Dart. While open, the hook
+  // sends letters / digits / space / Backspace to Dart `searchChar` and
+  // Enter posts one WM_HOMEDECK_CONFIRM. Stale |seq| is ignored.
+  void SetSearchPeers(int64_t seq, bool open_visible,
+                      const std::wstring& status);
+
+  bool SearchOpen() const { return search_open_; }
+
+  // Search key for |vk| (lowercase ASCII, or VK_BACK), 0 when |vk| does
+  // not type into Search.
+  static wchar_t SearchCharForKey(DWORD vk);
+
+  // UI-thread handler for WM_HOMEDECK_SEARCH_CHAR.
+  void HandleSearchChar(WPARAM ch);
+
   // M64: Library UIA peers. |library_tab| shows `library-open`;
   // non-empty |open_folder| shows `library-folder-open` ("Open <folder>");
   // non-empty |folder_status| shows `library-folder-page` (Name = status)
@@ -555,6 +582,7 @@ class HomedeckWin32 {
   void NotifyLibraryPeer(const char* action);
   void NotifySetupPeer(const char* action);
   void NotifyGameDetailPeer(const char* action);
+  void NotifySearchPeer(const char* action);
   void HandleSettingsOpenInvoke();
   void HandleAutostartToggle();
   void ClaimAutostartForeground();
@@ -695,6 +723,33 @@ class HomedeckWin32 {
                                          L"game-detail-back", L"Back", 34};
   int64_t game_detail_seq_ = 0;
   bool game_detail_open_ = false;
+  SettingsUiaPeer search_open_peer_{SettingsUiaPeer::Kind::kButton,
+                                    L"HomeDeckSearchOpenUiaPeer",
+                                    L"search-open", L"Search", 50};
+  SettingsUiaPeer search_state_peer_{SettingsUiaPeer::Kind::kText,
+                                     L"HomeDeckSearchStateUiaPeer",
+                                     L"search-state", L"", 51};
+  SettingsUiaPeer search_activate_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckSearchActivateUiaPeer",
+                                        L"search-result-activate", L"Open",
+                                        52};
+  SettingsUiaPeer search_next_peer_{SettingsUiaPeer::Kind::kButton,
+                                    L"HomeDeckSearchNextUiaPeer",
+                                    L"search-result-next", L"Next result",
+                                    53};
+  SettingsUiaPeer search_previous_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckSearchPreviousUiaPeer",
+                                        L"search-result-previous",
+                                        L"Previous result", 54};
+  SettingsUiaPeer search_detail_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckSearchDetailUiaPeer",
+                                      L"search-result-detail", L"Details",
+                                      55};
+  SettingsUiaPeer search_back_peer_{SettingsUiaPeer::Kind::kButton,
+                                    L"HomeDeckSearchBackUiaPeer",
+                                    L"search-back", L"Back", 56};
+  int64_t search_seq_ = 0;
+  bool search_open_ = false;
   SettingsUiaPeer game_art_peer_{SettingsUiaPeer::Kind::kText,
                                  L"HomeDeckGameArtUiaPeer", L"game-art-state",
                                  L"", 10};

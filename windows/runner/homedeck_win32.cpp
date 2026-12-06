@@ -1045,6 +1045,38 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setSearchPeers") {
+          std::string status;
+          bool open_visible = false;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto open_it = args->find(flutter::EncodableValue("openVisible"));
+            if (open_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&open_it->second)) {
+                open_visible = *flag;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetSearchPeers(seq, open_visible, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setGameArtPeer") {
           std::string status;
           int64_t seq = 0;
@@ -1250,6 +1282,21 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
         }
         instance_->hook_enter_tick_ = GetTickCount();
         instance_->hook_enter_pending_ = true;
+      }
+      // M70: while Global Search is open, letters / digits / space /
+      // Backspace type into it instead of the bare-key actions below
+      // (s scans Steam, a opens Add, Backspace removes, …). Consumed so
+      // Flutter does not see a second copy.
+      if (instance_->search_open_ && !ModifierHeld()) {
+        const wchar_t ch = SearchCharForKey(info->vkCode);
+        HWND hwnd = instance_->window_ != nullptr
+                        ? instance_->window_->GetHandle()
+                        : nullptr;
+        if (ch != 0 && hwnd != nullptr) {
+          PostMessageW(hwnd, WM_HOMEDECK_SEARCH_CHAR,
+                       static_cast<WPARAM>(ch), 0);
+          return 1;
+        }
       }
       // Ally M9: Menu/Details Remove is not UIA-reachable. Bare Delete /
       // Backspace → unpin (Home) or Library remove confirm (same as
@@ -1558,6 +1605,16 @@ bool HomedeckWin32::HandleEnter() {
   // M68 game detail page: one confirm runs the selected action. Consumed so
   // Flutter's Enter cannot deliver a second, late copy (it toggled Pin back).
   if (game_detail_open_) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
+  // M70 Global Search: one confirm presses the keyboard key or opens the
+  // focused result. Consumed: the mirror is empty under Search, and a late
+  // Flutter copy would reach the tile focus returns to.
+  if (search_open_) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
       PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
@@ -1899,6 +1956,71 @@ void HomedeckWin32::NotifyGameDetailPeer(const char* action) {
         "gameDetailPeer",
         std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
+}
+
+void HomedeckWin32::SetSearchPeers(int64_t seq, bool open_visible,
+                                   const std::wstring& status) {
+  if (seq <= search_seq_) {
+    return;
+  }
+  search_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool open = !status.empty();
+  search_open_ = open;
+  search_open_peer_.SetVisible(parent, open_visible,
+                               [this]() { NotifySearchPeer("open"); });
+  if (open) {
+    search_state_peer_.SetName(status);
+  }
+  search_state_peer_.SetVisible(parent, open, nullptr);
+  search_activate_peer_.SetVisible(
+      parent, open, [this]() { NotifySearchPeer("activate"); });
+  search_next_peer_.SetVisible(parent, open,
+                               [this]() { NotifySearchPeer("next"); });
+  search_previous_peer_.SetVisible(
+      parent, open, [this]() { NotifySearchPeer("previous"); });
+  search_detail_peer_.SetVisible(parent, open,
+                                 [this]() { NotifySearchPeer("detail"); });
+  search_back_peer_.SetVisible(parent, open,
+                               [this]() { NotifySearchPeer("back"); });
+}
+
+void HomedeckWin32::NotifySearchPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "searchPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
+}
+
+wchar_t HomedeckWin32::SearchCharForKey(DWORD vk) {
+  if (vk >= 'A' && vk <= 'Z') {
+    return static_cast<wchar_t>(L'a' + (vk - 'A'));
+  }
+  if (vk >= '0' && vk <= '9') {
+    return static_cast<wchar_t>(vk);
+  }
+  if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) {
+    return static_cast<wchar_t>(L'0' + (vk - VK_NUMPAD0));
+  }
+  if (vk == VK_SPACE) {
+    return L' ';
+  }
+  if (vk == VK_BACK) {
+    return static_cast<wchar_t>(VK_BACK);
+  }
+  return 0;
+}
+
+void HomedeckWin32::HandleSearchChar(WPARAM ch) {
+  if (picking_file_ || channel_ == nullptr || ch == 0) {
+    return;
+  }
+  const std::string key =
+      ch == VK_BACK ? std::string("back")
+                    : std::string(1, static_cast<char>(ch & 0x7F));
+  channel_->InvokeMethod("searchChar",
+                         std::make_unique<flutter::EncodableValue>(key));
 }
 
 void HomedeckWin32::HandleFirstFrameShown() {
