@@ -1028,12 +1028,26 @@ class LibraryController extends ChangeNotifier {
         detail: 'This tile has no launch target for this device.',
       );
     }
-    final outcome = await _adapter.launch(target);
+    // M72: the runner launches off the UI thread, so a second confirm can
+    // arrive while the first launch is still in ShellExecute. Drop it.
+    if (_launching) {
+      ScanTrace.write('launch_dropped in_flight path=dart');
+      return const LaunchInFlight();
+    }
+    _launching = true;
+    final LaunchOutcome outcome;
+    try {
+      outcome = await _adapter.launch(target);
+    } finally {
+      _launching = false;
+    }
     if (outcome is LaunchSuccess) {
       recents.recordLaunch(app.id, app.displayName);
     }
     return outcome;
   }
+
+  var _launching = false;
 
   AppRecord? byId(String id) {
     for (final app in _state.apps) {

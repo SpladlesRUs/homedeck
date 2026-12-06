@@ -65,7 +65,7 @@ jobs:
         with:
           name: smoke-recents
           path: smoke-recents
-      - name: Settings focus smoke (5 rounds from a focused Library tile; open Settings + immediate Enter, then Down + Enter clears Recents inside Settings; no launch)
+      - name: Settings focus smoke (5 rounds each with Recents empty and seeded, from a focused Library tile, open Settings + immediate Enter, then Down + Enter stay in Settings; 0 launch_dispatch)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_settings_focus_smoke.ps1 -Rounds 5
       - name: Upload Settings focus screenshots
@@ -93,6 +93,16 @@ jobs:
         with:
           name: smoke-search
           path: smoke-search
+          if-no-files-found: ignore
+      - name: Launch thread smoke (slow steam handler on the worker thread; 0 WM_NULL timeouts, one fixture, fixture foreground; local .exe watch + restore)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_launch_thread_smoke.ps1
+      - name: Upload launch thread screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-launch
+          path: smoke-launch
           if-no-files-found: ignore
       - name: Appearance smoke (accent, blur, bg opacity via UIA change the screen; persist across relaunch; no hung probes scrolling with blur + dynamic borders)
         shell: powershell
