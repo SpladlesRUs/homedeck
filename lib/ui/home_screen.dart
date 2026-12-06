@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
+import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/autostart.dart';
+import 'package:homedeck/core/border_colors.dart';
 import 'package:homedeck/core/device_status.dart';
 import 'package:homedeck/core/empty_rescan_requests.dart';
 import 'package:homedeck/core/game_art.dart';
@@ -26,6 +28,8 @@ import 'package:homedeck/platform/windows_adapter.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/platform/windows_shell.dart';
 import 'package:homedeck/ui/add_tile_sheet.dart';
+import 'package:homedeck/ui/appearance_panel.dart';
+import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/game_detail_page.dart';
 import 'package:homedeck/ui/home_grid.dart';
@@ -45,16 +49,7 @@ import 'package:homedeck/ui/now_playing_tile.dart';
 import 'package:homedeck/ui/search_sheet.dart';
 import 'package:homedeck/ui/settings_stub.dart';
 import 'package:homedeck/ui/tile_menu.dart';
-import 'package:homedeck/ui/dynamic_borders_panel.dart';
-import 'package:homedeck/ui/glass_blur_panel.dart';
-import 'package:homedeck/ui/heroes_panel.dart';
-import 'package:homedeck/ui/background_opacity_panel.dart';
-import 'package:homedeck/ui/layout_selection_panel.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
-import 'package:homedeck/ui/theme_editor_panel.dart';
-import 'package:homedeck/ui/font_selection_panel.dart';
-import 'package:homedeck/ui/selection_gradient_panel.dart';
-import 'package:homedeck/ui/platform_icons_panel.dart';
 import 'package:homedeck/ui/widgets_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -83,6 +78,12 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `search-state` Name computed (empty = Search closed); tests.
   static String searchPeerStatus = '';
+
+  /// Last `appearance-state` Name computed; read by tests.
+  static String appearancePeerStatus = '';
+
+  /// Dynamic borders colour sampler; tests swap in a fake.
+  static ArtColorReader borderColorReader = sampleArtColor;
 
   /// Tests freeze the clock for screenshots.
   static DateTime Function() clock = DateTime.now;
@@ -181,16 +182,12 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Settings rows; D-pad up/down walks it, A activates the focused row.
   final _settingsFocus = FocusScopeNode(debugLabel: 'settings');
   bool _widgetsOpen = false;
-  bool _dynamicBordersOpen = false;
   bool _manageMediaOpen = false;
-  bool _themeEditorOpen = false;
-  bool _layoutSelectionOpen = false;
-  bool _fontSelectionOpen = false;
-  bool _glassBlurOpen = false;
-  bool _selectionGradientOpen = false;
-  bool _heroesOpen = false;
-  bool _platformIconsOpen = false;
-  bool _backgroundOpacityOpen = false;
+
+  /// M71: open Appearance panel and its selected row (D-pad owned here).
+  AppearancePanelKind? _appearancePanel;
+  int _appearanceRow = 0;
+  DateTime _appearanceConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
   final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
@@ -280,6 +277,7 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onGameSessionEnded = _gameSessionEndedFromNative;
       WindowsNativeBridge.onRecentsPeer = _recentsPeerFromNative;
       WindowsNativeBridge.onGameDetailPeer = _gameDetailPeerFromNative;
+      WindowsNativeBridge.onAppearancePeer = _appearancePeerFromNative;
       final startAtSignIn = _library.state.window.startAtSignIn;
       unawaited(
         WindowsNativeBridge.setSettingsPeers(
@@ -512,6 +510,15 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       }
+      if (identical(
+        WindowsNativeBridge.onAppearancePeer,
+        _appearancePeerFromNative,
+      )) {
+        WindowsNativeBridge.onAppearancePeer = null;
+      }
+      if (_sentAppearancePeer.isNotEmpty) {
+        unawaited(WindowsNativeBridge.setAppearancePeers(''));
+      }
     }
     _clock?.cancel();
     _gamepad.stop();
@@ -519,6 +526,9 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.removeListener(_onLibrary);
     _library.art.removeListener(_onArt);
     _library.recents.removeListener(_onRecents);
+    _borderColors
+      ..removeListener(_onBorderColor)
+      ..dispose();
     _detailInfo
       ..removeListener(_onDetailInfo)
       ..dispose();
@@ -544,6 +554,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _failure != null ||
         _recentsOpen ||
         _detailGameId != null ||
+        _appearancePanel != null ||
         !_overlayOpen;
     if (!confirms || _isSecondConfirmOfPress(fromNative: true)) {
       return;
@@ -650,16 +661,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
-        _dynamicBordersOpen ||
+        _appearancePanel != null ||
         _manageMediaOpen ||
-        _themeEditorOpen ||
-        _layoutSelectionOpen ||
-        _fontSelectionOpen ||
-        _glassBlurOpen ||
-        _selectionGradientOpen ||
-        _heroesOpen ||
-        _platformIconsOpen ||
-        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -679,16 +682,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
-        _dynamicBordersOpen ||
+        _appearancePanel != null ||
         _manageMediaOpen ||
-        _themeEditorOpen ||
-        _layoutSelectionOpen ||
-        _fontSelectionOpen ||
-        _glassBlurOpen ||
-        _selectionGradientOpen ||
-        _heroesOpen ||
-        _platformIconsOpen ||
-        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -708,16 +703,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
-        _dynamicBordersOpen ||
+        _appearancePanel != null ||
         _manageMediaOpen ||
-        _themeEditorOpen ||
-        _layoutSelectionOpen ||
-        _fontSelectionOpen ||
-        _glassBlurOpen ||
-        _selectionGradientOpen ||
-        _heroesOpen ||
-        _platformIconsOpen ||
-        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -737,16 +724,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
-        _dynamicBordersOpen ||
+        _appearancePanel != null ||
         _manageMediaOpen ||
-        _themeEditorOpen ||
-        _layoutSelectionOpen ||
-        _fontSelectionOpen ||
-        _glassBlurOpen ||
-        _selectionGradientOpen ||
-        _heroesOpen ||
-        _platformIconsOpen ||
-        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -766,16 +745,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
-        _dynamicBordersOpen ||
+        _appearancePanel != null ||
         _manageMediaOpen ||
-        _themeEditorOpen ||
-        _layoutSelectionOpen ||
-        _fontSelectionOpen ||
-        _glassBlurOpen ||
-        _selectionGradientOpen ||
-        _heroesOpen ||
-        _platformIconsOpen ||
-        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -795,16 +766,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
-        _dynamicBordersOpen ||
+        _appearancePanel != null ||
         _manageMediaOpen ||
-        _themeEditorOpen ||
-        _layoutSelectionOpen ||
-        _fontSelectionOpen ||
-        _glassBlurOpen ||
-        _selectionGradientOpen ||
-        _heroesOpen ||
-        _platformIconsOpen ||
-        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -824,16 +787,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
-        _dynamicBordersOpen ||
+        _appearancePanel != null ||
         _manageMediaOpen ||
-        _themeEditorOpen ||
-        _layoutSelectionOpen ||
-        _fontSelectionOpen ||
-        _glassBlurOpen ||
-        _selectionGradientOpen ||
-        _heroesOpen ||
-        _platformIconsOpen ||
-        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -853,16 +808,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
-        _dynamicBordersOpen ||
+        _appearancePanel != null ||
         _manageMediaOpen ||
-        _themeEditorOpen ||
-        _layoutSelectionOpen ||
-        _fontSelectionOpen ||
-        _glassBlurOpen ||
-        _selectionGradientOpen ||
-        _heroesOpen ||
-        _platformIconsOpen ||
-        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -882,16 +829,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
-        _dynamicBordersOpen ||
+        _appearancePanel != null ||
         _manageMediaOpen ||
-        _themeEditorOpen ||
-        _layoutSelectionOpen ||
-        _fontSelectionOpen ||
-        _glassBlurOpen ||
-        _selectionGradientOpen ||
-        _heroesOpen ||
-        _platformIconsOpen ||
-        _backgroundOpacityOpen ||
         _failure != null) {
       return;
     }
@@ -911,16 +850,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
-        _dynamicBordersOpen ||
+        _appearancePanel != null ||
         _manageMediaOpen ||
-        _themeEditorOpen ||
-        _layoutSelectionOpen ||
-        _fontSelectionOpen ||
-        _glassBlurOpen ||
-        _selectionGradientOpen ||
-        _heroesOpen ||
-        _platformIconsOpen ||
-        _backgroundOpacityOpen ||
         _detailGameId != null ||
         _failure != null) {
       return;
@@ -1126,16 +1057,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _friendsOpen ||
         _recentsOpen ||
         _widgetsOpen ||
-        _dynamicBordersOpen ||
+        _appearancePanel != null ||
         _manageMediaOpen ||
-        _themeEditorOpen ||
-        _layoutSelectionOpen ||
-        _fontSelectionOpen ||
-        _glassBlurOpen ||
-        _selectionGradientOpen ||
-        _heroesOpen ||
-        _platformIconsOpen ||
-        _backgroundOpacityOpen ||
         _failure != null ||
         _pendingRemoveId != null) {
       // Native already armed Delete; disarm so Enter can launch again.
@@ -1834,16 +1757,8 @@ class _HomeScreenState extends State<HomeScreen> {
       _friendsOpen ||
       _recentsOpen ||
       _widgetsOpen ||
-      _dynamicBordersOpen ||
+      _appearancePanel != null ||
       _manageMediaOpen ||
-      _themeEditorOpen ||
-      _layoutSelectionOpen ||
-      _fontSelectionOpen ||
-      _glassBlurOpen ||
-      _selectionGradientOpen ||
-      _heroesOpen ||
-      _platformIconsOpen ||
-      _backgroundOpacityOpen ||
       _pendingRemoveId != null;
 
   bool get _insideFolder => _tab == HomeTab.allApps && _folderTitle != null;
@@ -2289,7 +2204,8 @@ class _HomeScreenState extends State<HomeScreen> {
             _recentsOpen ||
             _settingsOpen ||
             _detailGameId != null ||
-            _searchOpen) &&
+            _searchOpen ||
+            _appearancePanel != null) &&
         mounted) {
       final TraversalDirection? direction;
       if (key == LogicalKeyboardKey.arrowLeft) {
@@ -3183,6 +3099,12 @@ class _HomeScreenState extends State<HomeScreen> {
         const Duration(milliseconds: 450)) {
       return;
     }
+    // Same for Appearance rows: one Enter must cycle a value once.
+    if (_appearancePanel != null &&
+        now.difference(_appearanceConfirmedAt) <
+        const Duration(milliseconds: 450)) {
+      return;
+    }
     if (_failure != null) {
       setState(() {
         _failure = null;
@@ -3222,34 +3144,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_widgetsOpen) {
       return;
     }
-    if (_dynamicBordersOpen) {
+    if (_appearancePanel != null) {
+      _appearanceConfirmedAt = now;
+      _applyAppearanceRow(_appearanceRow, 0);
       return;
     }
     if (_manageMediaOpen) {
-      return;
-    }
-    if (_themeEditorOpen) {
-      return;
-    }
-    if (_layoutSelectionOpen) {
-      return;
-    }
-    if (_fontSelectionOpen) {
-      return;
-    }
-    if (_glassBlurOpen) {
-      return;
-    }
-    if (_selectionGradientOpen) {
-      return;
-    }
-    if (_heroesOpen) {
-      return;
-    }
-    if (_platformIconsOpen) {
-      return;
-    }
-    if (_backgroundOpacityOpen) {
       return;
     }
     if (_menuOpen) {
@@ -3257,11 +3157,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_settingsOpen) {
-      _whenSettingsReady(() {
-        if (!_activateSettingsRow()) {
-          setState(() => _settingsOpen = false);
-        }
-      });
+      // With no row focused (a fresh open) A does nothing: closing here
+      // handed the next Down + Enter to the Library behind Settings.
+      _whenSettingsReady(_activateSettingsRow);
       return;
     }
     if (_addOpen) {
@@ -3353,54 +3251,14 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _widgetsOpen = false);
       return;
     }
-    if (_dynamicBordersOpen) {
+    if (_appearancePanel != null) {
       _click(UiClick.back);
-      setState(() => _dynamicBordersOpen = false);
+      _closeAppearancePanel();
       return;
     }
     if (_manageMediaOpen) {
       _click(UiClick.back);
       setState(() => _manageMediaOpen = false);
-      return;
-    }
-    if (_themeEditorOpen) {
-      _click(UiClick.back);
-      setState(() => _themeEditorOpen = false);
-      return;
-    }
-    if (_layoutSelectionOpen) {
-      _click(UiClick.back);
-      setState(() => _layoutSelectionOpen = false);
-      return;
-    }
-    if (_fontSelectionOpen) {
-      _click(UiClick.back);
-      setState(() => _fontSelectionOpen = false);
-      return;
-    }
-    if (_glassBlurOpen) {
-      _click(UiClick.back);
-      setState(() => _glassBlurOpen = false);
-      return;
-    }
-    if (_selectionGradientOpen) {
-      _click(UiClick.back);
-      setState(() => _selectionGradientOpen = false);
-      return;
-    }
-    if (_heroesOpen) {
-      _click(UiClick.back);
-      setState(() => _heroesOpen = false);
-      return;
-    }
-    if (_platformIconsOpen) {
-      _click(UiClick.back);
-      setState(() => _platformIconsOpen = false);
-      return;
-    }
-    if (_backgroundOpacityOpen) {
-      _click(UiClick.back);
-      setState(() => _backgroundOpacityOpen = false);
       return;
     }
     if (_menuOpen) {
@@ -3632,6 +3490,126 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _openAppearancePanel(AppearancePanelKind kind) {
+    setState(() {
+      _markMenuClosed();
+      _appearancePanel = kind;
+      _appearanceRow = 0;
+    });
+    // Enter on a row must not ShellExecute the tile behind the panel.
+    _syncNativeFocusedLaunch();
+  }
+
+  void _closeAppearancePanel() {
+    if (_appearancePanel == null) {
+      return;
+    }
+    setState(() => _appearancePanel = null);
+    final id = _focusedId;
+    if (id != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _focusedId == id && !_overlayOpen) {
+          _nodeFor(id).requestFocus();
+        }
+      });
+    }
+    _syncNativeFocusedLaunch();
+  }
+
+  /// D-pad inside an Appearance panel: up / down choose a row, left /
+  /// right change it.
+  void _moveAppearance(TraversalDirection direction) {
+    final kind = _appearancePanel!;
+    final count = appearanceRows(kind, _library.state).length;
+    switch (direction) {
+      case TraversalDirection.up:
+      case TraversalDirection.down:
+        final next =
+            (_appearanceRow + (direction == TraversalDirection.up ? -1 : 1))
+                .clamp(0, count - 1);
+        if (next != _appearanceRow) {
+          _click(UiClick.move);
+          setState(() => _appearanceRow = next);
+        }
+      case TraversalDirection.left:
+        _applyAppearanceRow(_appearanceRow, -1);
+      case TraversalDirection.right:
+        _applyAppearanceRow(_appearanceRow, 1);
+    }
+  }
+
+  void _applyAppearanceRow(int index, int delta) {
+    final kind = _appearancePanel;
+    if (kind == null) {
+      return;
+    }
+    final rows = appearanceRows(kind, _library.state);
+    if (index < 0 || index >= rows.length) {
+      return;
+    }
+    final next = applyAppearanceRow(
+      _library.state,
+      kind,
+      rows[index].id,
+      delta,
+    );
+    if (next == null) {
+      return;
+    }
+    _click(UiClick.select);
+    unawaited(_library.updateAppearance((_) => next));
+  }
+
+  /// M71 `appearance-*` UIA peer Invoked (accent / blur / bgopacity /
+  /// gradient / font / borders / icons / reset).
+  void _appearancePeerFromNative(String action) {
+    if (!mounted) {
+      return;
+    }
+    final next = applyAppearancePeer(_library.state, action);
+    if (next != null) {
+      unawaited(_library.updateAppearance((_) => next));
+    }
+  }
+
+  late final BorderColorCache _borderColors = BorderColorCache(
+    reader: HomeScreen.borderColorReader,
+  )..addListener(_onBorderColor);
+
+  void _onBorderColor() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  /// Dynamic borders: the focused game's art colour once sampled. Sampling
+  /// waits for art IO to be allowed (no scan running, M60).
+  Color? _dynamicBorderColor(GameArt? art) {
+    if (!_library.state.dynamicBorders || _focusedRecord == null) {
+      return null;
+    }
+    final file = art?.artCover ?? art?.heroFile;
+    if (file == null) {
+      return null;
+    }
+    return _borderColors.colorFor(file.path, schedule: _library.art.active);
+  }
+
+  String _sentAppearancePeer = '';
+
+  void _syncAppearancePeer(GameArt? focusedArt) {
+    final appearance = HomeDeckAppearance.fromState(_library.state);
+    final status = appearance.status(
+      dynamicBorder: _dynamicBorderColor(focusedArt),
+    );
+    HomeScreen.appearancePeerStatus = status;
+    if (!Platform.isWindows || status == _sentAppearancePeer) {
+      return;
+    }
+    _sentAppearancePeer = status;
+    unawaited(WindowsNativeBridge.setAppearancePeers(status));
+  }
+
   static const _noGameDetailPeers = (open: false, status: '');
 
   /// Starts hidden so an empty library never calls the runner.
@@ -3732,35 +3710,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_widgetsOpen) {
       return 'Widgets';
     }
-    if (_dynamicBordersOpen) {
-      return 'Dynamic Borders';
+    final appearancePanel = _appearancePanel;
+    if (appearancePanel != null) {
+      return appearancePanel.title;
     }
     if (_manageMediaOpen) {
       return 'Manage Media';
-    }
-    if (_themeEditorOpen) {
-      return 'Theme editor';
-    }
-    if (_layoutSelectionOpen) {
-      return 'Layout selection';
-    }
-    if (_fontSelectionOpen) {
-      return 'Font selection';
-    }
-    if (_glassBlurOpen) {
-      return 'Glass blur';
-    }
-    if (_selectionGradientOpen) {
-      return 'Selection gradient';
-    }
-    if (_heroesOpen) {
-      return 'Heroes';
-    }
-    if (_platformIconsOpen) {
-      return 'Platform icons';
-    }
-    if (_backgroundOpacityOpen) {
-      return 'Background opacity';
     }
     if (_notificationsOpen) {
       return 'Notifications';
@@ -4021,6 +3976,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_searchTakesInput) {
       _searchDirection(direction);
+      return;
+    }
+    if (_appearancePanel != null) {
+      _moveAppearance(direction);
       return;
     }
     if (_recentsOpen && _failure == null && _pendingRemoveId == null) {
@@ -4430,6 +4389,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncGameDetailPeers();
         _syncSearchPeers();
         _syncMirrorForOverlay();
+        _syncAppearancePeer(focusedArt);
       }
     });
 
@@ -4445,6 +4405,9 @@ class _HomeScreenState extends State<HomeScreen> {
               body: Listener(
                 behavior: HitTestBehavior.translucent,
                 onPointerDown: (_) => _bumpDockActivity(),
+                child: DynamicBorderScope(
+                  color: _dynamicBorderColor(focusedArt),
+                  child: BackdropGroup(
                 child: Stack(
                   children: [
                     AnimatedSwitcher(
@@ -4497,7 +4460,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               vertical: 4 * metrics.scale,
                             ),
                             child:
-                                _tab == HomeTab.home || _tab == HomeTab.allApps
+                                    _tab == HomeTab.home ||
+                                        _tab == HomeTab.allApps
                                 ? _tabBody(metrics, page, pages)
                                 : GlassPanel(
                                     child: _tabBody(metrics, page, pages),
@@ -4520,6 +4484,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       active: _tab,
                                       onSelect: _selectTab,
                                       onSearch: _openSearch,
+                                          blur: !_overlayOpen,
                                     ),
                                   ),
                                 )
@@ -4533,8 +4498,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                       _revealDock(forceInsideFolder: true),
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
-                                    onTap: () =>
-                                        _revealDock(forceInsideFolder: true),
+                                        onTap: () => _revealDock(
+                                          forceInsideFolder: true,
+                                        ),
                                     child: SizedBox(
                                       height: 52 * metrics.scale,
                                       width: double.infinity,
@@ -4551,6 +4517,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       onSelect: _handleConfirm,
                       onMenu: () => unawaited(_openMenu()),
                     ),
+                        // One shared glass layer under every overlay (the
+                        // full-screen detail page is opaque and needs none).
+                        if (_overlayOpen && _detailGameId == null)
+                          const Positioned.fill(
+                            key: Key('overlay-glass'),
+                            child: IgnorePointer(
+                              child: GlassBlur(child: SizedBox.expand()),
+                            ),
+                          ),
                     if (_failure != null)
                       LaunchErrorView(
                         key: const Key('launch-error-dialog'),
@@ -4570,7 +4545,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         app: focused,
                         onHome: _tab == HomeTab.home,
                         pinned:
-                            focused != null && _library.isOnHome(focused.id),
+                                focused != null &&
+                                _library.isOnHome(focused.id),
                         onClose: () => setState(() => _markMenuClosed()),
                         onAddGame: () {
                           setState(() {
@@ -4607,7 +4583,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               },
                         // Library + menu: Steam / Start Menu / ROM + storefront
                         // rescans (same import paths as Settings / harness).
-                        onRescanAll: _tab != HomeTab.allApps || _rescanAllBusy
+                            onRescanAll:
+                                _tab != HomeTab.allApps || _rescanAllBusy
                             ? null
                             : () {
                                 setState(() => _markMenuClosed());
@@ -4694,15 +4671,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                 );
                               },
-                        hideEmptyPlatforms: _library.state.hideEmptyPlatforms,
+                            hideEmptyPlatforms:
+                                _library.state.hideEmptyPlatforms,
                         // Library +: iiSU Dynamic Borders — open stub panel.
                         onDynamicBorders: _tab != HomeTab.allApps
                             ? null
                             : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _dynamicBordersOpen = true;
-                                });
+                                    _openAppearancePanel(
+                                      AppearancePanelKind.dynamicBorders,
+                                    );
                               },
                         // Library +: iiSU Manage Media — local artwork help only.
                         onManageMedia: _tab != HomeTab.allApps
@@ -4715,33 +4692,33 @@ class _HomeScreenState extends State<HomeScreen> {
                               },
                         // Home + Library +: iiSU Layout selection — open stub panel.
                         onLayoutSelection:
-                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                                (_tab != HomeTab.home &&
+                                    _tab != HomeTab.allApps)
                             ? null
                             : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _layoutSelectionOpen = true;
-                                });
+                                    _openAppearancePanel(
+                                      AppearancePanelKind.layout,
+                                    );
                               },
                         // Home + Library +: iiSU Glass blur — open stub panel.
                         onGlassBlur:
-                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                                (_tab != HomeTab.home &&
+                                    _tab != HomeTab.allApps)
                             ? null
                             : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _glassBlurOpen = true;
-                                });
+                                    _openAppearancePanel(
+                                      AppearancePanelKind.glassBlur,
+                                    );
                               },
                         // Home + Library +: iiSU Heroes — open stub panel.
                         onHeroes:
-                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                                (_tab != HomeTab.home &&
+                                    _tab != HomeTab.allApps)
                             ? null
                             : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _heroesOpen = true;
-                                });
+                                    _openAppearancePanel(
+                                      AppearancePanelKind.heroes,
+                                    );
                               },
                         onRefreshHome: _tab != HomeTab.home
                             ? null
@@ -4776,53 +4753,53 @@ class _HomeScreenState extends State<HomeScreen> {
                               },
                         // Home + Library +: iiSU Theme editor — open stub panel.
                         onThemeEditor:
-                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                                (_tab != HomeTab.home &&
+                                    _tab != HomeTab.allApps)
                             ? null
                             : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _themeEditorOpen = true;
-                                });
+                                    _openAppearancePanel(
+                                      AppearancePanelKind.themeEditor,
+                                    );
                               },
                         // Home + Library +: iiSU Font selection — open stub panel.
                         onFontSelection:
-                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                                (_tab != HomeTab.home &&
+                                    _tab != HomeTab.allApps)
                             ? null
                             : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _fontSelectionOpen = true;
-                                });
+                                    _openAppearancePanel(
+                                      AppearancePanelKind.font,
+                                    );
                               },
                         // Home + Library +: iiSU Selection gradient — open stub panel.
                         onSelectionGradient:
-                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                                (_tab != HomeTab.home &&
+                                    _tab != HomeTab.allApps)
                             ? null
                             : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _selectionGradientOpen = true;
-                                });
+                                    _openAppearancePanel(
+                                      AppearancePanelKind.selectionGradient,
+                                    );
                               },
                         // Home + Library +: iiSU Platform icons — open stub panel.
                         onPlatformIcons:
-                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                                (_tab != HomeTab.home &&
+                                    _tab != HomeTab.allApps)
                             ? null
                             : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _platformIconsOpen = true;
-                                });
+                                    _openAppearancePanel(
+                                      AppearancePanelKind.platformIcons,
+                                    );
                               },
                         // Home + Library +: iiSU Background opacity — open stub panel.
                         onBackgroundOpacity:
-                            (_tab != HomeTab.home && _tab != HomeTab.allApps)
+                                (_tab != HomeTab.home &&
+                                    _tab != HomeTab.allApps)
                             ? null
                             : () {
-                                setState(() {
-                                  _markMenuClosed();
-                                  _backgroundOpacityOpen = true;
-                                });
+                                    _openAppearancePanel(
+                                      AppearancePanelKind.backgroundOpacity,
+                                    );
                               },
                         onWifi: () {
                           setState(() => _markMenuClosed());
@@ -4907,7 +4884,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               return;
                             }
                             _focusId(id);
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                                WidgetsBinding.instance.addPostFrameCallback((
+                                  _,
+                                ) {
                               if (!mounted) {
                                 return;
                               }
@@ -4931,7 +4910,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_notificationsOpen)
                       NotificationsPanel(
                         scale: metrics.scale,
-                        lines: List<String>.unmodifiable(_notificationLines),
+                            lines: List<String>.unmodifiable(
+                              _notificationLines,
+                            ),
                         onClear: () {
                           setState(() => _notificationLines.clear());
                         },
@@ -4964,24 +4945,11 @@ class _HomeScreenState extends State<HomeScreen> {
                           _focusId(nowPlayingId);
                         },
                       ),
-                    if (_dynamicBordersOpen)
-                      DynamicBordersPanel(
-                        scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _dynamicBordersOpen = false),
-                        enabled: _library.state.dynamicBorders,
-                        onToggle: () {
-                          unawaited(
-                            _library.setDynamicBorders(
-                              !_library.state.dynamicBorders,
-                            ),
-                          );
-                        },
-                      ),
                     if (_manageMediaOpen)
                       ManageMediaPanel(
                         scale: metrics.scale,
-                        onClose: () => setState(() => _manageMediaOpen = false),
+                            onClose: () =>
+                                setState(() => _manageMediaOpen = false),
                         hintsEnabled: _library.state.manageMediaHints,
                         onToggleHints: () {
                           unawaited(
@@ -4991,99 +4959,16 @@ class _HomeScreenState extends State<HomeScreen> {
                           );
                         },
                       ),
-                    if (_themeEditorOpen)
-                      ThemeEditorPanel(
+                        if (_appearancePanel != null)
+                          AppearancePanel(
+                            kind: _appearancePanel!,
+                            state: _library.state,
+                            selected: _appearanceRow,
                         scale: metrics.scale,
-                        onClose: () => setState(() => _themeEditorOpen = false),
-                        hintsEnabled: _library.state.themeEditorHints,
-                        onToggleHints: () {
-                          unawaited(
-                            _library.setThemeEditorHints(
-                              !_library.state.themeEditorHints,
-                            ),
-                          );
-                        },
-                      ),
-                    if (_layoutSelectionOpen)
-                      LayoutSelectionPanel(
-                        scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _layoutSelectionOpen = false),
-                        selected: _library.state.layoutSelection,
-                        onSelect: (value) {
-                          unawaited(_library.setLayoutSelection(value));
-                        },
-                      ),
-                    if (_fontSelectionOpen)
-                      FontSelectionPanel(
-                        scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _fontSelectionOpen = false),
-                        selected: _library.state.fontSelection,
-                        onSelect: (value) {
-                          unawaited(_library.setFontSelection(value));
-                        },
-                      ),
-                    if (_glassBlurOpen)
-                      GlassBlurPanel(
-                        scale: metrics.scale,
-                        onClose: () => setState(() => _glassBlurOpen = false),
-                        enabled: _library.state.glassBlur,
-                        onToggle: () {
-                          unawaited(
-                            _library.setGlassBlur(!_library.state.glassBlur),
-                          );
-                        },
-                      ),
-                    if (_selectionGradientOpen)
-                      SelectionGradientPanel(
-                        scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _selectionGradientOpen = false),
-                        enabled: _library.state.selectionGradient,
-                        onToggle: () {
-                          unawaited(
-                            _library.setSelectionGradient(
-                              !_library.state.selectionGradient,
-                            ),
-                          );
-                        },
-                      ),
-                    if (_heroesOpen)
-                      HeroesPanel(
-                        scale: metrics.scale,
-                        onClose: () => setState(() => _heroesOpen = false),
-                        enabled: _library.state.heroesEnabled,
-                        onToggle: () {
-                          unawaited(
-                            _library.setHeroesEnabled(
-                              !_library.state.heroesEnabled,
-                            ),
-                          );
-                        },
-                      ),
-                    if (_platformIconsOpen)
-                      PlatformIconsPanel(
-                        scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _platformIconsOpen = false),
-                        enabled: _library.state.darkModePlatformIcons,
-                        onToggle: () {
-                          unawaited(
-                            _library.setDarkModePlatformIcons(
-                              !_library.state.darkModePlatformIcons,
-                            ),
-                          );
-                        },
-                      ),
-                    if (_backgroundOpacityOpen)
-                      BackgroundOpacityPanel(
-                        scale: metrics.scale,
-                        onClose: () =>
-                            setState(() => _backgroundOpacityOpen = false),
-                        opacity: _library.state.backgroundOpacity,
-                        onSelect: (value) {
-                          unawaited(_library.setBackgroundOpacity(value));
+                            onClose: _closeAppearancePanel,
+                            onActivate: (row) {
+                              setState(() => _appearanceRow = row);
+                              _applyAppearanceRow(row, 0);
                         },
                       ),
                     if (_settingsOpen)
@@ -5113,7 +4998,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         musicVolume:
                             widget.music?.musicVolume ??
                             _library.state.audio.musicVolume,
-                        uiClicksEnabled: _library.state.audio.uiClicksEnabled,
+                            uiClicksEnabled:
+                                _library.state.audio.uiClicksEnabled,
                         steamScanBusy: _steamScanBusy,
                         steamScanMessage: _steamScanMessage,
                         onScanSteam: _scanSteamLibrary,
@@ -5216,7 +5102,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 unawaited(_pinFocusedToHome());
                               },
                         onRemoveFromHome:
-                            focused == null || !_library.isOnHome(focused.id)
+                                focused == null ||
+                                    !_library.isOnHome(focused.id)
                             ? null
                             : () {
                                 _library.unpinFromHome(focused.id);
@@ -5255,6 +5142,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
+        ),
+      ),
         ),
       ),
     );

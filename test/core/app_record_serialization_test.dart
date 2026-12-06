@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/app_record.dart';
+import 'package:homedeck/core/models/appearance_prefs.dart';
 import 'package:homedeck/core/models/audio_prefs.dart';
 import 'package:homedeck/core/models/home_deck_state.dart';
 import 'package:homedeck/core/models/game_source.dart';
@@ -77,14 +78,21 @@ void main() {
       hideEmptyPlatforms: false,
       dynamicBorders: true,
       manageMediaHints: true,
-      themeEditorHints: true,
-      layoutSelection: 'carousel',
       fontSelection: 'cal-sans',
       glassBlur: false,
-      selectionGradient: true,
       heroesEnabled: true,
       darkModePlatformIcons: false,
       backgroundOpacity: 50,
+      appearance: const AppearancePrefs(
+        preset: 'custom',
+        accent: 0xFFFF5C5C,
+        background: 0xFF101010,
+        text: 0xFFFFE08A,
+        blurStrength: 16,
+        selectionStyle: 'solid',
+        selectionStart: 0xFF7CE38B,
+        selectionEnd: 0xFFFFFFFF,
+      ),
     );
 
     expect(HomeDeckState.fromJson(state.toJson()), state);
@@ -117,13 +125,39 @@ void main() {
     expect(decoded.manageMediaHints, isFalse);
   });
 
-  test('themeEditorHints defaults OFF when JSON omits the key', () {
+  test('appearance defaults when JSON omits the key', () {
     final decoded = HomeDeckState.fromJson({
       'version': 1,
       'apps': <Object?>[],
       'layout': {'orderedIds': <Object?>[]},
     });
-    expect(decoded.themeEditorHints, isFalse);
+    expect(decoded.appearance, const AppearancePrefs());
+  });
+
+  test('appearance clamps blur strength and normalizes the ring style', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+      'appearance': {
+        'blurStrength': 99,
+        'selectionStyle': 'rainbow',
+        'accent': 'junk',
+      },
+    });
+    expect(decoded.appearance.blurStrength, AppearancePrefs.maxBlurStrength);
+    expect(decoded.appearance.selectionStyle, 'sweep');
+    expect(decoded.appearance.accent, const AppearancePrefs().accent);
+  });
+
+  test('stored Carousel / XMB layouts load as standard (coming soon)', () {
+    final decoded = HomeDeckState.fromJson({
+      'version': 1,
+      'apps': <Object?>[],
+      'layout': {'orderedIds': <Object?>[]},
+      'layoutSelection': 'carousel',
+    });
+    expect(decoded.layoutSelection, 'standard');
   });
 
   test('layoutSelection defaults to standard when JSON omits the key', () {
@@ -206,15 +240,6 @@ void main() {
       'fontSelection': 'unknown-font',
     });
     expect(decoded.fontSelection, 'system');
-  });
-
-  test('selectionGradient defaults OFF when JSON omits the key', () {
-    final decoded = HomeDeckState.fromJson({
-      'version': 1,
-      'apps': <Object?>[],
-      'layout': {'orderedIds': <Object?>[]},
-    });
-    expect(decoded.selectionGradient, isFalse);
   });
 
   test('darkModePlatformIcons defaults ON when JSON omits the key', () {
