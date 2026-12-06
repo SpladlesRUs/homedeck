@@ -646,7 +646,7 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(hideEmptyPlatforms: value));
   }
 
-  /// Persist Dynamic Borders stub preference (panel toggle; no chrome yet).
+  /// Appearance → Dynamic borders (focused ring follows the art colour).
   Future<void> setDynamicBorders(bool value) async {
     await _commit((state) => state.copyWith(dynamicBorders: value));
   }
@@ -656,24 +656,12 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(manageMediaHints: value));
   }
 
-  /// Persist Theme editor hints stub preference (panel toggle; no chrome yet).
-  Future<void> setThemeEditorHints(bool value) async {
-    await _commit((state) => state.copyWith(themeEditorHints: value));
-  }
-
-  /// Persist Layout selection stub (`standard` / `carousel` / `xmb`).
-  /// Preference only — does not change the real Home layout engine.
+  /// Only `standard` is built; Carousel / XMB are "coming soon".
   Future<void> setLayoutSelection(String value) async {
-    final normalized = switch (value.trim().toLowerCase()) {
-      'carousel' => 'carousel',
-      'xmb' => 'xmb',
-      _ => 'standard',
-    };
-    await _commit((state) => state.copyWith(layoutSelection: normalized));
+    await _commit((state) => state.copyWith(layoutSelection: 'standard'));
   }
 
-  /// Persist Font selection stub (`system` / `cal-sans` / `rounded`).
-  /// Preference only — does not change real app typography.
+  /// Bundled app font (`system` / `cal-sans` / `rounded`).
   Future<void> setFontSelection(String value) async {
     final normalized = switch (value.trim().toLowerCase()) {
       'cal-sans' => 'cal-sans',
@@ -683,30 +671,32 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(fontSelection: normalized));
   }
 
-  /// Persist Glass blur stub preference (panel toggle; no blur chrome yet).
+  /// Glass blur on overlays and the dock.
   Future<void> setGlassBlur(bool value) async {
     await _commit((state) => state.copyWith(glassBlur: value));
   }
 
-  /// Persist Selection gradient stub preference (panel toggle; no shaders).
-  Future<void> setSelectionGradient(bool value) async {
-    await _commit((state) => state.copyWith(selectionGradient: value));
-  }
-
-  /// Persist Heroes stub preference (panel toggle; no hero art yet).
+  /// Heroes: sharp (on) or soft (off) backdrop hero.
   Future<void> setHeroesEnabled(bool value) async {
     await _commit((state) => state.copyWith(heroesEnabled: value));
   }
 
-  /// Persist Platform icons stub preference (panel toggle; no icon packs).
+  /// Platform icons: store / console badge on game tiles.
   Future<void> setDarkModePlatformIcons(bool value) async {
     await _commit((state) => state.copyWith(darkModePlatformIcons: value));
   }
 
-  /// Persist Background opacity stub (0–100; no wallpaper dimming yet).
+  /// Hero backdrop dim, clamped to 0–100.
   Future<void> setBackgroundOpacity(int value) async {
     final clamped = value < 0 ? 0 : (value > 100 ? 100 : value);
     await _commit((state) => state.copyWith(backgroundOpacity: clamped));
+  }
+
+  /// Apply an Appearance edit (panel row or UIA peer) and persist it.
+  Future<void> updateAppearance(
+    HomeDeckState Function(HomeDeckState state) edit,
+  ) async {
+    await _commit(edit);
   }
 
   Future<void> reorder(int from, int to) async {

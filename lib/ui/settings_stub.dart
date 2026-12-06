@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
+import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/intents.dart';
 import 'package:material_ui/material_ui.dart';
@@ -132,11 +134,11 @@ class SettingsStub extends StatelessWidget {
   final FocusScopeNode? focusScope;
 
   /// First section, so Clear Recents is the first D-pad stop (when enabled).
-  List<Widget> _recentsSection() => [
+  List<Widget> _recentsSection(HomeDeckAppearance look) => [
     Text(
       'Recents',
       style: TextStyle(
-        color: HomeDeckColors.cyanDeep,
+        color: look.panelHeading,
         fontWeight: FontWeight.w800,
         fontSize: 18 * scale,
       ),
@@ -147,8 +149,8 @@ class SettingsStub extends StatelessWidget {
           ? 'No recently played games. Launches from Home, Library and Recents (D) are listed here, most recent first.'
           : '$recentsCount recently played ${recentsCount == 1 ? 'game' : 'games'}. Clearing does not touch Home pins or the Library.',
       key: const Key('settings-recents-summary'),
-      style: const TextStyle(
-        color: HomeDeckColors.ink,
+      style: TextStyle(
+        color: look.panelText,
         fontSize: 18,
         height: 1.35,
       ),
@@ -180,6 +182,7 @@ class SettingsStub extends StatelessWidget {
   }
 
   Widget _buildPanel(BuildContext context) {
+    final look = AppearanceScope.of(context);
     return Actions(
       actions: {
         DismissOverlayIntent: CallbackAction<DismissOverlayIntent>(
@@ -205,7 +208,8 @@ class SettingsStub extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
               child: Material(
-                color: Colors.white,
+                key: const Key('settings-panel'),
+                color: look.panel,
                 elevation: 8,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(28),
@@ -229,7 +233,7 @@ class SettingsStub extends StatelessWidget {
                               Text(
                                 'Settings',
                                 style: TextStyle(
-                                  color: HomeDeckColors.ink,
+                                  color: look.panelText,
                                   fontWeight: FontWeight.w800,
                                   fontSize: 32 * scale,
                                 ),
@@ -240,16 +244,16 @@ class SettingsStub extends StatelessWidget {
                               ExcludeFocus(
                                 child: IconButton(
                                   onPressed: onClose,
-                                  icon: const Icon(
+                                  icon: Icon(
                                     Icons.close,
-                                    color: HomeDeckColors.ink,
+                                    color: look.panelText,
                                   ),
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 20),
-                          ..._recentsSection(),
+                          ..._recentsSection(look),
                           _ToggleRow(
                             label: 'Fullscreen',
                             hint: 'F11',
@@ -312,10 +316,10 @@ class SettingsStub extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
+                                Text(
                                   'Volume',
                                   style: TextStyle(
-                                    color: HomeDeckColors.ink,
+                                    color: look.panelText,
                                     fontWeight: FontWeight.w700,
                                     fontSize: 18,
                                   ),
@@ -334,16 +338,16 @@ class SettingsStub extends StatelessWidget {
                           Text(
                             'Steam library',
                             style: TextStyle(
-                              color: HomeDeckColors.cyanDeep,
+                              color: look.panelHeading,
                               fontWeight: FontWeight.w800,
                               fontSize: 18 * scale,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'Scan installs Steam games into Library (By app → Steam). Keyboard S (Ally SendKeys s) runs the same scan without opening Settings. Manual Add stays available for .exe, .lnk, URIs, and emulators.',
                             style: TextStyle(
-                              color: HomeDeckColors.ink,
+                              color: look.panelText,
                               fontSize: 18,
                               height: 1.35,
                             ),
@@ -372,8 +376,8 @@ class SettingsStub extends StatelessWidget {
                             Text(
                               steamScanMessage!,
                               key: const Key('settings-scan-steam-message'),
-                              style: const TextStyle(
-                                color: HomeDeckColors.muted,
+                              style: TextStyle(
+                                color: look.panelMuted,
                                 fontSize: 16,
                                 height: 1.35,
                               ),
@@ -383,16 +387,16 @@ class SettingsStub extends StatelessWidget {
                           Text(
                             'Start Menu',
                             style: TextStyle(
-                              color: HomeDeckColors.cyanDeep,
+                              color: look.panelHeading,
                               fontWeight: FontWeight.w800,
                               fontSize: 18 * scale,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'Scan imports Start Menu Programs shortcuts into Library (By app → Other / matching store). Keyboard P (Ally SendKeys p) runs the same scan without opening Settings. Manual Add and Steam Scan (S) stay unchanged.',
                             style: TextStyle(
-                              color: HomeDeckColors.ink,
+                              color: look.panelText,
                               fontSize: 18,
                               height: 1.35,
                             ),
@@ -424,8 +428,8 @@ class SettingsStub extends StatelessWidget {
                               key: const Key(
                                 'settings-scan-start-menu-message',
                               ),
-                              style: const TextStyle(
-                                color: HomeDeckColors.muted,
+                              style: TextStyle(
+                                color: look.panelMuted,
                                 fontSize: 16,
                                 height: 1.35,
                               ),
@@ -435,16 +439,16 @@ class SettingsStub extends StatelessWidget {
                           Text(
                             'ROM folder',
                             style: TextStyle(
-                              color: HomeDeckColors.cyanDeep,
+                              color: look.panelHeading,
                               fontWeight: FontWeight.w800,
                               fontSize: 18 * scale,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'Scan imports common ROM files (.iso, .nsp, .xci, .gba, .nds, .3ds, .cia, .wbfs, .rvz, .chd, .zip) as emulated Library tiles with {rom} args. Keyboard R (Ally SendKeys r) runs the same scan. Optional HOMEDECK_ROM_ROOT / HOMEDECK_EMULATOR override the folder and emulator for fixtures. If no emulator is configured, tiles still import — finish the emulator path via Manual Add / edit before launch.',
                             style: TextStyle(
-                              color: HomeDeckColors.ink,
+                              color: look.panelText,
                               fontSize: 18,
                               height: 1.35,
                             ),
@@ -454,8 +458,8 @@ class SettingsStub extends StatelessWidget {
                             Text(
                               romRoot!,
                               key: const Key('settings-rom-root-path'),
-                              style: const TextStyle(
-                                color: HomeDeckColors.muted,
+                              style: TextStyle(
+                                color: look.panelMuted,
                                 fontSize: 14,
                                 height: 1.35,
                               ),
@@ -507,8 +511,8 @@ class SettingsStub extends StatelessWidget {
                             Text(
                               romScanMessage!,
                               key: const Key('settings-scan-roms-message'),
-                              style: const TextStyle(
-                                color: HomeDeckColors.muted,
+                              style: TextStyle(
+                                color: look.panelMuted,
                                 fontSize: 16,
                                 height: 1.35,
                               ),
@@ -518,16 +522,16 @@ class SettingsStub extends StatelessWidget {
                           Text(
                             'Epic Games',
                             style: TextStyle(
-                              color: HomeDeckColors.cyanDeep,
+                              color: look.panelHeading,
                               fontWeight: FontWeight.w800,
                               fontSize: 18 * scale,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'Scan imports installed Epic Games Launcher titles into Library (By app → Epic) via com.epicgames.launcher://apps/… when available (else resolved .exe). Keyboard E (Ally SendKeys e) runs the same scan without opening Settings. Optional HOMEDECK_EPIC_ROOT points at a fixture Manifests tree. No games-only filter — incomplete installs are skipped; everything else launchable is imported.',
                             style: TextStyle(
-                              color: HomeDeckColors.ink,
+                              color: look.panelText,
                               fontSize: 18,
                               height: 1.35,
                             ),
@@ -556,8 +560,8 @@ class SettingsStub extends StatelessWidget {
                             Text(
                               epicScanMessage!,
                               key: const Key('settings-scan-epic-message'),
-                              style: const TextStyle(
-                                color: HomeDeckColors.muted,
+                              style: TextStyle(
+                                color: look.panelMuted,
                                 fontSize: 16,
                                 height: 1.35,
                               ),
@@ -567,16 +571,16 @@ class SettingsStub extends StatelessWidget {
                           Text(
                             'GOG Galaxy',
                             style: TextStyle(
-                              color: HomeDeckColors.cyanDeep,
+                              color: look.panelHeading,
                               fontWeight: FontWeight.w800,
                               fontSize: 18 * scale,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'Scan imports installed GOG Galaxy titles into Library (By app → GOG) via goggalaxy://openGameView/… when available (else resolved .exe from goggame-*.info playTasks). Keyboard G (Ally SendKeys g) runs the same scan without opening Settings. Optional HOMEDECK_GOG_ROOT points at a fixture Games tree or install folder. No games-only filter — every launchable info file is imported.',
                             style: TextStyle(
-                              color: HomeDeckColors.ink,
+                              color: look.panelText,
                               fontSize: 18,
                               height: 1.35,
                             ),
@@ -605,8 +609,8 @@ class SettingsStub extends StatelessWidget {
                             Text(
                               gogScanMessage!,
                               key: const Key('settings-scan-gog-message'),
-                              style: const TextStyle(
-                                color: HomeDeckColors.muted,
+                              style: TextStyle(
+                                color: look.panelMuted,
                                 fontSize: 16,
                                 height: 1.35,
                               ),
@@ -616,16 +620,16 @@ class SettingsStub extends StatelessWidget {
                           Text(
                             'Ubisoft Connect',
                             style: TextStyle(
-                              color: HomeDeckColors.cyanDeep,
+                              color: look.panelHeading,
                               fontWeight: FontWeight.w800,
                               fontSize: 18 * scale,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'Scan imports installed Ubisoft Connect titles into Library (By app → Ubisoft Connect) via uplay://launch/… when available (else resolved .exe). Keyboard U (Ally SendKeys u) runs the same scan without opening Settings. Optional HOMEDECK_UBISOFT_ROOT points at a fixture Games tree or install folder (ubisoftgame-*.info). No games-only filter — every launchable install is imported.',
                             style: TextStyle(
-                              color: HomeDeckColors.ink,
+                              color: look.panelText,
                               fontSize: 18,
                               height: 1.35,
                             ),
@@ -655,8 +659,8 @@ class SettingsStub extends StatelessWidget {
                             Text(
                               ubisoftScanMessage!,
                               key: const Key('settings-scan-ubisoft-message'),
-                              style: const TextStyle(
-                                color: HomeDeckColors.muted,
+                              style: TextStyle(
+                                color: look.panelMuted,
                                 fontSize: 16,
                                 height: 1.35,
                               ),
@@ -666,16 +670,16 @@ class SettingsStub extends StatelessWidget {
                           Text(
                             'EA App / Origin',
                             style: TextStyle(
-                              color: HomeDeckColors.cyanDeep,
+                              color: look.panelHeading,
                               fontWeight: FontWeight.w800,
                               fontSize: 18 * scale,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'Scan imports installed EA App / Origin titles into Library (By app → Origin / EA app) via origin://launchgame/… when available (else resolved .exe). Keyboard O (Ally SendKeys o) runs the same scan without opening Settings. Optional HOMEDECK_EA_ROOT points at a fixture Games tree or install folder (__Installer\\installerdata.xml). No games-only filter — every launchable install is imported.',
                             style: TextStyle(
-                              color: HomeDeckColors.ink,
+                              color: look.panelText,
                               fontSize: 18,
                               height: 1.35,
                             ),
@@ -702,8 +706,8 @@ class SettingsStub extends StatelessWidget {
                             Text(
                               eaScanMessage!,
                               key: const Key('settings-scan-ea-message'),
-                              style: const TextStyle(
-                                color: HomeDeckColors.muted,
+                              style: TextStyle(
+                                color: look.panelMuted,
                                 fontSize: 16,
                                 height: 1.35,
                               ),
@@ -713,16 +717,16 @@ class SettingsStub extends StatelessWidget {
                           Text(
                             'Battle.net',
                             style: TextStyle(
-                              color: HomeDeckColors.cyanDeep,
+                              color: look.panelHeading,
                               fontWeight: FontWeight.w800,
                               fontSize: 18 * scale,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'Scan imports installed Battle.net titles into Library (By app → Battle.net) via battlenet://… when available (else resolved .exe). Keyboard N (Ally SendKeys n) runs the same scan without opening Settings. Optional HOMEDECK_BATTLENET_ROOT points at a fixture Games tree, Agent product.db, or install folder (battlenetgame-*.info). No games-only filter — every launchable install is imported.',
                             style: TextStyle(
-                              color: HomeDeckColors.ink,
+                              color: look.panelText,
                               fontSize: 18,
                               height: 1.35,
                             ),
@@ -755,8 +759,8 @@ class SettingsStub extends StatelessWidget {
                               key: const Key(
                                 'settings-scan-battlenet-message',
                               ),
-                              style: const TextStyle(
-                                color: HomeDeckColors.muted,
+                              style: TextStyle(
+                                color: look.panelMuted,
                                 fontSize: 16,
                                 height: 1.35,
                               ),
@@ -766,16 +770,16 @@ class SettingsStub extends StatelessWidget {
                           Text(
                             'Xbox / Microsoft Store',
                             style: TextStyle(
-                              color: HomeDeckColors.cyanDeep,
+                              color: look.panelHeading,
                               fontWeight: FontWeight.w800,
                               fontSize: 18 * scale,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'Scan imports installed Xbox / Microsoft Store / Game Pass PC titles into Library (By app → Xbox / Microsoft Store) via msxbox: / xbox: / ms-windows-store: when available (else AppX AUMID shell:AppsFolder\\… or resolved .exe). Keyboard W (Ally SendKeys w) runs the same scan without opening Settings. Optional HOMEDECK_XBOX_ROOT points at a fixture XboxGames / GamingRoot tree or install folder (xboxgame-*.info or MicrosoftGame.config). WindowsApps is often ACL-locked; UWP/Game Pass launch is best-effort via URI/AUMID (raw .exe frequently fails). No games-only filter — every launchable install is imported.',
                             style: TextStyle(
-                              color: HomeDeckColors.ink,
+                              color: look.panelText,
                               fontSize: 18,
                               height: 1.35,
                             ),
@@ -805,18 +809,18 @@ class SettingsStub extends StatelessWidget {
                             Text(
                               xboxScanMessage!,
                               key: const Key('settings-scan-xbox-message'),
-                              style: const TextStyle(
-                                color: HomeDeckColors.muted,
+                              style: TextStyle(
+                                color: look.panelMuted,
                                 fontSize: 16,
                                 height: 1.35,
                               ),
                             ),
                           ],
                           const SizedBox(height: 12),
-                          const Text(
+                          Text(
                             'The library can hold games, emulators, and general applications. Scope is still an open product question. Manual Add (A), Steam (S), Start Menu (P), ROM (R), Epic (E), GOG (G), Ubisoft (U), EA (O), Battle.net (N), Xbox (W), and pin to Home (H) stay unchanged.',
                             style: TextStyle(
-                              color: HomeDeckColors.muted,
+                              color: look.panelMuted,
                               fontSize: 16,
                               height: 1.35,
                             ),
@@ -830,14 +834,14 @@ class SettingsStub extends StatelessWidget {
                                 Text(
                                   'HomeDeck',
                                   style: TextStyle(
-                                    color: HomeDeckColors.ink,
+                                    color: look.panelText,
                                     fontWeight: FontWeight.w800,
                                     fontSize: 22 * scale,
                                   ),
                                 ),
-                                const Text(
+                                Text(
                                   'Version 1.0.0',
-                                  style: TextStyle(color: HomeDeckColors.muted),
+                                  style: TextStyle(color: look.panelMuted),
                                 ),
                               ],
                             ),
@@ -863,10 +867,10 @@ class SettingsStub extends StatelessWidget {
                                   ),
                                 TextButton(
                                   onPressed: onClose,
-                                  child: const Text(
+                                  child: Text(
                                     'Close  ·  Esc',
                                     style: TextStyle(
-                                      color: HomeDeckColors.cyanDeep,
+                                      color: look.panelHeading,
                                       fontWeight: FontWeight.w700,
                                       fontSize: 18,
                                     ),
@@ -968,26 +972,27 @@ class _RunSetupRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final look = AppearanceScope.of(context);
     return Semantics(
       identifier: kSettingsRunSetupId,
       child: ListTile(
         key: const Key(kSettingsRunSetupId),
         contentPadding: EdgeInsets.zero,
-        title: const Text(
+        title: Text(
           'Run setup again',
           style: TextStyle(
-            color: HomeDeckColors.ink,
+            color: look.panelText,
             fontWeight: FontWeight.w700,
             fontSize: 22,
           ),
         ),
-        subtitle: const Text(
+        subtitle: Text(
           'Scan stores, pick Home pins and the sign-in option step by step',
-          style: TextStyle(color: HomeDeckColors.muted),
+          style: TextStyle(color: look.panelMuted),
         ),
-        trailing: const Icon(
+        trailing: Icon(
           Icons.restart_alt_rounded,
-          color: HomeDeckColors.cyanDeep,
+          color: look.panelHeading,
         ),
         onTap: onPressed,
       ),
@@ -1015,25 +1020,25 @@ class _ToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tile = _buildTile();
+    final tile = _buildTile(AppearanceScope.of(context));
     if (identifier == null) {
       return tile;
     }
     return Semantics(identifier: identifier, child: tile);
   }
 
-  Widget _buildTile() {
+  Widget _buildTile(HomeDeckAppearance look) {
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(
         label,
-        style: const TextStyle(
-          color: HomeDeckColors.ink,
+        style: TextStyle(
+          color: look.panelText,
           fontWeight: FontWeight.w700,
           fontSize: 22,
         ),
       ),
-      subtitle: Text(hint, style: const TextStyle(color: HomeDeckColors.muted)),
+      subtitle: Text(hint, style: TextStyle(color: look.panelMuted)),
       value: value,
       activeThumbColor: Colors.white,
       activeTrackColor: HomeDeckColors.cyan,

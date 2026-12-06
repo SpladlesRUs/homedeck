@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/home_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -239,6 +240,83 @@ void main() {
 
     expect(harness.adapter.launchCount, launches);
     expect(harness.controller.recents.entries, isEmpty);
+    expect(HomeScreen.recentsPeerStatus, 'count=0 first=');
+    expect(find.byKey(const Key('settings-clear-recents')), findsOneWidget);
+  });
+
+  testWidgets('Settings: Enter at once, then Down + Enter stays in Settings', (
+    tester,
+  ) async {
+    final harness = await recentsWithoutSettings(tester);
+    final launches = harness.adapter.launchCount;
+    await _settleConfirm(tester);
+
+    await openSettingsNoPump(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump();
+    await _settleConfirm(tester);
+    expect(find.byKey(const Key('settings-clear-recents')), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.adapter.launchCount, launches);
+    expect(HomeScreen.recentsPeerStatus, 'count=0 first=');
+    expect(find.byKey(const Key('settings-clear-recents')), findsOneWidget);
+  });
+
+  testWidgets('Settings with Recents empty: Enter at once, then Down + Enter '
+      'stays in Settings', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final harness = await createHarnessForWidgets(tester);
+    await addSampleAppsForWidgets(tester, harness);
+    await pumpHomeDeck(tester, harness);
+    await _settleConfirm(tester);
+    expect(harness.controller.recents.entries, isEmpty);
+    final launches = harness.adapter.launchCount;
+
+    await openSettingsNoPump(tester);
+    await WindowsNativeBridge.onConfirmFocused!();
+    await tester.pump();
+    await tester.pump();
+    await _settleConfirm(tester);
+    expect(find.byKey(const Key('settings-clear-recents')), findsOneWidget);
+
+    await WindowsNativeBridge.onNudge!('down');
+    await WindowsNativeBridge.onConfirmFocused!();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.adapter.launchCount, launches);
+    expect(harness.controller.recents.entries, isEmpty);
+    expect(find.byKey(const Key('settings-clear-recents')), findsOneWidget);
+  });
+
+  testWidgets('Settings: runner Enter at once, then nudge Down + runner '
+      'Enter stays in Settings', (tester) async {
+    final harness = await recentsWithoutSettings(tester);
+    final launches = harness.adapter.launchCount;
+    await _settleConfirm(tester);
+
+    await openSettingsNoPump(tester);
+    await WindowsNativeBridge.onConfirmFocused!();
+    await tester.pump();
+    await tester.pump();
+    await _settleConfirm(tester);
+    expect(find.byKey(const Key('settings-clear-recents')), findsOneWidget);
+
+    await WindowsNativeBridge.onNudge!('down');
+    await WindowsNativeBridge.onConfirmFocused!();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.adapter.launchCount, launches);
     expect(HomeScreen.recentsPeerStatus, 'count=0 first=');
     expect(find.byKey(const Key('settings-clear-recents')), findsOneWidget);
   });

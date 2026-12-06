@@ -23,6 +23,11 @@
 #      ShellExecute, HomeDeck enters fullscreen for the launch, and when the
 #      fixture exits the watch restores HomeDeck (windowed chrome,
 #      foreground, recents endedAt).
+#   5. Redelivered Enter (two local tiles with different exes, no delay):
+#      hook Enter launches A; once it reports, Right moves the mirror to B
+#      and a posted WM_KEYDOWN Enter (skips the hook, like a hook-timeout
+#      redelivery) inside 1.5s is dropped (`launch_focused_guard_dropped`,
+#      A only). The same post after 1.5s launches B.
 # Screenshots land in smoke-launch\.
 param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
@@ -37,6 +42,7 @@ public static class HdLaunch {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
   public static uint ForegroundPid() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
   public static bool IsPopup(IntPtr h) { return (GetWindowLong(h, -16) & unchecked((int)0x80000000)) != 0; }
@@ -173,7 +179,7 @@ function FixtureStarts() {
   if (-not (Test-Path $fixtureLog)) { return 0 }
   return @(Get-Content $fixtureLog | Where-Object { $_ -match '^started' }).Count
 }
-function FixtureProcs() { return @(Get-Process LaunchFixture -ErrorAction SilentlyContinue) }
+function FixtureProcs() { return @(Get-Process LaunchFixture, LaunchFixtureB -ErrorAction SilentlyContinue) }
 function Stop-Fixtures() {
   FixtureProcs | Stop-Process -Force -ErrorAction SilentlyContinue
   [void](WaitFor { (FixtureProcs).Count -eq 0 } 5)
@@ -223,15 +229,17 @@ function Wait-FixtureForeground([int]$timeoutSec) {
 $fixRoot = Join-Path $env:TEMP 'homedeck-smoke-launch'
 $bin = Join-Path $fixRoot 'bin'
 $fixtureExe = Join-Path $bin 'LaunchFixture.exe'
+$fixtureBExe = Join-Path $bin 'LaunchFixtureB.exe'
 $handlerExe = Join-Path $bin 'SlowSteamHandler.exe'
 $fixtureLog = Join-Path $bin 'fixture-starts.txt'
 $uriLog = Join-Path $bin 'handler-uris.txt'
 $steamRoot = Join-Path $fixRoot 'Steam'
 $programs = Join-Path $fixRoot 'Programs'
+$guardPrograms = Join-Path $fixRoot 'GuardPrograms'
 $steamEnv = @{ HOMEDECK_STEAM_ROOT = $steamRoot; HOMEDECK_LAUNCH_DELAY_MS = '2000' }
 try {
   Remove-Item -Recurse -Force $fixRoot -ErrorAction SilentlyContinue
-  New-Item -ItemType Directory -Force -Path $bin, (Join-Path $steamRoot 'steamapps'), $programs | Out-Null
+  New-Item -ItemType Directory -Force -Path $bin, (Join-Path $steamRoot 'steamapps'), $programs, $guardPrograms | Out-Null
 
   # Fixture game: a window that activates itself when shown (like a game),
   # logs its start, and closes after argv[0] ms.
@@ -284,6 +292,16 @@ public static class SlowSteamHandlerMain {
   $lnk.Arguments = '3000'
   $lnk.WorkingDirectory = $bin
   $lnk.Save()
+  # B gets its own copy of the fixture so its path differs from A's (the
+  # same-path dedupe must not be what drops the redelivered Enter).
+  Copy-Item $fixtureExe $fixtureBExe
+  foreach ($pair in @(@('Guard Fixture A', $fixtureExe), @('Guard Fixture B', $fixtureBExe))) {
+    $lnk = $shell.CreateShortcut((Join-Path $guardPrograms "$($pair[0]).lnk"))
+    $lnk.TargetPath = $pair[1]
+    $lnk.Arguments = '6000'
+    $lnk.WorkingDirectory = $bin
+    $lnk.Save()
+  }
 
   $script:steamKeyCreated = -not (Test-Path 'HKCU:\Software\Classes\steam')
   if ($script:steamKeyCreated) {
@@ -420,9 +438,51 @@ public static class SlowSteamHandlerMain {
   $ended = WaitFor { $j = RecentsJson; $null -ne $j -and @($j.entries).Count -eq 1 -and $null -ne $j.entries[0].endedAt } 10
   Check 'launch_local_watch_ended_session' $ended ("recents.json={0}" -f $(if (Test-Path $recentsFile) { Get-Content $recentsFile -Raw } else { '<none>' }))
   Shot 'local_restored'
+  Stop-HomeDeck
+
+  # 5: a hook-timeout redelivery of Enter, after a fast launch reported and
+  # the mirror moved to another tile. The posted WM_KEYDOWN skips the hook,
+  # as the redelivered key does, and reaches the window-procedure Enter.
+  # Within 1.5s of the dispatch it is dropped (the in-flight drop and the
+  # same-path dedupe both miss it); after 1.5s the same post launches B.
+  Remove-Item -Force $fixtureLog -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+  Start-HomeDeck @{ HOMEDECK_START_MENU_ROOT = $guardPrograms }
+  [void](Wait-Uia 'library-open' 30)
+  Focus-HomeDeck
+  $shell.SendKeys('p')
+  Check 'launch_guard_scan_p' (WaitFor { (AppCount) -ge 2 } 60) ("apps={0}" -f (AppCount))
+  [void](Invoke-Id 'library-open')
+  [void](Invoke-Id 'library-folder-open')
+  [void](Wait-Name 'launch_guard_focused_a' 'library-folder-page' 'focused Guard Fixture A' 15)
+  Focus-HomeDeck
+  Start-Sleep -Milliseconds 500
+  $mark = TraceCount
+  $shell.SendKeys('{ENTER}')
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $reported = WaitFor { @(TraceLines $mark | Where-Object { $_ -match '^launch_result ok=true ' }).Count -ge 1 } 5
+  Check 'launch_guard_a_reported' $reported (((TraceLines $mark) | Where-Object { $_ -match '^launch_' }) -join ' | ')
+  # Bare Right, as the hook posts it (WM_HOMEDECK_NUDGE = WM_APP + 0x24).
+  [void][HdLaunch]::PostMessage($hwnd, 0x8024, [IntPtr]0x27, [IntPtr]::Zero)
+  $moved = WaitFor { (UiaName 'library-folder-page').Contains('focused Guard Fixture B') } 2
+  Start-Sleep -Milliseconds 150
+  $postedAt = $sw.ElapsedMilliseconds
+  Check 'launch_guard_focus_moved' ($moved -and $postedAt -lt 1300) ("focus on B={0} redelivered Enter at {1}ms after the press (must be under 1300)" -f $moved, $postedAt)
+  # WM_KEYDOWN VK_RETURN, scan code 0x1C.
+  [void][HdLaunch]::PostMessage($hwnd, 0x0100, [IntPtr]0x0D, [IntPtr]0x001C0001)
+  [void](WaitFor { @(TraceLines $mark | Where-Object { $_ -match '^launch_focused_guard_dropped' }).Count -ge 1 } 2)
+  Start-Sleep -Milliseconds 500
+  $lines = TraceLines $mark
+  Check 'launch_guard_redelivery_dropped' (@($lines | Where-Object { $_ -match '^launch_focused_guard_dropped' }).Count -eq 1 -and @($lines | Where-Object { $_ -match '^launch_dispatch ' }).Count -eq 1 -and (FixtureStarts) -eq 1) ("starts={0} | {1}" -f (FixtureStarts), (($lines | Where-Object { $_ -match '^launch_' }) -join ' | '))
+  while ($sw.ElapsedMilliseconds -lt 1800) { Start-Sleep -Milliseconds 50 }
+  [void][HdLaunch]::PostMessage($hwnd, 0x0100, [IntPtr]0x0D, [IntPtr]0x001C0001)
+  $launchedB = WaitFor { (FixtureStarts) -eq 2 } 10
+  $lines = TraceLines $mark
+  Check 'launch_guard_expires' ($launchedB -and @($lines | Where-Object { $_ -match '^launch_dispatch .*LaunchFixtureB\.exe' }).Count -eq 1 -and @($lines | Where-Object { $_ -match '^launch_dispatch path=exe thread=worker ' }).Count -eq 2 -and @($lines | Where-Object { $_ -match '^launch_focused_guard_dropped' }).Count -eq 1) ("starts={0} | {1}" -f (FixtureStarts), (($lines | Where-Object { $_ -match '^launch_' }) -join ' | '))
+  Stop-Fixtures
 } finally {
   if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
-  Get-Process LaunchFixture, SlowSteamHandler -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Get-Process LaunchFixture, LaunchFixtureB, SlowSteamHandler -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   if ($script:steamKeyCreated) { Remove-Item -Recurse -Force 'HKCU:\Software\Classes\steam' -ErrorAction SilentlyContinue }
   Start-Sleep -Milliseconds 500
   Remove-Item -Recurse -Force $fixRoot -ErrorAction SilentlyContinue

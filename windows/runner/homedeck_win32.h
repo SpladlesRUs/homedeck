@@ -582,6 +582,15 @@ class HomedeckWin32 {
   // UI-thread handler for WM_HOMEDECK_SEARCH_CHAR.
   void HandleSearchChar(WPARAM ch);
 
+  // M71: `appearance-state` Text peer (Name = |status|, e.g.
+  // `accent=#7AE7FF font=system blur=10 gradient=sweep bgopacity=25
+  // borders=off icons=on ...`) plus the `appearance-*` change Buttons
+  // (accent preset, blur, background opacity, ring style, font, dynamic
+  // borders, platform icons, reset). Empty |status| hides them. Invoke posts
+  // `appearancePeer` (accent/blur/bgopacity/gradient/font/borders/icons/
+  // reset) to Dart. Stale |seq| is ignored.
+  void SetAppearancePeers(int64_t seq, const std::wstring& status);
+
   // M64: Library UIA peers. |library_tab| shows `library-open`;
   // non-empty |open_folder| shows `library-folder-open` ("Open <folder>");
   // non-empty |folder_status| shows `library-folder-page` (Name = status)
@@ -623,6 +632,7 @@ class HomedeckWin32 {
   void NotifyLibraryPeer(const char* action);
   void NotifySetupPeer(const char* action);
   void NotifyGameDetailPeer(const char* action);
+  void NotifyAppearancePeer(const char* action);
   void NotifySearchPeer(const char* action);
   void HandleSettingsOpenInvoke();
   void HandleAutostartToggle();
@@ -666,6 +676,10 @@ class HomedeckWin32 {
   // kLaunchDedupMs is dropped (one confirm, one ShellExecute).
   ULONGLONG last_launch_tick_ = 0;
   std::wstring last_launch_path_;
+  // GetTickCount64() at the last dispatch of any path (0 = none, or it
+  // failed): a window-procedure Enter on the mirror within kLaunchDedupMs
+  // is a redelivered press and is dropped.
+  ULONGLONG last_any_launch_tick_ = 0;
   // Default ON — console feel; Dart mirrors Settings via setFullscreenOnLaunch.
   bool fullscreen_on_launch_ = true;
   // Default ON — return to launcher when a tracked local process exits.
@@ -780,6 +794,34 @@ class HomedeckWin32 {
                                          L"HomeDeckGameDetailBackUiaPeer",
                                          L"game-detail-back", L"Back", 34};
   int64_t game_detail_seq_ = 0;
+  SettingsUiaPeer appearance_state_peer_{SettingsUiaPeer::Kind::kText,
+                                         L"HomeDeckAppearanceStateUiaPeer",
+                                         L"appearance-state", L"", 60};
+  SettingsUiaPeer appearance_accent_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckAppearanceAccentUiaPeer",
+      L"appearance-accent-next", L"Next accent preset", 61};
+  SettingsUiaPeer appearance_blur_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckAppearanceBlurUiaPeer",
+      L"appearance-blur-next", L"Next glass blur", 62};
+  SettingsUiaPeer appearance_bgopacity_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckAppearanceBgOpacityUiaPeer",
+      L"appearance-bgopacity-next", L"Next background opacity", 63};
+  SettingsUiaPeer appearance_gradient_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckAppearanceGradientUiaPeer",
+      L"appearance-gradient-next", L"Next selection style", 64};
+  SettingsUiaPeer appearance_font_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckAppearanceFontUiaPeer",
+      L"appearance-font-next", L"Next font", 65};
+  SettingsUiaPeer appearance_borders_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckAppearanceBordersUiaPeer",
+      L"appearance-borders-toggle", L"Toggle dynamic borders", 66};
+  SettingsUiaPeer appearance_icons_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckAppearanceIconsUiaPeer",
+      L"appearance-icons-toggle", L"Toggle platform icons", 67};
+  SettingsUiaPeer appearance_reset_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckAppearanceResetUiaPeer",
+      L"appearance-reset", L"Restore appearance defaults", 68};
+  int64_t appearance_seq_ = 0;
   bool game_detail_open_ = false;
   SettingsUiaPeer search_open_peer_{SettingsUiaPeer::Kind::kButton,
                                     L"HomeDeckSearchOpenUiaPeer",

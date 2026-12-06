@@ -1,8 +1,10 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/generated_icon.dart';
 import 'package:homedeck/core/models/app_record.dart';
+import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -86,6 +88,12 @@ class AppTile extends StatelessWidget {
                 return child;
               },
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
+          if (AppearanceScope.of(context).platformIcons)
+            Positioned(
+              left: 6,
+              bottom: 6,
+              child: PlatformBadge(label: platformBadgeLabel(app)),
             ),
           if (app.favorite)
             const Positioned(
@@ -207,7 +215,7 @@ class AddTile extends StatelessWidget {
                     child: Icon(
                       Icons.add_rounded,
                       size: 36 * metrics.scale,
-                      color: HomeDeckColors.cyan,
+                      color: AppearanceScope.of(context).accent,
                     ),
                   ),
                 ),
@@ -280,7 +288,7 @@ class EmptySlot extends StatelessWidget {
                     child: moveMode && focused
                         ? Icon(
                             Icons.open_with_rounded,
-                            color: HomeDeckColors.cyan,
+                            color: AppearanceScope.of(context).accent,
                             size: 22 * metrics.scale,
                           )
                         : const SizedBox.expand(),
@@ -310,14 +318,9 @@ class TileFace extends StatefulWidget {
   /// Soft hover lift for mouse-over without focus.
   static const hoveredScale = 1.03;
 
-  /// Cyan → deep cyan → gold sweep used by the animated focus ring.
-  static const focusRingColors = <Color>[
-    HomeDeckColors.cyan,
-    HomeDeckColors.cyanDeep,
-    HomeDeckColors.gold,
-    HomeDeckColors.cyanDeep,
-    HomeDeckColors.cyan,
-  ];
+  /// Default (HomeDeck preset, Sweep) colours of the animated focus ring.
+  static List<Color> get focusRingColors =>
+      const HomeDeckAppearance().ringColors();
 
   final HomeDeckMetrics metrics;
   final bool focused;
@@ -338,17 +341,29 @@ class TileFaceState extends State<TileFace> with SingleTickerProviderStateMixin 
       vsync: this,
       duration: const Duration(milliseconds: 2400),
     );
-    if (widget.focused) {
-      _spin.repeat();
-    }
+  }
+
+  /// Only the Sweep ring style animates.
+  bool _sweep = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sweep = AppearanceScope.of(context).selectionStyle == 'sweep';
+    _syncSpin();
   }
 
   @override
   void didUpdateWidget(TileFace oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.focused && !_spin.isAnimating) {
+    _syncSpin();
+  }
+
+  void _syncSpin() {
+    final run = widget.focused && _sweep;
+    if (run && !_spin.isAnimating) {
       _spin.repeat();
-    } else if (!widget.focused && _spin.isAnimating) {
+    } else if (!run && _spin.isAnimating) {
       _spin.stop();
       _spin.reset();
     }
@@ -366,6 +381,13 @@ class TileFaceState extends State<TileFace> with SingleTickerProviderStateMixin 
   @override
   Widget build(BuildContext context) {
     final focused = widget.focused;
+    final appearance = AppearanceScope.of(context);
+    final dynamicColor = appearance.dynamicBorders && focused
+        ? DynamicBorderScope.of(context)
+        : null;
+    final ringColors = appearance.ringColors(dynamic: dynamicColor);
+    final glow = ringColors.first;
+    final sweep = appearance.selectionStyle == 'sweep';
     final scale = focused
         ? TileFace.focusedScale
         : (widget.hovered ? TileFace.hoveredScale : 1.0);
@@ -393,25 +415,31 @@ class TileFaceState extends State<TileFace> with SingleTickerProviderStateMixin 
                   padding: EdgeInsets.all(focused ? ring : 0),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(radius + ring),
-                    gradient: focused
+                    gradient: !focused
+                        ? null
+                        : sweep
                         ? SweepGradient(
                             transform: GradientRotation(
                               _spin.value * math.pi * 2,
                             ),
-                            colors: TileFace.focusRingColors,
+                            colors: ringColors,
                           )
-                        : null,
+                        : LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: ringColors,
+                          ),
                     boxShadow: focused
                         ? [
                             BoxShadow(
-                              color: HomeDeckColors.cyan.withValues(
+                              color: glow.withValues(
                                 alpha: 0.38 + pulse * 0.28,
                               ),
                               blurRadius: 12 + pulse * 8,
                               spreadRadius: 1,
                             ),
                             BoxShadow(
-                              color: HomeDeckColors.gold.withValues(
+                              color: ringColors.last.withValues(
                                 alpha: 0.12 + pulse * 0.16,
                               ),
                               blurRadius: 10,
@@ -430,6 +458,35 @@ class TileFaceState extends State<TileFace> with SingleTickerProviderStateMixin 
           ),
         );
       },
+    );
+  }
+}
+
+/// Store / console badge in a tile corner (Appearance → Platform icons).
+class PlatformBadge extends StatelessWidget {
+  const PlatformBadge({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('tile-platform-badge'),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xCC0F1722),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: const Color(0x55FFFFFF)),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w800,
+          fontSize: 9,
+          letterSpacing: 0.5,
+        ),
+      ),
     );
   }
 }

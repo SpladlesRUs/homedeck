@@ -26,7 +26,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Game detail page (Details / − menu: art, Manage Media, Settings, achievements, Add to home) | done for the core page (M68): full-screen page with hero backdrop and cover, source and platform, install path, last played and play time (Steam), Play / Pin / Remove / Back on the D-pad; B returns to the same tile and page. Gaps: Manage Media is a help stub, no achievements or per-game settings | `lib/ui/game_detail_page.dart`, `lib/core/game_detail_info.dart`, `lib/ui/manage_media_panel.dart` |
 | Launch + return to home (music ducks, fullscreen, back to launcher on exit) | done — native ShellExecute, fullscreen on launch, restore when a tracked `.exe`/`.lnk` exits. Store URIs (`steam://`) are not waited on | `lib/platform/windows_adapter.dart`, `windows/runner/homedeck_win32.cpp` |
 | Controller-only navigation everywhere | partial — D-pad / A / B / LB / RB / Start / Back drive Home, Library, dock and overlays through XInput, and Global Search has an on-screen keyboard (M70). Gaps: folder grids (above) | `lib/core/gamepad.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/search_sheet.dart` |
-| Themes / appearance (theme editor, layout Standard/Carousel/XMB, fonts, glass blur, selection gradient, heroes, platform icons, background opacity, dynamic borders) | missing — every Appearance panel is a preference stub with "is a stub" help copy; nothing changes on screen | `lib/ui/theme_editor_panel.dart`, `layout_selection_panel.dart`, `font_selection_panel.dart`, `glass_blur_panel.dart`, `selection_gradient_panel.dart`, `heroes_panel.dart`, `platform_icons_panel.dart`, `background_opacity_panel.dart`, `dynamic_borders_panel.dart` |
+| Themes / appearance (theme editor, layout Standard/Carousel/XMB, fonts, glass blur, selection gradient, heroes, platform icons, background opacity, dynamic borders) | done except layouts (M71) — theme presets and accent / background / text colours, bundled fonts, glass blur on/off and strength, selection ring style and colours, background dim, dynamic borders from the focused game's art, platform badges and heroes all apply live, persist and survive relaunch. Layout is Standard only: **Carousel and XMB are "Coming soon"** and cannot be picked | `lib/ui/appearance_panel.dart`, `lib/core/appearance.dart`, `lib/core/border_colors.dart`, `lib/core/models/appearance_prefs.dart` |
 | Global search (Y) | done (M70) — on-screen keyboard on the D-pad (A / X / Y / B), physical typing, debounced filtering that ignores case and punctuation, D-pad / LB-RB through games and folders with cover art, A launches or opens the folder, `-` opens the detail page, B hides the keyboard then closes Search back on the same tile. Gaps: no recent searches, no fuzzy / typo matching, Latin letters and digits only on the on-screen keyboard | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart` |
 | Favorites (Add to home page) | done — Add to Home / Remove from Home, bare H | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
 | Collections | missing — "New Collection" adds an empty Home page; no named collections | `lib/ui/tile_menu.dart` `menu-new-page` |
@@ -36,13 +36,13 @@ surface exists but a controller user hits a wall or a placeholder.
 | Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread (M63) | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
 | Menu music + UI sounds | done — ten-track playlist, duck on launch / focus loss | `lib/core/menu_music.dart`, `lib/core/ui_clicks.dart` |
 | Sleep / resume | partial — music ducks/unducks on lifecycle and window focus, XInput re-polls a reconnected pad, library flushes on pause. No explicit `WM_POWERBROADCAST` handling (no re-scan, no focus-ring heal, no foreground reclaim after resume) | `lib/app.dart`, `lib/platform/windows_xinput.dart` |
-| First-run setup (onboarding: theme, ROM folder, scan, shortcuts) | done (M69) — controller-driven setup on first launch: pick stores (detected ones ticked), scan with progress, pin games with cover art, start at sign-in (default off). Settings "Run setup again". No theme or ROM-folder step yet (Appearance is still a stub; the ROM folder stays in Settings) | `lib/ui/first_run_setup.dart`, `lib/core/first_run.dart` |
+| First-run setup (onboarding: theme, ROM folder, scan, shortcuts) | done (M69) — controller-driven setup on first launch: pick stores (detected ones ticked), scan with progress, pin games with cover art, start at sign-in (default off). Settings "Run setup again". No theme or ROM-folder step yet (Appearance is set from the Home menu; the ROM folder stays in Settings) | `lib/ui/first_run_setup.dart`, `lib/core/first_run.dart` |
 | Start as the default home (launch at sign-in) | done (M62) | `lib/core/autostart.dart`, `windows/runner/homedeck_win32.cpp` |
 
 Previously out-of-scope stubs, rechecked on `134f23f`: **game hero art is
 still a stub** (gradient + initial) and **every Appearance panel is still a
 stub**. M65 replaced the hero stub with real local art and made Heroes
-control it. The other Appearance panels are still stubs.
+control it. M71 made the rest of the Appearance panels take effect.
 
 ## Ranked gaps
 
@@ -68,9 +68,10 @@ plainer than iiSU.
    find Rescan all. iiSU's onboarding picks theme, ROM folder and runs the
    first scan. (Closed by M69, below.)
 
-Further down: Appearance panels are all stubs (6), Global Search has no
-D-pad selection or on-screen keyboard (7, closed by M70), no collections
-(8), sleep/resume has no explicit resume handling (9).
+Further down: Appearance panels are all stubs (6, closed by M71 except
+Carousel / XMB layouts), Global Search has no D-pad selection or on-screen
+keyboard (7, closed by M70), no collections (8), sleep/resume has no
+explicit resume handling (9).
 
 ## M64 build
 
@@ -132,3 +133,15 @@ launches a game or opens a folder, `-` opens the M68 detail page, and B
 hides the keyboard, then closes Search back on the tile that had focus.
 Native `search-*` UIA peers drive it in CI and on the Ally. See
 `docs/DECISIONS.md` ("M70-core") and `docs/proof/m70-ally-checklist.md`.
+
+## M71 build
+
+M71 closes gap 6 except for layouts. The Appearance panels now change the
+screen live, persist in `library.json` and survive relaunch: theme presets
+and colours, bundled fonts (Cal Sans, Nunito), glass blur (capped strength,
+one shared backdrop filter), selection ring style and colours, background
+dim, dynamic borders (ring colour sampled from the focused game's art off
+the UI thread) and platform badges. Layout stays Standard; Carousel and XMB
+show as "Coming soon". Native `appearance-*` UIA peers drive it in CI and on
+the Ally. See `docs/DECISIONS.md` ("M71-core") and
+`docs/proof/m71-ally-checklist.md`.
