@@ -139,14 +139,24 @@ void main() {
     );
   });
 
-  testWidgets('one backdrop blur while an overlay is up', (tester) async {
+  testWidgets('an overlay blurs the backdrop art, not the whole screen', (
+    tester,
+  ) async {
     _desktop(tester);
     final harness = await createHarnessForWidgets(tester);
     await pumpHomeDeck(tester, harness);
+    expect(
+      tester.widget<ArtBackdrop>(find.byType(ArtBackdrop).last).glass,
+      isFalse,
+    );
     await _openPanel(tester, harness, 'glass-blur');
-    // The dock drops its own filter; the overlay sheet is the only one.
-    expect(find.byType(BackdropFilter), findsOneWidget);
-    expect(find.byKey(const Key('overlay-glass')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+    // The dock drops its filter; no full-screen BackdropFilter replaces it.
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(
+      tester.widget<ArtBackdrop>(find.byType(ArtBackdrop).last).glass,
+      isTrue,
+    );
   });
 
   testWidgets('dynamic borders tint the focused ring from its art', (

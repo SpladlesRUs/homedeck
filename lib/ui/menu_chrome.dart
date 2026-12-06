@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:homedeck/core/generated_icon.dart';
@@ -17,6 +18,7 @@ class ArtBackdrop extends StatelessWidget {
     this.assetPath,
     this.heroFile,
     this.heroStrong = false,
+    this.glass = false,
   });
 
   final Color color;
@@ -30,10 +32,17 @@ class ArtBackdrop extends StatelessWidget {
   /// Appearance → Heroes on: sharper, brighter hero.
   final bool heroStrong;
 
+  /// An overlay is up: blur the art at the Appearance glass strength. The
+  /// art is a static layer, so this is cheaper than a full-screen
+  /// [BackdropFilter] re-reading the screen every frame.
+  final bool glass;
+
   @override
   Widget build(BuildContext context) {
     final appearance = AppearanceScope.of(context);
     final base = appearance.background;
+    final glassSigma = glass ? appearance.blurSigma : 0.0;
+    final heroSigma = math.max(heroStrong ? 0.0 : 3.0, glassSigma);
     final gradient = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -69,8 +78,12 @@ class ArtBackdrop extends StatelessWidget {
           Opacity(
             opacity: heroStrong ? 0.82 : 0.55,
             child: ImageFiltered(
-              enabled: !heroStrong,
-              imageFilter: ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+              key: const Key('backdrop-hero-filter'),
+              enabled: heroSigma > 0,
+              imageFilter: ui.ImageFilter.blur(
+                sigmaX: heroSigma,
+                sigmaY: heroSigma,
+              ),
               child: Image(
                 key: const Key('backdrop-hero-art'),
                 image: ResizeImage(
