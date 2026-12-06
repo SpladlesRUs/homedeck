@@ -24,6 +24,8 @@ class WindowsXInputGamepad implements GamepadSource {
   DateTime? _repeatAt;
   bool _connected = false;
   bool _bindFailed = false;
+  // Next poll only records the pad state (no presses).
+  bool _baseline = false;
 
   static const _up = 0x0001;
   static const _down = 0x0002;
@@ -64,6 +66,22 @@ class WindowsXInputGamepad implements GamepadSource {
       calloc.free(state);
       _state = null;
     }
+  }
+
+  @override
+  void resync() {
+    _held = 0;
+    _repeatAt = null;
+    _connected = false;
+    // A button still held from before the sleep is not a new press.
+    _baseline = true;
+    final handler = _handler;
+    if (handler == null || !Platform.isWindows) {
+      return;
+    }
+    _timer?.cancel();
+    _timer = Timer.periodic(pollInterval, (_) => _poll());
+    _poll();
   }
 
   void _bind() {
@@ -115,6 +133,12 @@ class WindowsXInputGamepad implements GamepadSource {
         }
         final triggers = (pad.bLeftTrigger > 140 ? 1 : 0) |
             (pad.bRightTrigger > 140 ? 2 : 0);
+        if (_baseline) {
+          _baseline = false;
+          _prevTriggers = triggers;
+          _prevButtons = buttons;
+          break;
+        }
         if (triggers & 1 != 0 && _prevTriggers & 1 == 0) {
           handler(GamepadButton.lt);
         }

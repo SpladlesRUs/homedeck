@@ -25,6 +25,10 @@ abstract class GamepadSource {
   void start(GamepadHandler onButton);
 
   void stop();
+
+  /// M74 after a resume: forget held buttons and poll again from scratch,
+  /// so a pad that slept (or reconnected) neither repeats nor misses.
+  void resync();
 }
 
 /// Tests and non-Windows hosts. Call [emit] to simulate a press.
@@ -47,6 +51,13 @@ class MemoryGamepadSource implements GamepadSource {
     _handler = null;
   }
 
+  var resyncCount = 0;
+
+  @override
+  void resync() {
+    resyncCount += 1;
+  }
+
   void emit(GamepadButton button) {
     connected = true;
     _handler?.call(button);
@@ -62,4 +73,7 @@ class IdleGamepadSource implements GamepadSource {
 
   @override
   void stop() {}
+
+  @override
+  void resync() {}
 }
