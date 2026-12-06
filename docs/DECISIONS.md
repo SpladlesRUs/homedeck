@@ -2595,8 +2595,10 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   Settings is a focus scope. D-pad and arrow keys walk its rows in reading
   order, and A or Enter activates the focused row. Recents is the first
   section, and the close icon is out of traversal, so a fresh Settings
-  open plus `{DOWN}` `{ENTER}` clears. A with no row focused still closes
-  Settings. Settings opened through its UIA peer never cleared the runner's
+  open plus `{DOWN}` `{ENTER}` clears. A with no row focused does nothing
+  (M71; it used to close Settings, so an Enter sent right after opening
+  handed the next Down + Enter to the Library, which launched a tile). B or
+  Esc close Settings. Settings opened through its UIA peer never cleared the runner's
   Enter mirror, so bare Enter ShellExecuted the focused game. Now any frame
   where the overlay state changed re-syncs the mirror (cleared while any
   overlay is open, restored when the last one closes).
@@ -3008,6 +3010,14 @@ reads them back on launch.
   overlays were already dark glass with light text.
   `test/ui/settings_contrast_test.dart` renders Settings under every preset
   and checks each label against the panel.
+- Settings keeps the keys from the moment it opens (Ally FAIL @ 15056df:
+  Settings opened from a focused Library tile, an immediate Enter, then
+  Down + Enter launched the tile behind it). The immediate Enter found no
+  focused row and closed Settings, so Down + Enter went to the Library.
+  A or Enter with no row focused now does nothing. Widget tests cover the
+  key path and the runner path (`confirmFocused` + `nudge`), and
+  `tool/windows_settings_focus_smoke.ps1` repeats the exact sequence five
+  times in CI against a fixture launch counter.
 
 CI adds `tool/windows_appearance_smoke.ps1`, which runs on a 56-game Steam
 fixture with art (`HOMEDECK_STORES_FIXTURE_ONLY=1`, so no real store games):

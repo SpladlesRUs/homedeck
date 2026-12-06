@@ -3157,11 +3157,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_settingsOpen) {
-      _whenSettingsReady(() {
-        if (!_activateSettingsRow()) {
-          setState(() => _settingsOpen = false);
-        }
-      });
+      // With no row focused (a fresh open) A does nothing: closing here
+      // handed the next Down + Enter to the Library behind Settings.
+      _whenSettingsReady(_activateSettingsRow);
       return;
     }
     if (_addOpen) {
