@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/game_detail_info.dart';
 import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/core/menu_music.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/home_screen.dart';
@@ -189,6 +192,41 @@ void main() {
     expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
   });
 
+  testWidgets('Play again after a launch whose music duck never returns', (
+    tester,
+  ) async {
+    // CI flake on main: the duck after the first Play hung, Play stayed busy
+    // and Enter on the reopened page did nothing.
+    _setView(tester);
+    final harness = await createHarnessForWidgets(
+      tester,
+      musicPlayer: _StuckPausePlayer(),
+    );
+    await tester.runAsync(() async {
+      for (final name in ['Game 01', 'Game 02']) {
+        await harness.controller.addRecord(
+          displayName: name,
+          target: windowsTarget(p.join(harness.directory.path, '$name.exe')),
+        );
+      }
+    });
+    await pumpHomeDeck(tester, harness);
+    await _openNativeFolder(tester);
+
+    for (var launch = 1; launch <= 2; launch++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+      await tester.pump();
+      expect(_page, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _settle(tester);
+      expect(_page, findsNothing);
+      expect(harness.adapter.launched, hasLength(launch));
+      expect(harness.adapter.launched.last.value, endsWith('Game 01.exe'));
+      expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
+      await _afterConfirm(tester);
+    }
+  });
+
   testWidgets('Remove from Library asks for the usual confirm', (tester) async {
     _setView(tester);
     final harness = await _libraryOnly(tester, 2);
@@ -242,4 +280,9 @@ void main() {
     expect(_page, findsNothing);
     expect(find.byKey(const Key('details-menu')), findsOneWidget);
   });
+}
+
+class _StuckPausePlayer extends SilentMenuMusicPlayer {
+  @override
+  Future<void> pause() => Completer<void>().future;
 }

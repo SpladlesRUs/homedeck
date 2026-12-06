@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:homedeck/core/menu_playlist.dart';
 import 'package:homedeck/core/models/audio_prefs.dart';
+import 'package:homedeck/core/scan_trace.dart';
 
 /// Platform playback. Implementations must not throw to the UI.
 abstract class MenuMusicPlayer {
@@ -99,6 +100,7 @@ class MenuMusicController extends ChangeNotifier {
   var _playing = false;
   var _disposed = false;
   Timer? _fade;
+  Completer<void>? _fadeDone;
   StreamSubscription<void>? _completeSub;
   double _outputVolume = 0;
 
@@ -211,6 +213,10 @@ class MenuMusicController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _fade?.cancel();
+    final fading = _fadeDone;
+    if (fading != null && !fading.isCompleted) {
+      fading.complete();
+    }
     unawaited(_completeSub?.cancel());
     unawaited(_safe(() => _player.dispose()));
     super.dispose();
@@ -269,6 +275,14 @@ class MenuMusicController extends ChangeNotifier {
 
   Future<void> _fadeTo(double target, Duration duration) async {
     _fade?.cancel();
+    // A superseded fade still completes, or its caller (duck in the launch
+    // path) never returns.
+    final superseded = _fadeDone;
+    if (superseded != null && !superseded.isCompleted) {
+      ScanTrace.write('music_fade_superseded');
+      superseded.complete();
+    }
+    _fadeDone = null;
     final from = _outputVolume;
     if (duration <= Duration.zero || from == target) {
       _outputVolume = target;
@@ -278,6 +292,7 @@ class MenuMusicController extends ChangeNotifier {
     const steps = 8;
     final step = Duration(microseconds: duration.inMicroseconds ~/ steps);
     final completer = Completer<void>();
+    _fadeDone = completer;
     var i = 0;
     _fade = Timer.periodic(step, (timer) {
       i += 1;

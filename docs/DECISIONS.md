@@ -2612,6 +2612,18 @@ open and back on Home. A Steam fixture launched through a fake HKCU
 `steam:` protocol handler checks UIA Play, Enter on the page and Enter on
 the tile each launch the right `steam://rungameid` once. Checklist: `docs/proof/m68-ally-checklist.md`.
 
+Steam-phase flake (main 3d50cdc, dfccf5c): product race, not the harness.
+After UIA Play, `_launch` ducks the music (a 400ms fade). The fake handler's
+console took focus and gave it back inside that fade, so the focus listener
+unducked. `_fadeTo` cancelled the duck's timer without completing its future,
+so `_launch` never returned, Play stayed busy, and Enter on the reopened page
+was dropped (then Back and tile Enter failed behind the still-open page). A
+superseded fade now completes; Play is busy only until the launch reaches the
+runner; Play's close runs once. The trace logs `detail_play_begin` /
+`_launched` / `_end` / `_dropped` and `music_fade_superseded`, and the smoke
+checks every detail Play's path ends with none dropped. Real Steam keeps focus
+past the fade, which is why the Ally never showed it.
+
 ### M69-core First-run setup
 
 Parity gap 5: a new Ally user landed on empty Home and had to find Rescan

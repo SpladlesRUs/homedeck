@@ -200,6 +200,12 @@ function Start-HomeDeck() {
 # Play hands off to the existing ShellExecute launch path (fullscreen on
 # launch, console window of the fixture .cmd); probes resume 4s later.
 function Quiet-Launch() { $script:probeQuietUntil = (Get-Date).AddSeconds(4) }
+# App trace lines (`<epochMs> <event>`), e.g. detail_play_begin / _end.
+function TraceCount([string]$traceEvent) {
+  $trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (-not (Test-Path $trace)) { return 0 }
+  return @(Get-Content $trace | Where-Object { $_ -match " $traceEvent\b" }).Count
+}
 function Plays([string]$game) {
   $marker = Join-Path $markers "$game.txt"
   if (-not (Test-Path $marker)) { return 0 }
@@ -309,6 +315,7 @@ try {
   Check 'detail_play_invoked' (Invoke-Id 'game-detail-play') 'InvokePattern'
   Check 'detail_play_uia_launched_charlie' (WaitFor { (Plays 'Charlie') -ge 1 } 15) ("charlie={0} alpha={1}" -f (Plays 'Charlie'), (Plays 'Alpha'))
   Wait-Closed 'detail_play_uia_closed_page'
+  Check 'detail_play_uia_path_settled' (WaitFor { (TraceCount 'detail_play_end') -ge 2 } 10) ("end={0}" -f (TraceCount 'detail_play_end'))
 
   # 6: Home — relaunch (Home is the start tab), D-pad onto the Bravo pin.
   Stop-Process -Id $proc.Id -Force
@@ -405,6 +412,14 @@ try {
   Check 'detail_steam_tile_enter_launched' (WaitFor { (SteamLaunches '9200002') -ge 1 } 15) (SteamCounts)
   Start-Sleep -Milliseconds 1500
   Check 'detail_steam_tile_enter_once' ((SteamLaunches '9200002') -eq 1 -and (SteamLaunches '9200001') -eq 2) (SteamCounts)
+
+  # Every detail Play (Bravo key, Charlie UIA, Steam UIA, Steam Enter) must
+  # finish its whole launch path (music duck + fullscreen), and none may be
+  # dropped as busy. A duck fade superseded by the unduck when the launched
+  # console hands focus back used to hang the path and drop the next Play.
+  $settled = WaitFor { (TraceCount 'detail_play_end') -ge 4 } 10
+  $playTrace = "begin={0} launched={1} end={2} dropped={3} fade_superseded={4}" -f (TraceCount 'detail_play_begin'), (TraceCount 'detail_play_launched'), (TraceCount 'detail_play_end'), (TraceCount 'detail_play_dropped'), (TraceCount 'music_fade_superseded')
+  Check 'detail_play_paths_settled' ($settled -and (TraceCount 'detail_play_begin') -eq 4 -and (TraceCount 'detail_play_dropped') -eq 0) $playTrace
 
   Check 'detail_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {

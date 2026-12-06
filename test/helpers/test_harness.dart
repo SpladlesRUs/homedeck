@@ -144,6 +144,7 @@ Future<Harness> createHarness({
   FakePlatformAdapter? adapter,
   bool seedDemo = false,
   GameArtCache? art,
+  SilentMenuMusicPlayer? musicPlayer,
 }) async {
   final directory = Directory.systemTemp.createTempSync('homedeck_');
   addTearDown(() => _tryDeleteTemp(directory));
@@ -161,9 +162,9 @@ Future<Harness> createHarness({
   await controller.setAudioPrefs(
     controller.state.audio.copyWith(uiClicksEnabled: false),
   );
-  final musicPlayer = SilentMenuMusicPlayer();
+  final player = musicPlayer ?? SilentMenuMusicPlayer();
   final music = MenuMusicController(
-    player: musicPlayer,
+    player: player,
     randomInt: (max) => 0,
     prefs: controller.state.audio,
     persist: controller.setAudioPrefs,
@@ -180,7 +181,7 @@ Future<Harness> createHarness({
     gamepad: MemoryGamepadSource(),
     deviceStatus: MemoryDeviceStatus(batteryPercent: 100),
     music: music,
-    musicPlayer: musicPlayer,
+    musicPlayer: player,
   );
 }
 
@@ -189,9 +190,15 @@ Future<Harness> createHarnessForWidgets(
   FakePlatformAdapter? adapter,
   bool seedDemo = false,
   GameArtCache? art,
+  SilentMenuMusicPlayer? musicPlayer,
 }) async {
   final harness = await tester.runAsync(
-    () => createHarness(adapter: adapter, seedDemo: seedDemo, art: art),
+    () => createHarness(
+      adapter: adapter,
+      seedDemo: seedDemo,
+      art: art,
+      musicPlayer: musicPlayer,
+    ),
   );
   return harness!;
 }

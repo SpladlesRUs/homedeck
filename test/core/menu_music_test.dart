@@ -52,6 +52,29 @@ void main() {
     music.dispose();
   });
 
+  test('a fade cut short by the next fade still completes', () async {
+    // Launch ducks (400ms fade) and the launched window flashing focus away
+    // and back unducks mid-fade. The duck must still return, or the launch
+    // that awaits it never finishes (M68 detail Play stayed busy).
+    final player = SilentMenuMusicPlayer();
+    final music = MenuMusicController(
+      player: player,
+      randomInt: (max) => 0,
+      fadeIn: const Duration(milliseconds: 80),
+      fadeOut: const Duration(milliseconds: 400),
+    );
+    await music.start();
+    var duckDone = false;
+    final duck = music.duck().then((_) => duckDone = true);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await music.unduck().timeout(const Duration(seconds: 2));
+    await duck.timeout(const Duration(seconds: 2), onTimeout: () => false);
+    expect(duckDone, isTrue);
+    expect(music.isDucked, isFalse);
+    expect(player.volumes.last, AudioPrefs.defaultMusicVolume);
+    music.dispose();
+  });
+
   test(
     'disabled music does not start and player errors are swallowed',
     () async {
