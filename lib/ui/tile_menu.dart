@@ -48,6 +48,11 @@ class TileMenu extends StatelessWidget {
     this.onBackgroundOpacity,
     this.onRefreshHome,
     this.onNewPage,
+    this.onNewCollection,
+    this.onAddToCollection,
+    this.onRemoveFromCollection,
+    this.onRenameCollection,
+    this.onDeleteCollection,
     this.onAddToHome,
     this.onRemoveFromHome,
     this.onMove,
@@ -128,6 +133,13 @@ class TileMenu extends StatelessWidget {
   /// Home-only: jump to page 0 and clear move-mode (iiSU Customize Home).
   final VoidCallback? onRefreshHome;
   final VoidCallback? onNewPage;
+
+  /// M73 named collections (Library folders).
+  final VoidCallback? onNewCollection;
+  final VoidCallback? onAddToCollection;
+  final VoidCallback? onRemoveFromCollection;
+  final VoidCallback? onRenameCollection;
+  final VoidCallback? onDeleteCollection;
   final VoidCallback? onAddToHome;
   final VoidCallback? onRemoveFromHome;
   final VoidCallback? onMove;
@@ -234,10 +246,16 @@ class TileMenu extends StatelessWidget {
                               label: 'Refresh Home',
                               onTap: onRefreshHome!,
                             ),
+                          if (onNewCollection != null)
+                            _row(
+                              key: const Key('menu-new-collection'),
+                              label: 'New collection',
+                              onTap: onNewCollection!,
+                            ),
                           if (onNewPage != null)
                             _row(
                               key: const Key('menu-new-page'),
-                              label: 'New Collection',
+                              label: 'New Home page',
                               onTap: onNewPage!,
                             ),
                           if (app != null && !pinned && onAddToHome != null)
@@ -263,6 +281,30 @@ class TileMenu extends StatelessWidget {
                               key: const Key('menu-details'),
                               label: 'Details',
                               onTap: onDetails!,
+                            ),
+                          if (app != null && onAddToCollection != null)
+                            _row(
+                              key: const Key('menu-add-to-collection'),
+                              label: 'Add to collection',
+                              onTap: onAddToCollection!,
+                            ),
+                          if (app != null && onRemoveFromCollection != null)
+                            _row(
+                              key: const Key('menu-remove-from-collection'),
+                              label: 'Remove from collection',
+                              onTap: onRemoveFromCollection!,
+                            ),
+                          if (onRenameCollection != null)
+                            _row(
+                              key: const Key('menu-rename-collection'),
+                              label: 'Rename collection',
+                              onTap: onRenameCollection!,
+                            ),
+                          if (onDeleteCollection != null)
+                            _row(
+                              key: const Key('menu-delete-collection'),
+                              label: 'Delete collection',
+                              onTap: onDeleteCollection!,
                             ),
                           if (onRemoveFromLibrary != null)
                             _row(

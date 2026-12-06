@@ -1,0 +1,88 @@
+import 'package:homedeck/core/global_search.dart';
+import 'package:homedeck/ui/branding.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The D-pad keyboard ([SearchKeys.rows]) shared by Global Search (M70) and
+/// collection names (M73). Keys are `<keyPrefix>-key-<key>`.
+class OnScreenKeyboard extends StatelessWidget {
+  const OnScreenKeyboard({
+    super.key,
+    required this.keyPrefix,
+    required this.row,
+    required this.col,
+    required this.scale,
+    required this.onTap,
+    this.doneLabel,
+  });
+
+  final String keyPrefix;
+  final int row;
+  final int col;
+  final double scale;
+  final void Function(int row, int col) onTap;
+
+  /// Replaces "Done" on the Done key.
+  final String? doneLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = SearchKeys.rows;
+    return Column(
+      key: Key('$keyPrefix-keyboard'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var r = 0; r < rows.length; r++)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: 3 * scale),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var c = 0; c < rows[r].length; c++) _key(rows[r][c], r, c),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _key(String key, int r, int c) {
+    final focused = row == r && col == c;
+    final wide = key.length > 1;
+    final label = key == SearchKeys.done && doneLabel != null
+        ? doneLabel!
+        : SearchKeys.label(key);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 3 * scale),
+      child: Semantics(
+        button: true,
+        selected: focused,
+        label: label,
+        child: GestureDetector(
+          key: Key('$keyPrefix-key-$key'),
+          onTap: () => onTap(r, c),
+          child: Container(
+            width: (wide ? 120 : 52) * scale,
+            height: 44 * scale,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: focused ? HomeDeckColors.cyan : HomeDeckColors.glass,
+              borderRadius: BorderRadius.circular(10 * scale),
+              border: Border.all(
+                color: focused ? HomeDeckColors.cyan : HomeDeckColors.glassEdge,
+                width: 2,
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: focused ? HomeDeckColors.canvasDeep : HomeDeckColors.ink,
+                fontSize: 16 * scale,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

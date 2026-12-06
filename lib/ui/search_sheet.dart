@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:homedeck/core/global_search.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/on_screen_keyboard.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Global Search (Y). Input is routed here by HomeScreen (D-pad, A/B/X/Y,
@@ -302,62 +303,11 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     );
   }
 
-  Widget _keyboard(double scale) {
-    final rows = SearchKeys.rows;
-    return Column(
-      key: const Key('search-keyboard'),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var row = 0; row < rows.length; row++)
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: 3 * scale),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var col = 0; col < rows[row].length; col++)
-                  _key(rows[row][col], row, col, scale),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _key(String key, int row, int col, double scale) {
-    final focused = _session.keyRow == row && _session.keyCol == col;
-    final wide = key.length > 1;
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 3 * scale),
-      child: Semantics(
-        button: true,
-        selected: focused,
-        label: SearchKeys.label(key),
-        child: GestureDetector(
-          key: Key('search-key-$key'),
-          onTap: () => _session.pressAt(row, col),
-          child: Container(
-            width: (wide ? 120 : 52) * scale,
-            height: 44 * scale,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: focused ? HomeDeckColors.cyan : HomeDeckColors.glass,
-              borderRadius: BorderRadius.circular(10 * scale),
-              border: Border.all(
-                color: focused ? HomeDeckColors.cyan : HomeDeckColors.glassEdge,
-                width: 2,
-              ),
-            ),
-            child: Text(
-              SearchKeys.label(key),
-              style: TextStyle(
-                color: focused ? HomeDeckColors.canvasDeep : HomeDeckColors.ink,
-                fontSize: 16 * scale,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _keyboard(double scale) => OnScreenKeyboard(
+    keyPrefix: 'search',
+    row: _session.keyRow,
+    col: _session.keyCol,
+    scale: scale,
+    onTap: _session.pressAt,
+  );
 }
