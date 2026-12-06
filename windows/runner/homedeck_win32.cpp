@@ -2203,21 +2203,45 @@ void HomedeckWin32::SetCollectionPeers(int64_t seq, const std::wstring& status,
   if (on) {
     collections_state_peer_.SetName(status);
   }
+  // Show / hide can pump messages (UIA COM), so a newer call may run nested
+  // inside this one. Once it has, stop: the rest of this call is stale.
+  const auto stale = [this, seq]() { return collections_seq_ != seq; };
   collections_state_peer_.SetVisible(parent, on, nullptr);
+  if (stale()) {
+    return;
+  }
   collection_add_peer_.SetVisible(parent, on && add,
                                   [this]() { NotifyCollectionsPeer("add"); });
+  if (stale()) {
+    return;
+  }
   collection_new_peer_.SetVisible(parent, on && create,
                                   [this]() { NotifyCollectionsPeer("new"); });
+  if (stale()) {
+    return;
+  }
   collection_confirm_peer_.SetVisible(
       parent, collection_overlay_,
       [this]() { NotifyCollectionsPeer("confirm"); });
+  if (stale()) {
+    return;
+  }
   collection_cancel_peer_.SetVisible(
       parent, collection_overlay_,
       [this]() { NotifyCollectionsPeer("cancel"); });
+  if (stale()) {
+    return;
+  }
   collection_rename_peer_.SetVisible(
       parent, on && manage, [this]() { NotifyCollectionsPeer("rename"); });
+  if (stale()) {
+    return;
+  }
   collection_delete_peer_.SetVisible(
       parent, on && manage, [this]() { NotifyCollectionsPeer("delete"); });
+  if (stale()) {
+    return;
+  }
   collection_remove_peer_.SetVisible(
       parent, on && remove, [this]() { NotifyCollectionsPeer("remove"); });
 }
