@@ -497,9 +497,12 @@ class WindowsNativeBridge {
   /// Show / hide the M67 `recents-open` button peer ([openVisible]) and the
   /// `recents-state` Text peer (Name [status], e.g. `count=2 first=Portal`;
   /// empty hides it). Carries a rising `seq` like [setGameArtPeer].
+  /// [drawerOpen]: the drawer is up, so the runner turns Enter into one
+  /// consumed confirm.
   static Future<void> setRecentsPeers({
     required bool openVisible,
     required String status,
+    bool drawerOpen = false,
   }) async {
     if (!Platform.isWindows) {
       return;
@@ -510,6 +513,7 @@ class WindowsNativeBridge {
       await _channel.invokeMethod<void>('setRecentsPeers', <String, Object?>{
         'openVisible': openVisible,
         'status': status,
+        'drawerOpen': drawerOpen,
         'seq': seq,
       });
     } on MissingPluginException {

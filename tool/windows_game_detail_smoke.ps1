@@ -18,9 +18,11 @@
 #   6. Relaunch on Home: {RIGHT} to the Bravo pin, bare `-` opens its page
 #      (pinned=yes), {ESC} returns focus to the Bravo pin.
 #   7. Fresh profile + a Steam fixture and a fake HKCU `steam:` protocol
-#      handler that logs each URI: UIA `game-detail-play`, Enter on the page
-#      and Enter on the tile each launch exactly that steam://rungameid once
-#      while a UIA client keeps polling.
+#      handler that logs each URI, and every launch held 1.2s like the
+#      Ally's Steam handler: UIA `game-detail-play`, Enter on the page, Enter
+#      on the tile and Enter in the Recents drawer each launch exactly that
+#      steam://rungameid once (no `launch_dedup_dropped` either) while a UIA
+#      client keeps polling.
 # WM_NULL probes (SendMessageTimeout 2s, SMTO_ABORTIFHUNG) run after every
 # key and poll, except for 4s after each Play: zero hung probes. Screenshots land in smoke-detail\.
 param(
@@ -394,8 +396,14 @@ try {
 
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
   $env:HOMEDECK_STEAM_ROOT = $steam
+  # Every Launch() waits 1.2s before ShellExecute, like the Ally's Steam
+  # handler: a launch run inside the keyboard hook overruns its timeout and
+  # Windows hands the same Enter on to Flutter, which launched again.
+  $env:HOMEDECK_LAUNCH_DELAY_MS = '1200'
   Start-HomeDeck
   Remove-Item Env:HOMEDECK_STEAM_ROOT
+  Remove-Item Env:HOMEDECK_LAUNCH_DELAY_MS
+  $dedupBefore = TraceCount 'launch_dedup_dropped'
   [void](Wait-Uia 'library-open' 30)
   Focus-HomeDeck
   $shell.SendKeys('s')
@@ -424,7 +432,7 @@ try {
   # Keep a UIA client busy (FindFirst every 200ms) while the launch runs.
   Check 'detail_steam_uia_play_launched' (WaitFor { (SteamLaunches '9200001') -ge 1 } 15) (SteamCounts)
   Wait-Closed 'detail_steam_uia_play_closed_page'
-  Start-Sleep -Milliseconds 1500
+  Start-Sleep -Milliseconds 3000
   Check 'detail_steam_uia_play_once' ((SteamLaunches '9200001') -eq 1 -and (SteamLaunches '9200002') -eq 0) (SteamCounts)
   Focus-HomeDeck
   [void](Wait-Name 'detail_music_back_after_uia_play' 'music-state' $musicBefore)
@@ -436,7 +444,7 @@ try {
   Key '{ENTER}'
   Check 'detail_steam_enter_play_launched' (WaitFor { (SteamLaunches '9200001') -ge 2 } 15) (SteamCounts)
   Wait-Closed 'detail_steam_enter_play_closed_page'
-  Start-Sleep -Milliseconds 1500
+  Start-Sleep -Milliseconds 3000
   Check 'detail_steam_enter_play_once' ((SteamLaunches '9200001') -eq 2 -and (SteamLaunches '9200002') -eq 0) (SteamCounts)
 
   # Tile Enter after the page was open and closed (runner mirror path).
@@ -448,10 +456,27 @@ try {
   Quiet-Launch
   Key '{ENTER}'
   Check 'detail_steam_tile_enter_launched' (WaitFor { (SteamLaunches '9200002') -ge 1 } 15) (SteamCounts)
-  Start-Sleep -Milliseconds 1500
+  Start-Sleep -Milliseconds 3000
   Check 'detail_steam_tile_enter_once' ((SteamLaunches '9200002') -eq 1 -and (SteamLaunches '9200001') -eq 2) (SteamCounts)
   Focus-HomeDeck
   [void](Wait-Name 'detail_music_back_after_steam' 'music-state' $musicBefore)
+
+  # Recents drawer Enter: the drawer's first row is Two (latest launch).
+  [void](Wait-Uia 'recents-open' 15)
+  Check 'detail_steam_recents_open' (Invoke-Id 'recents-open') 'InvokePattern'
+  Start-Sleep -Milliseconds 800
+  Focus-HomeDeck
+  Quiet-Launch
+  $shell.SendKeys('{ENTER}')
+  Check 'detail_steam_recents_enter_launched' (WaitFor { (SteamLaunches '9200002') -ge 2 } 15) (SteamCounts)
+  Start-Sleep -Milliseconds 3000
+  Check 'detail_steam_recents_enter_once' ((SteamLaunches '9200002') -eq 2 -and (SteamLaunches '9200001') -eq 2) (SteamCounts)
+
+  # One confirm per press, so the runner's same-path guard never fired.
+  $dedup = (TraceCount 'launch_dedup_dropped') - $dedupBefore
+  Check 'detail_steam_no_duplicate_launch' ($dedup -eq 0) ("launch_dedup_dropped={0} dispatch={1}" -f $dedup, (TraceCount 'launch_dispatch'))
+  Focus-HomeDeck
+  [void](Wait-Name 'detail_music_back_after_recents' 'music-state' $musicBefore)
 
   # Every detail Play (Bravo key, Charlie UIA, Steam UIA, Steam Enter) must
   # finish its whole launch path (music duck + fullscreen), and none may be

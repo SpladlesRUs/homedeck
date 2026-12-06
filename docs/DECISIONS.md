@@ -2773,6 +2773,26 @@ not get menu music. The detail smoke's Charlie fixture now keeps a visible
 window for ~6s: music must read ducked 3s after its detail Play and return
 to the pre-launch `music-state` after it exits.
 
+Ally (1d332c8): bare tile Enter on a Steam game sent two `steam://rungameid`
+requests every time (on main too; earlier smokes counted processes, and
+Steam usually folds the second into the running game). The keyboard hook ran
+the mirrored launch inside the hook: ShellExecute of the Steam handler plus
+the fullscreen switch (it waits for a resized frame) overran the LL-hook
+timeout, so Windows also handed the same Enter to Flutter, which launched
+the focused tile again. Once a Recents drawer Enter also doubled: under the
+drawer the mirror is empty, so the hook asked Dart to confirm without
+consuming the key, and Flutter's own copy came more than 300ms later. Now
+the hook only posts `WM_HOMEDECK_LAUNCH_FOCUSED` (a snapshot of the mirror)
+and consumes Enter; the launch runs on the UI thread. With the drawer open
+(Dart sends `drawerOpen` with the Recents peers) Enter posts one consumed
+`WM_HOMEDECK_CONFIRM`, like the detail page and Search. As a backstop,
+`Launch()` drops the same path again within 1.5s of dispatch and traces
+`launch_dedup_dropped path=...` (every dispatch traces `launch_dispatch`).
+The detail smoke holds every launch 1.2s (`HOMEDECK_LAUNCH_DELAY_MS`, read
+only by the runner) like the Ally's Steam handler; UIA Play, detail Enter,
+tile Enter and Recents drawer Enter must each reach the fake handler once,
+with no `launch_dedup_dropped`.
+
 ### M69-core First-run setup
 
 Parity gap 5: a new Ally user landed on empty Home and had to find Rescan

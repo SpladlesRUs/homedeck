@@ -2715,6 +2715,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Clear the runner Enter mirror so bare Enter launches the selected row
     // (via Dart) instead of ShellExecuting the focused Library game.
     _syncNativeFocusedLaunch();
+    _syncRecentsPeers();
   }
 
   bool _mirrorOverlay = false;
@@ -2831,6 +2832,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _closeRecents() {
     setState(() => _recentsOpen = false);
     _syncNativeFocusedLaunch();
+    _syncRecentsPeers();
   }
 
   /// Launch a Recents row through the normal launch path and close the
@@ -3093,22 +3095,30 @@ class _HomeScreenState extends State<HomeScreen> {
     return recentsStatus(_library.recentApps);
   }
 
-  ({bool open, String status})? _sentRecentsPeers;
+  ({bool open, String status, bool drawer})? _sentRecentsPeers;
 
   void _syncRecentsPeers() {
     final status = _recentsPeerStatus();
-    final next = (open: status.isNotEmpty && !_overlayOpen, status: status);
+    final next = (
+      open: status.isNotEmpty && !_overlayOpen,
+      status: status,
+      drawer: _recentsOpen,
+    );
     HomeScreen.recentsPeerStatus = status;
-    final sent = _sentRecentsPeers ?? (open: false, status: '');
+    final sent = _sentRecentsPeers ?? (open: false, status: '', drawer: false);
     if (!Platform.isWindows || next == sent) {
       return;
     }
     _sentRecentsPeers = next;
-    ScanTrace.write('recents_peer open=${next.open} status=${next.status}');
+    ScanTrace.write(
+      'recents_peer open=${next.open} status=${next.status} '
+      'drawer=${next.drawer}',
+    );
     unawaited(
       WindowsNativeBridge.setRecentsPeers(
         openVisible: next.open,
         status: next.status,
+        drawerOpen: next.drawer,
       ),
     );
   }
