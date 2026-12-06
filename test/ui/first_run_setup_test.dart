@@ -81,6 +81,13 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+/// Settles until [done] holds; real IO is slow on loaded CI runners.
+Future<void> _settleUntil(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 100 && !done(); i++) {
+    await _settle(tester);
+  }
+}
+
 Future<void> _key(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.sendKeyEvent(key);
   await tester.pump();
@@ -129,7 +136,10 @@ void main() {
     harness.gamepad.emit(GamepadButton.start);
     await tester.pump();
     expect(FirstRunSetup.peerStatus, startsWith('step=scan'));
-    await _settle(tester);
+    await _settleUntil(
+      tester,
+      () => FirstRunSetup.peerStatus.startsWith('step=pins'),
+    );
     expect(FirstRunSetup.peerStatus, 'step=pins stores=2 pins=0');
     expect(harness.controller.apps, hasLength(4));
     expect(harness.controller.home.slots.whereType<String>(), isEmpty);
@@ -153,7 +163,10 @@ void main() {
     expect(FirstRunSetup.peerStatus, 'step=autostart stores=2 pins=2');
     expect(find.text('Off'), findsOneWidget);
     harness.gamepad.emit(GamepadButton.start);
-    await _settle(tester);
+    await _settleUntil(
+      tester,
+      () => find.byType(HomeScreen).evaluate().isNotEmpty,
+    );
 
     expect(find.byKey(const Key('first-run-setup')), findsNothing);
     expect(find.byType(HomeScreen), findsOneWidget);
@@ -175,13 +188,19 @@ void main() {
     await tester.ensureVisible(runSetup);
     await tester.pump();
     await tester.tap(runSetup);
-    await _settle(tester);
+    await _settleUntil(
+      tester,
+      () => find.byKey(const Key('first-run-setup')).evaluate().isNotEmpty,
+    );
     expect(find.byKey(const Key('first-run-setup')), findsOneWidget);
     expect(FirstRunSetup.peerStatus, 'step=welcome stores=0 pins=0');
     expect(await tester.runAsync(store.readCompleted), isFalse);
 
     await tester.tap(find.byKey(const Key('setup-skip')));
-    await _settle(tester);
+    await _settleUntil(
+      tester,
+      () => find.byType(HomeScreen).evaluate().isNotEmpty,
+    );
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(harness.controller.home.slots.whereType<String>(), picked);
     expect(await tester.runAsync(store.readCompleted), isTrue);
@@ -222,7 +241,7 @@ void main() {
     harness.gamepad.emit(GamepadButton.dpadLeft);
     await tester.pump();
     harness.gamepad.emit(GamepadButton.a);
-    await _settle(tester);
+    await _settleUntil(tester, () => done > 0);
 
     expect(done, 1);
     expect(harness.controller.apps, isEmpty);
