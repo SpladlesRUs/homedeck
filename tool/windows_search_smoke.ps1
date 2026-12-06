@@ -391,6 +391,8 @@ try {
 }
 
 if ($failures.Count -gt 0) {
+  $dbg = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (Test-Path $dbg) { Get-Content $dbg | Select-String -Pattern 'm71dbg' | ForEach-Object { Log "  dbg: $_" } }
   Log ("SEARCH_SMOKE FAIL: {0}" -f ($failures -join ', '))
   exit 1
 }
