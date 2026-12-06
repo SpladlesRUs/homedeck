@@ -334,6 +334,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
 
+  // Launch worker finished ShellExecuteExW: watch / answer on this thread.
+  if (message == WM_HOMEDECK_LAUNCH_DONE) {
+    win32_.HandleLaunchDone(lparam);
+    return 0;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

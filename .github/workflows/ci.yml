@@ -85,6 +85,16 @@ jobs:
           name: smoke-search
           path: smoke-search
           if-no-files-found: ignore
+      - name: Launch thread smoke (slow steam handler on the worker thread; 0 WM_NULL timeouts, one fixture, fixture foreground; local .exe watch + restore)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_launch_thread_smoke.ps1
+      - name: Upload launch thread screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-launch
+          path: smoke-launch
+          if-no-files-found: ignore
       - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_autostart_smoke.ps1

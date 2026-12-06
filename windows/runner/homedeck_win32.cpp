@@ -11,6 +11,7 @@
 #include <wrl/client.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -320,6 +321,105 @@ bool LooksLikeLaunchUri(const std::wstring& path) {
   return colon != std::wstring::npos && colon > 1;
 }
 
+// A launch older than this never reported back (a handler hung inside
+// ShellExecuteExW); the next confirm may launch again.
+constexpr ULONGLONG kLaunchStaleMs = 15000;
+
+struct LaunchDonePayload {
+  uint64_t seq = 0;
+  bool ok = false;
+  HANDLE process = nullptr;
+  ULONGLONG ms = 0;
+};
+
+// HOMEDECK_LAUNCH_SYNC=1 runs ShellExecuteExW on the UI thread as before
+// M72. CI only: the launch smoke's control run shows the stall it removes.
+bool LaunchSyncForTest() {
+  wchar_t value[8] = {};
+  const DWORD len =
+      GetEnvironmentVariableW(L"HOMEDECK_LAUNCH_SYNC", value, ARRAYSIZE(value));
+  return len == 1 && value[0] == L'1';
+}
+
+// HOMEDECK_LAUNCH_TEST_DELAY_MS=<n> (CI only, capped at 10 s) sleeps before
+// ShellExecuteExW on whichever thread runs it: a protocol handler as slow
+// as Steam's IPC, which a plain HKCU command handler cannot reproduce
+// (ShellExecuteExW returns once CreateProcess does).
+DWORD LaunchTestDelayMs() {
+  wchar_t value[16] = {};
+  const DWORD len = GetEnvironmentVariableW(L"HOMEDECK_LAUNCH_TEST_DELAY_MS",
+                                            value, ARRAYSIZE(value));
+  if (len == 0 || len >= ARRAYSIZE(value)) {
+    return 0;
+  }
+  const unsigned long ms = wcstoul(value, nullptr, 10);
+  return ms > 10000 ? 10000 : static_cast<DWORD>(ms);
+}
+
+// Appends `<epochMs> <event>` to %TEMP%\homedeck-m63-scan-trace.txt, the
+// file Dart's ScanTrace writes.
+void AppendLaunchTrace(const std::string& event) {
+  wchar_t temp[MAX_PATH] = {};
+  const DWORD len = GetTempPathW(MAX_PATH, temp);
+  if (len == 0 || len >= MAX_PATH) {
+    return;
+  }
+  const std::wstring path =
+      std::wstring(temp) + L"homedeck-m63-scan-trace.txt";
+  HANDLE file = CreateFileW(path.c_str(), FILE_APPEND_DATA,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  FILETIME ft{};
+  GetSystemTimeAsFileTime(&ft);
+  ULARGE_INTEGER t{};
+  t.LowPart = ft.dwLowDateTime;
+  t.HighPart = ft.dwHighDateTime;
+  const unsigned long long epoch_ms =
+      (t.QuadPart - 116444736000000000ULL) / 10000ULL;
+  const std::string line = std::to_string(epoch_ms) + " " + event + "\n";
+  DWORD written = 0;
+  WriteFile(file, line.data(), static_cast<DWORD>(line.size()), &written,
+            nullptr);
+  CloseHandle(file);
+}
+
+// ShellExecuteExW on the calling thread (the launch worker), in its own STA.
+// Protocol handlers (steam://) resolve and run Steam's IPC before this
+// returns, about 1 s on the Ally — which is why it is off the UI thread.
+LaunchDonePayload RunShellExecute(const std::wstring& path,
+                                  const std::wstring& args) {
+  LaunchDonePayload out;
+  const ULONGLONG start = GetTickCount64();
+  if (const DWORD delay = LaunchTestDelayMs()) {
+    Sleep(delay);
+  }
+  const HRESULT init = CoInitializeEx(
+      nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+  SHELLEXECUTEINFOW info{};
+  info.cbSize = sizeof(info);
+  // SEE_MASK_NOCLOSEPROCESS yields hProcess for local .exe/.lnk when the
+  // shell started a process we can wait on. Protocol handlers (steam://)
+  // usually return null — and even when they do not, waiting on Steam's
+  // helper is not a game session, so URIs never start a watch.
+  // SEE_MASK_NOASYNC: this thread ends right after, so the shell must not
+  // finish the activation asynchronously on it.
+  info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+  info.lpVerb = L"open";
+  info.lpFile = path.c_str();
+  info.lpParameters = args.empty() ? nullptr : args.c_str();
+  info.nShow = SW_SHOWNORMAL;
+  out.ok = ShellExecuteExW(&info) != FALSE;
+  out.process = out.ok ? info.hProcess : nullptr;
+  if (SUCCEEDED(init)) {
+    CoUninitialize();
+  }
+  out.ms = GetTickCount64() - start;
+  return out;
+}
+
 HICON LoadFileIcon(const std::wstring& path, int size) {
   HICON large = nullptr;
   UINT extracted = PrivateExtractIconsW(path.c_str(), 0, size, size, &large,
@@ -622,8 +722,17 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
             result->Error("invalid_args", "launch requires path");
             return;
           }
-          const bool ok = Launch(Utf8ToWide(path), Utf8ToWide(args));
-          result->Success(flutter::EncodableValue(ok));
+          // One launch result per call, sent when the worker reports back.
+          std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>
+              shared_result(std::move(result));
+          if (!Launch(Utf8ToWide(path), Utf8ToWide(args),
+                      [shared_result](bool ok) {
+                        shared_result->Success(flutter::EncodableValue(ok));
+                      })) {
+            AppendLaunchTrace("launch_dropped in_flight path=channel");
+            shared_result->Error("launch_in_flight",
+                                 "another launch has not returned yet");
+          }
           return;
         }
         if (method == "resolveShortcut") {
@@ -1638,15 +1747,28 @@ bool HomedeckWin32::LaunchFocused() {
   if (focused_path_.empty()) {
     return false;
   }
-  if (!Launch(focused_path_, focused_args_)) {
-    return false;
+  // A second confirm while the first launch is in flight is dropped. The
+  // press itself cancelled the foreground grant, so grant it again.
+  if (LaunchInFlight()) {
+    AllowSetForegroundWindow(ASFW_ANY);
+    AppendLaunchTrace("launch_dropped in_flight path=native");
+    return true;
   }
-  NotifyLaunchedFocused(focused_path_);
-  // Ally Enter launches here without Dart — enter F11 chrome when Settings
-  // “Fullscreen on launch” is ON (default). Esc/F11 still exit as today.
-  if (fullscreen_on_launch_ && !fullscreen_) {
-    SetFullscreen(true);
-  }
+  const std::wstring path = focused_path_;
+  Launch(path, focused_args_, [this, path](bool ok) {
+    if (!ok) {
+      // As before M72: a failed mirrored launch falls back to Dart, which
+      // retries and shows the launch error.
+      RequestDartLaunch();
+      return;
+    }
+    NotifyLaunchedFocused(path);
+    // Ally Enter launches here without Dart — enter F11 chrome when Settings
+    // “Fullscreen on launch” is ON (default). Esc/F11 still exit as today.
+    if (fullscreen_on_launch_ && !fullscreen_) {
+      SetFullscreen(true);
+    }
+  });
   return true;
 }
 
@@ -2731,34 +2853,99 @@ bool HomedeckWin32::SetFullscreen(bool fullscreen) {
   return true;
 }
 
-bool HomedeckWin32::Launch(const std::wstring& path,
-                           const std::wstring& args) {
-  if (path.empty()) {
+bool HomedeckWin32::LaunchInFlight() const {
+  return pending_launch_.seq != 0 &&
+         GetTickCount64() - pending_launch_.dispatch_tick < kLaunchStaleMs;
+}
+
+bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
+                           std::function<void(bool ok)> done) {
+  if (path.empty() || LaunchInFlight()) {
     return false;
   }
-  const bool is_uri = LooksLikeLaunchUri(path);
-  SHELLEXECUTEINFOW info{};
-  info.cbSize = sizeof(info);
-  // SEE_MASK_NOCLOSEPROCESS yields hProcess for local .exe/.lnk when the
-  // shell started a process we can wait on. Protocol handlers (steam://)
-  // usually return null — and even when they do not, waiting on Steam's
-  // helper is not a game session, so URIs never start a watch.
-  info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
-  info.lpVerb = L"open";
-  info.lpFile = path.c_str();
-  info.lpParameters = args.empty() ? nullptr : args.c_str();
-  info.nShow = SW_SHOWNORMAL;
-  if (!ShellExecuteExW(&info)) {
-    return false;
-  }
-  if (info.hProcess != nullptr) {
-    if (is_uri) {
-      CloseHandle(info.hProcess);
-    } else {
-      StartWatchingProcess(info.hProcess);
+  if (pending_launch_.seq != 0) {
+    // Stale: its worker never reported. Settle it so its caller is not
+    // left waiting; a late payload no longer matches and is dropped.
+    auto stale = std::move(pending_launch_.done);
+    pending_launch_ = PendingLaunch{};
+    AppendLaunchTrace("launch_result ok=false ms=" +
+                      std::to_string(kLaunchStaleMs) + " stale=true");
+    if (stale) {
+      stale(false);
     }
   }
+  const ULONGLONG start = GetTickCount64();
+  const bool is_uri = LooksLikeLaunchUri(path);
+  pending_launch_.seq = ++launch_seq_;
+  pending_launch_.is_uri = is_uri;
+  pending_launch_.dispatch_tick = start;
+  pending_launch_.done = std::move(done);
+  // ShellExecute from a worker thread: let the launched game (or the store
+  // client it hands off to) take the foreground HomeDeck holds now.
+  AllowSetForegroundWindow(ASFW_ANY);
+  const char* kind = is_uri ? "uri" : "exe";
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (hwnd == nullptr || LaunchSyncForTest()) {
+    auto* payload = new LaunchDonePayload(RunShellExecute(path, args));
+    payload->seq = pending_launch_.seq;
+    AppendLaunchTrace(std::string("launch_dispatch path=") + kind +
+                      " thread=ui ms=" +
+                      std::to_string(GetTickCount64() - start));
+    HandleLaunchDone(reinterpret_cast<LPARAM>(payload));
+    return true;
+  }
+  const uint64_t seq = pending_launch_.seq;
+  std::thread([hwnd, seq, path, args]() {
+    auto* payload = new LaunchDonePayload(RunShellExecute(path, args));
+    payload->seq = seq;
+    if (!PostMessageW(hwnd, WM_HOMEDECK_LAUNCH_DONE, 0,
+                      reinterpret_cast<LPARAM>(payload))) {
+      // Window gone: nobody is left to watch or answer.
+      if (payload->process != nullptr) {
+        CloseHandle(payload->process);
+      }
+      delete payload;
+    }
+  }).detach();
+  AppendLaunchTrace(std::string("launch_dispatch path=") + kind +
+                    " thread=worker ms=" +
+                    std::to_string(GetTickCount64() - start));
   return true;
+}
+
+void HomedeckWin32::HandleLaunchDone(LPARAM lparam) {
+  std::unique_ptr<LaunchDonePayload> payload(
+      reinterpret_cast<LaunchDonePayload*>(lparam));
+  if (payload == nullptr) {
+    return;
+  }
+  if (payload->seq == 0 || payload->seq != pending_launch_.seq) {
+    if (payload->process != nullptr) {
+      CloseHandle(payload->process);
+    }
+    return;
+  }
+  const bool is_uri = pending_launch_.is_uri;
+  auto done = std::move(pending_launch_.done);
+  pending_launch_ = PendingLaunch{};
+  AppendLaunchTrace(std::string("launch_result ok=") +
+                    (payload->ok ? "true" : "false") +
+                    " ms=" + std::to_string(payload->ms));
+  if (payload->ok) {
+    // Input during a slow launch cancels the grant made at dispatch; the
+    // store client may start the game only after this.
+    AllowSetForegroundWindow(ASFW_ANY);
+  }
+  if (payload->process != nullptr) {
+    if (is_uri) {
+      CloseHandle(payload->process);
+    } else {
+      StartWatchingProcess(payload->process);
+    }
+  }
+  if (done) {
+    done(payload->ok);
+  }
 }
 
 bool HomedeckWin32::WriteFileBytes(const std::wstring& path,

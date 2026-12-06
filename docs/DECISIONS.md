@@ -2878,6 +2878,68 @@ no Add dialog, app count unchanged) and launches through
 and closes the detail page from a result. WM_NULL probes run throughout,
 and no probe may hang. Checklist: `docs/proof/m70-ally-checklist.md`.
 
+### M72-core Launch off the UI thread
+
+On the Ally X every `steam://rungameid` launch froze the window for about
+1s (WM_NULL probes timed out at 1002–1008ms; local .exe launches did not).
+`HomedeckWin32::Launch` called `ShellExecuteExW` on the UI thread, and for
+a protocol handler the shell resolves and runs it (Steam's IPC) before it
+returns.
+
+- Every launch (URI, .exe, .lnk) now runs `ShellExecuteExW` on its own
+  short-lived worker thread, in an STA (`CoInitializeEx` apartment-
+  threaded, OLE1 DDE off) with `SEE_MASK_NOASYNC`, since the thread ends
+  right after. The worker posts `WM_HOMEDECK_LAUNCH_DONE` (result and
+  hProcess) back to the UI thread, which starts the process watch for a
+  local .exe / .lnk (URIs close the handle and are never watched) and
+  only then reports. Everything that followed the launch result still
+  follows it, in the same order: the Enter-mirror path notifies
+  `launchedFocused` (Recents) and enters fullscreen on launch; the Dart
+  path's `launch` method call now answers when the worker reports, so
+  Dart sees one result and runs Recents, the music duck, fullscreen and
+  the M68 detail close after it, as before.
+- One confirm, one launch. While a launch is in flight the runner drops
+  any new one: Enter on a mirrored tile is consumed and does nothing
+  (`launch_dropped in_flight path=native`), and a `launch` method call
+  fails with `launch_in_flight`, which Dart maps to a new `LaunchInFlight`
+  outcome (no Recents, duck, chrome or error dialog, and no fallback to the
+  FFI ShellExecute). `LibraryController.launch` drops a second Dart launch
+  the same way before it reaches the runner (`path=dart`). The old Enter
+  rules (M61 hook-pending, M67 `settings_opening_`, M68 consume, M69
+  act-on-first, M70 Search routing) run before this and are unchanged. A
+  launch that has not reported after 15s is treated as stale (a hung
+  handler) so HomeDeck cannot lock out launches for good.
+- A failed mirrored launch still falls back to Dart (`launchFocused`), as
+  when `Launch` returned false; Enter is now consumed either way.
+- Foreground: `AllowSetForegroundWindow(ASFW_ANY)` on the UI thread before
+  dispatch, again when a successful launch reports, and again when an
+  in-flight Enter is dropped (input cancels the grant), so the game or the
+  store client can take the foreground from a launch that ran on a
+  background thread.
+- Trace (`homedeck-m63-scan-trace.txt`, written by the runner):
+  `launch_dispatch path=<uri|exe> thread=worker ms=<n>` (UI-thread time to
+  dispatch) and `launch_result ok=<bool> ms=<n>` (time in ShellExecuteExW
+  on the worker).
+- CI-only environment knobs, read at each launch: `HOMEDECK_LAUNCH_SYNC=1`
+  runs ShellExecuteExW on the UI thread as before (`thread=ui`), and
+  `HOMEDECK_LAUNCH_TEST_DELAY_MS=<n>` (capped at 10s) sleeps before it on
+  whichever thread runs it. The delay stands in for Steam's slow handler:
+  an HKCU command handler, however slow, returns from ShellExecuteExW as
+  soon as CreateProcess does, so it cannot stall the old code by itself.
+
+CI adds `tool/windows_launch_thread_smoke.ps1`. A fake HKCU `steam:`
+handler (a GUI exe) logs the URI, sleeps 2s and starts a fixture window
+that activates itself. A control run with `HOMEDECK_LAUNCH_SYNC=1` and a
+2s delay must time out at least one WM_NULL probe (250ms timeout, every
+100ms), which proves the probe sees the stall. With the worker: tile
+Enter plus a second Enter 500ms into the launch, then UIA detail Play,
+each with zero probe timeouts, one `launch_dispatch thread=worker`, one
+URI, exactly one fixture process and the fixture window in the
+foreground. A local .lnk fixture launches on the worker, enters
+fullscreen, and on exit the watch restores windowed chrome, the
+foreground and Recents `endedAt`. Checklist:
+`docs/proof/m72-ally-checklist.md`.
+
 
 Keyboard:
 
