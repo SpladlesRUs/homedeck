@@ -2595,8 +2595,10 @@ Every successful launch is recorded, and the D / menu drawer lists the last
   Settings is a focus scope. D-pad and arrow keys walk its rows in reading
   order, and A or Enter activates the focused row. Recents is the first
   section, and the close icon is out of traversal, so a fresh Settings
-  open plus `{DOWN}` `{ENTER}` clears. A with no row focused still closes
-  Settings. Settings opened through its UIA peer never cleared the runner's
+  open plus `{DOWN}` `{ENTER}` clears. A with no row focused does nothing
+  (M71; it used to close Settings, so an Enter sent right after opening
+  handed the next Down + Enter to the Library, which launched a tile). B or
+  Esc close Settings. Settings opened through its UIA peer never cleared the runner's
   Enter mirror, so bare Enter ShellExecuted the focused game. Now any frame
   where the overlay state changed re-syncs the mirror (cleared while any
   overlay is open, restored when the last one closes).
@@ -2939,6 +2941,101 @@ no Add dialog, app count unchanged) and launches through
 `search-result-activate`, opens the Native folder from a result, and opens
 and closes the detail page from a result. WM_NULL probes run throughout,
 and no probe may hang. Checklist: `docs/proof/m70-ally-checklist.md`.
+
+### M71-core Appearance panels take effect
+
+Parity gap 6: every Appearance panel stored a preference and changed nothing
+on screen. M71 wires them to the UI, persists them in `library.json` and
+reads them back on launch.
+
+- One model. `HomeDeckState.appearance` (`AppearancePrefs`: preset, accent,
+  background, text, blur strength, selection style and ring colours) joins
+  the existing flat keys (`glassBlur`, `fontSelection`,
+  `backgroundOpacity`, `dynamicBorders`, `darkModePlatformIcons`,
+  `heroesEnabled`). The old `themeEditorHints` / `selectionGradient`
+  booleans are dropped. `HomeDeckAppearance` (`lib/core/appearance.dart`)
+  derives what widgets need. `HomeDeckApp` rebuilds the `ThemeData` from a
+  `ValueNotifier` only when the look changes, and hands it down through
+  `AppearanceScope`, so focus moves never rebuild the theme.
+- Panels. The nine panel files became one `AppearancePanel` with row
+  lists per kind. The D-pad moves rows, left/right steps a value, A applies,
+  B closes. Home owns the selected row so the controller works (before, Home
+  swallowed arrows and Enter while a panel was open). Opening a panel clears
+  the runner's Enter mirror, so a native Enter cannot ShellExecute the game
+  behind it. One Enter can reach Dart three times (hook, window procedure,
+  key event), so panel confirms have their own 450ms guard and act once.
+- Theme editor: five presets (HomeDeck, Sunset, Forest, Sakura, Mono) plus
+  accent, background and text swatches. Editing a colour makes the preset
+  "Custom". Accent drives the colour scheme, dock indicator, focus ring and
+  badges. Background tints the backdrop. Text colours the clock and titles.
+- Fonts are bundled only (no system fonts, no download): System, Cal Sans
+  and Nunito ("Rounded"), both SIL OFL 1.1 (`assets/fonts/OFL-*.txt`).
+- Glass blur on/off and Low/Medium/High (sigma 6/10/16; 16 is the cap).
+  Every glass surface (dock, overlay sheet, glass panels) uses
+  `BackdropFilter.grouped` under one `BackdropGroup`, so the backdrop is
+  read once per frame. While an overlay is up the dock drops its own
+  filter, leaving one filter on screen. Blur off swaps in an opaque fill.
+- Selection gradient: Sweep (the animated M-series ring), Gradient (static
+  two-stop) or Solid, with a start colour (default follows the accent) and
+  an end colour. The sweep animation runs only on the focused tile.
+- Background opacity is how far the hero / backdrop is dimmed: a black
+  scrim at `value × 0.9` (0% = art at full strength, 100% = nearly black).
+  The default 25% makes the backdrop a little darker than before M71.
+- Dynamic borders: the focused game's ring takes a colour from its cover
+  (or hero). The engine decodes a 16 px thumbnail
+  (`ImageDescriptor`/`instantiateCodec(targetWidth: 16)`, IO and raster
+  threads), then a saturation-weighted mean with a lightness clamp. Results
+  sit in a 256-entry LRU; only the newest request is sampled, so a fast
+  D-pad sweep samples the tile it stops on. Sampling waits while a scan is
+  running (same `art.active` gate as M65, so M60 rescans are unaffected).
+- Platform icons: a small store / console badge (STEAM, GOG, EPIC, …, SNES)
+  on each tile, on by default.
+- Layout: Standard only. Carousel and XMB are listed as "Coming soon" and
+  cannot be picked; an old `layoutSelection` of either loads as Standard.
+- UIA (x slots 60–68). `appearance-state` (Text) Name is
+  `accent=#RRGGBB font=<id> blur=<sigma|0> gradient=<style>
+  bgopacity=<n> borders=<on|off> icons=<on|off> preset=<id> bg=#RRGGBB
+  text=#RRGGBB ring=<#RRGGBB|theme>`; `ring` is the sampled colour of the
+  focused tile when dynamic borders are on. Invoke peers:
+  `appearance-accent-next` (next preset), `-blur-next`
+  (Off → Low → Medium → High → Off), `-bgopacity-next`, `-gradient-next`,
+  `-font-next`, `-borders-toggle`, `-icons-toggle` and `appearance-reset`
+  (all appearance settings back to defaults). Invoke posts `appearancePeer`
+  to Dart. The force-wake drain and the empty-rescan kick chain are
+  untouched.
+- Settings is a solid panel in the theme background (lifted 10% toward
+  white), not white. Its labels, hints and headings use the theme text and
+  accent, falling back to white or near-black when they would read below
+  WCAG AA 4.5:1 (`readableOn` in `lib/core/appearance.dart`). The other
+  overlays were already dark glass with light text.
+  `test/ui/settings_contrast_test.dart` renders Settings under every preset
+  and checks each label against the panel.
+- Settings keeps the keys from the moment it opens (Ally FAIL @ 15056df:
+  Settings opened from a focused Library tile, an immediate Enter, then
+  Down + Enter launched the tile behind it). The immediate Enter found no
+  focused row and closed Settings, so Down + Enter went to the Library.
+  A or Enter with no row focused now does nothing. Widget tests cover the
+  key path and the runner path (`confirmFocused` + `nudge`), and
+  `tool/windows_settings_focus_smoke.ps1` repeats the exact sequence five
+  times in CI against a fixture launch counter.
+
+CI adds `tool/windows_appearance_smoke.ps1`, which runs on a 56-game Steam
+fixture with art (`HOMEDECK_STORES_FIXTURE_ONLY=1`, so no real store games):
+
+- In a folder with a Solid (static) ring, it Invokes accent, then blur
+  with Settings open, then background opacity. After each it checks
+  `appearance-state` and a sampled pixel diff.
+- It checks `library.json`, relaunches, and checks that the state is the
+  same.
+- It turns dynamic borders on and D-pads through the whole folder with
+  WM_NULL probes: 0 may hang.
+- It resets.
+
+Focus-move latency (key to `game-art-state` Name) is sampled with blur 16,
+with blur 16 plus borders, and with defaults. The appearance runs must stay
+within 1.5× + 150ms of defaults. On the hosted runner all three read about
+1.85s, so the absolute figure is the harness's, not the app's. Checklist:
+`docs/proof/m71-ally-checklist.md`.
 
 ### M73-core Collections (iiSU parity gap 8)
 

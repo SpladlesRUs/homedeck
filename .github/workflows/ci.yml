@@ -65,6 +65,15 @@ jobs:
         with:
           name: smoke-recents
           path: smoke-recents
+      - name: Settings focus smoke (5 rounds from a focused Library tile; open Settings + immediate Enter, then Down + Enter clears Recents inside Settings; no launch)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_settings_focus_smoke.ps1 -Rounds 5
+      - name: Upload Settings focus screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-settings-focus
+          path: smoke-settings-focus
       - name: Game detail smoke (open via UIA and `-`, pin toggle, back to the same tile, Play launches)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_game_detail_smoke.ps1
@@ -84,6 +93,16 @@ jobs:
         with:
           name: smoke-search
           path: smoke-search
+          if-no-files-found: ignore
+      - name: Appearance smoke (accent, blur, bg opacity via UIA change the screen; persist across relaunch; no hung probes scrolling with blur + dynamic borders)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_appearance_smoke.ps1
+      - name: Upload appearance screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-appearance
+          path: smoke-appearance
           if-no-files-found: ignore
       - name: Collections smoke (create two, add games, relaunch persists, launch once from a collection, rename, delete)
         shell: powershell

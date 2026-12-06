@@ -1,4 +1,5 @@
 import 'package:homedeck/core/models/app_record.dart';
+import 'package:homedeck/core/models/appearance_prefs.dart';
 import 'package:homedeck/core/models/audio_prefs.dart';
 import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/tile_layout.dart';
@@ -99,14 +100,13 @@ class HomeDeckState {
     this.hideEmptyPlatforms = true,
     this.dynamicBorders = false,
     this.manageMediaHints = false,
-    this.themeEditorHints = false,
     this.layoutSelection = 'standard',
     this.fontSelection = 'system',
     this.glassBlur = true,
-    this.selectionGradient = false,
     this.heroesEnabled = false,
     this.darkModePlatformIcons = true,
     this.backgroundOpacity = 25,
+    this.appearance = const AppearancePrefs(),
   });
 
   static const currentVersion = 1;
@@ -135,43 +135,38 @@ class HomeDeckState {
   /// [storeFolderOrder] remain visible.
   final bool hideEmptyPlatforms;
 
-  /// Stub preference for Library Dynamic Borders chrome (default off).
-  /// Panel toggle only — no artwork framing or theme packs yet.
+  /// Appearance → Dynamic borders (default off): the focused tile's ring
+  /// takes the colour of its art.
   final bool dynamicBorders;
 
   /// Stub preference for Library Manage Media hints (default off).
   /// Panel toggle only — no scrapers, network calls, or artwork replace.
   final bool manageMediaHints;
 
-  /// Stub preference for Theme editor panel hints (default off).
-  /// Panel toggle only — no light/dark chrome or theme packs yet.
-  final bool themeEditorHints;
-
-  /// Stub preference for Layout selection panel (`standard` / `carousel` /
-  /// `xmb`). Preference only — does not change the real Home layout engine.
+  /// Layout selection. Only `standard` exists; Carousel and XMB are shown
+  /// as "coming soon" and cannot be picked.
   final String layoutSelection;
 
-  /// Stub preference for Font selection panel (`system` / `cal-sans` /
-  /// `rounded`). Preference only — does not change real app typography.
+  /// Bundled app font: `system` / `cal-sans` / `rounded`.
   final String fontSelection;
-  /// Stub preference for Glass blur panel (default on).
-  /// Panel toggle only — no backdrop blur or Skia shaders yet.
+
+  /// Glass blur on overlays and the dock (default on); strength lives in
+  /// [appearance].
   final bool glassBlur;
 
-  /// Stub preference for Selection gradient panel (default off).
-  /// Panel toggle only — no focus-ring shaders or theme packs yet.
-  final bool selectionGradient;
-  /// Stub preference for Heroes panel (default off — matches iiSU Home).
-  /// Panel toggle only — no full-bleed hero art, scrapers, or network.
+  /// Appearance → Heroes (default off): off is a soft, dimmed hero, on is
+  /// sharp and bright.
   final bool heroesEnabled;
 
-  /// Stub preference for Platform icons panel (default on).
-  /// Panel toggle only — no icon packs, scrapers, or theme downloads yet.
+  /// Appearance → Platform icons (default on): store / console badge on
+  /// game tiles. Key name predates the feature.
   final bool darkModePlatformIcons;
 
-  /// Stub preference for Background opacity panel (0–100, default 25).
-  /// Panel selection only — no wallpaper opacity rendering yet.
+  /// Hero backdrop dim, 0–100 (default 25).
   final int backgroundOpacity;
+
+  /// Theme colours, blur strength and selection ring (M71).
+  final AppearancePrefs appearance;
 
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
@@ -202,14 +197,13 @@ class HomeDeckState {
     bool? hideEmptyPlatforms,
     bool? dynamicBorders,
     bool? manageMediaHints,
-    bool? themeEditorHints,
     String? layoutSelection,
     String? fontSelection,
     bool? glassBlur,
-    bool? selectionGradient,
     bool? heroesEnabled,
     bool? darkModePlatformIcons,
     int? backgroundOpacity,
+    AppearancePrefs? appearance,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -224,15 +218,14 @@ class HomeDeckState {
       hideEmptyPlatforms: hideEmptyPlatforms ?? this.hideEmptyPlatforms,
       dynamicBorders: dynamicBorders ?? this.dynamicBorders,
       manageMediaHints: manageMediaHints ?? this.manageMediaHints,
-      themeEditorHints: themeEditorHints ?? this.themeEditorHints,
       layoutSelection: layoutSelection ?? this.layoutSelection,
       fontSelection: fontSelection ?? this.fontSelection,
       glassBlur: glassBlur ?? this.glassBlur,
-      selectionGradient: selectionGradient ?? this.selectionGradient,
       heroesEnabled: heroesEnabled ?? this.heroesEnabled,
       darkModePlatformIcons:
           darkModePlatformIcons ?? this.darkModePlatformIcons,
       backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
+      appearance: appearance ?? this.appearance,
     );
   }
 
@@ -251,18 +244,17 @@ class HomeDeckState {
     'hideEmptyPlatforms': hideEmptyPlatforms,
     'dynamicBorders': dynamicBorders,
     'manageMediaHints': manageMediaHints,
-    'themeEditorHints': themeEditorHints,
     'layoutSelection': layoutSelection,
     'fontSelection': fontSelection,
     // Persist even when true so Ally / reload can assert the default key.
     'glassBlur': glassBlur,
-    'selectionGradient': selectionGradient,
     // Persist even when false so Ally / reload can assert the default key.
     'heroesEnabled': heroesEnabled,
     // Persist even when true so Ally / reload can assert the default key.
     'darkModePlatformIcons': darkModePlatformIcons,
     // Persist even at default so Ally / reload can assert the key.
     'backgroundOpacity': backgroundOpacity,
+    'appearance': appearance.toJson(),
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -313,6 +305,7 @@ class HomeDeckState {
     final rawWindow = json['window'];
     final rawAudio = json['audio'];
     final rawRomRoot = json['romRoot'];
+    final rawAppearance = json['appearance'];
     return HomeDeckState(
       version: json['version'] as int? ?? currentVersion,
       apps: List<AppRecord>.unmodifiable(apps),
@@ -335,27 +328,27 @@ class HomeDeckState {
       storeFolderOrder: _stringList(json['storeFolderOrder']),
       // Missing key → keep today's non-empty-only Library root.
       hideEmptyPlatforms: json['hideEmptyPlatforms'] as bool? ?? true,
-      // Missing key → Dynamic Borders stub off.
+      // Missing key → Dynamic Borders off.
       dynamicBorders: json['dynamicBorders'] as bool? ?? false,
       // Missing key → Manage Media hints stub off.
       manageMediaHints: json['manageMediaHints'] as bool? ?? false,
-      // Missing key → Theme editor hints stub off.
-      themeEditorHints: json['themeEditorHints'] as bool? ?? false,
-      // Missing key → Layout selection stub defaults to standard.
+      // Carousel / XMB are not built; every value loads as standard.
       layoutSelection: _layoutSelection(json['layoutSelection']),
-      // Missing key → Font selection stub defaults to system.
+      // Missing key → System font.
       fontSelection: _fontSelection(json['fontSelection']),
-      // Missing key → Glass blur stub on (iiSU Appearance default).
+      // Missing key → Glass blur on (iiSU Appearance default).
       glassBlur: json['glassBlur'] as bool? ?? true,
-      // Missing key → Selection gradient stub off.
-      selectionGradient: json['selectionGradient'] as bool? ?? false,
-      // Missing key → Heroes stub off (matches iiSU Home heroes off).
+      // Missing key → Heroes off (matches iiSU Home heroes off).
       heroesEnabled: json['heroesEnabled'] as bool? ?? false,
-      // Missing key → Platform icons stub on (iiSU Appearance default).
-      darkModePlatformIcons:
-          json['darkModePlatformIcons'] as bool? ?? true,
-      // Missing key → Background opacity stub defaults to 25 (iiSU Appearance).
+      // Missing key → Platform icons on (iiSU Appearance default).
+      darkModePlatformIcons: json['darkModePlatformIcons'] as bool? ?? true,
+      // Missing key → Background opacity 25 (iiSU Appearance).
       backgroundOpacity: _backgroundOpacity(json['backgroundOpacity']),
+      appearance: rawAppearance is Map
+          ? AppearancePrefs.fromJson(
+              rawAppearance.map((key, value) => MapEntry('$key', value)),
+            )
+          : const AppearancePrefs(),
     );
   }
 
@@ -373,14 +366,13 @@ class HomeDeckState {
         other.hideEmptyPlatforms == hideEmptyPlatforms &&
         other.dynamicBorders == dynamicBorders &&
         other.manageMediaHints == manageMediaHints &&
-        other.themeEditorHints == themeEditorHints &&
         other.layoutSelection == layoutSelection &&
         other.fontSelection == fontSelection &&
         other.glassBlur == glassBlur &&
-        other.selectionGradient == selectionGradient &&
         other.heroesEnabled == heroesEnabled &&
         other.darkModePlatformIcons == darkModePlatformIcons &&
         other.backgroundOpacity == backgroundOpacity &&
+        other.appearance == appearance &&
         _appsEqual(other.apps, apps);
   }
 
@@ -397,14 +389,13 @@ class HomeDeckState {
     hideEmptyPlatforms,
     dynamicBorders,
     manageMediaHints,
-    themeEditorHints,
     layoutSelection,
     fontSelection,
     glassBlur,
-    selectionGradient,
     heroesEnabled,
     darkModePlatformIcons,
     backgroundOpacity,
+    appearance,
     Object.hashAll(apps),
   );
 }
@@ -418,20 +409,10 @@ List<String> _stringList(Object? raw) {
   ]);
 }
 
-/// Allowed Layout selection stub values; anything else → `standard`.
-String _layoutSelection(Object? raw) {
-  final value = raw is String ? raw.trim().toLowerCase() : '';
-  switch (value) {
-    case 'carousel':
-    case 'xmb':
-      return value;
-    case 'standard':
-    default:
-      return 'standard';
-  }
-}
+/// Only Standard is built, so every stored layout loads as `standard`.
+String _layoutSelection(Object? raw) => 'standard';
 
-/// Allowed Font selection stub values; anything else → `system`.
+/// Bundled font ids; anything else → `system`.
 String _fontSelection(Object? raw) {
   final value = raw is String ? raw.trim().toLowerCase() : '';
   switch (value) {
@@ -444,7 +425,7 @@ String _fontSelection(Object? raw) {
   }
 }
 
-/// Clamp Background opacity stub to 0–100; missing/invalid → 25.
+/// Clamp Background opacity to 0–100; missing/invalid → 25.
 int _backgroundOpacity(Object? raw) {
   final value = switch (raw) {
     int i => i,

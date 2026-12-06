@@ -1166,6 +1166,31 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setAppearancePeers") {
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetAppearancePeers(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setGameArtPeer") {
           std::string status;
           int64_t seq = 0;
@@ -2135,6 +2160,44 @@ void HomedeckWin32::SetGameDetailPeers(int64_t seq, bool open_visible,
       parent, page_open, [this]() { NotifyGameDetailPeer("pin"); });
   game_detail_back_peer_.SetVisible(
       parent, page_open, [this]() { NotifyGameDetailPeer("back"); });
+}
+
+void HomedeckWin32::SetAppearancePeers(int64_t seq,
+                                       const std::wstring& status) {
+  if (seq <= appearance_seq_) {
+    return;
+  }
+  appearance_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool visible = !status.empty();
+  if (visible) {
+    appearance_state_peer_.SetName(status);
+  }
+  appearance_state_peer_.SetVisible(parent, visible, nullptr);
+  appearance_accent_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("accent"); });
+  appearance_blur_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("blur"); });
+  appearance_bgopacity_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("bgopacity"); });
+  appearance_gradient_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("gradient"); });
+  appearance_font_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("font"); });
+  appearance_borders_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("borders"); });
+  appearance_icons_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("icons"); });
+  appearance_reset_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("reset"); });
+}
+
+void HomedeckWin32::NotifyAppearancePeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "appearancePeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
 }
 
 void HomedeckWin32::NotifyGameDetailPeer(const char* action) {
