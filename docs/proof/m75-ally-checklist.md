@@ -1,0 +1,176 @@
+# M75-core Ally X checklist: Carousel and XMB Home layouts
+
+Tip under test: the M75-core PR head. Record the full SHA and the EXE
+SHA256 in the report. Before this change Appearance > Layout offered only
+Standard; Carousel and XMB read "Coming soon" and could not be picked. Now
+all three can be picked, apply live, persist in `library.json`
+(`layoutSelection`) and survive relaunch. Layouts change **Home only**; the
+Library tab is the same in every layout. See `docs/DECISIONS.md`
+("M75-core").
+
+Everything below is automatable: UIA Invoke / Find, SendKeys through the
+runner's bare-key hook (arrows, Enter, Esc, `-`, `y`, `d`), screenshots and
+WM_NULL probes. Physical controller presses (LB / RB, Start) are out of
+scope; LB / RB page jumps are covered by widget tests.
+
+## Peers
+
+| AutomationId | Kind | x slot | Effect |
+| --- | --- | --- | --- |
+| `home-layout-state` | Text | 90 | Name `layout=<standard\|carousel\|xmb> [category=<id> ]focus=<id> index=<n>/<total> game=<title>`; hidden while another tab is shown |
+| `appearance-layout-standard` | Button | 91 | Home layout Standard |
+| `appearance-layout-carousel` | Button | 92 | Home layout Carousel |
+| `appearance-layout-xmb` | Button | 93 | Home layout XMB |
+
+- `index` is 1-based within the row (Carousel, Standard: pinned games in
+  Home slot order) or within the focused XMB column; `0` when nothing in
+  it is focused (Standard: `focus=now-playing index=0/<pins>`).
+- XMB `category` is `home`, `recents`, `library:<folder>` (spaces as `_`)
+  or `settings`; Settings items have `focus=xmb-action:<name>` (settings,
+  layout, theme, search, recents).
+- The `appearance-layout-*` buttons show with the M71 `appearance-*` peers.
+  Read every Name with a fresh `FindFirst` (Children scope is enough).
+
+**Responsiveness probe** (same as M63/M71): a background runspace calls
+`SendMessageTimeout(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 1000, &r)` every
+250ms for the whole run. A probe that returns 0 is **hung**. Report probes,
+hung, max latency and the slow (≥100ms) list.
+
+**Latency.** For each key in a latency run: ms from SendKeys until the
+`home-layout-state` Name changes. Report median and max.
+
+**Launch.** Before each launch, record the line count of
+`%TEMP%\homedeck-m63-scan-trace.txt`; after it, exactly one new
+`launch_dispatch` and one `launch_result ok=true`, and `recents-state`
+`first=` names the game.
+
+## Setup
+
+1. Back up the real profile: stop HomeDeck and rename
+   `%APPDATA%\Horton Press\HomeDeck` to `HomeDeck.m75-backup`. Restore it
+   in a `finally` at the end (and before the M69 "real profile" gate).
+2. Launch `homedeck.exe --skip-first-run`. Focus HomeDeck, SendKeys `s`
+   (Steam) and `p` (Start Menu), waiting until the `library.json` apps count
+   is stable for 5s after each.
+3. Pin **at least 22** games to Home, Steam games with art first (Library
+   folder → focus → Invoke `game-detail-open`, `game-detail-pin`,
+   `game-detail-back`, `{RIGHT}`). Record the pinned names in Home order.
+   Include at least two Steam games that launch without a launcher prompt
+   (L1, L2) and one local Start Menu app that stays open (L3, e.g.
+   Notepad).
+4. Stop and relaunch HomeDeck so it opens on Home.
+
+## PASS gates (all required)
+
+1. **Standard default.** `home-layout-state` matches `^layout=standard
+   focus=\S+ index=\d+/<pins> `. Screenshot `m75_standard.png`.
+2. **Switch to Carousel (UIA).** Invoke `appearance-layout-carousel`.
+   Within 2s: `layout=carousel ... index=1/<pins>`, and `library.json`
+   `layoutSelection` is `carousel`. Screenshot `m75_carousel.png`: one row
+   of large covers, the focused one bigger and centred with its title
+   under it, hero of the focused game behind (M65), the M71 ring.
+3. **Carousel D-pad.** `{LEFT}` at the first tile: index stays 1. `{RIGHT}`
+   ×2: `index=3/<pins>` with the third pin's title. `{DOWN}`: unchanged.
+   Then **Right x20 latency** from index 1: every key changes the Name,
+   **0 hung**, report median / max. The row stops at the last tile (no
+   wrap).
+4. **Carousel launch.** Focus L1, wait 2s, `{ENTER}`: one
+   `launch_dispatch`, L1 in the foreground, `recents-state first=<L1>`.
+   Close it and bring HomeDeck back: `home-layout-state` still names L1.
+5. **Carousel detail / search / menu.** `-` opens the detail page
+   (`game-detail-state game=<L1>`); `{ESC}` returns to the same tile
+   (same Name as before). `y` opens Search (`search-state` appears),
+   `{ESC}` ×2 closes it back on the same tile. `{+}` opens the tile menu
+   (screenshot), `{ESC}` closes it.
+6. **Switch to XMB keeps focus.** Invoke `appearance-layout-xmb`:
+   `layout=xmb category=home focus=<L1's id> ... game=<L1>`. Screenshot
+   `m75_xmb.png`: original category glyphs (no console-maker art or names),
+   the Home column's list with cover thumbnails and titles.
+7. **XMB D-pad and B.** `{UP}`: index −1. `{RIGHT}`: `category=recents`
+   (L1 first). `{RIGHT}`: a `category=library:` column, `{DOWN}`: index 2.
+   `{RIGHT}` until `category=settings focus=xmb-action:settings`; one more
+   `{RIGHT}` stays. `{LEFT}`: back on the Library column at index 2 (row
+   remembered). `{ESC}`: index 1 of that column. `{ESC}`: `category=home`
+   on the row it had. `{ESC}`: `category=home index=1/`. **Down x20
+   latency**: report median / max, **0 hung**.
+8. **XMB launch and Settings items.** On the Home column focus L2,
+   `{ENTER}`: one `launch_dispatch`, `recents-state first=<L2>`. Then
+   Settings column → `{DOWN}` to `focus=xmb-action:layout`, `{ENTER}`:
+   the Layout panel opens (screenshot), **no** `launch_dispatch`; `{ESC}`
+   closes it.
+9. **Back to Standard.** Invoke `appearance-layout-standard`: the same game
+   is focused (`game=<L2>`), the paged grid is back; `{RIGHT}` moves.
+   Launch L3 (local app) with `{ENTER}`: one `launch_dispatch
+   path=exe`, fullscreen on launch, restore on exit (M72 gate 6).
+10. **Relaunch keeps the layout.** Invoke `appearance-layout-xmb`, stop
+    HomeDeck, relaunch: within 15s `home-layout-state` starts
+    `layout=xmb category=`; `{DOWN}` moves.
+11. **Panel with keys.** Start → Customize Home → Layout selection (or the
+    XMB Settings → Layout item): the three rows are Standard, Carousel, XMB
+    with no "Coming soon"; `{DOWN}` + `{ENTER}` applies at once (Name
+    changes while the panel is open), `{ESC}` closes it and focus lands on
+    a visible tile.
+12. **Library unchanged.** In Carousel and in XMB, open the Library tab:
+    `home-layout-state` disappears, `library-folder-open` / paging work as
+    in M64 gate 1. Back on Home, the layout and its focus are as left.
+
+**0 hung probes** over the whole run.
+
+## Regression gates (must still pass, all with the bypass)
+
+### M60 four gates (run twice)
+
+Run the M60 empty-rescan harness unchanged (preserve-sawBusy, fresh empty
+profile, `--skip-first-run`), twice:
+
+1. `INVOKED_VIA=library-empty-rescan` (AutomationId Invoke, not Name
+   fallback).
+2. `library_rescan_busy_chrome`: `sawBusy=True` during Invoke
+   (`library-rescanning` / Name `Rescanning libraries...`).
+3. Populate within 90s of Invoke without the Epic fallback (`path=rescan`).
+4. No `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` at cold
+   Empty, at empty rest, or in the post-smoke dump.
+
+### M72 launch off the UI thread
+
+Per `docs/proof/m72-ally-checklist.md` gates 1 (tile Enter), 3 (detail
+Play) and 4 (Recents drawer), in **Standard** layout: 0 WM_NULL timeouts,
+one `launch_dispatch thread=worker`, one game process, game in the
+foreground. Repeat gate 1 once in **Carousel** (Home tile Enter).
+
+### M71 appearance smoke
+
+Per `docs/proof/m71-ally-checklist.md` gates 1–8 (Invoke peers) with the
+layout on **Carousel**: each change shows on screen, persists and survives
+relaunch; `appearance-reset` also returns the layout to Standard
+(`home-layout-state layout=standard`).
+
+### M63 no hung probes
+
+Per `docs/proof/m63-ally-checklist.md` gates 1–2: **hung = 0** during bare
+`p` and during the empty-rescan Rescan all.
+
+### M68 detail open / back
+
+Per `docs/proof/m68-ally-checklist.md` gates 1, 3 and 4 (Standard).
+
+## What to watch
+
+- Carousel / XMB focus moves are a Name change plus an `AnimatedPositioned`
+  slide; on the Ally a Right x20 median should sit near the Standard grid's
+  (the CI runner logs both layouts' figures). Report any key that takes
+  over 500ms.
+- The hero behind Carousel / XMB is the M65 crossfade; with dynamic
+  borders on, the ring colour follows the focused game in both layouts.
+- After a launch returns (local .exe restore), focus is still on the
+  launched game in every layout.
+
+## Report
+
+For each gate, PASS or FAIL with the UIA Names read (`home-layout-state`,
+`recents-state`, `game-detail-state`, `search-state`), the new `launch_*`
+trace lines per launch, probe stats (probes, hung, max, slow list) and the
+latency medians / maxes. Add the screenshots, the M60 gate lines for both
+runs, the regression gate results and the harness JSON/log paths.
+
+Do not merge.

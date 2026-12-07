@@ -26,7 +26,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Game detail page (Details / − menu: art, Manage Media, Settings, achievements, Add to home) | done for the core page (M68): full-screen page with hero backdrop and cover, source and platform, install path, last played and play time (Steam), Play / Pin / Remove / Back on the D-pad; B returns to the same tile and page. Gaps: Manage Media is a help stub, no achievements or per-game settings | `lib/ui/game_detail_page.dart`, `lib/core/game_detail_info.dart`, `lib/ui/manage_media_panel.dart` |
 | Launch + return to home (music ducks, fullscreen, back to launcher on exit) | done — native ShellExecute, fullscreen on launch, restore when a tracked `.exe`/`.lnk` exits. Store URIs (`steam://`) are not waited on | `lib/platform/windows_adapter.dart`, `windows/runner/homedeck_win32.cpp` |
 | Controller-only navigation everywhere | partial — D-pad / A / B / LB / RB / Start / Back drive Home, Library, dock and overlays through XInput, and Global Search has an on-screen keyboard (M70). Gaps: folder grids (above) | `lib/core/gamepad.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/search_sheet.dart` |
-| Themes / appearance (theme editor, layout Standard/Carousel/XMB, fonts, glass blur, selection gradient, heroes, platform icons, background opacity, dynamic borders) | done except layouts (M71) — theme presets and accent / background / text colours, bundled fonts, glass blur on/off and strength, selection ring style and colours, background dim, dynamic borders from the focused game's art, platform badges and heroes all apply live, persist and survive relaunch. Layout is Standard only: **Carousel and XMB are "Coming soon"** and cannot be picked | `lib/ui/appearance_panel.dart`, `lib/core/appearance.dart`, `lib/core/border_colors.dart`, `lib/core/models/appearance_prefs.dart` |
+| Themes / appearance (theme editor, layout Standard/Carousel/XMB, fonts, glass blur, selection gradient, heroes, platform icons, background opacity, dynamic borders) | done (M71, layouts M75) — theme presets and accent / background / text colours, bundled fonts, glass blur on/off and strength, selection ring style and colours, background dim, dynamic borders from the focused game's art, platform badges and heroes all apply live, persist and survive relaunch. Layout: Standard (paged grid), Carousel (one row of big covers) and XMB (category row and list) can all be picked and change Home only; Library is the same in every layout | `lib/ui/appearance_panel.dart`, `lib/core/appearance.dart`, `lib/core/border_colors.dart`, `lib/core/models/appearance_prefs.dart`, `lib/core/home_layouts.dart`, `lib/ui/carousel_home.dart`, `lib/ui/xmb_home.dart` |
 | Global search (Y) | done (M70) — on-screen keyboard on the D-pad (A / X / Y / B), physical typing, debounced filtering that ignores case and punctuation, D-pad / LB-RB through games and folders with cover art, A launches or opens the folder, `-` opens the detail page, B hides the keyboard then closes Search back on the same tile. Gaps: no recent searches, no fuzzy / typo matching, Latin letters and digits only on the on-screen keyboard | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart` |
 | Favorites (Add to home page) | done — Add to Home / Remove from Home, bare H | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
 | Collections | missing — "New Collection" adds an empty Home page; no named collections | `lib/ui/tile_menu.dart` `menu-new-page` |
@@ -68,8 +68,8 @@ plainer than iiSU.
    find Rescan all. iiSU's onboarding picks theme, ROM folder and runs the
    first scan. (Closed by M69, below.)
 
-Further down: Appearance panels are all stubs (6, closed by M71 except
-Carousel / XMB layouts), Global Search has no D-pad selection or on-screen
+Further down: Appearance panels are all stubs (6, closed by M71; the
+Carousel / XMB layouts by M75), Global Search has no D-pad selection or on-screen
 keyboard (7, closed by M70), no collections (8), sleep/resume has no
 explicit resume handling (9).
 
@@ -145,3 +145,18 @@ the UI thread) and platform badges. Layout stays Standard; Carousel and XMB
 show as "Coming soon". Native `appearance-*` UIA peers drive it in CI and on
 the Ally. See `docs/DECISIONS.md` ("M71-core") and
 `docs/proof/m71-ally-checklist.md`.
+
+## M75 build
+
+M75 closes the last part of gap 6: Appearance > Layout offers Standard,
+Carousel and XMB. All three can be picked, apply live, persist and survive
+relaunch. Carousel shows the pinned games as one row of large covers with
+the focused one centred and its hero behind it; the D-pad moves, LB / RB
+jump five and the row stops at the ends. XMB is a cross of categories (Home
+pins, Recents, each Library folder, Settings) and the focused category's
+list with cover thumbnails; Left / Right change category, Up / Down move,
+B backs out. Both reuse the launch path, Recents, detail page, tile menu,
+Search and M71 ring styles, and a switch keeps the focused game. Layouts
+change Home only. `home-layout-state` and `appearance-layout-*` UIA peers
+drive it in CI and on the Ally. See `docs/DECISIONS.md` ("M75-core") and
+`docs/proof/m75-ally-checklist.md`.

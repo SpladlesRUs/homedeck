@@ -3130,6 +3130,72 @@ arrives. Within 1.5s it must be dropped by the guard (A only); after 1.5s
 the same post must launch B. Checklist:
 `docs/proof/m72-ally-checklist.md`.
 
+### M75-core Carousel and XMB Home layouts
+
+iiSU parity, Appearance > Layout: Carousel and XMB were "Coming soon" and
+could not be picked. All three layouts now apply live, persist in
+`library.json` (`layoutSelection`) and survive relaunch.
+
+- **Layouts change Home only.** The Library tab (root grid, folders,
+  paging, M64 peers) is the same in every layout. Other tabs, the dock,
+  overlays and the detail page are unchanged.
+- **Carousel** (`lib/ui/carousel_home.dart`): pinned games in Home slot
+  order as one row of square box-art `AppTile`s; the focused tile is 1.45x
+  and centred, with its title and store badge under it. The hero backdrop
+  is the existing Home `ArtBackdrop` (M65), so it follows the focused game.
+  Left / Right move one tile; LB / RB (and PageUp / PageDown) jump five
+  (`kCarouselPageStep`). The row **stops at both ends** for single steps
+  and jumps alike. At an end, LB / RB fall through to the normal tab switch,
+  so the controller can still leave Home. Up / Down do nothing. Only the
+  focused tile and 4 on each side are built.
+- **XMB** (`lib/ui/xmb_home.dart`): a horizontal row of categories, left to
+  right: Home pins, Recents, one per Library folder (grouped as the Library
+  tab currently groups, by console or by app) and Settings. Empty
+  categories are left out; Settings is always there. Under the focused
+  category is a vertical list with cover thumbnails (`AppTile`, so the M71
+  ring, dynamic borders and badges apply) and titles. Left / Right change
+  category, Up / Down move in the list, and both stop at the ends. Each
+  category remembers its row. B goes to the top of the list, then to the
+  first category. Settings items are actions (Settings, Layout, Theme
+  editor, Search, Recents drawer) with `xmb-action:<name>` focus ids that
+  never match a game. The visuals are HomeDeck's own: Material glyphs in
+  rounded accent chips. No console-maker art, sounds or names besides the
+  generic "XMB" label iiSU uses.
+- **Shared paths.** Both layouts set the same `_focusedId` as Standard, so
+  A (runner Enter mirror and Dart), the M72 worker launch, Recents, the `-`
+  detail page, the Start tile menu (pin / unpin), Y Search, dynamic borders
+  and selection ring styles all work unchanged. Move mode (Reorder), New
+  page and Refresh Home are Standard-only and hidden from the menu in the
+  other layouts.
+- **Focus on a switch.** The focused game stays focused if the new layout
+  shows it (Carousel: pinned; XMB: the current column, else the first
+  column holding it, in the order Home, Recents, Library folder; Standard:
+  pinned). Otherwise focus goes to the remembered Carousel index or XMB row,
+  or to Now Playing in Standard, never to a game that is not on screen. The
+  fix-up runs after the frame and waits until no overlay (the Layout
+  panel) is open. The same check heals focus after an unpin from the
+  detail page or the menu.
+- **Appearance reset** returns the layout to Standard (it already reset
+  `layoutSelection`).
+- UIA (x slots 90-93): `home-layout-state` (Text) Name
+  `layout=<id> [category=<id> ]focus=<id> index=<n>/<total> game=<title>`
+  (1-based, `0` when nothing in the row is focused; hidden while another
+  tab shows). `appearance-layout-standard` / `-carousel` / `-xmb` (Invoke)
+  show with the M71 appearance peers and post `appearancePeer`
+  `layout-<id>`. The empty-rescan, force-wake and launch paths are
+  untouched.
+
+CI adds `tool/windows_layout_smoke.ps1` (Start Menu fixture of 22 .lnk
+games to counter exes, `HOMEDECK_STORES_FIXTURE_ONLY=1`,
+`HOMEDECK_SKIP_FIRST_RUN=1`). It pins every game from its detail page,
+relaunches on Home and then, for Carousel, XMB and Standard, switches via
+`appearance-layout-*`, D-pads with SendKeys asserting `home-layout-state`
+after each key, and launches the focused game with Enter: one counter line
+and one `launch_dispatch` per layout. It logs the key-to-Name latency for
+Carousel Right x20 and XMB Down x20, checks that a relaunch keeps XMB, and
+requires 0 hung WM_NULL probes. Checklist:
+`docs/proof/m75-ally-checklist.md`.
+
 
 Keyboard:
 
