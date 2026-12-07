@@ -30,7 +30,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Global search (Y) | done (M70) — on-screen keyboard on the D-pad (A / X / Y / B), physical typing, debounced filtering that ignores case and punctuation, D-pad / LB-RB through games and folders with cover art, A launches or opens the folder, `-` opens the detail page, B hides the keyboard then closes Search back on the same tile. Gaps: no recent searches, no fuzzy / typo matching, Latin letters and digits only on the on-screen keyboard | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart` |
 | Favorites (Add to home page) | done — Add to Home / Remove from Home, bare H | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
 | Collections | missing — "New Collection" adds an empty Home page; no named collections | `lib/ui/tile_menu.dart` `menu-new-page` |
-| Recents / app drawer | done (M67) — every launch is recorded and persisted. The drawer (D / menu) lists the last 20, most recent first, with cover art. It is D-pad navigable, A relaunches, and Settings can clear it. No Home "jump back in" row yet | `lib/core/recents.dart`, `lib/ui/recents_panel.dart` |
+| Recents / app drawer | done (M67) — every launch is recorded and persisted. The drawer (D / menu) lists the last 20, most recent first, with cover art. It is D-pad navigable, A relaunches, and Settings can clear it. Home page 0 has a "Jump back in" strip of the last five (M76): cover art, last played, Up from the top row, A relaunches, `-` details, B back to the tile; Settings "Show Jump back in" hides it | `lib/core/recents.dart`, `lib/ui/recents_panel.dart`, `lib/ui/jump_back_strip.dart` |
 | Achievements (Trophies tab), Friends, Notifications | partial — chrome and panels exist; data is empty / placeholder | `lib/ui/achievements_view.dart`, `friends_panel.dart`, `notifications_panel.dart` |
 | Settings | done for Windows needs — fullscreen, borderless, restore on exit, music / clicks / volume, per-store scans, ROM folder, start at sign-in (M62) | `lib/ui/settings_stub.dart` |
 | Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread (M63) | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
@@ -145,3 +145,16 @@ the UI thread) and platform badges. Layout stays Standard; Carousel and XMB
 show as "Coming soon". Native `appearance-*` UIA peers drive it in CI and on
 the Ally. See `docs/DECISIONS.md` ("M71-core") and
 `docs/proof/m71-ally-checklist.md`.
+
+## M76 build
+
+M76 puts Recents on Home. Page 0 shows a "Jump back in" strip above the
+grid with the last five played games, most recent first and larger, each
+with cover art and when it was last played. Up from the top row (or Now
+Playing) enters it, Left / Right move, A relaunches through the M72 launch
+path, `-` opens the detail page, and Down or B return to the same grid
+tile. It updates live after a launch, follows Clear Recents and library
+removals, hides while Recents is empty, and Settings "Show Jump back in"
+turns it off. `jump-back-state` / `jump-back-item-<i>` UIA peers drive it
+in CI and on the Ally. See `docs/DECISIONS.md` ("M76-core") and
+`docs/proof/m76-ally-checklist.md`.

@@ -94,6 +94,16 @@ jobs:
           name: smoke-search
           path: smoke-search
           if-no-files-found: ignore
+      - name: Jump back in smoke (two fixture launches order the Home strip; D-pad Up into it; Enter relaunches once (one launch_dispatch); B back to the same tile; item peer launches; no hung probes)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_jump_back_smoke.ps1
+      - name: Upload Jump back in screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-jump-back
+          path: smoke-jump-back
+          if-no-files-found: ignore
       - name: Launch thread smoke (slow steam handler on the worker thread; 0 WM_NULL timeouts, one fixture, fixture foreground; local .exe watch + restore)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_launch_thread_smoke.ps1

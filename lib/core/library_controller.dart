@@ -646,6 +646,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(hideEmptyPlatforms: value));
   }
 
+  /// Settings → "Show Jump back in" (M76 Home strip).
+  Future<void> setShowJumpBack(bool value) async {
+    await _commit((state) => state.copyWith(showJumpBack: value));
+  }
+
   /// Appearance → Dynamic borders (focused ring follows the art colour).
   Future<void> setDynamicBorders(bool value) async {
     await _commit((state) => state.copyWith(dynamicBorders: value));
