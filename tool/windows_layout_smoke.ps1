@@ -276,15 +276,18 @@ try {
   [void](WaitFor { $null -eq (Find-Uia 'library-rescanning') } 30)
   Check 'layout_hidden_off_home' ((State) -eq '') ("home-layout-state='{0}' on Library" -f (State))
 
-  $folder = Wait-Uia 'library-folder-open' 5
-  foreach ($k in '{RIGHT}', '{LEFT}', '{DOWN}', '{UP}') {
-    if ($null -ne $folder) { break }
-    Focus-HomeDeck
-    Key $k
-    $folder = Wait-Uia 'library-folder-open' 3
+  # The populate may already land inside the folder on its first game.
+  if ($null -eq (Wait-Uia 'library-folder-page' 3)) {
+    $folder = Wait-Uia 'library-folder-open' 5
+    foreach ($k in '{RIGHT}', '{LEFT}', '{DOWN}', '{UP}') {
+      if ($null -ne $folder) { break }
+      Focus-HomeDeck
+      Key $k
+      $folder = Wait-Uia 'library-folder-open' 3
+    }
+    [void](Invoke-Id 'library-folder-open' 5)
   }
-  Check 'layout_folder_open' (Invoke-Id 'library-folder-open' 5) 'InvokePattern'
-  [void](Wait-Uia 'library-folder-page' 10)
+  Check 'layout_folder_open' ($null -ne (Wait-Uia 'library-folder-page' 10)) ("library-folder-page='{0}'" -f (UiaName 'library-folder-page'))
   foreach ($n in 1..$Games) {
     $name = Game $n
     $focused = WaitFor { (PeerName 'game-art-state').Contains("game=$name") } 8
@@ -347,7 +350,9 @@ try {
   Nav 'xmb_b_top_of_home' '{ESC}' ('^layout=xmb category=home .* index=1/' + $Games + ' game=' + (Game 1) + '$')
   Latency 'xmb_down20' '{DOWN}' 20
   [void](Expect-State 'xmb_after_down20' ('^layout=xmb category=home .* index=21/' + $Games + ' '))
-  Nav 'xmb_up_to_19' '{UP}{UP}' ('^layout=xmb category=home .* index=19/' + $Games + ' game=' + (Game 19) + '$')
+  # One key per SendKeys: two keys in one call can lose one on the runner.
+  Nav 'xmb_up_to_20' '{UP}' ('^layout=xmb category=home .* index=20/' + $Games + ' ')
+  Nav 'xmb_up_to_19' '{UP}' ('^layout=xmb category=home .* index=19/' + $Games + ' game=' + (Game 19) + '$')
   Shot '4_xmb_list'
   Launch-Focused 'xmb'
 
