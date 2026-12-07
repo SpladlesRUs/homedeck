@@ -1,4 +1,5 @@
 import 'package:homedeck/core/appearance.dart';
+import 'package:homedeck/core/home_layouts.dart';
 import 'package:homedeck/core/models/appearance_prefs.dart';
 import 'package:homedeck/core/models/home_deck_state.dart';
 import 'package:homedeck/ui/appearance_scope.dart';
@@ -29,8 +30,9 @@ enum AppearancePanelKind {
       'Pick a preset, or set the accent, background and text colours one by '
           'one. Changes show at once and are saved.',
     layout =>
-      'Standard is the HomeDeck grid. Carousel and XMB layouts are coming '
-          'soon and cannot be picked yet.',
+      'How Home shows your games. Standard is the paged grid, Carousel one '
+          'row of big covers, XMB a cross of categories and lists. Library '
+          'stays the same.',
     font =>
       'Fonts ship with HomeDeck: System (Segoe UI), Cal Sans and Rounded '
           '(Nunito). The whole interface switches at once.',
@@ -120,20 +122,13 @@ List<AppearanceRow> appearanceRows(
         ),
       ];
     case AppearancePanelKind.layout:
-      return const [
-        AppearanceRow(id: 'standard', label: 'Standard', checked: true),
-        AppearanceRow(
-          id: 'carousel',
-          label: 'Carousel',
-          value: 'Coming soon',
-          enabled: false,
-        ),
-        AppearanceRow(
-          id: 'xmb',
-          label: 'XMB',
-          value: 'Coming soon',
-          enabled: false,
-        ),
+      return [
+        for (final id in kHomeLayouts)
+          AppearanceRow(
+            id: id,
+            label: kHomeLayoutLabels[id]!,
+            checked: state.layoutSelection == id,
+          ),
       ];
     case AppearancePanelKind.font:
       return [
@@ -266,7 +261,7 @@ HomeDeckState? applyAppearanceRow(
         _ => null,
       };
     case AppearancePanelKind.layout:
-      return delta == 0 ? state.copyWith(layoutSelection: 'standard') : null;
+      return delta == 0 ? state.copyWith(layoutSelection: rowId) : null;
     case AppearancePanelKind.font:
       return delta == 0 ? state.copyWith(fontSelection: rowId) : null;
     case AppearancePanelKind.glassBlur:

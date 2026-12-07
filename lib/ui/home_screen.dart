@@ -13,6 +13,7 @@ import 'package:homedeck/core/game_detail_info.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/global_search.dart';
 import 'package:homedeck/core/grid_pager.dart';
+import 'package:homedeck/core/home_layouts.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/library_groups.dart';
 import 'package:homedeck/core/menu_music.dart';
@@ -31,6 +32,7 @@ import 'package:homedeck/ui/add_tile_sheet.dart';
 import 'package:homedeck/ui/appearance_panel.dart';
 import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/carousel_home.dart';
 import 'package:homedeck/ui/game_detail_page.dart';
 import 'package:homedeck/ui/home_grid.dart';
 import 'package:homedeck/ui/home_pager.dart';
@@ -51,6 +53,7 @@ import 'package:homedeck/ui/settings_stub.dart';
 import 'package:homedeck/ui/tile_menu.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/widgets_panel.dart';
+import 'package:homedeck/ui/xmb_home.dart';
 import 'package:material_ui/material_ui.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -81,6 +84,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `appearance-state` Name computed; read by tests.
   static String appearancePeerStatus = '';
+
+  /// Last `home-layout-state` Name computed (empty = Home not shown).
+  static String homeLayoutPeerStatus = '';
 
   /// Dynamic borders colour sampler; tests swap in a fake.
   static ArtColorReader borderColorReader = sampleArtColor;
@@ -215,6 +221,13 @@ class _HomeScreenState extends State<HomeScreen> {
   final _focusNodes = <String, FocusNode>{};
   final _clicks = UiClickPlayer();
 
+  /// M75 XMB: focused category id and the last item index per category.
+  String _xmbCategoryId = 'home';
+  final _xmbItemIndex = <String, int>{};
+
+  /// M75 Carousel: last focused index, so an unpin lands on a neighbour.
+  int _carouselIndex = 0;
+
   LibraryController get _library => widget.controller;
   WindowModeController get _window => widget.windowMode;
   GamepadSource get _gamepad => widget.gamepad ?? IdleGamepadSource();
@@ -305,6 +318,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _focusedId != null) {
+        return;
+      }
+      if (_tab == HomeTab.home && _homeLayout != 'standard') {
+        _healHomeLayoutFocus();
         return;
       }
       // Zero-pin Home has no Now Playing / grid FocusNodes yet.
@@ -2048,7 +2065,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       ToggleMoveModeIntent: CallbackAction<ToggleMoveModeIntent>(
         onInvoke: (_) {
-          if (_tab == HomeTab.home) {
+          if (_tab == HomeTab.home && _homeLayout == 'standard') {
             setState(() => _moveMode = !_moveMode);
           }
           return null;
@@ -2287,6 +2304,11 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_overlayOpen) {
       return;
     }
+    // M75 Carousel: LB / RB jump a page of tiles; at the row's end they
+    // switch tabs as usual.
+    if (_carouselPage(delta)) {
+      return;
+    }
     // Inside a folder with the dock down: first LB/RB / PageUp/PageDown only
     // force-reveals TabDock (Ally UIA 5 tabs) and stays in the folder. A
     // second press then exits + advances the tab as usual.
@@ -2334,6 +2356,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _focusFirstForTab() {
+    if (_tab == HomeTab.home && _homeLayout != 'standard') {
+      _healHomeLayoutFocus(prefer: _focusedId);
+      return;
+    }
     if (_tab == HomeTab.home) {
       if (!_homeHasPins) {
         return;
@@ -3180,6 +3206,14 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_tab != HomeTab.home && _tab != HomeTab.allApps) {
       return;
     }
+    final actionId = _focusedId;
+    if (_tab == HomeTab.home &&
+        actionId != null &&
+        isXmbActionId(actionId)) {
+      _click(UiClick.select);
+      _runXmbAction(xmbActionName(actionId));
+      return;
+    }
     if (_focusedId == addTileId || isEmptySlotId(_focusedId ?? '')) {
       _click(UiClick.select);
       _addApp();
@@ -3293,6 +3327,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_insideFolder) {
       _click(UiClick.back);
       _closeFolder();
+      return;
+    }
+    if (_tab == HomeTab.home && _homeLayout == 'xmb') {
+      _xmbBack();
     }
   }
 
@@ -3997,7 +4035,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_overlayOpen) {
       return;
     }
-    if (_moveMode && _tab == HomeTab.home) {
+    if (_moveMode && _tab == HomeTab.home && _homeLayout == 'standard') {
       _nudgeHomeTile(direction, metrics);
       return;
     }
@@ -4229,6 +4267,14 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _moveSelection(TraversalDirection direction, HomeDeckMetrics metrics) {
+    if (_tab == HomeTab.home && _homeLayout == 'carousel') {
+      _moveCarousel(direction);
+      return;
+    }
+    if (_tab == HomeTab.home && _homeLayout == 'xmb') {
+      _moveXmb(direction);
+      return;
+    }
     if (_tab == HomeTab.home) {
       _moveHome(direction, metrics);
       return;
@@ -4357,6 +4403,344 @@ class _HomeScreenState extends State<HomeScreen> {
     _focusId(ids[next]);
   }
 
+  // ---- M75 Home layouts (Carousel / XMB) ----
+
+  bool get _homeIsStandard =>
+      _tab == HomeTab.home && _homeLayout == 'standard';
+
+  /// Home shows the Standard paged grid (page dots in the top bar).
+  bool get _homePaged => _homeIsStandard && _homeHasPins;
+
+  /// `standard`, `carousel` or `xmb` (Home only; Library never changes).
+  String get _homeLayout => _library.state.layoutSelection;
+
+  /// Pinned games in Home slot order (Carousel row, XMB Home column).
+  List<AppRecord> get _pinnedApps => [
+    for (final id in _library.home.slots)
+      if (id != null) ?_library.byId(id),
+  ];
+
+  Object? _xmbCacheState;
+  LibraryGroupMode? _xmbCacheMode;
+  String _xmbCacheRecents = '';
+  List<XmbCategory> _xmbCache = const [];
+
+  /// XMB categories for the current library, recents and Library grouping.
+  /// Rebuilt only when one of them changed (every D-pad press reads it).
+  List<XmbCategory> _xmbCategories() {
+    final recents = _library.recentApps;
+    final recentsKey = [for (final app in recents) app.id].join('|');
+    if (identical(_xmbCacheState, _library.state) &&
+        _xmbCacheMode == _libraryMode &&
+        _xmbCacheRecents == recentsKey &&
+        _xmbCache.isNotEmpty) {
+      return _xmbCache;
+    }
+    _xmbCacheState = _library.state;
+    _xmbCacheMode = _libraryMode;
+    _xmbCacheRecents = recentsKey;
+    return _xmbCache = buildXmbCategories(
+      pins: _pinnedApps,
+      recents: recents,
+      sections: [
+        for (final section in _library.librarySections(_libraryMode))
+          (section.title, section.apps),
+      ],
+    );
+  }
+
+  int _xmbCategoryIndexIn(List<XmbCategory> categories) {
+    final index = categories.indexWhere((c) => c.id == _xmbCategoryId);
+    return index < 0 ? 0 : index;
+  }
+
+  /// Home shows the layout's own view (not the empty-Home call to action).
+  bool get _homeLayoutHasContent => switch (_homeLayout) {
+    'xmb' => _library.apps.isNotEmpty || _homeHasPins,
+    _ => _homeHasPins,
+  };
+
+  /// Whether the focused id is one the current layout shows.
+  bool get _homeLayoutFocusValid {
+    final id = _focusedId;
+    if (id == null) {
+      return false;
+    }
+    switch (_homeLayout) {
+      case 'carousel':
+        return _library.isOnHome(id) && _library.byId(id) != null;
+      case 'xmb':
+        final categories = _xmbCategories();
+        return categories[_xmbCategoryIndexIn(categories)].indexOfId(id) >= 0;
+      default:
+        return true;
+    }
+  }
+
+  /// Puts Home focus on something the current layout shows, keeping
+  /// [prefer] (the game focused before a layout switch, a detail page or
+  /// an unpin) when the layout has it.
+  void _healHomeLayoutFocus({String? prefer, bool click = false}) {
+    if (!mounted || _tab != HomeTab.home) {
+      return;
+    }
+    switch (_homeLayout) {
+      case 'carousel':
+        final apps = _pinnedApps;
+        if (apps.isEmpty) {
+          return;
+        }
+        final keep = prefer != null && apps.any((app) => app.id == prefer);
+        _focusId(
+          keep ? prefer : apps[_carouselIndex.clamp(0, apps.length - 1)].id,
+          click: click,
+        );
+      case 'xmb':
+        if (!_homeLayoutHasContent) {
+          return;
+        }
+        final categories = _xmbCategories();
+        final current = _xmbCategoryIndexIn(categories);
+        if (prefer != null && categories[current].indexOfId(prefer) >= 0) {
+          if (_xmbCategoryId != categories[current].id) {
+            setState(() => _xmbCategoryId = categories[current].id);
+          }
+          _focusId(prefer, click: click);
+          return;
+        }
+        final found = xmbLocate(categories, prefer);
+        if (found != null) {
+          setState(() => _xmbCategoryId = categories[found.category].id);
+          _focusId(prefer!, click: click);
+          return;
+        }
+        final category = categories[current];
+        final item = (_xmbItemIndex[category.id] ?? 0).clamp(
+          0,
+          category.items.length - 1,
+        );
+        setState(() => _xmbCategoryId = category.id);
+        _focusId(category.items[item].id, click: click);
+      default:
+        if (prefer != null && _library.isOnHome(prefer)) {
+          _focusId(prefer, click: click);
+        } else if (_homeHasPins) {
+          _focusId(nowPlayingId, click: click);
+        }
+    }
+  }
+
+  void _moveCarousel(TraversalDirection direction) {
+    final apps = _pinnedApps;
+    if (apps.isEmpty) {
+      return;
+    }
+    final index = apps.indexWhere((app) => app.id == _focusedId);
+    if (index < 0) {
+      _healHomeLayoutFocus(prefer: _focusedId, click: true);
+      return;
+    }
+    final delta = switch (direction) {
+      TraversalDirection.left => -1,
+      TraversalDirection.right => 1,
+      _ => 0,
+    };
+    final next = carouselStep(index, apps.length, delta);
+    if (next != null) {
+      _focusId(apps[next].id);
+    }
+  }
+
+  /// LB / RB on Carousel Home: jump [kCarouselPageStep] tiles. False when
+  /// not on Carousel Home or already at that end (the tab switch runs).
+  bool _carouselPage(int delta) {
+    if (_tab != HomeTab.home || _homeLayout != 'carousel') {
+      return false;
+    }
+    final apps = _pinnedApps;
+    final index = apps.indexWhere((app) => app.id == _focusedId);
+    if (index < 0) {
+      return false;
+    }
+    final next = carouselStep(index, apps.length, delta * kCarouselPageStep);
+    if (next == null) {
+      return false;
+    }
+    _bumpDockActivity();
+    _click(UiClick.page);
+    _focusId(apps[next].id, click: false);
+    return true;
+  }
+
+  void _moveXmb(TraversalDirection direction) {
+    if (!_homeLayoutHasContent) {
+      return;
+    }
+    final categories = _xmbCategories();
+    final current = _xmbCategoryIndexIn(categories);
+    final category = categories[current];
+    final index = category.indexOfId(_focusedId);
+    if (index < 0) {
+      _healHomeLayoutFocus(prefer: _focusedId, click: true);
+      return;
+    }
+    switch (direction) {
+      case TraversalDirection.left:
+      case TraversalDirection.right:
+        final next = current + (direction == TraversalDirection.left ? -1 : 1);
+        if (next < 0 || next >= categories.length) {
+          return;
+        }
+        _xmbSelectCategory(categories, next, from: index);
+      case TraversalDirection.up:
+      case TraversalDirection.down:
+        final next = index + (direction == TraversalDirection.up ? -1 : 1);
+        if (next < 0 || next >= category.items.length) {
+          return;
+        }
+        _xmbItemIndex[category.id] = next;
+        _focusId(category.items[next].id);
+    }
+  }
+
+  /// Focuses category [index], on the item it showed last.
+  void _xmbSelectCategory(
+    List<XmbCategory> categories,
+    int index, {
+    int? from,
+    int? item,
+  }) {
+    final current = categories[_xmbCategoryIndexIn(categories)];
+    if (from != null) {
+      _xmbItemIndex[current.id] = from;
+    }
+    final next = categories[index];
+    final row = (item ?? _xmbItemIndex[next.id] ?? 0).clamp(
+      0,
+      next.items.length - 1,
+    );
+    _xmbItemIndex[next.id] = row;
+    setState(() => _xmbCategoryId = next.id);
+    _focusId(next.items[row].id);
+  }
+
+  /// B on XMB Home: to the top of the list, then to the first category.
+  void _xmbBack() {
+    if (!_homeLayoutHasContent) {
+      return;
+    }
+    final categories = _xmbCategories();
+    final current = _xmbCategoryIndexIn(categories);
+    final index = categories[current].indexOfId(_focusedId);
+    if (index > 0) {
+      _click(UiClick.back);
+      _xmbSelectCategory(categories, current, item: 0);
+      return;
+    }
+    if (current > 0) {
+      _click(UiClick.back);
+      _xmbSelectCategory(categories, 0, from: index < 0 ? null : index);
+    }
+  }
+
+  /// A on an XMB Settings item.
+  void _runXmbAction(String name) {
+    switch (name) {
+      case 'settings':
+        setState(() => _settingsOpen = true);
+        _syncNativeFocusedLaunch();
+      case 'layout':
+        _openAppearancePanel(AppearancePanelKind.layout);
+      case 'theme':
+        _openAppearancePanel(AppearancePanelKind.themeEditor);
+      case 'search':
+        _openSearch();
+      case 'recents':
+        _openRecents();
+    }
+  }
+
+  void _onXmbActivate(XmbItem item) {
+    if (item.id != _focusedId) {
+      _focusId(item.id, click: false);
+    }
+    final app = item.app;
+    _click(UiClick.select);
+    if (app != null) {
+      _launch(app);
+    } else {
+      _runXmbAction(xmbActionName(item.id));
+    }
+  }
+
+  /// `home-layout-state` Name, empty while Home is not the tab on screen.
+  String _homeLayoutPeerStatusNow() {
+    if (_tab != HomeTab.home) {
+      return '';
+    }
+    final layout = _homeLayout;
+    final id = _focusedId;
+    if (layout == 'xmb' && _homeLayoutHasContent) {
+      final categories = _xmbCategories();
+      final category = categories[_xmbCategoryIndexIn(categories)];
+      final index = category.indexOfId(id);
+      return homeLayoutStatus(
+        layout: layout,
+        category: category.id,
+        focusId: index < 0 ? null : id,
+        index: index + 1,
+        total: category.items.length,
+        title: index < 0 ? null : category.items[index].title,
+      );
+    }
+    final apps = _pinnedApps;
+    final index = apps.indexWhere((app) => app.id == id);
+    if (layout == 'carousel' && index >= 0) {
+      _carouselIndex = index;
+    }
+    return homeLayoutStatus(
+      layout: layout,
+      focusId: id != null && isNowPlayingId(id) ? 'now-playing' : id,
+      index: index + 1,
+      total: apps.length,
+      title: index < 0 ? null : apps[index].displayName,
+    );
+  }
+
+  String _sentHomeLayoutPeer = '';
+
+  /// Layout Home was last drawn with; a change re-homes focus once no
+  /// overlay (the Layout panel) is up.
+  late String _shownHomeLayout = _homeLayout;
+  bool _homeLayoutChanged = false;
+
+  void _syncHomeLayoutPeer() {
+    if (_homeLayout != _shownHomeLayout) {
+      _shownHomeLayout = _homeLayout;
+      _homeLayoutChanged = true;
+    }
+    // Keep Home focus on something this layout shows (layout switch, unpin,
+    // a stale Now Playing id) before reporting it. A switch keeps the
+    // focused game when the new layout has it.
+    if (_tab == HomeTab.home && !_overlayOpen) {
+      if (_homeLayoutChanged) {
+        _homeLayoutChanged = false;
+        _healHomeLayoutFocus(prefer: _focusedId);
+      } else if (_homeLayout != 'standard' &&
+          _homeLayoutHasContent &&
+          !_homeLayoutFocusValid) {
+        _healHomeLayoutFocus(prefer: _focusedId);
+      }
+    }
+    final status = _homeLayoutPeerStatusNow();
+    HomeScreen.homeLayoutPeerStatus = status;
+    if (!Platform.isWindows || status == _sentHomeLayoutPeer) {
+      return;
+    }
+    _sentHomeLayoutPeer = status;
+    unawaited(WindowsNativeBridge.setHomeLayoutPeer(status));
+  }
+
   int _displayPage(HomeDeckMetrics metrics) {
     return _page.clamp(0, _pageCount(metrics) - 1);
   }
@@ -4394,6 +4778,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncSearchPeers();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
+        _syncHomeLayoutPeer();
       }
     });
 
@@ -4441,15 +4826,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           // Home: page dots in the centered pill (iiSU WiiSU).
                           // Library / folders / other tabs keep the text title.
                           // Zero-pin empty chrome has no pages to select.
-                          pageCount: _tab == HomeTab.home && _homeHasPins
-                              ? pages
-                              : null,
-                          page: _tab == HomeTab.home && _homeHasPins
-                              ? page
-                              : null,
-                          onSelectPage: _tab == HomeTab.home && _homeHasPins
-                              ? _goToPage
-                              : null,
+                          // Carousel / XMB have no pages (M75).
+                          pageCount: _homePaged ? pages : null,
+                          page: _homePaged ? page : null,
+                          onSelectPage: _homePaged ? _goToPage : null,
                           onNotifications: _openNotifications,
                           onFriends: _openFriends,
                         ),
@@ -4648,7 +5028,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 setState(() => _markMenuClosed());
                                 unawaited(_scanXboxLibrary());
                               },
-                        onReorder: _tab != HomeTab.home
+                        onReorder: !_homeIsStandard
                             ? null
                             : () {
                                 setState(() {
@@ -4724,7 +5104,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       AppearancePanelKind.heroes,
                                     );
                               },
-                        onRefreshHome: _tab != HomeTab.home
+                        onRefreshHome: !_homeIsStandard
                             ? null
                             : () {
                                 setState(() {
@@ -4733,7 +5113,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 });
                                 _goToPage(0);
                               },
-                        onNewPage: _tab != HomeTab.home
+                        onNewPage: !_homeIsStandard
                             ? null
                             : () {
                                 setState(() {
@@ -5202,10 +5582,56 @@ class _HomeScreenState extends State<HomeScreen> {
           rescanning: _libraryRescanning,
         );
       case HomeTab.home:
-        if (!_homeHasPins) {
+        if (!_homeLayoutHasContent) {
           return HomeEmptyView(
             metrics: metrics,
             onOpenLibrary: _openLibraryFromHomeEmpty,
+          );
+        }
+        if (_homeLayout == 'carousel') {
+          return CarouselHome(
+            controller: _library,
+            metrics: metrics,
+            apps: _pinnedApps,
+            focusedId: _focusedId,
+            hoveredId: _hoveredId,
+            focusNodeFor: _nodeFor,
+            onFocus: (id) {
+              if (_focusedId != id) {
+                _focusId(id);
+              }
+            },
+            onHover: (id) => setState(() => _hoveredId = id),
+            onLaunch: _launch,
+          );
+        }
+        if (_homeLayout == 'xmb') {
+          final categories = _xmbCategories();
+          return XmbHome(
+            controller: _library,
+            metrics: metrics,
+            categories: categories,
+            categoryIndex: _xmbCategoryIndexIn(categories),
+            focusedId: _focusedId,
+            hoveredId: _hoveredId,
+            focusNodeFor: _nodeFor,
+            onFocus: (id) {
+              if (_focusedId != id) {
+                _focusId(id);
+              }
+            },
+            onHover: (id) => setState(() => _hoveredId = id),
+            onActivate: _onXmbActivate,
+            onSelectCategory: (index) {
+              _click(UiClick.move);
+              final current = categories[_xmbCategoryIndexIn(categories)];
+              final at = current.indexOfId(_focusedId);
+              _xmbSelectCategory(
+                categories,
+                index,
+                from: at < 0 ? null : at,
+              );
+            },
           );
         }
         final slots = _library.homeSlots(

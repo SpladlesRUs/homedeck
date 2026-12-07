@@ -531,8 +531,32 @@ class WindowsNativeBridge {
     }
   }
 
+  static int _homeLayoutPeerSeq = 0;
+
+  /// Show the M75 `home-layout-state` Text peer (Name [status], e.g.
+  /// `layout=carousel focus=<id> index=3/12 game=Portal`); empty hides it.
+  /// Carries a rising `seq` like [setGameArtPeer].
+  static Future<void> setHomeLayoutPeer(String status) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_homeLayoutPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setHomeLayoutPeer', <String, Object?>{
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   /// M71 Appearance UIA peer Invoked: `accent`, `blur`, `bgopacity`,
-  /// `gradient`, `font`, `borders`, `icons` or `reset`.
+  /// `gradient`, `font`, `borders`, `icons` or `reset`; M75 adds
+  /// `layout-standard`, `layout-carousel` and `layout-xmb`.
   static void Function(String action)? onAppearancePeer;
 
   static int _appearancePeerSeq = 0;

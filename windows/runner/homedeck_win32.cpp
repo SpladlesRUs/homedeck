@@ -1199,6 +1199,31 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setHomeLayoutPeer") {
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetHomeLayoutPeer(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setAppearancePeers") {
           std::string status;
           int64_t seq = 0;
@@ -2229,6 +2254,25 @@ void HomedeckWin32::SetAppearancePeers(int64_t seq,
       parent, visible, [this]() { NotifyAppearancePeer("icons"); });
   appearance_reset_peer_.SetVisible(
       parent, visible, [this]() { NotifyAppearancePeer("reset"); });
+  appearance_layout_standard_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("layout-standard"); });
+  appearance_layout_carousel_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("layout-carousel"); });
+  appearance_layout_xmb_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("layout-xmb"); });
+}
+
+void HomedeckWin32::SetHomeLayoutPeer(int64_t seq,
+                                      const std::wstring& status) {
+  if (seq <= home_layout_seq_) {
+    return;
+  }
+  home_layout_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (!status.empty()) {
+    home_layout_state_peer_.SetName(status);
+  }
+  home_layout_state_peer_.SetVisible(parent, !status.empty(), nullptr);
 }
 
 void HomedeckWin32::NotifyAppearancePeer(const char* action) {

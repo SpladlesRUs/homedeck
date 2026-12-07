@@ -1,0 +1,174 @@
+import 'dart:math' as math;
+
+import 'package:homedeck/core/appearance.dart';
+import 'package:homedeck/core/library_controller.dart';
+import 'package:homedeck/core/models/app_record.dart';
+import 'package:homedeck/ui/app_tile.dart';
+import 'package:homedeck/ui/appearance_scope.dart';
+import 'package:homedeck/ui/branding.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// M75 Carousel Home: the pinned games as one row of large box-art tiles.
+/// The focused tile is bigger and sits in the centre; its title is under
+/// it. The hero backdrop behind is drawn by Home (same as Standard).
+/// Only the tiles near the focus are built, so a long row stays cheap.
+class CarouselHome extends StatelessWidget {
+  const CarouselHome({
+    super.key,
+    required this.controller,
+    required this.metrics,
+    required this.apps,
+    required this.focusedId,
+    required this.hoveredId,
+    required this.focusNodeFor,
+    required this.onFocus,
+    required this.onHover,
+    required this.onLaunch,
+  });
+
+  final LibraryController controller;
+  final HomeDeckMetrics metrics;
+  final List<AppRecord> apps;
+  final String? focusedId;
+  final String? hoveredId;
+  final FocusNode Function(String id) focusNodeFor;
+  final ValueChanged<String> onFocus;
+  final ValueChanged<String?> onHover;
+  final ValueChanged<AppRecord> onLaunch;
+
+  /// Tiles built on each side of the focused one.
+  static const reach = 4;
+
+  /// Focused tile size relative to the others.
+  static const focusScale = 1.45;
+
+  @override
+  Widget build(BuildContext context) {
+    final appearance = AppearanceScope.of(context);
+    final focused = math.max(0, apps.indexWhere((app) => app.id == focusedId));
+    final app = apps.isEmpty ? null : apps[focused];
+    final scale = metrics.scale;
+    return Column(
+      key: const Key('carousel-home'),
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final height = constraints.maxHeight;
+              final base = math.min(height / focusScale * 0.86, width / 6.2);
+              final big = base * focusScale;
+              final gap = 22 * scale;
+              final centerX = width / 2;
+              final centerY = height / 2;
+              final first = math.max(0, focused - reach);
+              final last = math.min(apps.length - 1, focused + reach);
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  for (var i = first; i <= last; i++)
+                    _positioned(
+                      index: i,
+                      focused: focused,
+                      base: base,
+                      big: big,
+                      gap: gap,
+                      centerX: centerX,
+                      centerY: centerY,
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+        SizedBox(height: 10 * scale),
+        if (app != null) ...[
+          Text(
+            app.displayName,
+            key: const Key('carousel-title'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: appearance.text,
+              fontWeight: FontWeight.w800,
+              fontSize: 30 * scale,
+              shadows: const [Shadow(blurRadius: 12, color: Colors.black54)],
+            ),
+          ),
+          SizedBox(height: 4 * scale),
+          Text(
+            '${platformBadgeLabel(app)}  ·  ${focused + 1} / ${apps.length}',
+            key: const Key('carousel-subtitle'),
+            style: TextStyle(
+              color: HomeDeckColors.muted,
+              fontWeight: FontWeight.w700,
+              fontSize: 15 * scale,
+            ),
+          ),
+        ],
+        SizedBox(height: 8 * scale),
+        Text(
+          'D-pad move  ·  LB / RB jump  ·  A play  ·  − details',
+          style: TextStyle(
+            color: HomeDeckColors.muted,
+            fontWeight: FontWeight.w600,
+            fontSize: 12 * scale,
+          ),
+        ),
+        SizedBox(height: 6 * scale),
+      ],
+    );
+  }
+
+  Widget _positioned({
+    required int index,
+    required int focused,
+    required double base,
+    required double big,
+    required double gap,
+    required double centerX,
+    required double centerY,
+  }) {
+    final app = apps[index];
+    final isFocused = index == focused;
+    final offset = index - focused;
+    final size = isFocused ? big : base;
+    // Neighbours sit a gap away from the focused tile's edge.
+    final double left;
+    if (offset == 0) {
+      left = centerX - big / 2;
+    } else if (offset > 0) {
+      left = centerX + big / 2 + gap + (offset - 1) * (base + gap);
+    } else {
+      left = centerX - big / 2 + offset * (base + gap);
+    }
+    final distance = offset.abs();
+    return AnimatedPositioned(
+      key: ValueKey('carousel-slot-${app.id}'),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      left: left,
+      top: centerY - size / 2,
+      width: size,
+      height: size,
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 180),
+        opacity: distance <= 1 ? 1 : (distance == 2 ? 0.8 : 0.55),
+        child: AppTile(
+          key: ValueKey('carousel-tile-${app.id}'),
+          app: app,
+          metrics: metrics,
+          iconFile: controller.iconFile(app),
+          coverFile: controller.artFor(app)?.artCover,
+          focused: isFocused,
+          hovered: hoveredId == app.id,
+          moveMode: false,
+          focusNode: focusNodeFor(app.id),
+          onActivate: () => onLaunch(app),
+          onFocus: () => onFocus(app.id),
+          onHover: (hover) => onHover(hover ? app.id : null),
+        ),
+      ),
+    );
+  }
+}
