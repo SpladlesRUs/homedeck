@@ -3240,6 +3240,9 @@ could not be picked. All three layouts now apply live, persist in
   detail page or the menu.
 - **Appearance reset** returns the layout to Standard (it already reset
   `layoutSelection`).
+- **M74 resume** on Carousel / XMB Home keeps focus when the layout shows
+  the game and otherwise uses the layout's own fallback, not the Standard
+  grid's ids (`heal=ok` / `moved` as before).
 - UIA (x slots 90-93): `home-layout-state` (Text) Name
   `layout=<id> [category=<id> ]focus=<id> index=<n>/<total> game=<title>`
   (1-based, `0` when nothing in the row is focused; hidden while another
