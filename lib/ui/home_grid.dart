@@ -157,6 +157,7 @@ class HomePagedView extends StatelessWidget {
     required this.onReorderDrop,
     required this.onPage,
     required this.focusNodeFor,
+    this.header,
   });
 
   final LibraryController controller;
@@ -175,6 +176,9 @@ class HomePagedView extends StatelessWidget {
   final void Function(String draggedId, String ontoId) onReorderDrop;
   final ValueChanged<int> onPage;
   final FocusNode Function(String id) focusNodeFor;
+
+  /// Shown above page 0's grid (M76 "Jump back in" strip); null for none.
+  final Widget? header;
 
   @override
   Widget build(BuildContext context) {
@@ -214,22 +218,24 @@ class HomePagedView extends StatelessWidget {
         ),
         Expanded(
           child: GlassPanel(
-            child: HomeGrid(
-              controller: controller,
-              metrics: metrics,
-              slots: pageSlots,
-              pageStart: start,
-              columns: columns,
-              focusedId: focusedId,
-              hoveredId: hoveredId,
-              moveMode: moveMode,
-              featured: featured,
-              onFocus: onFocus,
-              onHover: onHover,
-              onLaunch: onLaunch,
-              onEmptyActivate: onEmptyActivate,
-              onReorderDrop: onReorderDrop,
-              focusNodeFor: focusNodeFor,
+            child: _withHeader(
+              HomeGrid(
+                controller: controller,
+                metrics: metrics,
+                slots: pageSlots,
+                pageStart: start,
+                columns: columns,
+                focusedId: focusedId,
+                hoveredId: hoveredId,
+                moveMode: moveMode,
+                featured: featured,
+                onFocus: onFocus,
+                onHover: onHover,
+                onLaunch: onLaunch,
+                onEmptyActivate: onEmptyActivate,
+                onReorderDrop: onReorderDrop,
+                focusNodeFor: focusNodeFor,
+              ),
             ),
           ),
         ),
@@ -239,6 +245,29 @@ class HomePagedView extends StatelessWidget {
           leading: false,
           onTap: page < pages - 1 ? () => onPage(page + 1) : null,
         ),
+      ],
+    );
+  }
+}
+
+extension on HomePagedView {
+  Widget _withHeader(Widget grid) {
+    final top = page == 0 ? header : null;
+    if (top == null) {
+      return grid;
+    }
+    return Column(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            16 * metrics.scale,
+            14 * metrics.scale,
+            16 * metrics.scale,
+            0,
+          ),
+          child: top,
+        ),
+        Expanded(child: grid),
       ],
     );
   }

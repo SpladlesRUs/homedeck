@@ -77,6 +77,9 @@ void main() {
     );
     expect(harness.controller.state.window.startAtSignIn, isFalse);
 
+    // M76 added a Settings row above, so the toggle may sit below the fold.
+    await tester.ensureVisible(toggle);
+    await tester.pump();
     await tester.tap(toggle);
     await tester.pump();
     await tester.runAsync(() async {

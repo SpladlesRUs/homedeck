@@ -162,7 +162,16 @@ void main() {
     addTearDown(() => HomeScreen.borderColorReader = saved);
 
     final tmp = Directory.systemTemp.createTempSync('homedeck_border_ui_');
-    addTearDown(() => tmp.deleteSync(recursive: true));
+    addTearDown(() {
+      // The tap launches the game, so the M76 Jump back in strip shows its
+      // cover from this folder; on Windows the image read can still hold
+      // the file open here.
+      try {
+        tmp.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Temp folder; the OS cleans it up.
+      }
+    });
     final cache = p.join(tmp.path, 'Steam', 'appcache', 'librarycache');
     File(p.join(cache, '620_library_600x900.jpg'))
       ..parent.createSync(recursive: true)
