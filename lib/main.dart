@@ -81,6 +81,26 @@ Future<void> main(List<String> args) async {
       firstRun: firstRun,
       showFirstRun: showFirstRun,
       offThread: runInIsolate,
+      powerRescanAfter: _envDuration(
+        'HOMEDECK_POWER_RESCAN_AFTER_S',
+        const Duration(minutes: 10),
+        (v) => Duration(seconds: v),
+      ),
+      powerRescanDelay: _envDuration(
+        'HOMEDECK_POWER_RESCAN_DELAY_MS',
+        const Duration(seconds: 5),
+        (v) => Duration(milliseconds: v),
+      ),
     ),
   );
+}
+
+/// CI knobs for the M74 power smoke; unset in normal use.
+Duration _envDuration(
+  String name,
+  Duration fallback,
+  Duration Function(int value) unit,
+) {
+  final value = int.tryParse(Platform.environment[name]?.trim() ?? '');
+  return value == null || value < 0 ? fallback : unit(value);
 }

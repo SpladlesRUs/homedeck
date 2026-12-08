@@ -344,6 +344,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
 
+  // M74: sleep / resume and display off / on. Plugins still see it below.
+  if (message == WM_POWERBROADCAST) {
+    win32_.HandlePowerBroadcast(wparam, lparam);
+  }
+  if (message == WM_HOMEDECK_POWER_TEST) {
+    win32_.HandlePowerTest(wparam);
+    return 0;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

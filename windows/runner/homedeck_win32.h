@@ -249,6 +249,19 @@ constexpr WPARAM kEmptyRescanKickPump = 6;       // any top-level message
 #define WM_HOMEDECK_LAUNCH_DONE (WM_APP + 0xF2)
 #endif
 
+// M74 CI hook: posted by the power smoke. With HOMEDECK_POWER_TEST=1 the
+// runner sends itself the WM_POWERBROADCAST sequence for WPARAM
+// (kPowerTest*); without it the message is ignored.
+#ifndef WM_HOMEDECK_POWER_TEST
+#define WM_HOMEDECK_POWER_TEST (WM_APP + 0xF4)
+#endif
+
+constexpr WPARAM kPowerTestSuspend = 1;     // APMSUSPEND, then display off
+constexpr WPARAM kPowerTestResume = 2;      // RESUMEAUTOMATIC, RESUMESUSPEND,
+                                            // then display on
+constexpr WPARAM kPowerTestDisplayOff = 3;  // display off only
+constexpr WPARAM kPowerTestDisplayOn = 4;   // display on only
+
 // Native Win32 helpers for Ally: launch, F11 chrome, Enter→focused path,
 // PE/.lnk icon extraction, classic GetOpenFileName for Phase2 FindWindow,
 // bare S → Steam library scan, bare P → Start Menu Programs scan, bare R →
@@ -647,7 +660,36 @@ class HomedeckWin32 {
   // app), plus one delayed retry while the sign-in shell settles.
   void HandleFirstFrameShown();
 
+  // M74: WM_POWERBROADCAST on the top-level window (the caller returns
+  // TRUE). Suspend (PBT_APMSUSPEND, display off) and resume
+  // (PBT_APMRESUMEAUTOMATIC / PBT_APMRESUMESUSPEND, display on) are folded
+  // into one suspend and one resume per sleep, traced and sent to Dart
+  // (`powerSuspend` / `powerResume`). On resume, when HomeDeck was in front
+  // at suspend and no other app is in front now, the runner re-fits
+  // fullscreen and reclaims the foreground from the shell only.
+  void HandlePowerBroadcast(WPARAM wparam, LPARAM lparam);
+
+  // M74: WM_HOMEDECK_POWER_TEST. Ignored unless HOMEDECK_POWER_TEST=1.
+  void HandlePowerTest(WPARAM kind);
+
+  // M74: `power-state` Text peer (Name `last=<suspend|resume> count=<n>
+  // rescan=<...>`); empty hides it. Stale |seq| is ignored.
+  void SetPowerStatePeer(int64_t seq, const std::wstring& status);
+
  private:
+  void RegisterPowerNotifications();
+  void OnPowerSuspend(const char* src);
+  void OnPowerResume(const char* src);
+  // Foreground is HomeDeck, none, the shell, or the lock screen.
+  bool OtherAppInFront() const;
+  // Soft reclaim, only from the shell / desktop (never from another app or
+  // the lock screen). Returns true when HomeDeck is in front afterwards.
+  bool ReclaimForegroundAfterResume(const char* why);
+  void RestoreChromeAfterResume();
+  void HandlePowerReclaimTick();
+  static void CALLBACK PowerReclaimTimerProc(HWND hwnd, UINT message,
+                                             UINT_PTR id, DWORD time);
+
   void NotifyLibraryPeer(const char* action);
   void NotifySetupPeer(const char* action);
   void NotifyGameDetailPeer(const char* action);
@@ -919,6 +961,25 @@ class HomedeckWin32 {
                                     L"HomeDeckMusicStateUiaPeer",
                                     L"music-state", L"", 40};
   int64_t music_state_seq_ = 0;
+  SettingsUiaPeer power_state_peer_{SettingsUiaPeer::Kind::kText,
+                                    L"HomeDeckPowerStateUiaPeer",
+                                    L"power-state", L"", 80};
+  int64_t power_state_seq_ = 0;
+  HPOWERNOTIFY display_notify_ = nullptr;
+  // Last display state from the power-setting notification: -1 unknown,
+  // 0 off, 1 on, 2 dimmed. The first notification (sent on registration)
+  // only sets it.
+  int display_state_ = -1;
+  bool power_suspended_ = false;
+  // HomeDeck was the foreground window when the suspend arrived.
+  bool power_was_front_ = false;
+  int power_resumes_ = 0;
+  ULONGLONG power_resume_tick_ = 0;
+  int power_reclaim_ticks_ = 0;
+  // Dart has been told HomeDeck is in front since the last resume.
+  bool power_front_sent_ = false;
+  // The last resume left a game in front.
+  bool power_resume_game_ = false;
   SettingsUiaPeer recents_open_peer_{SettingsUiaPeer::Kind::kButton,
                                      L"HomeDeckRecentsOpenUiaPeer",
                                      L"recents-open", L"Recents", 11};

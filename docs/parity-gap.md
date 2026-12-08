@@ -35,7 +35,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Settings | done for Windows needs — fullscreen, borderless, restore on exit, music / clicks / volume, per-store scans, ROM folder, start at sign-in (M62) | `lib/ui/settings_stub.dart` |
 | Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread (M63) | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
 | Menu music + UI sounds | done — ten-track playlist, duck on launch / focus loss | `lib/core/menu_music.dart`, `lib/core/ui_clicks.dart` |
-| Sleep / resume | partial — music ducks/unducks on lifecycle and window focus, XInput re-polls a reconnected pad, library flushes on pause. No explicit `WM_POWERBROADCAST` handling (no re-scan, no focus-ring heal, no foreground reclaim after resume) | `lib/app.dart`, `lib/platform/windows_xinput.dart` |
+| Sleep / resume | done (M74) — `WM_POWERBROADCAST` and console display off / on reach Dart; suspend flushes library / Recents / prefs off the UI thread and pauses music; resume heals the focus ring onto the last tile, reclaims the foreground from the desktop (never from a game), re-fits fullscreen, re-polls XInput, restores music, and re-scans quietly only when the last scan is over 10 minutes old | `windows/runner/homedeck_win32.cpp`, `lib/core/power_resume.dart`, `lib/app.dart` |
 | First-run setup (onboarding: theme, ROM folder, scan, shortcuts) | done (M69) — controller-driven setup on first launch: pick stores (detected ones ticked), scan with progress, pin games with cover art, start at sign-in (default off). Settings "Run setup again". No theme or ROM-folder step yet (Appearance is set from the Home menu; the ROM folder stays in Settings) | `lib/ui/first_run_setup.dart`, `lib/core/first_run.dart` |
 | Start as the default home (launch at sign-in) | done (M62) | `lib/core/autostart.dart`, `windows/runner/homedeck_win32.cpp` |
 
@@ -71,7 +71,7 @@ plainer than iiSU.
 Further down: Appearance panels are all stubs (6, closed by M71 except
 Carousel / XMB layouts), Global Search has no D-pad selection or on-screen
 keyboard (7, closed by M70), no collections (8, closed by M73),
-sleep/resume has no explicit resume handling (9).
+sleep/resume has no explicit resume handling (9, closed by M74).
 
 ## M64 build
 
@@ -165,3 +165,18 @@ slots hold app ids only, so it needs a second slot kind with its own tile,
 launch and reorder rules (follow-up). Native `collection-*` and
 `tile-menu-state` UIA peers drive it in CI and on the Ally. See
 `docs/DECISIONS.md` ("M73-core") and `docs/proof/m73-ally-checklist.md`.
+
+## M74 build
+
+M74 closes gap 9. The runner handles `WM_POWERBROADCAST` (suspend,
+resume automatic / suspend) and the console display state, folds each wake
+into one suspend and one resume, and tells Dart. Suspend flushes library,
+Recents and prefs off the UI thread and pauses the music. Resume with
+HomeDeck in front re-takes the foreground from the desktop (never from a
+game or the lock screen), heals the focus ring onto the last focused tile,
+re-fits fullscreen, re-polls XInput and fades the music back; with a game
+in front it changes nothing and the music stays ducked. A debounced
+background re-scan runs only if the last scan is over 10 minutes old, with
+no busy chrome and never over the M60 empty library. A `power-state` UIA
+peer and a CI-only `HOMEDECK_POWER_TEST` hook drive it in CI. See
+`docs/DECISIONS.md` ("M74-core") and `docs/proof/m74-ally-checklist.md`.

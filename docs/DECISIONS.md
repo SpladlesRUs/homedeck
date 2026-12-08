@@ -3253,6 +3253,69 @@ back, opens the collection from the Library root and launches from it
 folder opens, nothing launches), and asserts zero hung WM_NULL probes.
 Checklist: `docs/proof/m73-ally-checklist.md`.
 
+### M74-core Sleep / resume
+
+The Ally sleeps a lot (lid-less handheld, power button). Before this,
+HomeDeck only reacted to app lifecycle and window focus: after a wake the
+focus ring could point at a tile that was not on screen, the music stayed
+paused, the desktop could keep the foreground and nothing noticed games
+installed while asleep.
+
+- Native: `FlutterWindow` forwards `WM_POWERBROADCAST` to
+  `HomedeckWin32::HandlePowerBroadcast` (and still lets Flutter /
+  `DefWindowProc` see it). `PBT_APMSUSPEND` and the console display turning
+  off (`GUID_CONSOLE_DISPLAY_STATE`, falling back to `GUID_MONITOR_POWER_ON`
+  via `RegisterPowerSettingNotification`; the first notification only sets
+  the baseline) are one suspend; `PBT_APMRESUMEAUTOMATIC`,
+  `PBT_APMRESUMESUSPEND` and the display coming back are one resume. Modern
+  Standby on the Ally mostly shows up as display off / on, so both paths
+  count. Traces: `power_suspend src=<apm|display> front=`, `power_resume
+  src=<automatic|suspend|display> count= front= game=`, `display_off`,
+  `display_on`.
+- "Was HomeDeck in front" is read at suspend. On resume, if it was and the
+  foreground is now the desktop / taskbar (Progman, WorkerW,
+  Shell_TrayWnd), the runner re-fits fullscreen and brings HomeDeck back
+  with the existing `BringHomeDeckToForeground`, retrying once a second
+  for 30s while the lock screen (`LockApp.exe`) is up, and tells Dart
+  `powerReclaimed` when it lands. It never takes the foreground from
+  another app or the lock screen. If a game (any other app) was in front
+  it only calls `AllowSetForegroundWindow(ASFW_ANY)` as in M72 and leaves
+  it. The launch path is unchanged.
+- Dart: `PowerResumeController` (`lib/core/power_resume.dart`). Suspend:
+  Recents flush, `LibraryController.flushOffThread` (library.json and
+  prefs on the off-thread writer chain; never writes an empty library) and
+  a music duck; while suspended the 1s foreground poll and window focus
+  never unduck. Resume: `gamepad.resync()` (XInput drops held / repeat
+  state and takes the next poll as a baseline, so a button held across the
+  wake does not fire), then with HomeDeck in front the focus heal and
+  unduck, with a game in front nothing (music stays ducked, `heal=game`).
+  The focus heal re-focuses the current focused tile if it is still in the
+  visible grid ids, else the first visible tile; it never leaves focus on a
+  tile that is not on screen, and does nothing over an overlay / move mode.
+- Background re-scan: debounced (5s of quiet after the last resume; a new
+  suspend cancels it), then skipped when setup is running, the library is
+  empty (the M60 empty Rescan path is untouched and owns that case),
+  another scan is busy, the last scan is under 10 minutes old, or a game is
+  in front. Otherwise it runs the normal store imports with no busy chrome
+  (`library-rescanning` never shows) and only adds tiles.
+- Test hooks: `power-state` UIA Text peer (x slot 80), Name
+  `last=<suspend|resume> count=<n> rescan=<none|pending|running|ran|skipped>
+  [reason=<..>] heal=<..>`. `HOMEDECK_POWER_TEST=1` (CI only, off by
+  default) makes `WM_APP + 0xF4` simulate suspend (1), resume (2), display
+  off (3) and on (4) by sending real `WM_POWERBROADCAST` messages to the
+  window; without it the message is ignored. `HOMEDECK_POWER_RESCAN_AFTER_S`
+  and `HOMEDECK_POWER_RESCAN_DELAY_MS` shorten the re-scan threshold and
+  delay for CI.
+- CI: `tool/windows_power_resume_smoke.ps1` checks the hook is off by
+  default, then with a 24-game Steam fixture focuses a tile on folder page
+  2 and runs 5 suspend / resume cycles (every other one with the taskbar
+  taking the foreground): same page string, `heal=ok`, music state back
+  within 5s, HomeDeck in front, one re-scan on the first cycle and
+  `reason=recent` after, no busy chrome, then display off / on, then a
+  fixture game in front stays in front with the music ducked, and 0 hung
+  WM_NULL probes. Widget tests in `test/ui/power_resume_test.dart`.
+  Checklist: `docs/proof/m74-ally-checklist.md`.
+
 
 Keyboard:
 
