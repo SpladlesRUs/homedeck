@@ -107,6 +107,7 @@ class HomeDeckState {
     this.darkModePlatformIcons = true,
     this.backgroundOpacity = 25,
     this.appearance = const AppearancePrefs(),
+    this.showJumpBack = true,
   });
 
   static const currentVersion = 1;
@@ -168,6 +169,10 @@ class HomeDeckState {
   /// Theme colours, blur strength and selection ring (M71).
   final AppearancePrefs appearance;
 
+  /// Settings → "Show Jump back in" (M76, default on): the Home page 0
+  /// strip of the last played games.
+  final bool showJumpBack;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -204,6 +209,7 @@ class HomeDeckState {
     bool? darkModePlatformIcons,
     int? backgroundOpacity,
     AppearancePrefs? appearance,
+    bool? showJumpBack,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -226,6 +232,7 @@ class HomeDeckState {
           darkModePlatformIcons ?? this.darkModePlatformIcons,
       backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
       appearance: appearance ?? this.appearance,
+      showJumpBack: showJumpBack ?? this.showJumpBack,
     );
   }
 
@@ -255,6 +262,8 @@ class HomeDeckState {
     // Persist even at default so Ally / reload can assert the key.
     'backgroundOpacity': backgroundOpacity,
     'appearance': appearance.toJson(),
+    // Persist even when true so Ally / reload can assert the default key.
+    'showJumpBack': showJumpBack,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -349,6 +358,8 @@ class HomeDeckState {
               rawAppearance.map((key, value) => MapEntry('$key', value)),
             )
           : const AppearancePrefs(),
+      // Missing key → Jump back in shown (M76 default).
+      showJumpBack: json['showJumpBack'] as bool? ?? true,
     );
   }
 
@@ -373,6 +384,7 @@ class HomeDeckState {
         other.darkModePlatformIcons == darkModePlatformIcons &&
         other.backgroundOpacity == backgroundOpacity &&
         other.appearance == appearance &&
+        other.showJumpBack == showJumpBack &&
         _appsEqual(other.apps, apps);
   }
 
@@ -396,6 +408,7 @@ class HomeDeckState {
     darkModePlatformIcons,
     backgroundOpacity,
     appearance,
+    showJumpBack,
     Object.hashAll(apps),
   );
 }

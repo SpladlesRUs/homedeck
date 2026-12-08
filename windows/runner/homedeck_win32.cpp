@@ -1400,6 +1400,41 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setJumpBackPeers") {
+          std::string status;
+          int64_t count = 0;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto count_it = args->find(flutter::EncodableValue("count"));
+            if (count_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&count_it->second)) {
+                count = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&count_it->second)) {
+                count = *v64;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetJumpBackPeers(seq, Utf8ToWide(status), static_cast<int>(count));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setRecentsPeers") {
           std::string status;
           bool open_visible = false;
@@ -2560,6 +2595,37 @@ void HomedeckWin32::SetRecentsPeers(int64_t seq, bool open_visible,
     recents_state_peer_.SetName(status);
   }
   recents_state_peer_.SetVisible(parent, !status.empty(), nullptr);
+}
+
+void HomedeckWin32::SetJumpBackPeers(int64_t seq, const std::wstring& status,
+                                     int count) {
+  if (seq <= jump_back_seq_) {
+    return;
+  }
+  jump_back_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool visible = !status.empty();
+  if (visible) {
+    jump_back_state_peer_.SetName(status);
+  }
+  jump_back_state_peer_.SetVisible(parent, visible, nullptr);
+  SettingsUiaPeer* items[] = {&jump_back_item0_peer_, &jump_back_item1_peer_,
+                              &jump_back_item2_peer_, &jump_back_item3_peer_,
+                              &jump_back_item4_peer_};
+  for (int i = 0; i < 5; ++i) {
+    items[i]->SetVisible(parent, visible && i < count, [this, i]() {
+      const std::string action = "item:" + std::to_string(i);
+      NotifyJumpBackPeer(action.c_str());
+    });
+  }
+}
+
+void HomedeckWin32::NotifyJumpBackPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "jumpBackPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
 }
 
 void HomedeckWin32::NotifyLibraryPeer(const char* action) {
