@@ -174,6 +174,14 @@ class RecentsStore extends ChangeNotifier {
     _apply(_Event.forget(id));
   }
 
+  /// M74 suspend: write recents.json now (off the UI isolate) when the
+  /// store is active and read; otherwise nothing touches the disk.
+  void flush() {
+    if (_active && _loaded) {
+      _queueSave();
+    }
+  }
+
   /// Drop entries whose game no longer exists, the next time the store is
   /// active (after a Rescan all has finished and committed).
   void requestPrune() {
