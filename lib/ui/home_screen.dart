@@ -21,6 +21,7 @@ import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/core/models/home_deck_state.dart';
 import 'package:homedeck/core/models/launch_outcome.dart';
+import 'package:homedeck/core/power_resume.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/ui_clicks.dart';
 import 'package:homedeck/core/window_mode.dart';
@@ -64,6 +65,7 @@ class HomeScreen extends StatefulWidget {
     this.gamepad,
     this.deviceStatus,
     this.music,
+    this.power,
     this.onRunSetup,
   });
 
@@ -124,6 +126,9 @@ class HomeScreen extends StatefulWidget {
   final GamepadSource? gamepad;
   final DeviceStatus? deviceStatus;
   final MenuMusicController? music;
+
+  /// M74 sleep / resume: Home heals the focus ring and reports its scans.
+  final PowerResumeController? power;
 
   /// M69 Settings "Run setup again"; null hides the row.
   final VoidCallback? onRunSetup;
@@ -243,6 +248,9 @@ class _HomeScreenState extends State<HomeScreen> {
     _window.addListener(_onWindowMode);
     widget.music?.addListener(_onLibrary);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
+    widget.power
+      ?..healFocus = _healFocusAfterResume
+      ..scanBusy = _scanBusyForPower;
     // Wire Ally nudge on every host so Mac CI can drive the same MethodChannel
     // callback path WH_KEYBOARD_LL uses on Windows (SendKeys never reach
     // HardwareKeyboard after idle-hide).
@@ -338,6 +346,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _menuOpenRetry = null;
     _cancelDockIdleTimer();
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
+    final power = widget.power;
+    if (power != null && power.healFocus == _healFocusAfterResume) {
+      power
+        ..healFocus = null
+        ..scanBusy = null;
+    }
     if (identical(WindowsNativeBridge.onNudge, _nudgeFromNative)) {
       WindowsNativeBridge.onNudge = null;
     }
@@ -1739,6 +1753,52 @@ class _HomeScreenState extends State<HomeScreen> {
       _eaScanBusy ||
       _battlenetScanBusy ||
       _xboxScanBusy;
+
+  bool _scanBusyForPower() => _anyScanBusy;
+
+  /// M74: after a resume put the focus ring back on the last focused tile
+  /// (Home page or Library folder page follow it, so it is on screen). A
+  /// tile that is gone moves focus to the first one. Overlays and the
+  /// Library chips keep their own focus. Returns the `heal=` value.
+  String _healFocusAfterResume() {
+    if (!mounted) {
+      return 'none';
+    }
+    if (_overlayOpen || _moveMode) {
+      return 'overlay';
+    }
+    if (_tab != HomeTab.home && _tab != HomeTab.allApps) {
+      return 'none';
+    }
+    if (_tab == HomeTab.allApps && _chipsFocused) {
+      return 'ok';
+    }
+    // M75 Carousel / XMB: keep focus if this layout shows it, else the
+    // layout's own fallback (never the Standard grid's ids).
+    if (_tab == HomeTab.home && _homeLayout != 'standard') {
+      if (!_homeLayoutHasContent) {
+        return 'none';
+      }
+      final before = _focusedId;
+      final keep = _homeLayoutFocusValid;
+      _healHomeLayoutFocus(prefer: before);
+      final result = keep ? 'ok' : 'moved';
+      ScanTrace.write('power_focus_heal result=$result id=$_focusedId');
+      return result;
+    }
+    final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    final ids = _gridFocusableIds(metrics);
+    if (ids.isEmpty) {
+      return 'none';
+    }
+    final current = _focusedId;
+    final keep = current != null && ids.contains(current);
+    final id = keep ? current : ids.first;
+    _focusId(id, click: false);
+    final result = keep ? 'ok' : 'moved';
+    ScanTrace.write('power_focus_heal result=$result id=$id');
+    return result;
+  }
 
   void _onWindowMode() {
     if (!mounted) {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/device_status.dart';
@@ -7,6 +8,7 @@ import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/menu_music.dart';
 import 'package:homedeck/core/off_thread.dart';
+import 'package:homedeck/core/power_resume.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/shared_gamepad.dart';
 import 'package:homedeck/core/window_mode.dart';
@@ -39,6 +41,10 @@ class HomeDeckApp extends StatefulWidget {
   @visibleForTesting
   static Duration foregroundPoll = const Duration(seconds: 1);
 
+  /// Last `power-state` Name (empty until the first sleep); read by tests.
+  @visibleForTesting
+  static String powerStatus = '';
+
   const HomeDeckApp({
     super.key,
     required this.controller,
@@ -51,6 +57,8 @@ class HomeDeckApp extends StatefulWidget {
     this.showFirstRun = false,
     this.offThread = runInline,
     this.detectStores,
+    this.powerRescanAfter = const Duration(minutes: 10),
+    this.powerRescanDelay = const Duration(seconds: 5),
   });
 
   final LibraryController controller;
@@ -75,6 +83,11 @@ class HomeDeckApp extends StatefulWidget {
   /// Test seam for setup's installed-store detection.
   final Future<Map<String, bool>> Function()? detectStores;
 
+  /// M74: after a resume, rescan in the background only when the last scan
+  /// is older than this, and only after [powerRescanDelay] of quiet.
+  final Duration powerRescanAfter;
+  final Duration powerRescanDelay;
+
   @override
   State<HomeDeckApp> createState() => _HomeDeckAppState();
 }
@@ -88,6 +101,20 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
   /// pins) do not rebuild the theme.
   late final ValueNotifier<HomeDeckAppearance> _appearance = ValueNotifier(
     HomeDeckAppearance.fromState(widget.controller.state),
+  );
+
+  late final PowerResumeController _power = PowerResumeController(
+    controller: widget.controller,
+    music: widget.music,
+    gamepad: widget.gamepad,
+    rescanAfter: widget.powerRescanAfter,
+    rescanDelay: widget.powerRescanDelay,
+    isForeground: () => HomeDeckApp.isForeground(),
+    blocked: () => _setupActive,
+    onState: (state) {
+      HomeDeckApp.powerStatus = state;
+      unawaited(WindowsNativeBridge.setPowerStatePeer(state));
+    },
   );
 
   @override
@@ -104,6 +131,12 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     }
     WidgetsBinding.instance.addObserver(this);
     widget.windowMode.addFocusListener(_onWindowFocus);
+    WindowsNativeBridge.onPowerSuspend = _onPowerSuspend;
+    WindowsNativeBridge.onPowerResume = _onPowerResume;
+    WindowsNativeBridge.onPowerReclaimed = _onPowerReclaimed;
+    if (Platform.isWindows) {
+      WindowsNativeBridge.ensureInitialized();
+    }
     _poll = Timer.periodic(
       HomeDeckApp.foregroundPoll,
       (_) => unawaited(_reconcile(_Why.poll)),
@@ -127,6 +160,16 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     }
     WidgetsBinding.instance.removeObserver(this);
     widget.windowMode.removeFocusListener(_onWindowFocus);
+    if (WindowsNativeBridge.onPowerSuspend == _onPowerSuspend) {
+      WindowsNativeBridge.onPowerSuspend = null;
+    }
+    if (WindowsNativeBridge.onPowerResume == _onPowerResume) {
+      WindowsNativeBridge.onPowerResume = null;
+    }
+    if (WindowsNativeBridge.onPowerReclaimed == _onPowerReclaimed) {
+      WindowsNativeBridge.onPowerReclaimed = null;
+    }
+    _power.dispose();
     _poll?.cancel();
     for (final timer in _rechecks) {
       timer.cancel();
@@ -159,8 +202,21 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
   Timer? _poll;
   final _rechecks = <Timer>[];
 
+  void _onPowerSuspend(String src) {
+    unawaited(_power.suspend(src));
+  }
+
+  void _onPowerResume(PowerResumeEvent event) {
+    unawaited(_power.resume(event));
+    _recheckForeground(_Why.focus);
+  }
+
+  void _onPowerReclaimed() {
+    unawaited(_power.reclaimed());
+  }
+
   void _onWindowFocus(bool focused) {
-    if (focused) {
+    if (focused && !_power.suspended) {
       widget.music?.unduck();
     }
     _recheckForeground(focused ? _Why.focus : _Why.blur);
@@ -189,10 +245,13 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
   /// while HomeDeck is still in front (the game is starting).
   Future<void> _reconcile(_Why why) async {
     final music = widget.music;
-    if (music == null || !mounted) {
+    if (music == null || !mounted || _power.suspended) {
       return;
     }
     final front = await HomeDeckApp.isForeground();
+    if (_power.suspended) {
+      return;
+    }
     if (!mounted) {
       return;
     }
@@ -220,7 +279,9 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.resumed:
-        widget.music?.unduck();
+        if (!_power.suspended) {
+          widget.music?.unduck();
+        }
         _recheckForeground(_Why.focus);
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
@@ -262,6 +323,7 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
                 gamepad: _homeGamepad,
                 deviceStatus: widget.deviceStatus,
                 music: widget.music,
+                power: _power,
                 onRunSetup: store == null ? null : _runSetup,
               ),
       ),
