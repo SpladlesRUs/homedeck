@@ -489,6 +489,30 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'powerSuspend') {
+        final args = call.arguments;
+        final src = args is Map ? args['src'] : null;
+        onPowerSuspend?.call(src is String ? src : 'unknown');
+        return;
+      }
+      if (call.method == 'powerResume') {
+        final args = call.arguments;
+        if (args is Map) {
+          final src = args['src'];
+          onPowerResume?.call(
+            PowerResumeEvent(
+              src: src is String ? src : 'unknown',
+              front: args['front'] == true,
+              game: args['game'] == true,
+            ),
+          );
+        }
+        return;
+      }
+      if (call.method == 'powerReclaimed') {
+        onPowerReclaimed?.call();
+        return;
+      }
       if (call.method == 'appearancePeer') {
         final value = call.arguments;
         final handler = onAppearancePeer;
@@ -506,6 +530,39 @@ class WindowsNativeBridge {
         return;
       }
     });
+  }
+
+  /// M74: the runner saw the system suspend or the display turn off
+  /// (`src` is `apm` or `display`). Once per sleep.
+  static void Function(String src)? onPowerSuspend;
+
+  /// M74: the first resume event of a wake (see [PowerResumeEvent]).
+  static void Function(PowerResumeEvent event)? onPowerResume;
+
+  /// M74: HomeDeck came back in front after a resume that left it behind
+  /// the shell or the lock screen.
+  static void Function()? onPowerReclaimed;
+
+  static int _powerStatePeerSeq = 0;
+
+  /// M74 `power-state` Text peer (Name [status], e.g. `last=resume count=2
+  /// rescan=skipped`); empty hides it. Rising `seq` like [setGameArtPeer].
+  static Future<void> setPowerStatePeer(String status) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_powerStatePeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setPowerStatePeer',
+        <String, Object?>{'status': status, 'seq': seq},
+      );
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
   }
 
   static int _recentsPeerSeq = 0;
@@ -1201,6 +1258,25 @@ class LibraryPeerState {
 
   @override
   int get hashCode => Object.hash(libraryTab, openFolder, folderStatus);
+}
+
+/// M74: the first resume event of a wake.
+///
+/// - [src]: `automatic`, `suspend` (PBT_APMRESUME*) or `display`.
+/// - [front]: HomeDeck is the foreground window (after the runner's
+///   reclaim from the shell).
+/// - [game]: HomeDeck was not in front at suspend, or another app is in
+///   front now. The runner left it alone; so does Dart.
+class PowerResumeEvent {
+  const PowerResumeEvent({
+    required this.src,
+    required this.front,
+    required this.game,
+  });
+
+  final String src;
+  final bool front;
+  final bool game;
 }
 
 /// The runner dropped a `launch` because another launch had not returned

@@ -114,6 +114,16 @@ jobs:
           name: smoke-launch
           path: smoke-launch
           if-no-files-found: ignore
+      - name: Power resume smoke (5 simulated suspend / resume cycles from folder page 2; same tile, music back within 5s, foreground reclaimed, a fixture game in front left alone; 0 hung probes)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_power_resume_smoke.ps1 -Cycles 5
+      - name: Upload power resume screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-power
+          path: smoke-power
+          if-no-files-found: ignore
       - name: Appearance smoke (accent, blur, bg opacity via UIA change the screen; persist across relaunch; no hung probes scrolling with blur + dynamic borders)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_appearance_smoke.ps1

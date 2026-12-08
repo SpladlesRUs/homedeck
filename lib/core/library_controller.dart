@@ -123,6 +123,73 @@ class LibraryController extends ChangeNotifier {
 
   Future<void> persist() => _preferences.save(_state);
 
+  /// M74 suspend flush: write library.json (window and audio prefs
+  /// included) off the UI isolate, after any queued write. An empty library
+  /// is skipped: every commit already wrote it synchronously.
+  Future<void> flushOffThread() {
+    final done = _writeChain.catchError((_) {}).then((_) async {
+      final snapshot = _state;
+      if (snapshot.apps.isEmpty) {
+        return;
+      }
+      try {
+        await _preferences.saveOffThread(snapshot, _offThread);
+      } catch (_) {
+        // The next commit writes again.
+      }
+    });
+    _writeChain = done.catchError((_) {});
+    return done;
+  }
+
+  DateTime? _lastScanAt;
+
+  /// When the last store scan finished (any store, any path), or null.
+  DateTime? get lastScanAt => _lastScanAt;
+
+  bool _backgroundScanBusy = false;
+
+  /// True while [backgroundRescan] runs. It shows no busy chrome.
+  bool get backgroundScanBusy => _backgroundScanBusy;
+
+  /// M74 after-resume rescan: every store in the Rescan all order, with no
+  /// busy chrome, so a populated library stays on screen. Returns the
+  /// number of tiles added. A store that fails does not stop the rest.
+  Future<int> backgroundRescan() async {
+    if (_backgroundScanBusy) {
+      return 0;
+    }
+    _backgroundScanBusy = true;
+    notifyListeners();
+    final trace = ScanTrace.begin('background_rescan');
+    var added = 0;
+    try {
+      final scans = <Future<int> Function()>[
+        importEpic,
+        importDiscovered,
+        importGog,
+        importUbisoft,
+        importEa,
+        importBattlenet,
+        importXbox,
+        importRoms,
+        importStartMenu,
+      ];
+      for (final scan in scans) {
+        try {
+          added += await scan();
+        } catch (_) {
+          // Next store.
+        }
+      }
+    } finally {
+      trace.end(added: added);
+      _backgroundScanBusy = false;
+      notifyListeners();
+    }
+    return added;
+  }
+
   Future<AppRecord?> addFromPicker({bool pinToHome = true}) async {
     final picked = await _adapter.pickLaunchTarget();
     if (picked == null) {
@@ -218,6 +285,8 @@ class LibraryController extends ChangeNotifier {
     } catch (error) {
       trace.end(error: error);
       rethrow;
+    } finally {
+      _lastScanAt = DateTime.now();
     }
   }
 
