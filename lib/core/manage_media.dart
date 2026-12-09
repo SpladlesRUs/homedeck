@@ -78,7 +78,8 @@ class MediaSession extends ChangeNotifier {
       final found = await offThread(_list(value));
       if (_disposed || request != _listing) return;
       entries = found;
-      message = found.isEmpty ? 'No images in this folder.' : '';
+      message = found.any((entry) => !entry.folder)
+          ? '' : 'No images in this folder. Choose a subfolder or use LB/RB.';
     } catch (_) {
       if (_disposed || request != _listing) return;
       message = 'Could not read this folder. Try another folder.';

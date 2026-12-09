@@ -211,6 +211,13 @@ function Open-Media() {
   Check 'media_open' (Invoke-Id 'media-open') 'Manage Media on detail page'
   [void](Wait-Name 'media_panel' 'media-state' 'ui=panel')
 }
+function Focus-HomeGame() {
+  Focus-HomeDeck
+  foreach ($attempt in 1..3) {
+    if ((UiaName 'game-art-state').Contains('game=Media Epic')) { return }
+    Key '{RIGHT}' # fresh Home starts on Now Playing
+  }
+}
 function Set-Image([string]$slot) {
   Check "media_choose_$slot" (Invoke-Id "media-choose-$slot") 'open thumbnail browser'
   [void](Wait-Name "media_browser_$slot" 'media-state' 'ui=browser')
@@ -268,11 +275,14 @@ try {
   # B closes the folder; RB wraps Library -> Home through the hardware path.
   Key '{ESC}'
   Key '{PGDN}'
+  Focus-HomeGame
   [void](Wait-Name 'media_home_override' 'game-art-state' 'source=override')
   Check 'media_cover_file' (Test-Path (Join-Path $profileDir 'art\media-epic\cover.png')) 'canonical override'
   Check 'media_hero_file' (Test-Path (Join-Path $profileDir 'art\media-epic\hero.png')) 'canonical override'
   Stop-HomeDeck
   Start-HomeDeck
+  [void](Wait-Uia 'library-open' 30)
+  Focus-HomeGame
   [void](Wait-Name 'media_persisted' 'game-art-state' 'source=override' 30)
   Open-Media
   Check 'media_reset_cover' (Invoke-Id 'media-reset-cover') 'reset one slot'
