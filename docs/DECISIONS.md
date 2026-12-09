@@ -3490,6 +3490,26 @@ include valid-then-incomplete reads and missing population (eight scenarios
 total); the old Recents fragment reproduces the contradictory `apps=4`
 failure, and the old stress loop fails the transient-read case.
 
+The explicit windowed fast-exit case exposed a second product ordering
+bug. Its trace read `launch_session_end ... fullscreen=false entered=false`,
+then `fullscreen_request value=true ... watching=false`: Dart had recorded
+the exit, but the launch continuation entered fullscreen after its audio
+duck finished. `_launch` now skips that late fullscreen entry when
+restore-on-exit is enabled and the current session has ended. Recents keeps
+that in-memory fact even before its lazy read finishes. Four widget cases
+hold the audio pause until an exit, covering both starting chrome states
+and restore-on/off; the old code fails the windowed/restore-on case.
+Pre-existing fullscreen and restore-off behavior are preserved.
+
+Fast-exit CI covers native and Dart launch callbacks from both windowed
+and pre-existing-fullscreen states. Native cases move across two mounted
+fixture tiles so the launch mirror is synchronized; the trace asserts
+the actual `source=native` or `source=channel` route. Windowed cases use
+the existing 2s worker delay so the unchanged 1800ms / 250ms probe gate
+measures the worker operation before the fullscreen resize, matching the
+ordinary local-launch test's separation. Chrome restoration remains a
+separate required gate, including the already-exited process.
+
 - Flushed library.json writes on the UI thread (product). cdb caught the
   window thread for 1.6s in `NtFlushBuffersFile` from Dart, with
   `...\HomeDeck\library.json` on its stack. `_commit` called `saveSync`

@@ -29,6 +29,18 @@ void main() {
   List<Object?> onDisk() =>
       (jsonDecode(File(file).readAsStringSync()) as Map)['entries'] as List;
 
+  test('session end is visible before lazy load and resets on a new launch', () {
+    final recents = store();
+    expect(recents.currentSessionEnded, isFalse);
+    recents.recordLaunch('a', 'Alpha');
+    expect(recents.currentSessionEnded, isFalse);
+    recents.endSession();
+    expect(recents.currentSessionEnded, isTrue);
+    expect(recents.loaded, isFalse);
+    recents.recordLaunch('b', 'Bravo');
+    expect(recents.currentSessionEnded, isFalse);
+  });
+
   test('no disk IO while inactive; launches merge after the first read', () async {
     final recents = store();
     recents.recordLaunch('a', 'Alpha');

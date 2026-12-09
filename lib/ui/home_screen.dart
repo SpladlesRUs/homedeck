@@ -4593,6 +4593,17 @@ class _HomeScreenState extends State<HomeScreen> {
     onLaunched?.call();
     if (outcome is LaunchSuccess) {
       await widget.music?.duck(launch: true);
+      if (!mounted) {
+        return;
+      }
+      // A short-lived local process can end during the audio fade. Native
+      // exit handling already restored chrome; do not enter fullscreen
+      // afterwards. Restore-off and pre-existing F11 keep their behavior.
+      if (_library.state.window.restoreOnExit &&
+          _library.recents.currentSessionEnded) {
+        ScanTrace.write('launch_fullscreen_skipped_session_ended id=${app.id}');
+        return;
+      }
       await _enterFullscreenOnLaunchIfEnabled();
       return;
     }

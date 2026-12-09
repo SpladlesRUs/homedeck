@@ -206,21 +206,35 @@ function UrisLogged() {
 # Force the local process handle to be signaled before the worker returns.
 # Both launch paths must record the new Recents session before its end.
 function Test-FastExitSessions() {
-  foreach ($source in 'native_windowed', 'native_fullscreen', 'dart_fullscreen') {
+  foreach ($source in 'native_windowed', 'native_fullscreen', 'dart_windowed', 'dart_fullscreen') {
     $native = $source.StartsWith('native')
     $fullscreen = $source.EndsWith('fullscreen')
     Stop-HomeDeck
     Remove-Item -Force $fixtureLog -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
-    Start-HomeDeck @{ HOMEDECK_START_MENU_ROOT = $fastPrograms; HOMEDECK_LAUNCH_WAIT_FOR_EXIT_TEST = '1' }
+    $envs = @{ HOMEDECK_START_MENU_ROOT = $fastPrograms; HOMEDECK_LAUNCH_WAIT_FOR_EXIT_TEST = '1' }
+    # Like the standard local launch gate, probe the worker operation
+    # before fullscreen-on-launch resizes the window. The 250ms timeout
+    # and 1800ms probe window are unchanged.
+    if (-not $fullscreen) { $envs.HOMEDECK_LAUNCH_DELAY_MS = '2000' }
+    Start-HomeDeck $envs
     [void](Wait-Uia 'library-open' 30)
     Focus-HomeDeck
     $ends0 = ScanEnds 'start_menu'
     $shell.SendKeys('p')
-    Check "launch_fast_${source}_import" (WaitFor { (AppCount) -eq 1 -and (ScanEnds 'start_menu') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
+    Check "launch_fast_${source}_import" (WaitFor { (AppCount) -eq 2 -and (ScanEnds 'start_menu') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
     [void](Invoke-Id 'library-open')
     [void](Invoke-Id 'library-folder-open')
     [void](Wait-Name "launch_fast_${source}_focused" 'library-folder-page' 'focused Launch Fast Exit Fixture' 15)
+    if ($native) {
+      # The folder peer can show logical focus before its FocusNode attaches.
+      # Move across mounted tiles so the nudge path synchronizes the native
+      # launch mirror; this case must exercise the native callback.
+      [void][HdLaunch]::PostMessage($hwnd, 0x8024, [IntPtr]0x27, [IntPtr]::Zero)
+      [void](Wait-Name "launch_fast_${source}_focus_other" 'library-folder-page' 'focused Launch Fast Exit Other' 15)
+      [void][HdLaunch]::PostMessage($hwnd, 0x8024, [IntPtr]0x25, [IntPtr]::Zero)
+      [void](Wait-Name "launch_fast_${source}_focus_ready" 'library-folder-page' 'focused Launch Fast Exit Fixture' 15)
+    }
     # Establish each starting state explicitly through the real HWND
     # handler; do not assume a new process has completed initial chrome.
     # The standard smoke separately covers global SendKeys F11.
@@ -251,11 +265,11 @@ function Test-FastExitSessions() {
     Check "launch_fast_${source}_already_exited" (@($lines | Where-Object { $_ -eq 'launch_test_wait_for_exit signaled=true' }).Count -eq 1) 'process exited on worker before completion was reported'
     Check "launch_fast_${source}_event_order" ($notified -ge 0 -and $exit -gt $notified -and $recorded -ge 0 -and $endedEvent -gt $recorded) (($lines | Where-Object { $_ -match '^(launch_|recents_)' }) -join ' | ')
     Check "launch_fast_${source}_one_launch" ((FixtureStarts) -eq 1 -and @($lines | Where-Object { $_ -like 'launch_dispatch *' }).Count -eq 1) ("fixture starts={0}" -f (FixtureStarts))
-    if ($native) {
-      $chromeOk = if ($fullscreen) { [HdLaunch]::IsPopup($hwnd) } else { WaitFor { -not [HdLaunch]::IsPopup($hwnd) } 10 }
-      Check "launch_fast_${source}_chrome_after" $chromeOk ("expected fullscreen={0} actual native={1} saved={2}; restore launch chrome, preserve prior F11" -f $fullscreen, [HdLaunch]::IsPopup($hwnd), (FullscreenSaved))
-      if (-not $chromeOk) { Dump-Diag "fast_exit_${source}_chrome" }
-    }
+    $route = if ($native) { 'native' } else { 'channel' }
+    Check "launch_fast_${source}_route" (@($lines | Where-Object { $_ -match ("^launch_dispatch .* source={0} " -f $route) }).Count -eq 1) ("actual launch source must be {0}" -f $route)
+    $chromeOk = if ($fullscreen) { [HdLaunch]::IsPopup($hwnd) } else { WaitFor { -not [HdLaunch]::IsPopup($hwnd) } 10 }
+    Check "launch_fast_${source}_chrome_after" $chromeOk ("expected fullscreen={0} actual native={1} saved={2}; restore launch chrome, preserve prior F11" -f $fullscreen, [HdLaunch]::IsPopup($hwnd), (FullscreenSaved))
+    if (-not $chromeOk) { Dump-Diag "fast_exit_${source}_chrome" }
     $lines = @(TraceLines $mark)
     if ($native -and -not $fullscreen) {
       Check 'launch_fast_native_windowed_entered_for_launch' ($lines -contains 'fullscreen_applied value=true entered=true') 'launch marked its own fullscreen chrome for exit restoration'
@@ -378,6 +392,11 @@ public static class SlowSteamHandlerMain {
   # B gets its own copy of the fixture so its path differs from A's (the
   # same-path dedupe must not be what drops the redelivered Enter).
   Copy-Item $fixtureExe $fixtureBExe
+  $lnk = $shell.CreateShortcut((Join-Path $fastPrograms 'Launch Fast Exit Other.lnk'))
+  $lnk.TargetPath = $fixtureBExe
+  $lnk.Arguments = '500'
+  $lnk.WorkingDirectory = $bin
+  $lnk.Save()
   foreach ($pair in @(@('Guard Fixture A', $fixtureExe), @('Guard Fixture B', $fixtureBExe))) {
     $lnk = $shell.CreateShortcut((Join-Path $guardPrograms "$($pair[0]).lnk"))
     $lnk.TargetPath = $pair[1]

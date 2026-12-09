@@ -3744,6 +3744,7 @@ bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
     AppendScanTrace(std::string("launch_dispatch path=") + kind +
                     " thread=ui ms=" +
                     std::to_string(GetTickCount64() - start) +
+                    " source=" + source +
                     " target=" + Utf8FromUtf16(path.c_str()));
     HandleLaunchDone(reinterpret_cast<LPARAM>(payload));
     return true;
@@ -3764,6 +3765,7 @@ bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
   AppendScanTrace(std::string("launch_dispatch path=") + kind +
                   " thread=worker ms=" +
                   std::to_string(GetTickCount64() - start) +
+                  " source=" + source +
                   " target=" + Utf8FromUtf16(path.c_str()));
   return true;
 }
