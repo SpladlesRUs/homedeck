@@ -49,7 +49,7 @@ Assert ($result.ms -lt 100) 'Populate time must measure first population, exclud
 
 Reset-Scenario 2 -1
 $result = Invoke-EmptyRescan 'missing_busy' 'rescan peer' $false
-Assert ($result.ok -and -not $checks['stress_missing_busy_saw_busy']) 'Missing busy must still fail its gate even when population succeeds'
+Assert ($result.ok -and -not $checks['stress_missing_busy_saw_busy']) ("Missing busy must still fail its gate even when population succeeds: result={0} checks={1}" -f ($result | ConvertTo-Json -Compress), ($checks | ConvertTo-Json -Compress))
 
 Reset-Scenario 0 1
 $result = Invoke-EmptyRescan 'missing_populate' 'rescan peer' $false

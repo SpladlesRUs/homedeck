@@ -16,6 +16,9 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Empty-rescan harness regression checks
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_empty_rescan_poll_test.ps1
       - name: Set up Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
@@ -26,9 +29,6 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Test
         run: flutter test
-      - name: Empty-rescan harness regression checks
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_empty_rescan_poll_test.ps1
       - name: Build Windows release
         id: build
         run: flutter build windows --release

@@ -3425,6 +3425,16 @@ also reproduced ~2s settings Invokes with WM_NULL max replies of 2–39ms
 over those calls; that delay is not a blocked HomeDeck window thread.
 Its cause is still being investigated independently of the busy-poll fix.
 
+Windows validation also exposed Collections widget-test timing races:
+copies of one simulated Enter could be delivered more than 450ms apart
+in wall time while the test runner rendered frames. The same press then
+looked like another press, reopening a picker, entering the next folder or
+launching again. `HomeScreen.confirmationClock` now supplies existing
+confirmation timestamps (default `DateTime.now`); Collections tests freeze
+it during copies and advance it explicitly between presses. A regression
+delays a copy by 500ms of real time while keeping its input time fixed.
+Runtime guard durations and focus/navigation logic are unchanged.
+
 - Flushed library.json writes on the UI thread (product). cdb caught the
   window thread for 1.6s in `NtFlushBuffersFile` from Dart, with
   `...\HomeDeck\library.json` on its stack. `_commit` called `saveSync`
