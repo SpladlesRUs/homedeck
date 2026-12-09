@@ -3404,6 +3404,27 @@ thread's stack if a probe goes 700ms unanswered. All smokes now run even
 when an earlier one fails (the job still fails), and smoke diagnostics are
 always uploaded.
 
+Post-M73 follow-up: on `cb9abe1`, push run 48212881370 passed Settings
+stress but failed `stress_it2_saw_busy`. The fixture populated in 108ms,
+and the native trace confirmed a real busy Invoke and channel ack; the
+harness stopped after its first unsuccessful busy lookup because apps
+were already on disk. Empty-rescan stress now uses the same independent
+immediate + 50ms / 12s busy poll as Recents. It records the first populate
+time separately, keeping the <=90s, path=rescan, no-fallback and sawBusy
+gates. Silent iterations still make no post-Invoke UIA calls. The second
+same-process Invoke retains its existing info-only busy check. A standalone
+PowerShell regression checks populated-before-busy, missing busy, missing
+populate, silent, and second-Invoke cases; it fails against the old loop.
+The Jump back in, power and Collections steps added by main now also run
+after earlier smoke failures, matching the other diagnostic smoke steps.
+
+The two instrumented runs at `cb9abe1` measured 973 whole-tree FindAlls:
+maxima 146ms and 129ms, versus 118ms and 91ms for Children scope. Keep the
+whole-tree gates: scoped queries do not exercise the same tree. One run
+also reproduced ~2s settings Invokes with WM_NULL max replies of 2–39ms
+over those calls; that delay is not a blocked HomeDeck window thread.
+Its cause is still being investigated independently of the busy-poll fix.
+
 - Flushed library.json writes on the UI thread (product). cdb caught the
   window thread for 1.6s in `NtFlushBuffersFile` from Dart, with
   `...\HomeDeck\library.json` on its stack. `_commit` called `saveSync`

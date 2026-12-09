@@ -26,6 +26,9 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Test
         run: flutter test
+      - name: Empty-rescan harness regression checks
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_empty_rescan_poll_test.ps1
       - name: Build Windows release
         id: build
         run: flutter build windows --release
@@ -110,6 +113,7 @@ jobs:
           path: smoke-search
           if-no-files-found: ignore
       - name: Jump back in smoke (two fixture launches order the Home strip; D-pad Up into it; Enter relaunches once (one launch_dispatch); B back to the same tile; item peer launches; no hung probes)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_jump_back_smoke.ps1
       - name: Upload Jump back in screenshots
@@ -131,6 +135,7 @@ jobs:
           path: smoke-launch
           if-no-files-found: ignore
       - name: Power resume smoke (5 simulated suspend / resume cycles from folder page 2; same tile, music back within 5s, foreground reclaimed, a fixture game in front left alone; 0 hung probes)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_power_resume_smoke.ps1 -Cycles 5
       - name: Upload power resume screenshots
@@ -152,6 +157,7 @@ jobs:
           path: smoke-appearance
           if-no-files-found: ignore
       - name: Collections smoke (create two, add games, relaunch persists, launch once from a collection, rename, delete)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_collections_smoke.ps1
       - name: Upload collections screenshots
