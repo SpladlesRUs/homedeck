@@ -33,7 +33,7 @@ function Find-Uia($id) {
 }
 function AppCount() { return $script:apps }
 function Assert($ok, $message) { if (-not $ok) { throw $message } }
-function Reset-Scenario($appCount, $busyAfterPoll) {
+function Reset-Scenario([int]$appCount, [int]$busyAfterPoll) {
   $script:checks = @{}; $script:invoked = $false
   $script:busyPolls = 0; $script:busyAfter = $busyAfterPoll; $script:apps = $appCount
 }
