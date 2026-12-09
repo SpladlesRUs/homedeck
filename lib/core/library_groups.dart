@@ -2,10 +2,20 @@ import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/game_source.dart';
 
 class LibrarySection {
-  const LibrarySection({required this.title, required this.apps});
+  const LibrarySection({
+    required this.title,
+    required this.apps,
+    this.collectionId,
+  });
 
   final String title;
   final List<AppRecord> apps;
+
+  /// Set for an M73 named collection (its [GameCollection.id]); null for a
+  /// store / console folder.
+  final String? collectionId;
+
+  bool get isCollection => collectionId != null;
 }
 
 List<LibrarySection> groupLibrary(
@@ -117,7 +127,27 @@ String slugForGroupTitle(String title) {
   if (title == 'Emulated') {
     return 'emulated';
   }
-  return title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+  return folderSlugOf(title);
+}
+
+/// Generic folder slug: lowercase, every run of other characters one `-`.
+String folderSlugOf(String title) =>
+    title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+
+/// True when [slug] is a store / console folder's slug (or the generic slug
+/// of its title), so a collection with that slug would share its focus id.
+bool isReservedFolderSlug(String slug) {
+  for (final console in ConsoleSystem.values) {
+    if (console.slug == slug || folderSlugOf(console.label) == slug) {
+      return true;
+    }
+  }
+  for (final store in Storefront.values) {
+    if (store.slug == slug || folderSlugOf(store.label) == slug) {
+      return true;
+    }
+  }
+  return slug == 'native' || slug == 'emulated';
 }
 
 String folderFocusId(String title) =>

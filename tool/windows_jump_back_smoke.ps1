@@ -11,6 +11,9 @@
 #      focused (top row). `jump-back-state` must read
 #      `count=2 focus=none order=Jump Game Bravo|Jump Game Alpha`.
 #   3. {UP} enters the strip (focus=<Bravo id>), {RIGHT} moves to Alpha.
+#   3b. M74 x M76: two HOMEDECK_POWER_TEST suspend / resume cycles keep the
+#      focus on Alpha's card (`power-state` heal=ok, runner trace
+#      `power_focus_heal result=ok id=<Alpha> strip=1`).
 #   4. {ENTER} relaunches Alpha exactly once: one fixture launch and one
 #      runner `launch_dispatch`. The order flips to Alpha|Bravo and focus
 #      stays on Alpha.
@@ -31,6 +34,7 @@ public static class HdJumpBack {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 }
 "@
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
@@ -186,7 +190,10 @@ $roots = [ordered]@{
 function Start-HomeDeck() {
   foreach ($k in $roots.Keys) { Set-Item -Path "Env:$k" -Value $roots[$k] }
   $script:hwnd = [IntPtr]::Zero
+  # CI-only power hook (WM_APP + 0xF4) for step 3b.
+  $env:HOMEDECK_POWER_TEST = '1'
   $script:proc = Start-Process $Exe -PassThru
+  Remove-Item Env:HOMEDECK_POWER_TEST -ErrorAction SilentlyContinue
   foreach ($k in $roots.Keys) { Remove-Item -Path "Env:$k" -ErrorAction SilentlyContinue }
   $deadline = (Get-Date).AddSeconds(60)
   while ((Get-Date) -lt $deadline -and $script:hwnd -eq [IntPtr]::Zero) {
@@ -295,6 +302,23 @@ try {
   $alphaId = FocusOf
   Start-Sleep -Milliseconds 400
   Shot '2_strip_alpha_focused'
+
+  # 3b: suspend / resume with a strip card focused keeps the card.
+  $WM_POWER_TEST = 0x8000 + 0xF4
+  for ($cycle = 1; $cycle -le 2; $cycle++) {
+    $mark = if (Test-Path $trace) { @(Get-Content $trace).Count } else { 0 }
+    [void][HdJumpBack]::PostMessage($script:hwnd, $WM_POWER_TEST, [IntPtr]1, [IntPtr]::Zero)
+    [void](WaitFor { (UiaName 'power-state').StartsWith('last=suspend ') } 10)
+    Start-Sleep -Milliseconds 800
+    [void][HdJumpBack]::PostMessage($script:hwnd, $WM_POWER_TEST, [IntPtr]2, [IntPtr]::Zero)
+    $resumed = WaitFor { (UiaName 'power-state') -match ('^last=resume count={0} .*heal=ok' -f $cycle) } 10
+    Check ("jump_back_resume_heal_ok_{0}" -f $cycle) $resumed ("power-state='{0}'" -f (UiaName 'power-state'))
+    [void](Wait-State ("jump_back_resume_keeps_card_{0}" -f $cycle) { (FocusOf) -eq $alphaId } 5)
+    [void](WaitFor { @(Get-Content $trace | Select-Object -Skip $mark | Where-Object { $_ -match 'power_focus_heal ' }).Count -ge 1 } 5)
+    $heal = @(Get-Content $trace | Select-Object -Skip $mark | Where-Object { $_ -match 'power_focus_heal ' })
+    Check ("jump_back_resume_heal_trace_{0}" -f $cycle) (($heal.Count -eq 1) -and ($heal[0] -match ('result=ok id={0} strip=1' -f [regex]::Escape($alphaId)))) ("trace: {0}" -f ($heal -join ' | '))
+  }
+  Shot '2b_after_resume'
 
   # 4: A (Enter) relaunches Alpha exactly once.
   $launchesBefore = Launches

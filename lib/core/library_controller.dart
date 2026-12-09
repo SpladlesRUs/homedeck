@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:homedeck/core/collections.dart';
 import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/game_art_cache.dart';
 import 'package:homedeck/core/generated_icon.dart';
@@ -41,14 +42,17 @@ class LibraryController extends ChangeNotifier {
     OffThreadRunner offThread = runInline,
     GameArtCache? art,
     RecentsStore? recents,
+    CollectionsStore? collections,
   }) : art = art ?? GameArtCache.disabled(),
        recents = recents ?? RecentsStore(),
+       collections = collections ?? CollectionsStore(),
        _adapter = adapter,
        _preferences = preferences,
        _icons = icons,
        _offThread = offThread,
        _idFactory = idFactory ?? const Uuid().v4 {
     this.recents.libraryIds = () => {for (final app in _state.apps) app.id};
+    this.collections.libraryIds = () => {for (final app in _state.apps) app.id};
   }
 
   /// Tiles per scan-import commit (M63). Small enough that each UI-isolate
@@ -67,6 +71,9 @@ class LibraryController extends ChangeNotifier {
 
   /// Recently launched games (M67). Memory only unless the app passes one.
   final RecentsStore recents;
+
+  /// Named collections (M73). Memory only unless the app passes one.
+  final CollectionsStore collections;
   bool _importSaveQueued = false;
   Future<void> _iconQueue = Future<void>.value();
 
@@ -108,6 +115,37 @@ class LibraryController extends ChangeNotifier {
       order,
       includeEmptyFromOrder: !_state.hideEmptyPlatforms,
     );
+  }
+
+  /// One Library folder per collection (after the store / console
+  /// folders), holding the games still in the library in the order they
+  /// were added. Empty until the collections file has been read.
+  List<LibrarySection> collectionSections() {
+    final all = collections.collections;
+    if (!collections.loaded || all.isEmpty) {
+      return const [];
+    }
+    final byId = {for (final app in _state.apps) app.id: app};
+    return [
+      for (final collection in all)
+        LibrarySection(
+          title: collection.name,
+          collectionId: collection.id,
+          apps: List<AppRecord>.unmodifiable([
+            for (final id in collection.gameIds) ?byId[id],
+          ]),
+        ),
+    ];
+  }
+
+  /// Library root folders: [librarySections] then [collectionSections].
+  List<LibrarySection> libraryFolders(LibraryGroupMode mode) {
+    final sections = librarySections(mode);
+    final named = collectionSections();
+    if (named.isEmpty) {
+      return sections;
+    }
+    return [...sections, ...named];
   }
 
   Future<void> load() async {
@@ -661,6 +699,7 @@ class LibraryController extends ChangeNotifier {
       return next;
     });
     recents.forget(id);
+    collections.forget(id);
   }
 
   /// Recents that are still in the library, most recent first.
