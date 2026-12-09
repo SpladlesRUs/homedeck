@@ -953,6 +953,8 @@ class HomedeckWin32 {
                                         L"HomeDeckTileMenuStateUiaPeer",
                                         L"tile-menu-state", L"", 78};
   int64_t tile_menu_seq_ = 0;
+  // `tile-menu-state` is shown: Enter is one WM_HOMEDECK_CONFIRM.
+  bool tile_menu_open_ = false;
   int64_t collections_seq_ = 0;
   bool collection_overlay_ = false;
   bool collection_typing_ = false;

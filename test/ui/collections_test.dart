@@ -484,6 +484,86 @@ void main() {
     expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
   });
 
+  for (final path in ['flutter-key', 'runner-confirm']) {
+    testWidgets('tile menu row runs on one Enter with no focused FocusNode '
+        '(Ally @ 8285bcb), via $path', (tester) async {
+      _setView(tester);
+      final harness = await _library(tester, 2);
+      await _pump(tester, harness);
+      _store(harness).create('Racing');
+      await _openLibrary(tester);
+      await tester.tap(find.byKey(const Key('folder-native')));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      final ids = [
+        for (final row
+            in tester.widget<TileMenu>(find.byType(TileMenu)).entries)
+          row.id,
+      ];
+      // One row per action: no duplicates, whatever the library holds.
+      expect(ids.toSet(), hasLength(ids.length));
+      // The Ally lost the Shortcuts' focused node here.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      final target = ids.indexOf('menu-add-to-collection');
+      for (var i = 0; i <= target; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+      }
+      expect(
+        HomeScreen.tileMenuPeerStatus,
+        startsWith('row=menu-add-to-collection '),
+      );
+      await _afterConfirm(tester);
+      switch (path) {
+        case 'flutter-key':
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        default:
+          // The runner consumes Enter while `tile-menu-state` shows and
+          // posts one confirm (the Ally path).
+          await WindowsNativeBridge.onConfirmFocused!();
+      }
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsNothing);
+      expect(_picker, findsOneWidget);
+      expect(_nameSheet, findsNothing);
+      expect(harness.adapter.launchCount, 0);
+    });
+  }
+
+  testWidgets('an empty collection shows the hint on screen; it goes once a '
+      'game is added', (tester) async {
+    _setView(tester);
+    final harness = await _library(tester, 2);
+    await _pump(tester, harness);
+    _store(harness).create('Racing');
+    await _openLibrary(tester);
+    await tester.tap(find.byKey(const Key('folder-racing')));
+    await tester.pump();
+    await tester.pump();
+    expect(_interior, findsOneWidget);
+    final hint = find.byKey(const Key('collection-empty'));
+    expect(hint, findsOneWidget);
+    expect(
+      tester.widget<Text>(hint).data,
+      'No games yet. On any game, Start (or −) → Add to collection.',
+    );
+    // Laid out inside the window, not clipped away.
+    final box = tester.getRect(hint);
+    expect(box.width, greaterThan(0));
+    expect(box.height, greaterThan(0));
+    expect(const Rect.fromLTWH(0, 0, 1280, 800).contains(box.center), isTrue);
+
+    _store(harness).add(_store(harness).collections.single.id, 'app-1');
+    await _settle(tester);
+    expect(hint, findsNothing);
+    expect(find.byKey(const ValueKey('tile-app-1')), findsOneWidget);
+  });
+
   testWidgets('collection peers hide under Settings and the tile menu, and '
       'stay on the detail page', (tester) async {
     _setView(tester);

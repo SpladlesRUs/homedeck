@@ -2010,6 +2010,19 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
       return true;
     }
   }
+  // M73 Start / `+` tile menu: one confirm runs the D-pad row (none: Dart
+  // ignores it). Consumed: Ally FAIL @ 8285bcb, the unconsumed key only
+  // reached the menu through Flutter Shortcuts, which had no focused node
+  // on the Ally, so the row never ran.
+  if (tile_menu_open_) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      AppendScanTrace(std::string("enter_confirm target=tile_menu src=") +
+                      (from_hook ? "hook" : "key"));
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
   // Prefer the mirrored path (no Dart round-trip). When a path is mirrored,
   // always ShellExecute and consume Enter. When empty, ask Dart (focus may
   // exist but mirror raced) and do *not* consume so Add-sheet Confirm / OFN
@@ -2806,6 +2819,8 @@ void HomedeckWin32::SetTileMenuPeer(int64_t seq, const std::wstring& status) {
   tile_menu_seq_ = seq;
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   const bool visible = !status.empty();
+  // The runner owns Enter while the menu is open (see HandleEnter).
+  tile_menu_open_ = visible;
   if (visible) {
     tile_menu_state_peer_.SetName(status);
   }

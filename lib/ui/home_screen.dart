@@ -636,6 +636,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recentsOpen ||
         _detailGameId != null ||
         _appearancePanel != null ||
+        _menuOpen ||
         !_overlayOpen;
     if (!confirms || _isSecondConfirmOfPress(fromNative: true)) {
       return;
@@ -2253,6 +2254,17 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_tab == HomeTab.allApps && _chipsFocused) {
       return 'ok';
     }
+    // M76 "Jump back in" card: it keeps focus (Ally FAIL @ 8285bcb, the
+    // heal re-focused the grid tile behind it, which cleared the card).
+    final card = _jumpBackRecord;
+    if (card != null) {
+      _syncNativeFocusedLaunch();
+      _syncJumpBackPeers();
+      ScanTrace.write('power_focus_heal result=ok id=${card.id} strip=1');
+      return 'ok';
+    }
+    // A card that left the strip while asleep: back to the grid tile.
+    _healJumpBack();
     final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
     final ids = _gridFocusableIds(metrics);
     if (ids.isEmpty) {
@@ -2309,6 +2321,17 @@ class _HomeScreenState extends State<HomeScreen> {
       _manageMediaOpen ||
       _collectionOverlayOpen ||
       _pendingRemoveId != null;
+
+  /// The Start / `+` menu is the only overlay (its Enter runs the row).
+  bool get _onlyTileMenuOpen =>
+      _menuOpen &&
+      _failure == null &&
+      !_settingsOpen &&
+      _detailGameId == null &&
+      !_addOpen &&
+      !_searchOpen &&
+      !_collectionOverlayOpen &&
+      _pendingRemoveId == null;
 
   bool get _insideFolder => _tab == HomeTab.allApps && _folderTitle != null;
 
@@ -2723,7 +2746,9 @@ class _HomeScreenState extends State<HomeScreen> {
     // chrome. Leave Enter alone while an overlay is open so Add/Confirm
     // Actions keep working.
     final key = event.logicalKey;
-    if (!_overlayOpen &&
+    // The tile menu too (Ally FAIL @ 8285bcb): with no focused FocusNode
+    // under the Shortcuts, Enter on its D-pad row went nowhere.
+    if ((!_overlayOpen || _onlyTileMenuOpen) &&
         (key == LogicalKeyboardKey.enter ||
             key == LogicalKeyboardKey.numpadEnter)) {
       _handleConfirm();

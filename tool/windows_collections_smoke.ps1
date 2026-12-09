@@ -18,7 +18,9 @@
 #      the page.
 #   4. {RIGHT} to Charlie, bare `=` opens the tile menu (`tile-menu-state`
 #      row=none; {ENTER} there does nothing), {DOWN} walks to Add to
-#      collection, {ENTER} opens the picker once, {DOWN} to Racing, {ENTER}:
+#      collection, {ENTER} opens the picker once (both Enters consumed by
+#      the hook: one `enter_confirm target=tile_menu src=hook` trace each),
+#      {DOWN} to Racing, {ENTER}:
 #      Racing holds Alpha and Charlie. collections.json says so.
 #   5. Relaunch: `collections-state` comes back from collections.json.
 #   6. Library root: D-pad to the Racing folder (after the Native folder),
@@ -59,6 +61,12 @@ $Exe = (Resolve-Path $Exe).Path
 $profileDir = Join-Path $env:APPDATA 'Horton Press\HomeDeck'
 $lib = Join-Path $profileDir 'library.json'
 $collectionsFile = Join-Path $profileDir 'collections.json'
+$trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+# Enters the runner's hook consumed for the tile menu (one confirm each).
+function MenuEnters() {
+  if (-not (Test-Path $trace)) { return 0 }
+  return @(Select-String -Path $trace -SimpleMatch 'enter_confirm target=tile_menu src=hook').Count
+}
 $shots = Join-Path $PWD 'smoke-collections'
 New-Item -ItemType Directory -Force -Path $shots | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -330,8 +338,12 @@ try {
   Key '='
   [void](Wait-Name 'collections_menu_open' 'tile-menu-state' { param($n) $n.StartsWith('row=none ') } 'row=none' 10)
   Shot 'tile_menu'
+  $menuEnters = MenuEnters
   Key '{ENTER}'
   Start-Sleep -Milliseconds 300
+  # Ally FAIL @ 8285bcb: the hook let Enter through to Flutter, which had no
+  # focused node on the Ally, so the row never ran. The hook owns it now.
+  Check 'collections_menu_enter_hook_no_row' ((MenuEnters) -eq $menuEnters + 1) ("hook tile-menu confirms +{0}" -f ((MenuEnters) - $menuEnters))
   Check 'collections_menu_enter_no_row' ((UiaName 'tile-menu-state').StartsWith('row=none ') -and ($null -eq (Find-Uia 'collection-confirm'))) ("tile-menu-state='{0}'" -f (UiaName 'tile-menu-state'))
   Check 'collections_peers_hidden_under_menu' (($null -eq (Find-Uia 'collections-state')) -and ($null -eq (Find-Uia 'collection-add')) -and ($null -eq (Find-Uia 'collection-new'))) 'collections-state / collection-add / collection-new absent while the tile menu is open'
   $onRow = $false
@@ -341,8 +353,10 @@ try {
   }
   Check 'collections_menu_dpad_row' $onRow ("tile-menu-state='{0}'" -f (UiaName 'tile-menu-state'))
   Shot 'tile_menu_row'
+  $menuEnters = MenuEnters
   Key '{ENTER}'
   [void](Wait-Ui 'collections_charlie_picker' 'ui=picker row=new')
+  Check 'collections_menu_enter_hook_row' ((MenuEnters) -eq $menuEnters + 1) ("hook tile-menu confirms +{0}" -f ((MenuEnters) - $menuEnters))
   Check 'collections_menu_closed' (Wait-Gone 'tile-menu-state' 5) 'tile-menu-state hidden once the picker opens'
   Start-Sleep -Milliseconds 600
   Check 'collections_menu_enter_once' ((UiaName 'collections-state').EndsWith('ui=picker row=new')) ("collections-state='{0}'" -f (UiaName 'collections-state'))

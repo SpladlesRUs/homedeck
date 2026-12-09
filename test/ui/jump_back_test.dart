@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:homedeck/app.dart';
 import 'package:homedeck/core/collections.dart';
 import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/home_screen.dart';
 import 'package:homedeck/ui/jump_back_strip.dart';
 import 'package:homedeck/ui/tile_menu.dart';
@@ -126,7 +128,51 @@ void main() {
     );
     await _press(tester, harness, GamepadButton.b);
     expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=none '));
+    // Exactly the grid tile the strip was entered from, with its ring.
     expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+    expect(find.byKey(const Key('tile-focus-ring')), findsOneWidget);
+    expect(find.byKey(const Key('jump-back-focus-ring')), findsNothing);
+  });
+
+  testWidgets('M74 x M76: suspend / resume keeps focus on the focused strip '
+      'card (heal=ok), and Down still returns to the grid tile', (
+    tester,
+  ) async {
+    HomeDeckApp.isForeground = () async => true;
+    addTearDown(
+      () => HomeDeckApp.isForeground = WindowsNativeBridge.isForeground,
+    );
+    HomeDeckApp.powerStatus = '';
+    final harness = await _twoPlayed(tester);
+    await _press(tester, harness, GamepadButton.dpadUp);
+    await _press(tester, harness, GamepadButton.dpadRight);
+    expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=app-1 '));
+
+    for (var cycle = 1; cycle <= 2; cycle++) {
+      WindowsNativeBridge.onPowerSuspend!('apm');
+      await tester.pump();
+      await tester.pump();
+      // The display went off: Flutter focus is lost.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      WindowsNativeBridge.onPowerResume!(
+        const PowerResumeEvent(src: 'automatic', front: true, game: false),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        HomeScreen.jumpBackPeerStatus,
+        startsWith('count=2 focus=app-1 '),
+      );
+      expect(HomeDeckApp.powerStatus, contains('heal=ok'));
+      expect(find.byKey(const Key('jump-back-focus-ring')), findsOneWidget);
+      expect(find.byKey(const Key('tile-focus-ring')), findsNothing);
+    }
+
+    await _press(tester, harness, GamepadButton.dpadDown);
+    expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=none '));
+    expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+    expect(harness.adapter.launchCount, 2);
   });
 
   testWidgets('hidden while Recents is empty; most recent first, capped at '

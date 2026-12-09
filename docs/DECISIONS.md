@@ -3204,6 +3204,17 @@ Named collections of games, shown as their own Library folders.
   collection (tile menu, `collection-add`, the picker), never the grid
   tile behind it. Picking a collection closes the picker with focus still
   on the same card; B then returns to the grid tile as usual.
+- Tile menu Enter on Windows (Ally FAIL @ 8285bcb). While
+  `tile-menu-state` shows, the runner's hook consumes Enter and posts one
+  `WM_HOMEDECK_CONFIRM` (trace `enter_confirm target=tile_menu src=hook`),
+  as for the other sheets. Before, the key went on to Flutter, and the menu
+  row ran only through the Shortcuts, which on the Ally had no focused
+  node (SendKeys stop reaching HardwareKeyboard after idle-hide), so Enter
+  on Add to collection did nothing. Dart also takes the runner's
+  `launchFocused` and a bare hardware Enter while only the menu is open.
+  No-row Enter stays inert. The menu has no duplicate rows: Library
+  with a game focused lists about 36 actions (store scans and Appearance
+  rows included), one each.
 - Home "New Collection" (decision). The old Home menu row of that name
   only added an empty Home page. It is renamed "New Home page" and keeps
   its key (`menu-new-page`); "New collection" now creates a named
@@ -3296,6 +3307,9 @@ installed while asleep.
   The focus heal re-focuses the current focused tile if it is still in the
   visible grid ids, else the first visible tile; it never leaves focus on a
   tile that is not on screen, and does nothing over an overlay / move mode.
+  With M76, a focused "Jump back in" card keeps focus (`heal=ok`, trace
+  `power_focus_heal result=ok id=<card game> strip=1`); re-focusing the
+  grid tile behind it cleared the card (Ally FAIL @ 8285bcb).
 - Background re-scan: debounced (5s of quiet after the last resume; a new
   suspend cancels it), then skipped when setup is running, the library is
   empty (the M60 empty Rescan path is untouched and owns that case),
