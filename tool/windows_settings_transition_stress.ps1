@@ -111,15 +111,17 @@ public static class HdSettingsStress {
   static readonly long[] latStart = new long[4096];
   static readonly long[] latEnd = new long[4096];
   static int latCount;
+  static long latInFlight = -1;
   public static long Now() { return clock.ElapsedMilliseconds; }
   public static void StartSampler(IntPtr hwnd) {
     sampler = new Thread(() => {
       while (!stop) {
         long t0 = clock.ElapsedMilliseconds;
+        lock (latStart) { latInFlight = t0; }
         IntPtr r;
         SendMessageTimeout(hwnd, 0, IntPtr.Zero, IntPtr.Zero, 0, 2000, out r);
         long t1 = clock.ElapsedMilliseconds;
-        lock (latStart) { int i = latCount % 4096; latStart[i] = t0; latEnd[i] = t1; latCount++; }
+        lock (latStart) { int i = latCount % 4096; latStart[i] = t0; latEnd[i] = t1; latCount++; latInFlight = -1; }
         Thread.Sleep(10);
       }
     });
@@ -135,6 +137,10 @@ public static class HdSettingsStress {
       for (int k = from; k < latCount; k++) {
         int i = k % 4096;
         if (latEnd[i] >= t0 && latStart[i] <= t1) { max = Math.Max(max, latEnd[i] - latStart[i]); n++; }
+      }
+      if (latInFlight >= 0 && latInFlight <= t1) {
+        max = Math.Max(max, t1 - latInFlight);
+        n++;
       }
     }
     return new long[] { max, n };
