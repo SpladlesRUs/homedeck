@@ -335,9 +335,25 @@ class RecentsStore extends ChangeNotifier {
         'entries': [for (final entry in _entries) entry.toJson()],
       });
       try {
-        await _offThread(_writeTask(file, json));
+        // Windows readers (including UIA harness Get-Content) may omit
+        // FILE_SHARE_DELETE. Keep atomic replacement, but retry its short
+        // sharing/access-denied collision without blocking the UI isolate.
+        for (var attempt = 0; ; attempt++) {
+          try {
+            await _offThread(_writeTask(file, json));
+            break;
+          } on FileSystemException catch (error) {
+            final code = error.osError?.errorCode;
+            if ((code != 5 && code != 32) || attempt == 4) {
+              rethrow;
+            }
+            ScanTrace.write('recents_save_retry code=$code attempt=$attempt');
+            await Future<void>.delayed(Duration(milliseconds: 10 << attempt));
+          }
+        }
         ScanTrace.write('recents_saved entries=${_entries.length}');
       } catch (error) {
+        _saveWanted = true;
         ScanTrace.write('recents_save_failed error=$error');
         // Memory still serves this session; the next change retries.
       }

@@ -3501,6 +3501,18 @@ hold the audio pause until an exit, covering both starting chrome states
 and restore-on/off; the old code fails the windowed/restore-on case.
 Pre-existing fullscreen and restore-off behavior are preserved.
 
+Run 48347676633 still lost a persisted session end despite an ordered
+`recents_launch` then `recents_end`. Recents atomically replaces its file,
+and Windows readers can allow read/write while denying delete sharing.
+A deterministic fault-injection test demonstrates that one replacement
+failure previously discarded the save; a Windows-only regression holds
+an actual no-delete-sharing reader, first proves replacement fails, then
+requires the session end to persist after releasing it. Recents retries
+only access-denied/sharing errors four times (10/20/40/80ms, asynchronously),
+keeps the atomic replacement and serialized write chain, and retains dirty
+state after a terminal failure. Save/retry/error traces distinguish this
+failure from launch-event ordering. No smoke deadline is changed.
+
 Fast-exit CI covers native and Dart launch callbacks from both windowed
 and pre-existing-fullscreen states. Native cases move across two mounted
 fixture tiles so the launch mirror is synchronized; the trace asserts
