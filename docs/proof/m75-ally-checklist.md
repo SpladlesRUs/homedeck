@@ -114,6 +114,21 @@ hung, max latency and the slow (≥100ms) list.
     `home-layout-state` disappears, `library-folder-open` / paging work as
     in M64 gate 1. Back on Home, the layout and its focus are as left.
 
+13. **Jump back in per layout (M76).** With at least two Recents: in
+    Carousel the strip shows above the row; `{UP}` from the row gives
+    `jump-back-state count=<n> focus=<most recent id>` with
+    `home-layout-state` unchanged, `{RIGHT}` moves, `{ENTER}` relaunches
+    that game once (one `launch_dispatch`, order flips, card stays
+    focused), `{DOWN}` gives `focus=none` and the row tile has the ring
+    again. In XMB there is no strip and no `jump-back-state`; the
+    `category=recents` column lists the same games in the same order.
+14. **Resume per layout (M74).** For Standard on a pin, Standard on a strip
+    card, Carousel on a row tile, Carousel on a strip card and XMB on a
+    Library-only game: run the M74 sleep/resume (or the
+    `HOMEDECK_POWER_TEST` hook). `power-state` ends `heal=ok`, and
+    `home-layout-state` / `jump-back-state` read the same as before the
+    sleep. `{ENTER}` after the resume launches that same game.
+
 **0 hung probes** over the whole run.
 
 ## Regression gates (must still pass, all with the bypass)

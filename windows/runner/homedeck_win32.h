@@ -643,6 +643,12 @@ class HomedeckWin32 {
   void SetRecentsPeers(int64_t seq, bool open_visible,
                        const std::wstring& status, bool drawer_open);
 
+  // M76: `jump-back-state` Text peer (Name |status|, e.g. `count=2
+  // focus=none order=Alpha|Bravo`; empty hides every jump-back peer) and
+  // `jump-back-item-<i>` Buttons for i < |count| (max 5). Invoke posts
+  // `jumpBackPeer` "item:<i>" to Dart. Stale |seq| is ignored.
+  void SetJumpBackPeers(int64_t seq, const std::wstring& status, int count);
+
   // Called once after the first frame shows the window. With --autostart,
   // claims foreground only from the shell / desktop (never from another
   // app), plus one delayed retry while the sign-in shell settles.
@@ -693,6 +699,7 @@ class HomedeckWin32 {
   void NotifyGameExited();
   void NotifyGameSessionEnded();
   void NotifyRecentsPeer(const char* action);
+  void NotifyJumpBackPeer(const char* action);
   void NotifyLaunchedFocused(const std::wstring& path);
   void NotifyPickedPath(const std::wstring& path);
   void InstallHook();
@@ -954,6 +961,31 @@ class HomedeckWin32 {
                                       L"settings-clear-recents",
                                       L"Clear Recents", 13};
   int64_t recents_seq_ = 0;
+  // M76 Home "Jump back in" strip peers (x slots 100-105).
+  SettingsUiaPeer jump_back_state_peer_{SettingsUiaPeer::Kind::kText,
+                                        L"HomeDeckJumpBackStateUiaPeer",
+                                        L"jump-back-state", L"", 100};
+  SettingsUiaPeer jump_back_item0_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckJumpBackItem0UiaPeer",
+                                        L"jump-back-item-0",
+                                        L"Jump back in 1", 101};
+  SettingsUiaPeer jump_back_item1_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckJumpBackItem1UiaPeer",
+                                        L"jump-back-item-1",
+                                        L"Jump back in 2", 102};
+  SettingsUiaPeer jump_back_item2_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckJumpBackItem2UiaPeer",
+                                        L"jump-back-item-2",
+                                        L"Jump back in 3", 103};
+  SettingsUiaPeer jump_back_item3_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckJumpBackItem3UiaPeer",
+                                        L"jump-back-item-3",
+                                        L"Jump back in 4", 104};
+  SettingsUiaPeer jump_back_item4_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckJumpBackItem4UiaPeer",
+                                        L"jump-back-item-4",
+                                        L"Jump back in 5", 105};
+  int64_t jump_back_seq_ = 0;
   // M67 Recents drawer open: Enter posts one WM_HOMEDECK_CONFIRM, consumed.
   bool recents_open_ = false;
   // Set inside the `settings-open` Invoke, cleared when Dart empties the

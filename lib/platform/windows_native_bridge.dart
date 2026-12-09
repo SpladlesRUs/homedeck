@@ -521,6 +521,14 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'jumpBackPeer') {
+        final value = call.arguments;
+        final handler = onJumpBackPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
     });
   }
 
@@ -602,6 +610,36 @@ class WindowsNativeBridge {
     try {
       await _channel.invokeMethod<void>('setHomeLayoutPeer', <String, Object?>{
         'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M76 `jump-back-item-<i>` UIA peer Invoked: `item:<i>`.
+  static void Function(String action)? onJumpBackPeer;
+
+  static int _jumpBackPeerSeq = 0;
+
+  /// Show the M76 `jump-back-state` Text peer (Name [status], e.g.
+  /// `count=2 focus=none order=Alpha|Bravo`; empty hides it) and the first
+  /// [count] `jump-back-item-<i>` Invoke peers. Carries a rising `seq`.
+  static Future<void> setJumpBackPeers({
+    required String status,
+    required int count,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_jumpBackPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setJumpBackPeers', <String, Object?>{
+        'status': status,
+        'count': count,
         'seq': seq,
       });
     } on MissingPluginException {

@@ -333,11 +333,25 @@ try {
   Shot '2_carousel_right20'
   Launch-Focused 'carousel'
   [void](Expect-State 'carousel_after_launch' (' game=' + (Game 21) + '$') 15)
+  # M76 strip above the row: Up enters it on the launched game, Down
+  # returns to the same tile; nothing launches.
+  $rowState = State
+  $before = Launches
+  Focus-HomeDeck
+  Key '{UP}'
+  Check 'carousel_strip_entered' (WaitFor { (PeerName 'jump-back-state') -match '^count=1 focus=\S+ order=Layout Game 21$' -and (PeerName 'jump-back-state') -notmatch 'focus=none' } 5) ("jump-back-state='{0}'" -f (PeerName 'jump-back-state'))
+  Check 'carousel_strip_row_kept' ((State) -eq $rowState) ("home-layout-state='{0}'" -f (State))
+  Focus-HomeDeck
+  Key '{DOWN}'
+  Check 'carousel_strip_left' (WaitFor { (PeerName 'jump-back-state').StartsWith('count=1 focus=none ') } 5) ("jump-back-state='{0}'" -f (PeerName 'jump-back-state'))
+  Check 'carousel_strip_back_on_row' (WaitFor { (State) -eq $rowState } 5) ("home-layout-state='{0}'" -f (State))
+  Check 'carousel_strip_no_launch' ((Launches) -eq $before) ("launches {0} -> {1}" -f $before, (Launches))
 
   # XMB: the focused game stays focused, in the Home column.
   Switch-Layout 'xmb'
   [void](Expect-State 'xmb_keeps_focus' ('^layout=xmb category=home focus=\S+ index=21/' + $Games + ' game=' + (Game 21) + '$'))
   Shot '3_xmb'
+  Check 'xmb_no_strip' ((PeerName 'jump-back-state') -eq '') ("jump-back-state='{0}' (XMB uses its Recents column)" -f (PeerName 'jump-back-state'))
   Nav 'xmb_up' '{UP}' ('^layout=xmb category=home .* index=20/' + $Games + ' game=' + (Game 20) + '$')
   Nav 'xmb_right_recents' '{RIGHT}' ('^layout=xmb category=recents .* index=1/1 game=' + (Game 21) + '$')
   Nav 'xmb_right_library' '{RIGHT}' '^layout=xmb category=library:\S+ .* index=1/'

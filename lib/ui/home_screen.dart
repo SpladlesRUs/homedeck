@@ -50,6 +50,7 @@ import 'package:homedeck/ui/notifications_panel.dart';
 import 'package:homedeck/ui/recents_panel.dart';
 import 'package:homedeck/ui/now_playing_tile.dart';
 import 'package:homedeck/ui/search_sheet.dart';
+import 'package:homedeck/ui/jump_back_strip.dart';
 import 'package:homedeck/ui/settings_stub.dart';
 import 'package:homedeck/ui/tile_menu.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
@@ -89,6 +90,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `home-layout-state` Name computed (empty = Home not shown).
   static String homeLayoutPeerStatus = '';
+
+  /// Last `jump-back-state` Name computed (empty = hidden); read by tests.
+  static String jumpBackPeerStatus = '';
 
   /// Dynamic borders colour sampler; tests swap in a fake.
   static ArtColorReader borderColorReader = sampleArtColor;
@@ -193,6 +197,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Selected row in the Recents drawer (D-pad / arrows).
   int _recentsIndex = 0;
+
+  /// M76: game focused in the Home "Jump back in" strip (null = the grid
+  /// has focus). `_focusedId` keeps the grid tile, so B / Down return to it.
+  String? _jumpBackId;
 
   /// Settings rows; D-pad up/down walks it, A activates the focused row.
   final _settingsFocus = FocusScopeNode(debugLabel: 'settings');
@@ -301,6 +309,7 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onLaunchedFocused = _launchedFocusedFromNative;
       WindowsNativeBridge.onGameSessionEnded = _gameSessionEndedFromNative;
       WindowsNativeBridge.onRecentsPeer = _recentsPeerFromNative;
+      WindowsNativeBridge.onJumpBackPeer = _jumpBackPeerFromNative;
       WindowsNativeBridge.onGameDetailPeer = _gameDetailPeerFromNative;
       WindowsNativeBridge.onAppearancePeer = _appearancePeerFromNative;
       final startAtSignIn = _library.state.window.startAtSignIn;
@@ -532,6 +541,15 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
       if (identical(
+        WindowsNativeBridge.onJumpBackPeer,
+        _jumpBackPeerFromNative,
+      )) {
+        WindowsNativeBridge.onJumpBackPeer = null;
+      }
+      if (_sentJumpBackPeers.status.isNotEmpty) {
+        unawaited(WindowsNativeBridge.setJumpBackPeers(status: '', count: 0));
+      }
+      if (identical(
         WindowsNativeBridge.onGameDetailPeer,
         _gameDetailPeerFromNative,
       )) {
@@ -625,7 +643,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) {
       return;
     }
-    _library.recordLaunchByPath(path, preferId: _focusedId);
+    _library.recordLaunchByPath(
+      path,
+      preferId: _jumpBackRecord?.id ?? _focusedId,
+    );
     // Every launch ducks, not only when a blur follows.
     unawaited(widget.music?.duck(launch: true));
   }
@@ -1717,6 +1738,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _onLibrary() {
     if (mounted) {
       setState(() {});
+      _healJumpBack();
       _syncNativeFocusedLaunch();
       final search = _search;
       if (search != null && !identical(_searchIndexedState, _library.state)) {
@@ -1729,7 +1751,9 @@ class _HomeScreenState extends State<HomeScreen> {
   void _onRecents() {
     if (mounted) {
       setState(() {});
+      _healJumpBack();
       _syncRecentsPeers();
+      _syncJumpBackPeers();
     }
   }
 
@@ -1771,6 +1795,15 @@ class _HomeScreenState extends State<HomeScreen> {
       return 'none';
     }
     if (_tab == HomeTab.allApps && _chipsFocused) {
+      return 'ok';
+    }
+    // M76 strip card (Standard page 0 or Carousel): the card is held by id
+    // and drawn from state, so it is still focused; re-mirror it for Enter.
+    final card = _jumpBackRecord;
+    if (card != null) {
+      _syncNativeFocusedLaunch();
+      _syncJumpBackPeers();
+      ScanTrace.write('power_focus_heal result=ok id=${card.id} strip=1');
       return 'ok';
     }
     // M75 Carousel / XMB: keep focus if this layout shows it, else the
@@ -2864,6 +2897,189 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  // ---- M76 Home "Jump back in" strip ----
+
+  /// The strip's games (most recent first), or empty when it is hidden:
+  /// setting off, Recents not read yet, or nothing played.
+  List<AppRecord> get _jumpBackApps {
+    if (!_library.state.showJumpBack || !_library.recents.loaded) {
+      return const [];
+    }
+    return jumpBackApps(_library.recentApps);
+  }
+
+  /// The strip is on screen: Home tab with pins, on Standard page 0 or
+  /// above the Carousel row (M75). XMB has no strip: its Recents column
+  /// lists the same games.
+  bool get _jumpBackVisible =>
+      _tab == HomeTab.home &&
+      _homeHasPins &&
+      switch (_homeLayout) {
+        'carousel' => true,
+        'xmb' => false,
+        _ => _page == 0,
+      };
+
+  /// The focused strip game, or null when the grid has focus (also when
+  /// the focused game has left the strip or the strip is hidden).
+  AppRecord? get _jumpBackRecord {
+    final id = _jumpBackId;
+    if (id == null || !_jumpBackVisible) {
+      return null;
+    }
+    for (final app in _jumpBackApps) {
+      if (app.id == id) {
+        return app;
+      }
+    }
+    return null;
+  }
+
+  Widget? _jumpBackStrip(HomeDeckMetrics metrics) {
+    final apps = _jumpBackApps;
+    if (apps.isEmpty) {
+      return null;
+    }
+    final focused = _jumpBackRecord;
+    return JumpBackStrip(
+      apps: apps,
+      scale: metrics.scale,
+      now: _now,
+      entries: _library.recents.entries,
+      focusedIndex: focused == null ? null : apps.indexOf(focused),
+      coverFor: (app) => _library.artFor(app)?.artCover,
+      iconFor: _library.iconFile,
+      onActivate: _activateJumpBack,
+    );
+  }
+
+  /// Up from page 0's top row: focus the most recent game in the strip.
+  bool _enterJumpBack() {
+    final apps = _jumpBackApps;
+    if (apps.isEmpty || !_jumpBackVisible || _moveMode) {
+      return false;
+    }
+    _click(UiClick.move);
+    setState(() => _jumpBackId = apps.first.id);
+    _syncNativeFocusedLaunch();
+    _syncJumpBackPeers();
+    return true;
+  }
+
+  /// B / Down: back to the grid tile the strip was entered from.
+  void _exitJumpBack() {
+    if (_jumpBackId == null) {
+      return;
+    }
+    setState(() => _jumpBackId = null);
+    final id = _focusedId;
+    final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    if (_tab == HomeTab.home &&
+        id != null &&
+        _pageFocusIds(0, metrics).contains(id)) {
+      _focusId(id, click: false);
+    } else {
+      _focusFirstForTab();
+    }
+    _syncNativeFocusedLaunch();
+    _syncJumpBackPeers();
+  }
+
+  /// Leave the strip when its focused game drops out (Clear Recents, game
+  /// removed, setting off) so focus is never on nothing.
+  void _healJumpBack() {
+    if (_jumpBackId == null || _jumpBackRecord != null) {
+      return;
+    }
+    if (!_jumpBackVisible) {
+      // Another tab / page took focus already; just forget the card.
+      _jumpBackId = null;
+      return;
+    }
+    _exitJumpBack();
+  }
+
+  void _moveJumpBack(TraversalDirection direction) {
+    final apps = _jumpBackApps;
+    final focused = _jumpBackRecord;
+    if (focused == null) {
+      return;
+    }
+    if (direction == TraversalDirection.down) {
+      _click(UiClick.move);
+      _exitJumpBack();
+      return;
+    }
+    if (direction == TraversalDirection.up) {
+      return;
+    }
+    final from = apps.indexOf(focused);
+    final next = (direction == TraversalDirection.left ? from - 1 : from + 1)
+        .clamp(0, apps.length - 1);
+    if (next == from) {
+      return;
+    }
+    _click(UiClick.move);
+    setState(() => _jumpBackId = apps[next].id);
+    _syncNativeFocusedLaunch();
+    _syncJumpBackPeers();
+  }
+
+  /// Tap on a card, or its `jump-back-item-<i>` UIA peer.
+  void _activateJumpBack(AppRecord app) {
+    if (_overlayOpen) {
+      return;
+    }
+    _click(UiClick.select);
+    _launch(app);
+  }
+
+  /// `jump-back-item-<i>` Invoked (`item:<i>`).
+  void _jumpBackPeerFromNative(String action) {
+    if (!mounted || !action.startsWith('item:')) {
+      return;
+    }
+    final index = int.tryParse(action.substring('item:'.length));
+    final apps = _jumpBackVisible ? _jumpBackApps : const <AppRecord>[];
+    if (index == null || index < 0 || index >= apps.length) {
+      return;
+    }
+    _activateJumpBack(apps[index]);
+  }
+
+  /// `jump-back-state` Name, or empty (peers hidden) while the strip's
+  /// place is not on screen (another tab or page, an overlay) or Recents
+  /// has not been read yet. Shown with `count=0` while the strip is hidden
+  /// for being empty or switched off.
+  String _jumpBackPeerStatus() {
+    if (!_jumpBackVisible || _overlayOpen || !_library.recents.loaded) {
+      return '';
+    }
+    return jumpBackStatus(_jumpBackApps, _jumpBackRecord?.id);
+  }
+
+  ({String status, int count}) _sentJumpBackPeers = (status: '', count: 0);
+
+  void _syncJumpBackPeers() {
+    final status = _jumpBackPeerStatus();
+    final next = (
+      status: status,
+      count: status.isEmpty ? 0 : _jumpBackApps.length,
+    );
+    HomeScreen.jumpBackPeerStatus = status;
+    if (!Platform.isWindows || next == _sentJumpBackPeers) {
+      return;
+    }
+    _sentJumpBackPeers = next;
+    ScanTrace.write('jump_back_peer status=${next.status}');
+    unawaited(
+      WindowsNativeBridge.setJumpBackPeers(
+        status: next.status,
+        count: next.count,
+      ),
+    );
+  }
+
   /// Select the Achievements dock tab (GotoAchievementsIntent / Ally bare `C`).
   void _gotoAchievements() {
     if (_overlayOpen) {
@@ -3263,6 +3479,13 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _moveMode = false);
       return;
     }
+    final jumpBack = _jumpBackRecord;
+    if (jumpBack != null) {
+      // M76: A on a "Jump back in" card relaunches it (one launch, M72).
+      _click(UiClick.select);
+      _launch(jumpBack);
+      return;
+    }
     if (_tab != HomeTab.home && _tab != HomeTab.allApps) {
       return;
     }
@@ -3384,6 +3607,11 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _moveMode = false);
       return;
     }
+    if (_jumpBackRecord != null) {
+      _click(UiClick.back);
+      _exitJumpBack();
+      return;
+    }
     if (_insideFolder) {
       _click(UiClick.back);
       _closeFolder();
@@ -3412,7 +3640,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_overlayOpen) {
       return;
     }
-    final game = _focusedRecord;
+    final game = _jumpBackRecord ?? _focusedRecord;
     if (game != null) {
       _openGameDetail(game);
       return;
@@ -3450,7 +3678,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     setState(() => _detailGameId = null);
     final focused = _focusedId;
-    if (_tab == HomeTab.home && !_library.isOnHome(id)) {
+    if (_jumpBackRecord != null) {
+      // Opened from the "Jump back in" strip: B returns to its card.
+      _syncNativeFocusedLaunch();
+    } else if (_tab == HomeTab.home && !_library.isOnHome(id)) {
       // Unpinned from the page: the Home tile is gone.
       _focusFirstForTab();
     } else if (focused != null) {
@@ -3825,6 +4056,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_searchOpen) {
       return 'Search';
     }
+    final jumpBack = _jumpBackRecord;
+    if (jumpBack != null) {
+      return jumpBack.displayName;
+    }
     if (_focusedId == addTileId) {
       return 'Add app';
     }
@@ -3895,6 +4130,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _requestRemove() {
+    if (_jumpBackRecord != null) {
+      // The grid tile is not the one on screen; never remove it unseen.
+      return;
+    }
     final id = _focusedId;
     if (id == null ||
         id == addTileId ||
@@ -4095,6 +4334,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_overlayOpen) {
       return;
     }
+    if (_jumpBackRecord != null) {
+      _moveJumpBack(direction);
+      return;
+    }
     if (_moveMode && _tab == HomeTab.home && _homeLayout == 'standard') {
       _nudgeHomeTile(direction, metrics);
       return;
@@ -4239,6 +4482,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     setState(() {
       _focusedId = id;
+      _jumpBackId = null;
       if (_tab == HomeTab.home) {
         if (isNowPlayingId(id)) {
           _page = 0;
@@ -4267,7 +4511,8 @@ class _HomeScreenState extends State<HomeScreen> {
       unawaited(WindowsNativeBridge.setFocusedLaunch(null));
       return;
     }
-    final app = _focusedRecord;
+    // M76: a focused "Jump back in" card is the Enter target, like a tile.
+    final app = _jumpBackRecord ?? _focusedRecord;
     if (app == null) {
       unawaited(WindowsNativeBridge.setFocusedLaunch(null));
       return;
@@ -4290,7 +4535,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!Platform.isWindows) {
       return;
     }
-    final app = _focusedRecord;
+    final app = _jumpBackRecord ?? _focusedRecord;
     if (app == null) {
       await WindowsNativeBridge.setFocusedLaunch(null);
       return;
@@ -4411,6 +4656,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (index == 0) {
         if (direction == TraversalDirection.right) {
           _focusId(ids[1]);
+        } else if (direction == TraversalDirection.up) {
+          _enterJumpBack();
         }
         return;
       }
@@ -4433,6 +4680,11 @@ class _HomeScreenState extends State<HomeScreen> {
         TraversalDirection.up => pin - cols,
         TraversalDirection.down => pin + cols,
       };
+      if (nextPin < 0 && direction == TraversalDirection.up) {
+        // M76: Up from the top row (or Now Playing) enters "Jump back in".
+        _enterJumpBack();
+        return;
+      }
       if (nextPin < 0 || nextPin >= cols * metrics.rows) {
         return;
       }
@@ -4598,6 +4850,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final index = apps.indexWhere((app) => app.id == _focusedId);
     if (index < 0) {
       _healHomeLayoutFocus(prefer: _focusedId, click: true);
+      return;
+    }
+    if (direction == TraversalDirection.up) {
+      // M76: Up from the row enters "Jump back in" above it.
+      _enterJumpBack();
       return;
     }
     final delta = switch (direction) {
@@ -4834,6 +5091,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncLibraryPeers(metrics);
         _syncGameArtPeer();
         _syncRecentsPeers();
+        _syncJumpBackPeers();
         _syncGameDetailPeers();
         _syncSearchPeers();
         _syncMirrorForOverlay();
@@ -5422,6 +5680,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         scale: metrics.scale,
                         recentsCount: _library.recentApps.length,
                         onClearRecents: _library.recents.clear,
+                        showJumpBack: _library.state.showJumpBack,
+                        onShowJumpBack: (enabled) {
+                          unawaited(_library.setShowJumpBack(enabled));
+                        },
                         fullscreenOnLaunch:
                             _library.state.window.fullscreenOnLaunch,
                         onFullscreenOnLaunch: (enabled) {
@@ -5652,6 +5914,8 @@ class _HomeScreenState extends State<HomeScreen> {
           return CarouselHome(
             controller: _library,
             metrics: metrics,
+            header: _jumpBackStrip(metrics),
+            ringOnRow: _jumpBackRecord == null,
             apps: _pinnedApps,
             focusedId: _focusedId,
             hoveredId: _hoveredId,
@@ -5719,10 +5983,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 slots: slots,
                 page: page,
                 pages: pages,
-                focusedId: _focusedId,
+                // The strip owns the focus ring while one of its cards is
+                // focused; the grid tile is remembered, not ringed.
+                focusedId: _jumpBackRecord != null ? null : _focusedId,
                 hoveredId: _hoveredId,
                 moveMode: _moveMode,
                 music: widget.music,
+                header: _jumpBackStrip(metrics),
                 onFocus: (id) {
                   if (_focusedId != id) {
                     _focusId(id);

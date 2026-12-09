@@ -24,6 +24,8 @@ class CarouselHome extends StatelessWidget {
     required this.onFocus,
     required this.onHover,
     required this.onLaunch,
+    this.header,
+    this.ringOnRow = true,
   });
 
   final LibraryController controller;
@@ -35,6 +37,13 @@ class CarouselHome extends StatelessWidget {
   final ValueChanged<String> onFocus;
   final ValueChanged<String?> onHover;
   final ValueChanged<AppRecord> onLaunch;
+
+  /// M76 "Jump back in" strip shown above the row (null hides it).
+  final Widget? header;
+
+  /// False while a strip card has focus: the row keeps its position but
+  /// shows no ring.
+  final bool ringOnRow;
 
   /// Tiles built on each side of the focused one.
   static const reach = 4;
@@ -51,6 +60,7 @@ class CarouselHome extends StatelessWidget {
     return Column(
       key: const Key('carousel-home'),
       children: [
+        if (header != null) ...[header!, SizedBox(height: 6 * scale)],
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -160,7 +170,7 @@ class CarouselHome extends StatelessWidget {
           metrics: metrics,
           iconFile: controller.iconFile(app),
           coverFile: controller.artFor(app)?.artCover,
-          focused: isFocused,
+          focused: isFocused && ringOnRow,
           hovered: hoveredId == app.id,
           moveMode: false,
           focusNode: focusNodeFor(app.id),

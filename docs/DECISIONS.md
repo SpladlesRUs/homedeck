@@ -3240,6 +3240,21 @@ could not be picked. All three layouts now apply live, persist in
   detail page or the menu.
 - **Appearance reset** returns the layout to Standard (it already reset
   `layoutSelection`).
+- **M76 "Jump back in"** per layout. Standard: unchanged (page 0 header).
+  Carousel: the same `JumpBackStrip` sits above the row (Carousel has no
+  vertical axis of its own). Up from the row enters it on the most recent
+  game, Left / Right move, A relaunches (M72), `-` opens detail, and Down
+  or B return to the row tile it was entered from. The row keeps its
+  position and drops its ring while a card has focus, and
+  `home-layout-state` keeps reporting the row tile. XMB: no strip. Its
+  Recents column already lists the same games most recent first, and a
+  strip would add a second horizontal axis to the cross. `jump-back-state`
+  is hidden on XMB Home. Focus state, launch mirroring and peers are M76's
+  own (`_jumpBackId`); only the visibility rule (`_jumpBackVisible`) and
+  Carousel's Up are new.
+- **M74 resume** keeps a focused strip card (Standard or Carousel) as it
+  is: the card is held by id, so the heal re-mirrors it for Enter and
+  returns `heal=ok` instead of moving focus to a grid tile.
 - **M74 resume** on Carousel / XMB Home keeps focus when the layout shows
   the game and otherwise uses the layout's own fallback, not the Standard
   grid's ids (`heal=ok` / `moved` as before).
@@ -3261,6 +3276,65 @@ and one `launch_dispatch` per layout. It logs the key-to-Name latency for
 Carousel Right x20 and XMB Down x20, checks that a relaunch keeps XMB, and
 requires 0 hung WM_NULL probes. Checklist:
 `docs/proof/m75-ally-checklist.md`.
+
+### M76-core Home "Jump back in" row (iiSU parity: Recents on Home)
+
+Home page 0 shows a "Jump back in" strip of the last five played games
+(M67 Recents still in the library, most recent first) with cover art (or
+the icon / letter face) and a "last played" line (`Just now`, `12 min
+ago`, `3 h ago`, `Yesterday`, `4 days ago`, then the date; the session end
+when tracked, else the launch). The most recent card is larger.
+
+- Placement. Its own row above page 0's grid, inside the Home glass panel
+  and spanning Now Playing and the pins; the grid gives up the height.
+  Pages 1+ are unchanged. Chosen over "Up past the top row" without a row
+  of its own because the strip needs room for art and text, and a
+  separate row reads like a console home. Up from the top pin row, or
+  from Now Playing, enters the strip on the most recent game (not the
+  column above), because the cards are wider than pins and the latest
+  game is the usual target. Left / Right move and clamp at the ends, Up
+  does nothing, and Down or B return to the grid tile the strip was
+  entered from (its focus node is kept; the grid shows no ring while a
+  card is focused). Move mode never enters the strip.
+- Focus is held by game id, not index, so a relaunch that moves the game
+  to the front keeps it focused. If the focused game leaves the strip
+  (Clear Recents, removed from the library, setting off) focus returns to
+  the grid tile. Any grid focus change, tab or page change leaves it.
+- Launch. A focused card is mirrored to the runner exactly like a focused
+  tile, so bare Enter runs the M72 native path (`LaunchMirrored`, one
+  dispatch, the in-flight / dedupe / 1.5s guards unchanged) and
+  `launchedFocused` records Recents with the card's id preferred. A from
+  the gamepad, a tap, and the item peer go through `_launch` (the M72
+  channel path). The empty-rescan and launch code paths are not touched.
+- `-` (Back) opens the card's game detail page; B on the page returns to
+  the card. Delete does nothing while a card is focused (the remembered
+  grid tile is not on screen, so it is never unpinned unseen).
+- Hidden, with no placeholder, while Recents is empty or not yet read (the
+  M67 art gate), and on Settings "Show Jump back in" off. The setting
+  (default on) sits under Clear Recents in Settings' Recents section and is
+  persisted as `showJumpBack` in `library.json`. With Recents seeded the
+  first Settings D-pad stop is still Clear Recents.
+- Self-contained widget for M75. `JumpBackStrip` (`lib/ui/jump_back_strip.dart`)
+  takes the games, entries, focused index, cover lookup and a tap callback,
+  and does no traversal of its own; `HomePagedView` places it through a
+  `header` slot on page 0. Carousel / XMB can place the same widget and
+  reuse `HomeScreen`'s strip focus state.
+- UIA (runner `SettingsUiaPeer`s): `jump-back-state` (Text, x 100) with
+  Name `count=<n> focus=<id|none> order=<name>|<name>…`, shown while Home
+  page 0 is on screen with no overlay and Recents is read (`count=0` when
+  the strip is hidden), and `jump-back-item-<i>` (Button, x 101-105,
+  shown for i < count). Invoke launches card i. Updates carry a seq. x 105
+  is also taken now (the five items and the state peer need six slots).
+
+CI adds `tool/windows_jump_back_smoke.ps1`: a fixture-only profile, M60
+Invoke populate, Enter launches of two Start Menu fixture games from the
+Library, then bare `h` pins a third onto Home. The strip must read
+`order=Bravo|Alpha`; `{UP}` enters it, `{RIGHT}` moves, `{ENTER}` relaunches
+Alpha with exactly one fixture launch and one `launch_dispatch` and flips
+the order with focus kept; `{ESC}` leaves it with the grid still on the
+pinned tile and nothing launched; `jump-back-item-1` Invoke launches Bravo
+once. Zero hung WM_NULL probes. Checklist:
+`docs/proof/m76-ally-checklist.md`.
 
 
 Keyboard:

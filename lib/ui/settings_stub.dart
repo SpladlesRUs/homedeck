@@ -72,6 +72,8 @@ class SettingsStub extends StatelessWidget {
     this.onExit,
     this.recentsCount = 0,
     this.onClearRecents,
+    this.showJumpBack = true,
+    this.onShowJumpBack,
     this.focusScope,
   });
 
@@ -130,6 +132,10 @@ class SettingsStub extends StatelessWidget {
   final int recentsCount;
   final VoidCallback? onClearRecents;
 
+  /// M76 Home "Jump back in" strip; null [onShowJumpBack] hides the row.
+  final bool showJumpBack;
+  final ValueChanged<bool>? onShowJumpBack;
+
   /// Owner's scope node, so HomeScreen can move focus through the rows.
   final FocusScopeNode? focusScope;
 
@@ -167,6 +173,16 @@ class SettingsStub extends StatelessWidget {
             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
           ),
         ),
+      ),
+    ],
+    if (onShowJumpBack != null) ...[
+      const SizedBox(height: 8),
+      _ToggleRow(
+        key: const Key('settings-show-jump-back'),
+        label: 'Show Jump back in',
+        hint: 'Last played games above the Home grid',
+        value: showJumpBack,
+        onChanged: onShowJumpBack!,
       ),
     ],
     const SizedBox(height: 16),
