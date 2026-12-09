@@ -75,6 +75,24 @@ function CrumbLines() {
   return @(Get-Content $crumb | ForEach-Object { ($_ -split ' ', 2)[1] })
 }
 
+# Count and time belong to one successfully parsed JSON observation. Later
+# scan commits may truncate/overwrite the file while an external reader
+# looks; they must not invalidate a populate already witnessed in time.
+function Wait-EmptyRescanObservation([Diagnostics.Stopwatch]$clock) {
+  $sawBusy = $false; $busyMs = -1; $ms = -1; $apps = 0
+  while ($clock.Elapsed.TotalSeconds -lt $PopulateTimeoutSec) {
+    if (-not $sawBusy -and $clock.Elapsed.TotalSeconds -lt 12 -and $null -ne (Find-Uia 'library-rescanning')) { $sawBusy = $true; $busyMs = $clock.ElapsedMilliseconds }
+    if ($ms -lt 0) {
+      $count = AppCount
+      if ($count -gt 0) { $apps = $count; $ms = $clock.ElapsedMilliseconds }
+    }
+    if ($ms -ge 0 -and ($sawBusy -or $clock.Elapsed.TotalSeconds -ge 12)) { break }
+    Start-Sleep -Milliseconds 50
+  }
+  if ($ms -lt 0) { $ms = $clock.ElapsedMilliseconds }
+  return @{ apps = $apps; ms = $ms; sawBusy = $sawBusy; busyMs = $busyMs }
+}
+
 $shell = New-Object -ComObject WScript.Shell
 $proc = $null
 $hwnd = [IntPtr]::Zero
@@ -291,20 +309,14 @@ try {
   # Busy is polled on its own clock, like the Ally (immediate + 50ms for
   # 12s): the sync Epic import can fill library.json before the first poll,
   # and the native peer is held for 2.5s after the Invoke for this read.
-  $sawBusy = $false; $busyMs = -1; $ms = -1
-  while ($sw.Elapsed.TotalSeconds -lt $PopulateTimeoutSec) {
-    if (-not $sawBusy -and $null -ne (Find-Uia 'library-rescanning')) { $sawBusy = $true; $busyMs = $sw.ElapsedMilliseconds }
-    if ($ms -lt 0 -and (AppCount) -gt 0) { $ms = $sw.ElapsedMilliseconds }
-    if ($ms -ge 0 -and ($sawBusy -or $sw.Elapsed.TotalSeconds -ge 12)) { break }
-    Start-Sleep -Milliseconds 50
-  }
-  if ($ms -lt 0) { $ms = $sw.ElapsedMilliseconds }
+  $seen = Wait-EmptyRescanObservation $sw
+  $ms = $seen.ms; $sawBusy = $seen.sawBusy; $busyMs = $seen.busyMs
   [void](WaitFor { @(CrumbLines | Select-Object -Skip $before | Where-Object { $_ -match '^dart_epic_fixture_sync ' }).Count -gt 0 } 5)
   $chain = @(CrumbLines | Select-Object -Skip $before)
   $iRescan = [Array]::FindIndex([string[]]$chain, [Predicate[string]]{ param($c) $c -eq 'dart_empty_rescan' })
   $iSync = [Array]::FindIndex([string[]]$chain, [Predicate[string]]{ param($c) $c -match '^dart_epic_fixture_sync added=[1-9]' })
   $pathRescan = $iRescan -ge 0 -and $iSync -gt $iRescan
-  Check 'recents_empty_rescan_populate' ($invoked -and (AppCount) -gt 0 -and $pathRescan) ("apps={0} after {1:N0}ms path={2}" -f (AppCount), $ms, $(if ($pathRescan) { 'rescan' } else { 'MISS' }))
+  Check 'recents_empty_rescan_populate' ($invoked -and $seen.apps -gt 0 -and $ms -le ($PopulateTimeoutSec * 1000) -and $pathRescan) ("invoked={0} observedApps={1} after {2:N0}ms path={3}" -f $invoked, $seen.apps, $ms, $(if ($pathRescan) { 'rescan' } else { 'MISS' }))
   Check 'recents_empty_rescan_saw_busy' $sawBusy ("library-rescanning seen during Invoke at {0:N0}ms (populate at {1:N0}ms)" -f $busyMs, $ms)
   $scanned = WaitFor { (Test-Path $trace) -and (Select-String -Path $trace -SimpleMatch 'scan_end rescan_all' -Quiet) } 120
   Check 'recents_rescan_all_done' ($scanned -and (AppCount) -ge 4) ("apps={0}" -f (AppCount))

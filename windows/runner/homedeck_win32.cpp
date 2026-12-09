@@ -2201,7 +2201,10 @@ void HomedeckWin32::HandleGameExit(uint64_t generation) {
   }
   watching_active_ = false;
   AppendScanTrace("launch_session_end generation=" +
-                  std::to_string(generation));
+                  std::to_string(generation) + " fullscreen=" +
+                  (fullscreen_ ? "true" : "false") + " entered=" +
+                  (entered_fullscreen_for_launch_ ? "true" : "false") +
+                  " restore=" + (restore_on_exit_ ? "true" : "false"));
   NotifyGameSessionEnded();
   if (!restore_on_exit_) {
     entered_fullscreen_for_launch_ = false;
@@ -3624,6 +3627,10 @@ bool HomedeckWin32::SetFullscreen(bool fullscreen) {
   if (hwnd == nullptr) {
     return false;
   }
+  AppendScanTrace(std::string("fullscreen_request value=") +
+                  (fullscreen ? "true" : "false") + " prior=" +
+                  (fullscreen_ ? "true" : "false") + " watching=" +
+                  (watching_active_ ? "true" : "false"));
 
   if (fullscreen) {
     if (!has_restore_) {
@@ -3652,6 +3659,8 @@ bool HomedeckWin32::SetFullscreen(bool fullscreen) {
     if (watching_active_) {
       entered_fullscreen_for_launch_ = true;
     }
+    AppendScanTrace(std::string("fullscreen_applied value=true entered=") +
+                    (entered_fullscreen_for_launch_ ? "true" : "false"));
     NotifyFullscreen();
     return true;
   }
@@ -3663,6 +3672,10 @@ bool HomedeckWin32::SetFullscreen(bool fullscreen) {
   SetWindowPos(hwnd, nullptr, rect.left, rect.top, rect.right - rect.left,
                rect.bottom - rect.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
   fullscreen_ = false;
+  AppendScanTrace(std::string("fullscreen_applied value=false popup=") +
+                  ((GetWindowLongPtr(hwnd, GWL_STYLE) & WS_POPUP) != 0
+                       ? "true" : "false") + " restore_popup=" +
+                  ((style & WS_POPUP) != 0 ? "true" : "false"));
   NotifyFullscreen();
   return true;
 }

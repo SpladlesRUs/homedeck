@@ -83,8 +83,8 @@ function RecentsJson() {
   try { return (Get-Content $recentsFile -Raw | ConvertFrom-Json) } catch { return $null }
 }
 function FullscreenSaved() {
-  if (-not (Test-Path $lib)) { return $false }
-  try { return (Get-Content $lib -Raw | ConvertFrom-Json).window.fullscreen -eq $true } catch { return $false }
+  if (-not (Test-Path $lib)) { return $null }
+  try { return (Get-Content $lib -Raw | ConvertFrom-Json).window.fullscreen } catch { return $null }
 }
 
 $shell = New-Object -ComObject WScript.Shell
@@ -206,7 +206,9 @@ function UrisLogged() {
 # Force the local process handle to be signaled before the worker returns.
 # Both launch paths must record the new Recents session before its end.
 function Test-FastExitSessions() {
-  foreach ($source in 'native', 'dart') {
+  foreach ($source in 'native_windowed', 'native_fullscreen', 'dart_fullscreen') {
+    $native = $source.StartsWith('native')
+    $fullscreen = $source.EndsWith('fullscreen')
     Stop-HomeDeck
     Remove-Item -Force $fixtureLog -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
@@ -219,22 +221,21 @@ function Test-FastExitSessions() {
     [void](Invoke-Id 'library-open')
     [void](Invoke-Id 'library-folder-open')
     [void](Wait-Name "launch_fast_${source}_focused" 'library-folder-page' 'focused Launch Fast Exit Fixture' 15)
-    # Establish this fixture precondition through the real HWND handler.
-    # The standard smoke separately covers global SendKeys F11. Wait for
-    # Dart's persisted notification too, so the resize has finished before
-    # the fast launch and the pre-existing fullscreen is unambiguous.
+    # Establish each starting state explicitly through the real HWND
+    # handler; do not assume a new process has completed initial chrome.
+    # The standard smoke separately covers global SendKeys F11.
     Log ("  fast {0} initial fullscreen: native={1} saved={2}" -f $source, [HdLaunch]::IsPopup($hwnd), (FullscreenSaved))
-    if (-not [HdLaunch]::IsPopup($hwnd)) {
+    if ([HdLaunch]::IsPopup($hwnd) -ne $fullscreen) {
       [void][HdLaunch]::PostMessage($hwnd, 0x0100, [IntPtr]0x7A, [IntPtr]0x00570001)
     }
-    Check "launch_fast_${source}_fullscreen_before" (WaitFor { [HdLaunch]::IsPopup($hwnd) -and (FullscreenSaved) } 5) 'directed F11 reached native and persisted fullscreen before launch probes'
-    if ($source -eq 'dart') {
+    Check "launch_fast_${source}_chrome_before" (WaitFor { $saved = FullscreenSaved; [HdLaunch]::IsPopup($hwnd) -eq $fullscreen -and $null -ne $saved -and $saved -eq $fullscreen } 5) ("native and persisted fullscreen={0} before launch" -f $fullscreen)
+    if (-not $native) {
       Check 'launch_fast_dart_detail' (Invoke-Id 'game-detail-open') 'Dart launch from detail Play'
       [void](Wait-Uia 'game-detail-play' 10)
     }
     Focus-HomeDeck
     $mark = TraceCount
-    if ($source -eq 'native') { $shell.SendKeys('{ENTER}') } else { [void](Invoke-Id 'game-detail-play') }
+    if ($native) { $shell.SendKeys('{ENTER}') } else { [void](Invoke-Id 'game-detail-play') }
     $p = Probe-Launch 1800
     Check "launch_fast_${source}_responsive" ($p.Timeouts -eq 0) ("timeouts={0} max={1}ms" -f $p.Timeouts, $p.MaxMs)
     $ended = WaitFor {
@@ -250,8 +251,14 @@ function Test-FastExitSessions() {
     Check "launch_fast_${source}_already_exited" (@($lines | Where-Object { $_ -eq 'launch_test_wait_for_exit signaled=true' }).Count -eq 1) 'process exited on worker before completion was reported'
     Check "launch_fast_${source}_event_order" ($notified -ge 0 -and $exit -gt $notified -and $recorded -ge 0 -and $endedEvent -gt $recorded) (($lines | Where-Object { $_ -match '^(launch_|recents_)' }) -join ' | ')
     Check "launch_fast_${source}_one_launch" ((FixtureStarts) -eq 1 -and @($lines | Where-Object { $_ -like 'launch_dispatch *' }).Count -eq 1) ("fixture starts={0}" -f (FixtureStarts))
-    if ($source -eq 'native') {
-      Check 'launch_fast_native_preserves_fullscreen' ([HdLaunch]::IsPopup($hwnd)) 'pre-existing F11 fullscreen stays after fast exit'
+    if ($native) {
+      $chromeOk = if ($fullscreen) { [HdLaunch]::IsPopup($hwnd) } else { WaitFor { -not [HdLaunch]::IsPopup($hwnd) } 10 }
+      Check "launch_fast_${source}_chrome_after" $chromeOk ("expected fullscreen={0} actual native={1} saved={2}; restore launch chrome, preserve prior F11" -f $fullscreen, [HdLaunch]::IsPopup($hwnd), (FullscreenSaved))
+      if (-not $chromeOk) { Dump-Diag "fast_exit_${source}_chrome" }
+    }
+    $lines = @(TraceLines $mark)
+    if ($native -and -not $fullscreen) {
+      Check 'launch_fast_native_windowed_entered_for_launch' ($lines -contains 'fullscreen_applied value=true entered=true') 'launch marked its own fullscreen chrome for exit restoration'
     }
     $lines | Set-Content (Join-Path $shots "fast_exit_${source}_trace.txt")
     if (Test-Path $recentsFile) { Copy-Item $recentsFile (Join-Path $shots "fast_exit_${source}_recents.json") -Force }

@@ -3463,6 +3463,12 @@ and end generations, plus Dart record/end order; the early regression
 uploads them even while the remaining smokes run. PR83's worker confirmed
 no changed-hunk overlap in these native launch paths.
 
+Fast-exit coverage keeps windowed-native restoration as a separate case
+alongside pre-existing-fullscreen native and Dart launches. Each case
+verifies its starting native and persisted chrome state. Session-end and
+fullscreen traces record the launch-entered/restore flags and resulting
+window style, so an already-exited process cannot hide a restoration bug.
+
 The fast-exit fixture sets up fullscreen through the existing HWND-directed
 F11 path and waits for both native chrome and Dart's persisted fullscreen
 notification within the same 5s deadline. A global SendKeys F11 in that
@@ -3471,6 +3477,18 @@ fixture is testing session ordering, while the unchanged ordinary launch
 smoke retains the global keyboard-F11 coverage. Fast-exit check results are
 uploaded with the early trace artifacts so a setup failure can be diagnosed
 without waiting for the complete job log.
+
+Run 48347694327 exposed a second polling race: Recents reported a populate
+failure with `apps=4 after 225ms path=rescan`, while busy was observed and
+the full scan completed normally. The loop had witnessed populated JSON,
+but the assertion read the file again during another in-place scan write;
+its diagnostic then read it a third time. Recents and stress now retain
+the app count and timestamp from the same first valid observation, without
+substituting a later transient read. The <=90s deadline, real Invoke,
+rescan path and independent busy gates remain required. Regression checks
+include valid-then-incomplete reads and missing population (eight scenarios
+total); the old Recents fragment reproduces the contradictory `apps=4`
+failure, and the old stress loop fails the transient-read case.
 
 - Flushed library.json writes on the UI thread (product). cdb caught the
   window thread for 1.6s in `NtFlushBuffersFile` from Dart, with

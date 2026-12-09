@@ -271,8 +271,10 @@ function Invoke-EmptyRescan([string]$label, $peer, [bool]$silent, [int]$minApps 
   $sawBusy = $false; $busyMs = -1; $apps = 0; $ms = -1
   while ($sw.Elapsed.TotalSeconds -lt $PopulateTimeoutSec) {
     if (-not $silent -and -not $sawBusy -and $sw.Elapsed.TotalSeconds -lt 12 -and $null -ne (Find-Uia 'library-rescanning')) { $sawBusy = $true; $busyMs = $sw.ElapsedMilliseconds }
-    $apps = AppCount
-    if ($ms -lt 0 -and $apps -ge $minApps) { $ms = $sw.ElapsedMilliseconds }
+    if ($ms -lt 0) {
+      $count = AppCount
+      if ($count -ge $minApps) { $apps = $count; $ms = $sw.ElapsedMilliseconds }
+    }
     if ($ms -ge 0 -and ($silent -or $minApps -gt 1 -or $sawBusy -or $sw.Elapsed.TotalSeconds -ge 12)) { break }
     Start-Sleep -Milliseconds 50
   }
