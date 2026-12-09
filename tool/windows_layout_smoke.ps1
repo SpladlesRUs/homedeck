@@ -23,6 +23,7 @@ param(
   [int]$PopulateTimeoutSec = 90
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows_layout_timing.ps1')
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -187,8 +188,8 @@ function Start-HomeDeck() {
 }
 function Game([int]$n) { return ('Layout Game {0:D2}' -f $n) }
 # `index=<n>/<total>` and `game=<title>` parts of home-layout-state.
-function StateIndex() { if ((State) -match ' index=(\d+)/(\d+) ') { return [int]$Matches[1] }; return -1 }
-function StateGame() { if ((State) -match ' game=(.*)$') { return $Matches[1] }; return '' }
+function StateIndex() { if ((State) -match ' index=(\d+)/(\d+) ') { return [int]$IsExpected[1] }; return -1 }
+function StateGame() { if ((State) -match ' game=(.*)$') { return $IsExpected[1] }; return '' }
 function Expect-State([string]$label, [string]$pattern, [int]$timeoutSec = 5) {
   $ok = WaitFor { (State) -match $pattern } $timeoutSec
   Check $label $ok ("home-layout-state='{0}' expected~/{1}/" -f (State), $pattern)
@@ -202,19 +203,24 @@ function Nav([string]$label, [string]$keys, [string]$pattern) {
 # D-pad $key $count times; per key, ms until home-layout-state changes.
 function Latency([string]$label, [string]$key, [int]$count) {
   $ms = New-Object System.Collections.Generic.List[double]
+  $stages = New-Object System.Collections.Generic.List[object]
   $hungBefore = $script:hung
   Focus-HomeDeck
   foreach ($i in 1..$count) {
     $before = State
-    $t = [Diagnostics.Stopwatch]::StartNew()
-    $shell.SendKeys($key)
-    while ($t.ElapsedMilliseconds -lt 3000 -and (State) -eq $before) {
-      Start-Sleep -Milliseconds 15
-    }
-    $ms.Add($t.Elapsed.TotalMilliseconds)
+    $sample = Measure-LayoutNavigation `
+      -Send { $shell.SendKeys($key) } `
+      -Read { State } `
+      -IsExpected { param($value) $value -ne $before } `
+      -TimeoutMs 3000 -PollDelayMs 15 -ProductProcess $script:proc
+    $ms.Add($sample.RawMs)
+    $sample | Add-Member -NotePropertyName Movement -NotePropertyValue $i
+    $stages.Add($sample)
+    Log ("  latency_stage {0} key={1} raw={2:F3} send={3:F3} query={4:F3} maxQuery={5:F3} other={6:F3} polls={7} observerCpu={8} productCpu={9}" -f $label,$i,$sample.RawMs,$sample.SendMs,$sample.QueryMs,$sample.MaxQueryMs,$sample.OtherMs,$sample.Polls,$sample.ObserverCpuMs,$sample.ProductCpuMs)
     Probe
     Start-Sleep -Milliseconds 120
   }
+  $stages | Export-Csv (Join-Path $shots ("{0}-latency-stages.csv" -f $label)) -NoTypeInformation
   $sorted = @($ms | Sort-Object)
   $median = $sorted[[int]([Math]::Floor($sorted.Count / 2))]
   Log ("  latency {0}: {1} x{2} median={3:N0}ms max={4:N0}ms" -f $label, $key, $count, $median, $sorted[-1])

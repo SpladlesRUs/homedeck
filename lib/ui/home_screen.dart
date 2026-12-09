@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
@@ -204,6 +205,7 @@ class _HomeScreenState extends State<HomeScreen> {
   SearchSession? _search;
   Object? _searchIndexedState;
   DateTime _searchConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _searchFolderHomeReturn;
   bool get _searchOpen => _search != null;
 
   /// M73: Add to collection (game + selected row; row 0 is New
@@ -282,6 +284,7 @@ class _HomeScreenState extends State<HomeScreen> {
       Platform.environment['HOMEDECK_LAYOUT_TIMING'] == '1';
   Stopwatch? _layoutFocusClock;
   String? _layoutTimedId;
+  final _layoutRasterFrames = <int, String>{};
 
   LibraryController get _library => widget.controller;
   WindowModeController get _window => widget.windowMode;
@@ -291,6 +294,9 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    if (_layoutTiming) {
+      WidgetsBinding.instance.addTimingsCallback(_onLayoutRasterTiming);
+    }
     _library.addListener(_onLibrary);
     _library.art.addListener(_onArt);
     _library.recents.addListener(_onRecents);
@@ -395,6 +401,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    if (_layoutTiming) {
+      WidgetsBinding.instance.removeTimingsCallback(_onLayoutRasterTiming);
+    }
     _menuOpenRetry?.cancel();
     _menuOpenRetry = null;
     _cancelDockIdleTimer();
@@ -2954,6 +2963,14 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _focusFirstForTab() {
+    if (_tab == HomeTab.home) {
+      final searchReturn = _searchFolderHomeReturn;
+      _searchFolderHomeReturn = null;
+      if (searchReturn != null && _library.isOnHome(searchReturn)) {
+        _healHomeLayoutFocus(prefer: searchReturn);
+        return;
+      }
+    }
     if (_tab == HomeTab.home && _homeLayout != 'standard') {
       // Library uses the same selection field; restore Home as it was left.
       _healHomeLayoutFocus(prefer: _homeGameFocus);
@@ -3173,6 +3190,13 @@ class _HomeScreenState extends State<HomeScreen> {
     _searchConfirmedAt = DateTime.now();
     if (hit.isFolder) {
       _click(UiClick.select);
+      // Library folder selection replaces _focusedId. Retain this Search
+      // origin until Home is explicitly revisited, without changing ordinary
+      // Library -> Standard tab-selection behavior.
+      if (_homeIsStandard && _focusedId != null &&
+          _library.isOnHome(_focusedId!)) {
+        _searchFolderHomeReturn = _focusedId;
+      }
       _closeSearch(restoreFocus: false);
       setState(() => _tab = HomeTab.allApps);
       _openFolder(hit.title);
@@ -6340,8 +6364,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final status = _homeLayoutPeerStatusNow();
     if (_layoutTiming && _layoutTimedId == _focusedId &&
         _layoutFocusClock != null) {
+      final frame = WidgetsBinding.instance.platformDispatcher.frameData.frameNumber;
+      if (frame >= 0 && _focusedId != null) {
+        _layoutRasterFrames[frame] = _focusedId!;
+        if (_layoutRasterFrames.length > 64) {
+          _layoutRasterFrames.remove(_layoutRasterFrames.keys.first);
+        }
+      }
       ScanTrace.write('layout_frame id=$_focusedId '
-          'focus_to_frame_ms=${_layoutFocusClock!.elapsedMilliseconds}');
+          'focus_to_frame_ms=${_layoutFocusClock!.elapsedMilliseconds} frame=$frame');
       _layoutFocusClock = null;
     }
     HomeScreen.homeLayoutPeerStatus = status;
@@ -6350,6 +6381,20 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _sentHomeLayoutPeer = status;
     unawaited(WindowsNativeBridge.setHomeLayoutPeer(status));
+  }
+
+  void _onLayoutRasterTiming(List<ui.FrameTiming> timings) {
+    for (final timing in timings) {
+      final id = _layoutRasterFrames.remove(timing.frameNumber);
+      if (id != null) {
+        // Join by the engine's frame number, not DateTime or an animation
+        // timestamp. Raster completion is not proof of physical scanout.
+        ScanTrace.write('layout_raster id=$id frame=${timing.frameNumber} '
+            'build_us=${timing.buildDuration.inMicroseconds} '
+            'raster_us=${timing.rasterDuration.inMicroseconds} '
+            'span_us=${timing.totalSpan.inMicroseconds}');
+      }
+    }
   }
 
   int _displayPage(HomeDeckMetrics metrics) {

@@ -25,6 +25,9 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Test
         run: flutter test
+      - name: Layout timing measurement contract (raw query/send overhead retained)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_layout_timing_test.ps1
       - name: Build Windows release
         run: flutter build windows --release
       - name: Settings transition stress (20 open/close from a Library folder game and 20 from Home; whole-tree FindAll each transition; no UIA errors or hung probes)

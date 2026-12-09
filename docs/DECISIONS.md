@@ -3473,6 +3473,37 @@ unverified. The checklist requires synchronized concurrent UIA observation
 inside the actual Invoke interval, without artificial holds. M60 product
 code and PR80's launch-completion / process-exit ordering are untouched.
 
+#### M75 d220e07 evidence: measure the full interval
+
+The fresh Ally run passed both Isaac Back paths and both Armello dock
+returns, so that fix is retained. All 40 strict samples still failed:
+Carousel 312.6925–365.6137ms (median 342.0904), XMB 309.6274–473.4059ms
+(median 402.3865). In the separate traced restart, native nudge-to-peer
+was 0–32ms and focus-to-frame 10–14ms, while external measurements were
+377.9707–594.2157ms. Those intervals cannot be substituted for each other.
+The complete helpers contain no timed post-send sleep, but each poll does
+a fresh descendant UIA lookup and Name read. The old CSVs do not separate
+SendKeys from query cost, so they do not prove which stage caused the gap.
+
+`tool/windows_layout_timing.ps1` keeps the original end-to-end interval and
+lookup strategy while recording send, cumulative/max query, polling/match
+overhead and approximate process CPU/working-set data. No observer cost is
+subtracted. A causal contract test makes selection ready immediately, then
+delays the observer: raw latency still fails 100ms. It also covers slow sends
+and repeated polls. CI records per-sample stage CSVs; its historical 3-second
+movement sanity check remains distinct from the strict Ally all-sample
+maximum below 100ms. Opt-in layout traces join committed focus to raster
+timings by engine frame number; raster completion does not establish physical
+scanout time. Optional post-state visual probes report capture cost separately.
+
+The Standard Search → folder → Back → Home dock case failed identically
+using main a62aa91 and PR83 HomeScreen implementations. A one-use Search
+origin bookmark now restores that Home pin; ordinary Library-to-Standard tab
+selection and the successful Carousel/XMB focus logic are unchanged. The
+regression verifies the original pin and one correct launch after return.
+Remove focus/page restoration belongs to the media worker. M60 publication
+is unchanged and its in-flight busy proof remains unresolved.
+
 ### M76-core Home "Jump back in" row (iiSU parity: Recents on Home)
 
 Home page 0 shows a "Jump back in" strip of the last five played games

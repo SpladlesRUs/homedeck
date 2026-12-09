@@ -290,6 +290,37 @@ void main() {
     expect(harness.adapter.launched, isEmpty);
   });
 
+  testWidgets('folder Search round trip restores the Standard Home pin', (
+    tester,
+  ) async {
+    final harness = await _harness(tester);
+    await sendArrow(tester, LogicalKeyboardKey.arrowRight);
+    await sendArrow(tester, LogicalKeyboardKey.arrowRight);
+    expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyY);
+    await tester.pump();
+    await _typeKeys(tester, 'native');
+    await _filter(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byKey(const Key('folder-interior')), findsNothing);
+    await tester.tap(find.byKey(const Key('tab-home')));
+    await tester.pump();
+    await tester.pump();
+    expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+    expect(harness.adapter.launched, isEmpty);
+    await _gap(tester, 500);
+    await _pad(tester, harness, GamepadButton.a);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(harness.adapter.launched, hasLength(1));
+    expect(harness.adapter.launched.single.value, endsWith('Tile 2.exe'));
+  });
+
   testWidgets('- opens the detail page for the focused result; B returns to '
       'Search; Play there launches once and closes both', (tester) async {
     final harness = await _harness(tester);

@@ -199,6 +199,40 @@ an artificial delay or loosen the 90-second / no-fallback / cold-rest gates.
 
 ## Regression gates (must still pass, all with the bypass)
 
+### d220e07 follow-up: keep raw timing and split its stages
+
+The 40 d220e07 strict samples remain FAIL. Its separate native timings
+(0–32ms nudge-to-peer) do not replace the external interval (312–594ms).
+The retained helpers do a fresh `FromHandle(...).FindFirst(Descendants, AID)`
+and current Name read on each poll. There is no timed post-send sleep; the
+old samples do not identify SendKeys versus query versus rendering cost.
+
+Use a separate diagnostic repeat that records the full raw interval, SendKeys
+call duration, every UIA query's start/end, cumulative/max query time, poll
+count, remaining wait/match time and approximate observer/product CPU and
+working set. `tool/windows_layout_timing.ps1` provides this measurement while
+retaining the caller's original Send/Read/match strategy. Do not cache a peer,
+switch to another observer or subtract query cost to manufacture a strict
+pass. Preserve the original raw samples and exact all-sample <100ms gate.
+CI's stage CSVs are diagnostic evidence, not the strict device acceptance.
+
+With `HOMEDECK_LAYOUT_TIMING=1`, `layout_frame` includes an engine frame
+number and `layout_raster` reports that frame's build/raster/span durations.
+Join exact frame numbers; do not equate a post-frame callback with completed
+raster or physical scanout. Record separate timestamped ring screenshots or
+visual probes and their capture cost; a screenshot taken after state changes
+does not establish the instant pixels first appeared. Compare matched runs
+with the same profile, lookup strategy and workload. Keep tracing off for
+strict acceptance and never replace a failed untraced run with diagnostics.
+
+Also repeat Standard Home Armello → Search Native folder result → Esc back
+to Library root → Home dock: require original Armello pin/ring and one correct
+launch. This failed on main and PR83 before the scoped Search bookmark fix.
+Do not conflate that inherited case with the already passing Isaac fix.
+Remove focus/page restoration is coordinated separately with the media
+worker; M60 still requires the genuine during-Invoke proof above, without
+any speculative publication or artificial Invoke delay.
+
 ### M60 four gates (run twice)
 
 Run the M60 empty-rescan harness unchanged (preserve-sawBusy, fresh empty
