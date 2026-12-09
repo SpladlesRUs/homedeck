@@ -336,7 +336,9 @@ class RecentsStore extends ChangeNotifier {
       });
       try {
         await _offThread(_writeTask(file, json));
-      } catch (_) {
+        ScanTrace.write('recents_saved entries=${_entries.length}');
+      } catch (error) {
+        ScanTrace.write('recents_save_failed error=$error');
         // Memory still serves this session; the next change retries.
       }
     });
