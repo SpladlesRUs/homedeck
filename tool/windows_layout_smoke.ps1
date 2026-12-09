@@ -188,8 +188,8 @@ function Start-HomeDeck() {
 }
 function Game([int]$n) { return ('Layout Game {0:D2}' -f $n) }
 # `index=<n>/<total>` and `game=<title>` parts of home-layout-state.
-function StateIndex() { if ((State) -match ' index=(\d+)/(\d+) ') { return [int]$IsExpected[1] }; return -1 }
-function StateGame() { if ((State) -match ' game=(.*)$') { return $IsExpected[1] }; return '' }
+function StateIndex() { if ((State) -match ' index=(\d+)/(\d+) ') { return [int]$Matches[1] }; return -1 }
+function StateGame() { if ((State) -match ' game=(.*)$') { return $Matches[1] }; return '' }
 function Expect-State([string]$label, [string]$pattern, [int]$timeoutSec = 5) {
   $ok = WaitFor { (State) -match $pattern } $timeoutSec
   Check $label $ok ("home-layout-state='{0}' expected~/{1}/" -f (State), $pattern)
