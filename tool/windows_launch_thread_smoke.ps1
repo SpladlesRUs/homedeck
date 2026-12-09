@@ -213,6 +213,11 @@ function Test-FastExitSessions() {
     [void](Invoke-Id 'library-open')
     [void](Invoke-Id 'library-folder-open')
     [void](Wait-Name "launch_fast_${source}_focused" 'library-folder-page' 'focused Launch Fast Exit Fixture' 15)
+    # Match the normal worker probe: resize before measuring the launch.
+    # A pre-existing F11 fullscreen must also survive the fast exit.
+    Focus-HomeDeck
+    Key '{F11}'
+    Check "launch_fast_${source}_fullscreen_before" (WaitFor { [HdLaunch]::IsPopup($hwnd) } 5) 'F11 fullscreen before launch probes'
     if ($source -eq 'dart') {
       Check 'launch_fast_dart_detail' (Invoke-Id 'game-detail-open') 'Dart launch from detail Play'
       [void](Wait-Uia 'game-detail-play' 10)
@@ -236,7 +241,7 @@ function Test-FastExitSessions() {
     Check "launch_fast_${source}_event_order" ($notified -ge 0 -and $exit -gt $notified -and $recorded -ge 0 -and $endedEvent -gt $recorded) (($lines | Where-Object { $_ -match '^(launch_|recents_)' }) -join ' | ')
     Check "launch_fast_${source}_one_launch" ((FixtureStarts) -eq 1 -and @($lines | Where-Object { $_ -like 'launch_dispatch *' }).Count -eq 1) ("fixture starts={0}" -f (FixtureStarts))
     if ($source -eq 'native') {
-      Check 'launch_fast_native_restored' (WaitFor { -not [HdLaunch]::IsPopup($hwnd) } 10) 'fullscreen-on-launch was restored after fast exit'
+      Check 'launch_fast_native_preserves_fullscreen' ([HdLaunch]::IsPopup($hwnd)) 'pre-existing F11 fullscreen stays after fast exit'
     }
     $lines | Set-Content (Join-Path $shots "fast_exit_${source}_trace.txt")
     if (Test-Path $recentsFile) { Copy-Item $recentsFile (Join-Path $shots "fast_exit_${source}_recents.json") -Force }

@@ -3455,8 +3455,9 @@ Enter and Dart detail Play against a 500ms local fixture. A CI-only
 `HOMEDECK_LAUNCH_WAIT_FOR_EXIT_TEST=1` hook waits for that process on the
 launch worker before reporting completion, guaranteeing a signaled
 process handle. The gates require one fixture/dispatch, ordered session
-start/end events, a persisted `endedAt`, zero WM_NULL timeouts, and restored
-native fullscreen chrome. The existing launch and Jump back in gates stay
+start/end events, a persisted `endedAt`, zero WM_NULL timeouts, and preserved
+pre-existing F11 fullscreen. The existing local launch gate still checks
+windowed-to-fullscreen-to-windowed restoration. Launch and Jump back in gates stay
 in place with their existing timeouts. Traces include session notification
 and end generations, plus Dart record/end order; the early regression
 uploads them even while the remaining smokes run. PR83's worker confirmed
