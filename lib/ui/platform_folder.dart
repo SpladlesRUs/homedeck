@@ -1,3 +1,4 @@
+import 'package:homedeck/core/art_file_image.dart';
 import 'dart:io';
 
 import 'package:homedeck/core/generated_icon.dart';
@@ -193,7 +194,7 @@ class _CoverMosaic extends StatelessWidget {
 
   Widget _image(File file) => Image(
     image: ResizeImage(
-      FileImage(file),
+      ArtFileImage(file),
       width: 256,
       policy: ResizeImagePolicy.fit,
     ),

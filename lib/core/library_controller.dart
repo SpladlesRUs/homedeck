@@ -1171,7 +1171,10 @@ class LibraryController extends ChangeNotifier {
     return null;
   }
 
-  File? iconFile(AppRecord app) => _icons.absoluteFile(app.iconRef);
+  File? iconFile(AppRecord app) {
+    final custom = artFor(app)?.icon;
+    return custom == null ? _icons.absoluteFile(app.iconRef) : File(custom);
+  }
 
   /// Resolved art for [app], or null while it is first being resolved
   /// (never does IO here; see [GameArtCache.lookup]).

@@ -2166,7 +2166,7 @@ void main() {
       expect(find.byKey(const Key('manage-media-toggle')), findsOneWidget);
       expect(find.byKey(const Key('manage-media-close')), findsOneWidget);
       expect(find.textContaining('Missing art'), findsOneWidget);
-      expect(find.textContaining('Replace'), findsOneWidget);
+      expect(find.textContaining('choose or reset'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('manage-media-toggle')));
       await tester.pump();

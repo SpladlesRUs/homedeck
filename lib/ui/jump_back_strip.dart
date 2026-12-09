@@ -1,3 +1,4 @@
+import 'package:homedeck/core/art_file_image.dart';
 import 'dart:io';
 
 import 'package:homedeck/core/models/app_record.dart';
@@ -205,7 +206,7 @@ class _JumpBackCard extends StatelessWidget {
     final art = file == null
         ? face
         : Image(
-            image: ResizeImage(FileImage(file), width: (160 * scale).round()),
+            image: ResizeImage(ArtFileImage(file), width: (160 * scale).round()),
             fit: BoxFit.cover,
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => face,

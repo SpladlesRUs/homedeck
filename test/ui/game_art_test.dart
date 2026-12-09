@@ -13,6 +13,34 @@ import 'package:path/path.dart' as p;
 
 import '../helpers/test_harness.dart';
 
+Future<void> _deleteArtFixture(WidgetTester tester, Directory directory) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+  // Alternate real IO with fake-async pumps so pending read/close callbacks
+  // finish before removing a Windows fixture. A persistent leak still fails.
+  for (var attempt = 0; ; attempt++) {
+    var removed = false;
+    FileSystemException? failure;
+    await tester.runAsync(() async {
+      try {
+        directory.deleteSync(recursive: true);
+        removed = true;
+      } on FileSystemException catch (error) {
+        failure = error;
+      }
+    });
+    if (removed) return;
+    if (!Platform.isWindows ||
+        attempt >= 80 ||
+        !{5, 32, 33}.contains(failure?.osError?.errorCode))
+      throw failure!;
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+  }
+}
+
 LaunchTarget _steam(String appId) => LaunchTarget(
   platform: AppPlatform.windows,
   kind: LaunchTargetKind.windowsUri,
@@ -28,7 +56,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final tmp = Directory.systemTemp.createTempSync('homedeck_art_ui_');
-    addTearDown(() => tmp.deleteSync(recursive: true));
+    addTearDown(() => _deleteArtFixture(tester, tmp));
     final cache = p.join(tmp.path, 'Steam', 'appcache', 'librarycache');
     for (final name in ['620_library_600x900.jpg', '620_library_hero.jpg']) {
       File(p.join(cache, name))
@@ -103,7 +131,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final tmp = Directory.systemTemp.createTempSync('homedeck_art_ui_');
-    addTearDown(() => tmp.deleteSync(recursive: true));
+    addTearDown(() => _deleteArtFixture(tester, tmp));
     final cache = p.join(tmp.path, 'Steam', 'appcache', 'librarycache');
     File(p.join(cache, '620', 'library_600x900.jpg'))
       ..parent.createSync(recursive: true)
@@ -130,7 +158,8 @@ void main() {
     await tester.tap(find.byKey(const Key('tab-allApps')));
     await tester.pump();
     final folder = find.byWidgetPredicate(
-      (w) => w.key is ValueKey<String> &&
+      (w) =>
+          w.key is ValueKey<String> &&
           (w.key! as ValueKey<String>).value.startsWith('folder-') &&
           w.key != const Key('folder-interior'),
     );

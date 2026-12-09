@@ -1,3 +1,4 @@
+import 'package:homedeck/core/art_file_image.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -62,7 +63,7 @@ class AppTile extends StatelessWidget {
             Image(
               key: const ValueKey('tile-cover-art'),
               image: ResizeImage(
-                FileImage(coverFile!),
+                ArtFileImage(coverFile!),
                 width: tileCoverDecodeWidth,
                 policy: ResizeImagePolicy.fit,
               ),
@@ -77,8 +78,8 @@ class AppTile extends StatelessWidget {
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             )
           else if (iconFile != null)
-            Image.file(
-              iconFile!,
+            Image(
+              image: ArtFileImage(iconFile!),
               fit: BoxFit.cover,
               gaplessPlayback: true,
               frameBuilder: (context, child, frame, sync) {
