@@ -10,7 +10,7 @@ import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Actions on the M68 game detail page, in D-pad order.
-enum GameDetailAction { play, pin, remove, back }
+enum GameDetailAction { play, pin, collection, remove, back }
 
 /// Store / source id shown on the page and in `game-detail-state`:
 /// the storefront wire name for native games (inferred from the target
@@ -268,6 +268,7 @@ class GameDetailPage extends StatelessWidget {
                   GameDetailAction.play => 'Play',
                   GameDetailAction.pin =>
                     pinned ? 'Unpin from Home' : 'Pin to Home',
+                  GameDetailAction.collection => 'Add to collection',
                   GameDetailAction.remove => 'Remove from Library',
                   GameDetailAction.back => 'Back',
                 },
@@ -275,6 +276,8 @@ class GameDetailPage extends StatelessWidget {
                   GameDetailAction.play => Icons.play_arrow_rounded,
                   GameDetailAction.pin =>
                     pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                  GameDetailAction.collection =>
+                    Icons.collections_bookmark_outlined,
                   GameDetailAction.remove => Icons.delete_outline_rounded,
                   GameDetailAction.back => Icons.arrow_back_rounded,
                 },

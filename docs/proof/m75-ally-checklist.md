@@ -129,6 +129,14 @@ hung, max latency and the slow (≥100ms) list.
     `home-layout-state` / `jump-back-state` read the same as before the
     sleep. `{ENTER}` after the resume launches that same game.
 
+15. **Collections per layout (M73).** With one collection of two games
+    and one empty collection: in XMB a `category=library:<name>` column
+    for the first sits after the store folders (the empty one is absent),
+    `{DOWN}` walks its two games and `{ENTER}` launches once. In Carousel
+    and XMB, `{+}` on a game tile shows Add to collection (and no Move /
+    New page / Refresh Home), and choosing it opens the picker for that
+    game (`collections-state ... ui=picker`).
+
 **0 hung probes** over the whole run.
 
 ## Regression gates (must still pass, all with the bypass)

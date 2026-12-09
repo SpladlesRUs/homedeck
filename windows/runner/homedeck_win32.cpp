@@ -1254,6 +1254,77 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setCollectionPeers") {
+          std::string status;
+          bool add = false;
+          bool create = false;
+          bool overlay = false;
+          bool manage = false;
+          bool remove = false;
+          bool typing = false;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            const auto flag = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return false;
+              }
+              const auto* value = std::get_if<bool>(&found->second);
+              return value != nullptr && *value;
+            };
+            add = flag("add");
+            create = flag("create");
+            overlay = flag("overlay");
+            manage = flag("manage");
+            remove = flag("remove");
+            typing = flag("typing");
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetCollectionPeers(seq, Utf8ToWide(status), add, create, overlay,
+                             manage, remove, typing);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "setTileMenuPeer") {
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetTileMenuPeer(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setHomeLayoutPeer") {
           std::string status;
           int64_t seq = 0;
@@ -1607,7 +1678,7 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
       // Backspace type into it instead of the bare-key actions below
       // (s scans Steam, a opens Add, Backspace removes, …). Consumed so
       // Flutter does not see a second copy.
-      if (instance_->search_open_ && !ModifierHeld()) {
+      if (instance_->TextEntryOpen() && !ModifierHeld()) {
         const wchar_t ch = SearchCharForKey(info->vkCode);
         HWND hwnd = instance_->window_ != nullptr
                         ? instance_->window_->GetHandle()
@@ -1941,12 +2012,38 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
       return true;
     }
   }
+  // M73 collection sheet (picker / options / name keyboard / delete
+  // confirm): one confirm per press. Consumed: the mirror is empty under
+  // the sheet, and a late Flutter copy would act on the next sheet.
+  const bool collection_opening =
+      collection_opening_ &&
+      GetTickCount() - collection_opening_tick_ < kSettingsOpeningMs;
+  if (collection_overlay_ || collection_opening) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
   // M67 Recents drawer: one confirm launches the selected row. Consumed:
   // the mirror is empty under the drawer, so the unconsumed key also
   // reached Flutter and a late copy launched again.
   if (recents_open_) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
+  // M73 Start / `+` tile menu: one confirm runs the D-pad row (none: Dart
+  // ignores it). Consumed: Ally FAIL @ 8285bcb, the unconsumed key only
+  // reached the menu through Flutter Shortcuts, which had no focused node
+  // on the Ally, so the row never ran.
+  if (tile_menu_open_) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      AppendScanTrace(std::string("enter_confirm target=tile_menu src=") +
+                      (from_hook ? "hook" : "key"));
       PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
       return true;
     }
@@ -2755,6 +2852,95 @@ void HomedeckWin32::NotifySearchPeer(const char* action) {
   if (channel_ != nullptr) {
     channel_->InvokeMethod(
         "searchPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
+}
+
+void HomedeckWin32::SetTileMenuPeer(int64_t seq, const std::wstring& status) {
+  if (seq <= tile_menu_seq_) {
+    return;
+  }
+  tile_menu_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool visible = !status.empty();
+  // The runner owns Enter while the menu is open (see HandleEnter).
+  tile_menu_open_ = visible;
+  if (visible) {
+    tile_menu_state_peer_.SetName(status);
+  }
+  tile_menu_state_peer_.SetVisible(parent, visible, nullptr);
+}
+
+void HomedeckWin32::SetCollectionPeers(int64_t seq, const std::wstring& status,
+                                       bool add, bool create, bool overlay,
+                                       bool manage, bool remove, bool typing) {
+  if (seq <= collections_seq_) {
+    return;
+  }
+  collections_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool on = !status.empty();
+  collection_overlay_ = on && overlay;
+  collection_typing_ = on && typing;
+  collection_opening_ = false;
+  const auto opening = [this]() {
+    collection_opening_ = true;
+    collection_opening_tick_ = GetTickCount();
+  };
+  collection_add_peer_.SetOnInvokeNow(opening);
+  collection_new_peer_.SetOnInvokeNow(opening);
+  collection_rename_peer_.SetOnInvokeNow(opening);
+  collection_delete_peer_.SetOnInvokeNow(opening);
+  if (on) {
+    collections_state_peer_.SetName(status);
+  }
+  // Show / hide can pump messages (UIA COM), so a newer call may run nested
+  // inside this one. Once it has, stop: the rest of this call is stale.
+  const auto stale = [this, seq]() { return collections_seq_ != seq; };
+  collections_state_peer_.SetVisible(parent, on, nullptr);
+  if (stale()) {
+    return;
+  }
+  collection_add_peer_.SetVisible(parent, on && add,
+                                  [this]() { NotifyCollectionsPeer("add"); });
+  if (stale()) {
+    return;
+  }
+  collection_new_peer_.SetVisible(parent, on && create,
+                                  [this]() { NotifyCollectionsPeer("new"); });
+  if (stale()) {
+    return;
+  }
+  collection_confirm_peer_.SetVisible(
+      parent, collection_overlay_,
+      [this]() { NotifyCollectionsPeer("confirm"); });
+  if (stale()) {
+    return;
+  }
+  collection_cancel_peer_.SetVisible(
+      parent, collection_overlay_,
+      [this]() { NotifyCollectionsPeer("cancel"); });
+  if (stale()) {
+    return;
+  }
+  collection_rename_peer_.SetVisible(
+      parent, on && manage, [this]() { NotifyCollectionsPeer("rename"); });
+  if (stale()) {
+    return;
+  }
+  collection_delete_peer_.SetVisible(
+      parent, on && manage, [this]() { NotifyCollectionsPeer("delete"); });
+  if (stale()) {
+    return;
+  }
+  collection_remove_peer_.SetVisible(
+      parent, on && remove, [this]() { NotifyCollectionsPeer("remove"); });
+}
+
+void HomedeckWin32::NotifyCollectionsPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "collectionsPeer",
         std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
 }

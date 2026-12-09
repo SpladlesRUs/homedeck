@@ -1,8 +1,12 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:homedeck/app.dart';
+import 'package:homedeck/core/collections.dart';
 import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/home_screen.dart';
 import 'package:homedeck/ui/jump_back_strip.dart';
+import 'package:homedeck/ui/tile_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../helpers/test_harness.dart';
@@ -35,12 +39,21 @@ Future<void> _press(
 String _title(WidgetTester tester, int index) =>
     tester.widget<Text>(find.byKey(Key('jump-back-title-$index'))).data!;
 
-Future<Harness> _home(WidgetTester tester, {int apps = 3}) async {
+Future<Harness> _home(
+  WidgetTester tester, {
+  int apps = 3,
+  bool collections = false,
+}) async {
   tester.view.physicalSize = const Size(1280, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final harness = await createHarnessForWidgets(tester);
+  final harness = await createHarnessForWidgets(
+    tester,
+    collections: collections
+        ? (paths) => CollectionsStore(path: paths.collectionsFile)
+        : null,
+  );
   await addSampleAppsForWidgets(tester, harness, count: apps);
   await pumpHomeDeck(tester, harness);
   await tester.pump();
@@ -52,8 +65,11 @@ Future<Harness> _home(WidgetTester tester, {int apps = 3}) async {
 
 /// Launch Tile 1 then Tile 2 (strip: Tile 2, Tile 1), and leave focus on
 /// the Tile 2 grid tile (top row).
-Future<Harness> _twoPlayed(WidgetTester tester) async {
-  final harness = await _home(tester);
+Future<Harness> _twoPlayed(
+  WidgetTester tester, {
+  bool collections = false,
+}) async {
+  final harness = await _home(tester, collections: collections);
   await _launchTile(tester, 'app-1');
   await _launchTile(tester, 'app-2');
   expect(
@@ -65,6 +81,99 @@ Future<Harness> _twoPlayed(WidgetTester tester) async {
 
 void main() {
   setUp(() => HomeScreen.jumpBackPeerStatus = '');
+
+  testWidgets('M73 x M76: Start on a strip card adds that card (not the '
+      'grid tile behind it) to a collection, and focus stays on the card', (
+    tester,
+  ) async {
+    final harness = await _twoPlayed(tester, collections: true);
+    await tester.pump();
+    expect(harness.controller.collections.loaded, isTrue);
+    harness.controller.collections.create('Racing');
+    await tester.pump();
+    expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+
+    await _press(tester, harness, GamepadButton.dpadUp);
+    await _press(tester, harness, GamepadButton.dpadRight);
+    expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=app-1 '));
+
+    await _press(tester, harness, GamepadButton.start);
+    await tester.pump(const Duration(milliseconds: 60));
+    final rows = tester.widget<TileMenu>(find.byType(TileMenu)).entries;
+    final target = [for (final row in rows) row.id]
+        .indexOf('menu-add-to-collection');
+    expect(target, greaterThanOrEqualTo(0));
+    for (var i = 0; i <= target; i++) {
+      await _press(tester, harness, GamepadButton.dpadDown);
+    }
+    await _settleConfirm(tester);
+    await _press(tester, harness, GamepadButton.a);
+    expect(find.byKey(const Key('collection-picker')), findsOneWidget);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 500)),
+    );
+    await _press(tester, harness, GamepadButton.dpadDown);
+    await _press(tester, harness, GamepadButton.a);
+    expect(harness.controller.collections.collections.single.gameIds, [
+      'app-1',
+    ]);
+    expect(harness.adapter.launchCount, 2);
+
+    // The pick closes the picker and focus is still on the same card; B
+    // then returns to the grid tile the strip was entered from.
+    expect(find.byKey(const Key('collection-picker')), findsNothing);
+    expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=app-1 '));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 500)),
+    );
+    await _press(tester, harness, GamepadButton.b);
+    expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=none '));
+    // Exactly the grid tile the strip was entered from, with its ring.
+    expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+    expect(find.byKey(const Key('tile-focus-ring')), findsOneWidget);
+    expect(find.byKey(const Key('jump-back-focus-ring')), findsNothing);
+  });
+
+  testWidgets('M74 x M76: suspend / resume keeps focus on the focused strip '
+      'card (heal=ok), and Down still returns to the grid tile', (
+    tester,
+  ) async {
+    HomeDeckApp.isForeground = () async => true;
+    addTearDown(
+      () => HomeDeckApp.isForeground = WindowsNativeBridge.isForeground,
+    );
+    HomeDeckApp.powerStatus = '';
+    final harness = await _twoPlayed(tester);
+    await _press(tester, harness, GamepadButton.dpadUp);
+    await _press(tester, harness, GamepadButton.dpadRight);
+    expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=app-1 '));
+
+    for (var cycle = 1; cycle <= 2; cycle++) {
+      WindowsNativeBridge.onPowerSuspend!('apm');
+      await tester.pump();
+      await tester.pump();
+      // The display went off: Flutter focus is lost.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      WindowsNativeBridge.onPowerResume!(
+        const PowerResumeEvent(src: 'automatic', front: true, game: false),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        HomeScreen.jumpBackPeerStatus,
+        startsWith('count=2 focus=app-1 '),
+      );
+      expect(HomeDeckApp.powerStatus, contains('heal=ok'));
+      expect(find.byKey(const Key('jump-back-focus-ring')), findsOneWidget);
+      expect(find.byKey(const Key('tile-focus-ring')), findsNothing);
+    }
+
+    await _press(tester, harness, GamepadButton.dpadDown);
+    expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=none '));
+    expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+    expect(harness.adapter.launchCount, 2);
+  });
 
   testWidgets('hidden while Recents is empty; most recent first, capped at '
       'five, with last-played text', (tester) async {
