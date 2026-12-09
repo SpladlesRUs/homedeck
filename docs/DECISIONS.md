@@ -3393,6 +3393,244 @@ pinned tile and nothing launched; `jump-back-item-1` Invoke launches Bravo
 once. Zero hung WM_NULL probes. Checklist:
 `docs/proof/m76-ally-checklist.md`.
 
+### CI: recurring Windows smoke flakes
+
+Main's Windows workflow failed about 1 run in 4 on steps that pass on
+retry. CI now starts `tool/windows_stall_watchdog.ps1` before the smokes
+(diagnostics only, never fails a run). It sends a WM_NULL probe to every
+HomeDeck window every 50ms, logs each UI-thread stall of 250ms or more to
+`smoke-diag/stalls.txt`, and has cdb (non-invasive) take the window
+thread's stack if a probe goes 700ms unanswered. All smokes now run even
+when an earlier one fails (the job still fails), and smoke diagnostics are
+always uploaded.
+
+Post-M73 follow-up: on `cb9abe1`, push run 48212881370 passed Settings
+stress but failed `stress_it2_saw_busy`. The fixture populated in 108ms,
+and the native trace confirmed a real busy Invoke and channel ack; the
+harness stopped after its first unsuccessful busy lookup because apps
+were already on disk. Empty-rescan stress now uses the same independent
+immediate + 50ms / 12s busy poll as Recents. It records the first populate
+time separately, keeping the <=90s, path=rescan, no-fallback and sawBusy
+gates. Silent iterations still make no post-Invoke UIA calls. The second
+same-process Invoke retains its existing info-only busy check. A standalone
+PowerShell regression checks populated-before-busy, missing busy, missing
+populate, silent, and second-Invoke cases; it fails against the old loop.
+The Jump back in, power and Collections steps added by main now also run
+after earlier smoke failures, matching the other diagnostic smoke steps.
+
+The two instrumented runs at `cb9abe1` measured 973 whole-tree FindAlls:
+maxima 146ms and 129ms, versus 118ms and 91ms for Children scope. Keep the
+whole-tree gates: scoped queries do not exercise the same tree. One run
+also reproduced ~2s settings Invokes with WM_NULL max replies of 2–39ms
+over those calls; that delay is not a blocked HomeDeck window thread.
+The STA/MTA control at `3be57f8` reproduced these ~2s calls only in STA;
+the MTA pass had no slow Invoke and the same FindAll/WM_NULL gates passed.
+This supports a client-apartment effect rather than a HomeDeck input stall;
+the original STA coverage stays alongside the MTA control.
+
+Windows validation also exposed Collections widget-test timing races:
+copies of one simulated Enter could be delivered more than 450ms apart
+in wall time while the test runner rendered frames. The same press then
+looked like another press, reopening a picker, entering the next folder or
+launching again. `HomeScreen.confirmationClock` now supplies existing
+confirmation timestamps (default `DateTime.now`); Collections tests freeze
+it during copies and advance it explicitly between presses. A regression
+delays a copy by 500ms of real time while keeping its input time fixed.
+Runtime guard durations and focus/navigation logic are unchanged.
+
+One of three runs at `3be57f8` then failed only
+`jump_back_enter_session_ended`: Alpha launched and dispatched once, both
+resume heals and all focus/order checks passed, and 216 probes had no
+timeouts, but Recents had no `endedAt` after 30s. `HandleLaunchDone`
+started the process-exit waiter before invoking the callback that reports
+the launch to Dart. An already-exited process could post its exit before
+the new Recents session was recorded, ending the previous session and
+then clearing the new entry's `endedAt` with no future exit to repair it.
+Tracking/fullscreen state is now initialized first, the completion is
+queued second, and only then is the waiter started. URI behavior and the
+normal launch guards are unchanged.
+
+The launch smoke's `-FastExitOnly` regression runs both mirrored native
+Enter and Dart detail Play against a 500ms local fixture. A CI-only
+`HOMEDECK_LAUNCH_WAIT_FOR_EXIT_TEST=1` hook waits for that process on the
+launch worker before reporting completion, guaranteeing a signaled
+process handle. The gates require one fixture/dispatch, ordered session
+start/end events, a persisted `endedAt`, zero WM_NULL timeouts, and preserved
+pre-existing F11 fullscreen. The existing local launch gate still checks
+windowed-to-fullscreen-to-windowed restoration. Launch and Jump back in gates stay
+in place with their existing timeouts. Traces include session notification
+and end generations, plus Dart record/end order; the early regression
+uploads them even while the remaining smokes run. PR83's worker confirmed
+no changed-hunk overlap in these native launch paths.
+
+Fast-exit coverage keeps windowed-native restoration as a separate case
+alongside pre-existing-fullscreen native and Dart launches. Each case
+verifies its starting native and persisted chrome state. Session-end and
+fullscreen traces record the launch-entered/restore flags and resulting
+window style, so an already-exited process cannot hide a restoration bug.
+
+The fast-exit fixture sets up fullscreen through the existing HWND-directed
+F11 path and waits for both native chrome and Dart's persisted fullscreen
+notification within the same 5s deadline. A global SendKeys F11 in that
+setup missed fullscreen once while every session/probe gate passed; this
+fixture is testing session ordering, while the unchanged ordinary launch
+smoke retains the global keyboard-F11 coverage. Fast-exit check results are
+uploaded with the early trace artifacts so a setup failure can be diagnosed
+without waiting for the complete job log.
+
+Run 48347694327 exposed a second polling race: Recents reported a populate
+failure with `apps=4 after 225ms path=rescan`, while busy was observed and
+the full scan completed normally. The loop had witnessed populated JSON,
+but the assertion read the file again during another in-place scan write;
+its diagnostic then read it a third time. Recents and stress now retain
+the app count and timestamp from the same first valid observation, without
+substituting a later transient read. The <=90s deadline, real Invoke,
+rescan path and independent busy gates remain required. Regression checks
+include valid-then-incomplete reads and missing population (eight scenarios
+total); the old Recents fragment reproduces the contradictory `apps=4`
+failure, and the old stress loop fails the transient-read case.
+
+The explicit windowed fast-exit case exposed a second product ordering
+bug. Its trace read `launch_session_end ... fullscreen=false entered=false`,
+then `fullscreen_request value=true ... watching=false`: Dart had recorded
+the exit, but the launch continuation entered fullscreen after its audio
+duck finished. `_launch` now skips that late fullscreen entry when
+restore-on-exit is enabled and the current session has ended. Recents keeps
+that in-memory fact even before its lazy read finishes. Four widget cases
+hold the audio pause until an exit, covering both starting chrome states
+and restore-on/off; the old code fails the windowed/restore-on case.
+Pre-existing fullscreen and restore-off behavior are preserved.
+
+Ally PR80 follow-up (`ctx_0ee224e6e159`) found a separate empty-scan
+lifecycle failure. The first exact-AID Invoke returned in 13.44ms, acked
+seq1 in 16ms, added zero games and ended the scan after 2502ms; native busy
+cleared, but the empty-rescan control never returned. Both ordinary and
+silent second-Invoke attempts therefore stopped before seq2. This is
+distinct from the unavailable strict in-flight harness evidence.
+
+`LibraryView` returned the body directly at rest and wrapped it in a new
+Column while busy. On busy -> empty, Flutter mounted a replacement
+`LibraryEmptyView` before disposing the old one. The new view published
+the native CTA, then the old view's dispose hid it. The Dart CTA remained
+visible, so existing widget-only presence checks missed the failure.
+The body now keeps a stable keyed Expanded under the same Column, with
+only the banner conditional. A lifecycle regression fails against the
+byte-identical a62aa91/main body and passes with the stable shell; on
+Windows it also checks the actual visibility channel ends true after an
+empty scan, then false after a second scan populates. No UIA lookup is
+needed to advance either scan. Native peers, hold durations and scan
+timeouts are unchanged, and all a2cf5a0 fixes are retained.
+
+Run 48347676633 still lost a persisted session end despite an ordered
+`recents_launch` then `recents_end`. Recents atomically replaces its file,
+and Windows readers can allow read/write while denying delete sharing.
+A deterministic fault-injection test demonstrates that one replacement
+failure previously discarded the save; a Windows-only regression holds
+an actual no-delete-sharing reader, first proves replacement fails, then
+requires the session end to persist after releasing it. Recents retries
+only access-denied/sharing errors four times (10/20/40/80ms, asynchronously),
+keeps the atomic replacement and serialized write chain, and retains dirty
+state after a terminal failure. Save/retry/error traces distinguish this
+failure from launch-event ordering. No smoke deadline is changed.
+
+An MTA Settings failure in run 48352901031 was a real product stall:
+whole-tree FindAll took 2651ms, two WM_NULL probes timed out, system CPU
+was 20% (not starved), and the independent watchdog caught the window
+thread in Dart `NtWriteFile` for a 2581ms stall. Settings open/close emits
+Recents diagnostic lines via synchronous ScanTrace appends even without
+a preference change. ScanTrace now serializes asynchronous file appends,
+capturing each timestamp when called. A blocked-writer regression proves
+the caller returns without disk work and later lines remain ordered;
+another proves one append failure does not poison the queue. Existing
+trace content checks await the explicit queue drain, with no smoke gate
+or runtime guard change.
+
+The first async-trace run (48361053450) persisted all sessions correctly
+but lost one `recents_launch` diagnostic. Dart's Windows `FileMode.append`
+implementation seeks to EOF when opening, then writes later; a native
+append between those operations is overwritten. Both writers now use
+Win32 `FILE_APPEND_DATA` and a single WriteFile per complete line, so the
+kernel chooses EOF at write time. Dart executes this in a background
+isolate behind its ordered queue. A Windows regression reproduces the old
+seek/write collision explicitly, then requires 200 concurrent kernel
+appends to retain every distinct line. Event-order and completeness gates
+stay required. Implementation reference:
+https://github.com/dart-lang/sdk/blob/main/runtime/bin/file_win.cc (FileOpenW).
+
+Fast-exit CI covers native and Dart launch callbacks from both windowed
+and pre-existing-fullscreen states. Native cases move across two mounted
+fixture tiles so the launch mirror is synchronized; the trace asserts
+the actual `source=native` or `source=channel` route. Windowed cases use
+the existing 2s worker delay so the unchanged 1800ms / 250ms probe gate
+measures the worker operation before the fullscreen resize, matching the
+ordinary local-launch test's separation. Chrome restoration remains a
+separate required gate, including the already-exited process.
+
+- Flushed library.json writes on the UI thread (product). cdb caught the
+  window thread for 1.6s in `NtFlushBuffersFile` from Dart, with
+  `...\HomeDeck\library.json` on its stack. `_commit` called `saveSync`
+  (temp, copy and final write, each `flush: true`), then saved again on
+  the write chain, all on the UI isolate. Every window-mode, audio or pin
+  change paid for 6–8 FlushFileBuffers, and the CI disk sometimes takes
+  hundreds of ms for one. The Bare-key `responsive_rescan_all` hung probes
+  (4 × 1000ms WM_NULL timeouts and a 4.3s ack) and the Recents hung probe
+  after Esc are window-thread stalls of the same kind and did not recur
+  after the fix. The capture came from the Recents smoke's launch and exit
+  commits. `_commit` now writes
+  library.json synchronously without flushing (the file is complete and
+  readable by Ally / CI the moment the commit returns, as before). The
+  write chain rewrites the live state without flushing and then calls
+  FlushFileBuffers on the file through the off-thread runner
+  (`flushOffThread`). That only flushes and never rewrites, so it cannot
+  put an older snapshot over a newer UI-isolate write. The M60 breadcrumb
+  and the sync Epic fixture's placeholder PNGs no longer flush on the UI
+  thread either. They are regenerable, and readers see them without a
+  flush. After the fix, no runs show an unexpected UI-thread stall over
+  472ms. The remaining ~2s and ~1.1s captures are the launch smoke's
+  `HOMEDECK_LAUNCH_SYNC=1` control and the key smoke's `open_cold` Open
+  dialog, both intended.
+- Recents `recents_empty_rescan_saw_busy` (harness). The fixture-only M60
+  populate filled library.json 66ms after the Invoke, before the first
+  pass of the busy loop, which stopped polling once apps appeared. The
+  loop now polls on its own 50ms clock until it sees `library-rescanning`
+  or 12s pass (the Ally's window), independent of when apps appear.
+- Search `search_folder_open_invoked` and similar imports (harness). The
+  smokes waited for library.json to list the apps, but an import writes
+  the file before it returns. Its completion then focuses the first game,
+  which opens that game's folder if the Library tab is up, so a folder
+  Invoke in that gap was undone. The imports (search, detail, art,
+  appearance, paging, settings stress and launch smokes) now also wait for
+  that scan's `scan_end <label>` line in the scan trace, which is written
+  in the same turn as the focus.
+- Settings `settings_stress_findall_fast` (CI environment; the limit is
+  split, not raised). 2 of 57 main runs failed it, and #79 hit 256ms and
+  205ms. Every slow FindAll was timed with harness and window-thread CPU
+  (GetThreadTimes) and HomeDeck process and system CPU. Over ~1,960
+  Settings cycles on CI, 209 FindAlls took 150ms or more. In 208 of them,
+  HomeDeck's window thread used under half the FindAll's time (15–63ms
+  typical) while the CPU was saturated. In 202, HomeDeck's other threads
+  used 2 cores or more (median 2.8 cores), which is WARP rasterizing the
+  Settings transition on the 4-vCPU runner. In the other 6, the system was
+  at 98–100% with HomeDeck at about 1.9 cores. The one exception took
+  162ms with the window thread busy for 94ms. All 43 that reached 200ms
+  (max 370ms) were in the starved case. A glass-blur-off
+  run was no better (p99 235ms against 202ms), and neither was a solid,
+  non-animated focus ring (p99 171ms against 162ms), because the
+  open/close animation itself keeps WARP busy. The 200ms limit was set
+  against UIA calls queued behind UI-thread work (the M67 click-sound stall
+  took 1.2–1.5s). It still applies to every FindAll that is not starved. A
+  starved FindAll (window thread under half the wall time, and the system
+  at 90% or more or HomeDeck's non-UI threads at 2 cores or more) is held
+  to 500ms instead (`settings_stress_findall_fast_starved`). That is 1.35×
+  the worst starved time seen, and well under the 1.2s the real regression
+  showed. The window-thread condition keeps UI-thread busy work under the
+  200ms limit even on a saturated runner. The 1000ms hung-probe check is
+  unchanged.
+- Noted, not changed: with the Sweep focus ring (the default), the
+  focused tile animates every frame. On the CI runner that costs about 3.6
+  cores at idle (7.1s of process CPU per 2s, against 0.27s with Solid).
+  On the Ally the GPU renders it.
+
 
 Keyboard:
 

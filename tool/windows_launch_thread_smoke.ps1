@@ -30,7 +30,8 @@
 #      A only). The same post after 1.5s launches B.
 # Screenshots land in smoke-launch\.
 param(
-  [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
+  [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
+  [switch]$FastExitOnly
 )
 $ErrorActionPreference = 'Stop'
 $env:HOMEDECK_SKIP_FIRST_RUN = '1'
@@ -61,16 +62,29 @@ $failures = New-Object System.Collections.Generic.List[string]
 $script:steamKeyCreated = $false
 function Log($m) { Write-Host ("[{0}] {1}" -f (Get-Date).ToString('HH:mm:ss.fff'), $m) }
 function Check($name, [bool]$ok, $detail) {
-  Log ("CHECK {0}: {1} -- {2}" -f $name, $(if ($ok) { 'PASS' } else { 'FAIL' }), $detail)
+  $line = "CHECK {0}: {1} -- {2}" -f $name, $(if ($ok) { 'PASS' } else { 'FAIL' }), $detail
+  Log $line
+  if ($FastExitOnly) { Add-Content (Join-Path $shots 'fast_exit_checks.txt') $line }
   if (-not $ok) { $failures.Add($name) }
 }
 function AppCount() {
   if (-not (Test-Path $lib)) { return 0 }
   try { return @((Get-Content $lib -Raw | ConvertFrom-Json).apps).Count } catch { return 0 }
 }
+# Finished bare-key imports (lib/core/scan_trace.dart). library.json has the
+# apps before the import returns, and its completion focuses the first game
+# (opening that folder if the Library is up), so navigate after this moves.
+function ScanEnds([string]$label) {
+  if (-not (Test-Path $trace)) { return 0 }
+  return @(Select-String -Path $trace -SimpleMatch "scan_end $label ").Count
+}
 function RecentsJson() {
   if (-not (Test-Path $recentsFile)) { return $null }
   try { return (Get-Content $recentsFile -Raw | ConvertFrom-Json) } catch { return $null }
+}
+function FullscreenSaved() {
+  if (-not (Test-Path $lib)) { return $null }
+  try { return (Get-Content $lib -Raw | ConvertFrom-Json).window.fullscreen } catch { return $null }
 }
 
 $shell = New-Object -ComObject WScript.Shell
@@ -189,6 +203,85 @@ function UrisLogged() {
   return @(Get-Content $uriLog | Where-Object { $_ -match 'rungameid/9300001' }).Count
 }
 
+# Force the local process handle to be signaled before the worker returns.
+# Both launch paths must record the new Recents session before its end.
+function Test-FastExitSessions() {
+  foreach ($source in 'native_windowed', 'native_fullscreen', 'dart_windowed', 'dart_fullscreen') {
+    $native = $source.StartsWith('native')
+    $fullscreen = $source.EndsWith('fullscreen')
+    Stop-HomeDeck
+    Remove-Item -Force $fixtureLog -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+    $envs = @{ HOMEDECK_START_MENU_ROOT = $fastPrograms; HOMEDECK_LAUNCH_WAIT_FOR_EXIT_TEST = '1' }
+    # Like the standard local launch gate, probe the worker operation
+    # before fullscreen-on-launch resizes the window. The 250ms timeout
+    # and 1800ms probe window are unchanged.
+    if (-not $fullscreen) { $envs.HOMEDECK_LAUNCH_DELAY_MS = '2000' }
+    Start-HomeDeck $envs
+    [void](Wait-Uia 'library-open' 30)
+    Focus-HomeDeck
+    $ends0 = ScanEnds 'start_menu'
+    $shell.SendKeys('p')
+    Check "launch_fast_${source}_import" (WaitFor { (AppCount) -eq 2 -and (ScanEnds 'start_menu') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
+    [void](Invoke-Id 'library-open')
+    [void](Invoke-Id 'library-folder-open')
+    [void](Wait-Name "launch_fast_${source}_focused" 'library-folder-page' 'focused Launch Fast Exit Fixture' 15)
+    if ($native) {
+      # The folder peer can show logical focus before its FocusNode attaches.
+      # Move across mounted tiles so the nudge path synchronizes the native
+      # launch mirror; this case must exercise the native callback.
+      [void][HdLaunch]::PostMessage($hwnd, 0x8024, [IntPtr]0x27, [IntPtr]::Zero)
+      [void](Wait-Name "launch_fast_${source}_focus_other" 'library-folder-page' 'focused Launch Fast Exit Other' 15)
+      [void][HdLaunch]::PostMessage($hwnd, 0x8024, [IntPtr]0x25, [IntPtr]::Zero)
+      [void](Wait-Name "launch_fast_${source}_focus_ready" 'library-folder-page' 'focused Launch Fast Exit Fixture' 15)
+    }
+    # Establish each starting state explicitly through the real HWND
+    # handler; do not assume a new process has completed initial chrome.
+    # The standard smoke separately covers global SendKeys F11.
+    Log ("  fast {0} initial fullscreen: native={1} saved={2}" -f $source, [HdLaunch]::IsPopup($hwnd), (FullscreenSaved))
+    if ([HdLaunch]::IsPopup($hwnd) -ne $fullscreen) {
+      [void][HdLaunch]::PostMessage($hwnd, 0x0100, [IntPtr]0x7A, [IntPtr]0x00570001)
+    }
+    Check "launch_fast_${source}_chrome_before" (WaitFor { $saved = FullscreenSaved; [HdLaunch]::IsPopup($hwnd) -eq $fullscreen -and $null -ne $saved -and $saved -eq $fullscreen } 5) ("native and persisted fullscreen={0} before launch" -f $fullscreen)
+    if (-not $native) {
+      Check 'launch_fast_dart_detail' (Invoke-Id 'game-detail-open') 'Dart launch from detail Play'
+      [void](Wait-Uia 'game-detail-play' 10)
+    }
+    Focus-HomeDeck
+    $mark = TraceCount
+    if ($native) { $shell.SendKeys('{ENTER}') } else { [void](Invoke-Id 'game-detail-play') }
+    $p = Probe-Launch 1800
+    Check "launch_fast_${source}_responsive" ($p.Timeouts -eq 0) ("timeouts={0} max={1}ms" -f $p.Timeouts, $p.MaxMs)
+    $ended = WaitFor {
+      $j = RecentsJson
+      # Diagnostic appends are asynchronous; require their completion in
+      # the same existing session-end deadline before inspecting order.
+      $null -ne $j -and @($j.entries).Count -eq 1 -and $j.entries[0].name -eq 'Launch Fast Exit Fixture' -and $j.entries[0].launches -eq 1 -and $null -ne $j.entries[0].endedAt -and @(TraceLines $mark | Where-Object { $_ -like 'recents_end *' }).Count -eq 1
+    } 10
+    Check "launch_fast_${source}_ended" $ended ("recents.json={0}" -f $(if (Test-Path $recentsFile) { Get-Content $recentsFile -Raw } else { '<none>' }))
+    $lines = @(TraceLines $mark)
+    $notified = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($line) $line -like 'launch_session_notified *' })
+    $exit = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($line) $line -like 'launch_session_end *' })
+    $recorded = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($line) $line -like 'recents_launch *' })
+    $endedEvent = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($line) $line -like 'recents_end *' })
+    Check "launch_fast_${source}_already_exited" (@($lines | Where-Object { $_ -eq 'launch_test_wait_for_exit signaled=true' }).Count -eq 1) 'process exited on worker before completion was reported'
+    Check "launch_fast_${source}_event_order" ($notified -ge 0 -and $exit -gt $notified -and $recorded -ge 0 -and $endedEvent -gt $recorded) (($lines | Where-Object { $_ -match '^(launch_|recents_)' }) -join ' | ')
+    Check "launch_fast_${source}_one_launch" ((FixtureStarts) -eq 1 -and @($lines | Where-Object { $_ -like 'launch_dispatch *' }).Count -eq 1) ("fixture starts={0}" -f (FixtureStarts))
+    $route = if ($native) { 'native' } else { 'channel' }
+    Check "launch_fast_${source}_route" (@($lines | Where-Object { $_ -match ("^launch_dispatch .* source={0} " -f $route) }).Count -eq 1) ("actual launch source must be {0}" -f $route)
+    $chromeOk = if ($fullscreen) { [HdLaunch]::IsPopup($hwnd) } else { WaitFor { -not [HdLaunch]::IsPopup($hwnd) } 10 }
+    Check "launch_fast_${source}_chrome_after" $chromeOk ("expected fullscreen={0} actual native={1} saved={2}; restore launch chrome, preserve prior F11" -f $fullscreen, [HdLaunch]::IsPopup($hwnd), (FullscreenSaved))
+    if (-not $chromeOk) { Dump-Diag "fast_exit_${source}_chrome" }
+    $lines = @(TraceLines $mark)
+    if ($native -and -not $fullscreen) {
+      Check 'launch_fast_native_windowed_entered_for_launch' ($lines -contains 'fullscreen_applied value=true entered=true') 'launch marked its own fullscreen chrome for exit restoration'
+    }
+    $lines | Set-Content (Join-Path $shots "fast_exit_${source}_trace.txt")
+    if (Test-Path $recentsFile) { Copy-Item $recentsFile (Join-Path $shots "fast_exit_${source}_recents.json") -Force }
+    if (-not $ended) { Dump-Diag "fast_exit_$source" }
+  }
+}
+
 # Probe HomeDeck with WM_NULL (SMTO_ABORTIFHUNG, 250ms timeout) every 100ms
 # for $durationMs. Optionally send a second {ENTER} at $secondEnterAtMs, and
 # note when the foreground window first belongs to a LaunchFixture process.
@@ -236,10 +329,11 @@ $uriLog = Join-Path $bin 'handler-uris.txt'
 $steamRoot = Join-Path $fixRoot 'Steam'
 $programs = Join-Path $fixRoot 'Programs'
 $guardPrograms = Join-Path $fixRoot 'GuardPrograms'
+$fastPrograms = Join-Path $fixRoot 'FastPrograms'
 $steamEnv = @{ HOMEDECK_STEAM_ROOT = $steamRoot; HOMEDECK_LAUNCH_DELAY_MS = '2000' }
 try {
   Remove-Item -Recurse -Force $fixRoot -ErrorAction SilentlyContinue
-  New-Item -ItemType Directory -Force -Path $bin, (Join-Path $steamRoot 'steamapps'), $programs, $guardPrograms | Out-Null
+  New-Item -ItemType Directory -Force -Path $bin, (Join-Path $steamRoot 'steamapps'), $programs, $guardPrograms, $fastPrograms | Out-Null
 
   # Fixture game: a window that activates itself when shown (like a game),
   # logs its start, and closes after argv[0] ms.
@@ -292,9 +386,19 @@ public static class SlowSteamHandlerMain {
   $lnk.Arguments = '3000'
   $lnk.WorkingDirectory = $bin
   $lnk.Save()
+  $lnk = $shell.CreateShortcut((Join-Path $fastPrograms 'Launch Fast Exit Fixture.lnk'))
+  $lnk.TargetPath = $fixtureExe
+  $lnk.Arguments = '500'
+  $lnk.WorkingDirectory = $bin
+  $lnk.Save()
   # B gets its own copy of the fixture so its path differs from A's (the
   # same-path dedupe must not be what drops the redelivered Enter).
   Copy-Item $fixtureExe $fixtureBExe
+  $lnk = $shell.CreateShortcut((Join-Path $fastPrograms 'Launch Fast Exit Other.lnk'))
+  $lnk.TargetPath = $fixtureBExe
+  $lnk.Arguments = '500'
+  $lnk.WorkingDirectory = $bin
+  $lnk.Save()
   foreach ($pair in @(@('Guard Fixture A', $fixtureExe), @('Guard Fixture B', $fixtureBExe))) {
     $lnk = $shell.CreateShortcut((Join-Path $guardPrograms "$($pair[0]).lnk"))
     $lnk.TargetPath = $pair[1]
@@ -313,6 +417,13 @@ public static class SlowSteamHandlerMain {
     Log 'warn: HKCU steam: protocol already registered; leaving it alone'
   }
 
+  if ($FastExitOnly) {
+    Remove-Item -Force (Join-Path $shots 'fast_exit_checks.txt') -ErrorAction SilentlyContinue
+    Test-FastExitSessions
+    if ($failures.Count -gt 0) { throw ("FAST_EXIT_SMOKE FAIL: {0}" -f ($failures -join ', ')) }
+    Log 'FAST_EXIT_SMOKE PASS'
+    return
+  }
   # Fresh profile with the Steam fixture imported (bare `s`), the folder
   # open and the game focused.
   function Open-SteamGame([string]$label, [hashtable]$envs) {
@@ -320,8 +431,9 @@ public static class SlowSteamHandlerMain {
     Start-HomeDeck $envs
     [void](Wait-Uia 'library-open' 30)
     Focus-HomeDeck
+    $ends0 = ScanEnds 'steam'
     $shell.SendKeys('s')
-    Check "${label}_steam_scan" (WaitFor { (AppCount) -ge 1 } 60) ("apps={0}" -f (AppCount))
+    Check "${label}_steam_scan" (WaitFor { (AppCount) -ge 1 -and (ScanEnds 'steam') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
     [void](Invoke-Id 'library-open')
     [void](Invoke-Id 'library-folder-open')
     [void](Wait-Name "${label}_steam_focused" 'library-folder-page' 'focused Launch Steam Slow' 15)
@@ -412,8 +524,9 @@ public static class SlowSteamHandlerMain {
   Start-HomeDeck @{ HOMEDECK_START_MENU_ROOT = $programs; HOMEDECK_LAUNCH_DELAY_MS = '1000' }
   [void](Wait-Uia 'library-open' 30)
   Focus-HomeDeck
+  $ends0 = ScanEnds 'start_menu'
   $shell.SendKeys('p')
-  Check 'launch_local_scan_p' (WaitFor { (AppCount) -ge 1 } 60) ("apps={0}" -f (AppCount))
+  Check 'launch_local_scan_p' (WaitFor { (AppCount) -ge 1 -and (ScanEnds 'start_menu') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
   [void](Invoke-Id 'library-open')
   [void](Invoke-Id 'library-folder-open')
   [void](Wait-Name 'launch_local_focused' 'library-folder-page' 'focused Launch Local Fixture' 15)
@@ -450,8 +563,9 @@ public static class SlowSteamHandlerMain {
   Start-HomeDeck @{ HOMEDECK_START_MENU_ROOT = $guardPrograms }
   [void](Wait-Uia 'library-open' 30)
   Focus-HomeDeck
+  $ends0 = ScanEnds 'start_menu'
   $shell.SendKeys('p')
-  Check 'launch_guard_scan_p' (WaitFor { (AppCount) -ge 2 } 60) ("apps={0}" -f (AppCount))
+  Check 'launch_guard_scan_p' (WaitFor { (AppCount) -ge 2 -and (ScanEnds 'start_menu') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
   [void](Invoke-Id 'library-open')
   [void](Invoke-Id 'library-folder-open')
   [void](Wait-Name 'launch_guard_focused_a' 'library-folder-page' 'focused Guard Fixture A' 15)

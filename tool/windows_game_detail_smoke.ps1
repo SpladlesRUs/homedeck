@@ -72,6 +72,14 @@ function LibJson() {
   try { return (Get-Content $lib -Raw | ConvertFrom-Json) } catch { return $null }
 }
 function AppCount() { $j = LibJson; if ($null -eq $j) { return 0 }; return @($j.apps).Count }
+# Finished bare-key imports (lib/core/scan_trace.dart). library.json has the
+# apps before the import returns, and its completion focuses the first game
+# (opening that folder if the Library is up), so navigate after this moves.
+function ScanEnds([string]$label) {
+  $t = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (-not (Test-Path $t)) { return 0 }
+  return @(Select-String -Path $t -SimpleMatch "scan_end $label ").Count
+}
 function HomePins() {
   $j = LibJson
   if ($null -eq $j -or $null -eq $j.home) { return 0 }
@@ -247,8 +255,9 @@ try {
 
   Focus-HomeDeck
   $sw = [Diagnostics.Stopwatch]::StartNew()
+  $ends0 = ScanEnds 'start_menu'
   $shell.SendKeys('p')
-  $imported = WaitFor { (AppCount) -ge 3 } 60
+  $imported = WaitFor { (AppCount) -ge 3 -and (ScanEnds 'start_menu') -gt $ends0 } 60
   Check 'detail_scan_p' $imported ("apps={0} after {1:N0}ms" -f (AppCount), $sw.ElapsedMilliseconds)
 
   # 2: Library folder → Bravo; open / pin / back through UIA.
@@ -406,8 +415,9 @@ try {
   $dedupBefore = TraceCount 'launch_dedup_dropped'
   [void](Wait-Uia 'library-open' 30)
   Focus-HomeDeck
+  $ends0 = ScanEnds 'steam'
   $shell.SendKeys('s')
-  Check 'detail_steam_scan_s' (WaitFor { (AppCount) -ge 2 } 60) ("apps={0}" -f (AppCount))
+  Check 'detail_steam_scan_s' (WaitFor { (AppCount) -ge 2 -and (ScanEnds 'steam') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
   Check 'detail_steam_library_open' (Invoke-Id 'library-open') 'InvokePattern'
   Check 'detail_steam_folder_open' (Invoke-Id 'library-folder-open') 'InvokePattern'
   [void](Wait-Name 'detail_steam_folder_one' 'library-folder-page' 'focused Detail Steam One' 15)

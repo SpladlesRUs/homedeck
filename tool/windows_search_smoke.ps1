@@ -72,6 +72,14 @@ function LibJson() {
   try { return (Get-Content $lib -Raw | ConvertFrom-Json) } catch { return $null }
 }
 function AppCount() { $j = LibJson; if ($null -eq $j) { return 0 }; return @($j.apps).Count }
+# Finished bare-key imports (lib/core/scan_trace.dart). library.json has the
+# apps before the import returns, and its completion focuses the first game
+# (opening that folder if the Library is up), so navigate after this moves.
+function ScanEnds([string]$label) {
+  $t = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (-not (Test-Path $t)) { return 0 }
+  return @(Select-String -Path $t -SimpleMatch "scan_end $label ").Count
+}
 
 $shell = New-Object -ComObject WScript.Shell
 $proc = $null
@@ -276,8 +284,9 @@ try {
 
   Focus-HomeDeck
   $sw = [Diagnostics.Stopwatch]::StartNew()
+  $ends0 = ScanEnds 'start_menu'
   $shell.SendKeys('p')
-  $imported = WaitFor { (AppCount) -ge 3 } 60
+  $imported = WaitFor { (AppCount) -ge 3 -and (ScanEnds 'start_menu') -gt $ends0 } 60
   Check 'search_scan_p' $imported ("apps={0} after {1:N0}ms" -f (AppCount), $sw.ElapsedMilliseconds)
   $apps = AppCount
 

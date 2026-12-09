@@ -103,6 +103,10 @@ class HomeScreen extends StatefulWidget {
   /// Tests freeze the clock for screenshots.
   static DateTime Function() clock = DateTime.now;
 
+  /// Input confirmation time; tests advance it independently of rendering
+  /// and filesystem latency, keeping copies of one press in one window.
+  static DateTime Function() confirmationClock = DateTime.now;
+
   /// Idle delay before the tab dock auto-hides on Home / Library root.
   /// Inside folders the dock stays on the `_dockForced` path instead.
   /// Chosen: 2.5s (iiSU-like short idle; documented in docs/DECISIONS.md).
@@ -2084,7 +2088,6 @@ class _HomeScreenState extends State<HomeScreen> {
           .writeAsStringSync(
             '${DateTime.now().millisecondsSinceEpoch} $event\n',
             mode: FileMode.append,
-            flush: true,
           );
     } catch (_) {}
   }
@@ -3120,7 +3123,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Launches a game (focus goes back to the tile it was on) or opens a
   /// folder in the Library.
   void _activateSearchHit(SearchHit hit) {
-    _searchConfirmedAt = DateTime.now();
+    _searchConfirmedAt = HomeScreen.confirmationClock();
     if (hit.isFolder) {
       _click(UiClick.select);
       _closeSearch(restoreFocus: false);
@@ -3835,7 +3838,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// [fromRunner]: the runner's consumed Enter (WM_HOMEDECK_CONFIRM), which
   /// arrives exactly once per press.
   void _handleConfirm({bool fromRunner = false}) {
-    final now = DateTime.now();
+    final now = HomeScreen.confirmationClock();
     final bothFromRunner = fromRunner && _lastConfirmFromRunner;
     if (_naming != null && _failure == null) {
       // Same echo rule as the Search keyboard, and no copy of the press
@@ -4590,6 +4593,17 @@ class _HomeScreenState extends State<HomeScreen> {
     onLaunched?.call();
     if (outcome is LaunchSuccess) {
       await widget.music?.duck(launch: true);
+      if (!mounted) {
+        return;
+      }
+      // A short-lived local process can end during the audio fade. Native
+      // exit handling already restored chrome; do not enter fullscreen
+      // afterwards. Restore-off and pre-existing F11 keep their behavior.
+      if (_library.state.window.restoreOnExit &&
+          _library.recents.currentSessionEnded) {
+        ScanTrace.write('launch_fullscreen_skipped_session_ended id=${app.id}');
+        return;
+      }
       await _enterFullscreenOnLaunchIfEnabled();
       return;
     }
@@ -4832,7 +4846,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (game == null || !_collections.loaded) {
       return;
     }
-    _collectionConfirmedAt = DateTime.now();
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
     _click(UiClick.select);
     setState(() {
       _markMenuClosed();
@@ -4846,7 +4860,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!_collections.loaded) {
       return;
     }
-    _collectionConfirmedAt = DateTime.now();
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
     _click(UiClick.select);
     setState(() {
       _markMenuClosed();
@@ -4865,7 +4879,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (collection == null) {
       return;
     }
-    _collectionConfirmedAt = DateTime.now();
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
     _click(UiClick.select);
     setState(() {
       _markMenuClosed();
@@ -4883,7 +4897,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_collections.byId(id) == null) {
       return;
     }
-    _collectionConfirmedAt = DateTime.now();
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
     _click(UiClick.select);
     setState(() {
       _markMenuClosed();
@@ -4895,7 +4909,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// `-` / View on a collection folder: Rename / Delete.
   void _openCollectionOptions(String id) {
-    _collectionConfirmedAt = DateTime.now();
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
     _click(UiClick.select);
     setState(() => _collectionOptions = (id: id, row: 0));
     _afterCollectionOverlay();
@@ -5008,7 +5022,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final collection = all[row - 1];
-    _collectionConfirmedAt = DateTime.now();
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
     _click(UiClick.select);
     if (collection.gameIds.contains(picker.gameId)) {
       setState(() {
@@ -5030,7 +5044,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (entry == null) {
       return;
     }
-    _collectionConfirmedAt = DateTime.now();
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
     _click(UiClick.select);
     final renameId = entry.renameId;
     String? focusTitle;
@@ -5073,7 +5087,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _closeCollectionOverlay();
       return;
     }
-    _collectionConfirmedAt = DateTime.now();
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
     _click(UiClick.select);
     final folderId = folderFocusId(collection.name);
     final wasFocused =
@@ -5146,7 +5160,7 @@ class _HomeScreenState extends State<HomeScreen> {
         !open.apps.any((other) => other.id == app.id)) {
       return false;
     }
-    _collectionConfirmedAt = DateTime.now();
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
     _click(UiClick.select);
     setState(() {
       _markMenuClosed();
@@ -5161,7 +5175,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (remove == null) {
       return;
     }
-    _collectionConfirmedAt = DateTime.now();
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
     _click(UiClick.back);
     _closeCollectionOverlay();
     if (_collections.byId(remove.collectionId) != null) {

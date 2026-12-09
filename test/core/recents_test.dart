@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/recents.dart';
@@ -29,21 +31,156 @@ void main() {
   List<Object?> onDisk() =>
       (jsonDecode(File(file).readAsStringSync()) as Map)['entries'] as List;
 
-  test('no disk IO while inactive; launches merge after the first read', () async {
-    final recents = store();
-    recents.recordLaunch('a', 'Alpha');
-    await recents.idle;
-    expect(File(file).existsSync(), isFalse);
-    expect(recents.loaded, isFalse);
-    expect(recents.entries, isEmpty);
+  test(
+    'session end survives a transient replacement sharing violation',
+    () async {
+      var failWrite = false;
+      var failures = 0;
+      Future<R> runner<R>(R Function() task) async {
+        if (failWrite) {
+          failWrite = false;
+          failures++;
+          throw FileSystemException(
+            'sharing violation',
+            file,
+            const OSError('sharing violation', 32),
+          );
+        }
+        return task();
+      }
 
-    recents.active = true;
-    await Future<void>.delayed(Duration.zero);
-    await recents.idle;
-    expect(recents.loaded, isTrue);
-    expect(recents.entries.map((e) => e.id), ['a']);
-    expect(onDisk(), hasLength(1));
-  });
+      final recents = RecentsStore(path: file, offThread: runner)
+        ..active = true;
+      await Future<void>.delayed(Duration.zero);
+      await recents.idle;
+      recents.recordLaunch('a', 'Alpha');
+      await recents.idle;
+      failWrite = true;
+      recents.endSession();
+      await recents.idle;
+      expect(failures, 1);
+      expect((onDisk().first as Map)['endedAt'], isNotNull);
+    },
+  );
+
+  test(
+    'Windows reader without delete sharing does not lose session end',
+    () async {
+      void Function()? onSharingFailure;
+      Future<R> runner<R>(R Function() task) async {
+        try {
+          return task();
+        } on FileSystemException {
+          onSharingFailure?.call();
+          rethrow;
+        }
+      }
+
+      final recents = RecentsStore(path: file, offThread: runner)
+        ..active = true;
+      await Future<void>.delayed(Duration.zero);
+      await recents.idle;
+      recents.recordLaunch('a', 'Alpha');
+      await recents.idle;
+      final kernel = DynamicLibrary.open('kernel32.dll');
+      final open = kernel
+          .lookupFunction<
+            Pointer<Void> Function(
+              Pointer<Utf16>,
+              Uint32,
+              Uint32,
+              Pointer<Void>,
+              Uint32,
+              Uint32,
+              Pointer<Void>,
+            ),
+            Pointer<Void> Function(
+              Pointer<Utf16>,
+              int,
+              int,
+              Pointer<Void>,
+              int,
+              int,
+              Pointer<Void>,
+            )
+          >('CreateFileW');
+      final close = kernel
+          .lookupFunction<
+            Int32 Function(Pointer<Void>),
+            int Function(Pointer<Void>)
+          >('CloseHandle');
+      final name = file.toNativeUtf16();
+      final handle = open(name, 0x80000000, 3, nullptr, 3, 0, nullptr);
+      calloc.free(name);
+      expect(handle.address, isNot(-1));
+      expect(handle.address, isNot(0));
+      var closed = false;
+      void release() {
+        if (!closed) {
+          close(handle);
+          closed = true;
+        }
+      }
+
+      addTearDown(release);
+      // Establish the actual Windows failure mechanism before exercising
+      // the store: a reader allows data access but denies atomic replacement.
+      final candidate = File('$file.probe')..writeAsStringSync('{}');
+      expect(
+        () => candidate.renameSync(file),
+        throwsA(isA<FileSystemException>()),
+      );
+      candidate.deleteSync();
+      Future<void>? releasing;
+      onSharingFailure = () {
+        onSharingFailure = null;
+        releasing = Future<void>.delayed(
+          const Duration(milliseconds: 50),
+          release,
+        );
+      };
+      recents.endSession();
+      await recents.idle;
+      expect(releasing, isNotNull, reason: 'the real save met the held reader');
+      await releasing!;
+      expect((onDisk().first as Map)['endedAt'], isNotNull);
+    },
+    skip: !Platform.isWindows,
+  );
+
+  test(
+    'session end is visible before lazy load and resets on a new launch',
+    () {
+      final recents = store();
+      expect(recents.currentSessionEnded, isFalse);
+      recents.recordLaunch('a', 'Alpha');
+      expect(recents.currentSessionEnded, isFalse);
+      recents.endSession();
+      expect(recents.currentSessionEnded, isTrue);
+      expect(recents.loaded, isFalse);
+      recents.recordLaunch('b', 'Bravo');
+      expect(recents.currentSessionEnded, isFalse);
+    },
+  );
+
+  test(
+    'no disk IO while inactive; launches merge after the first read',
+    () async {
+      final recents = store();
+      recents.recordLaunch('a', 'Alpha');
+      await recents.idle;
+      expect(File(file).existsSync(), isFalse);
+      expect(recents.loaded, isFalse);
+      expect(recents.entries, isEmpty);
+
+      recents.active = true;
+      await Future<void>.delayed(Duration.zero);
+      await recents.idle;
+      expect(recents.loaded, isTrue);
+      expect(recents.entries.map((e) => e.id), ['a']);
+      expect(onDisk(), hasLength(1));
+    },
+  );
 
   test('most recent first, relaunch moves to front, capped at 20', () async {
     final recents = store()..active = true;

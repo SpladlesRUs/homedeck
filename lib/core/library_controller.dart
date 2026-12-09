@@ -471,7 +471,7 @@ class LibraryController extends ChangeNotifier {
       final relative = _icons.paths.iconRelativeRef(id);
       try {
         final file = _icons.fileInIconsDir(p.posix.basename(relative));
-        _icons.writeBytesSync(file, placeholderPng);
+        _icons.writeBytesSync(file, placeholderPng, flush: false);
       } catch (_) {
         // Still commit the tile — icon backfill can retry later.
       }
@@ -1083,7 +1083,8 @@ class LibraryController extends ChangeNotifier {
     _state = next;
     notifyListeners();
     try {
-      _preferences.saveSync(_state);
+      // Complete on disk now, flushed below off the UI isolate.
+      _preferences.saveSync(_state, flush: false);
     } catch (error) {
       if (generation == _commitGeneration) {
         _state = prior;
@@ -1095,7 +1096,8 @@ class LibraryController extends ChangeNotifier {
       try {
         // Re-save live state after prior chain work so overlapping commits
         // cannot leave a stale snapshot on disk.
-        await _preferences.save(_state);
+        _preferences.saveSync(_state, flush: false);
+        await _preferences.flushOffThread(_offThread);
         // Ally b630dc3: ready marker on disk but no per-tile PNG after add.
         for (final app in _state.apps) {
           final existing =
@@ -1117,7 +1119,8 @@ class LibraryController extends ChangeNotifier {
       }
     });
     _writeChain = done.catchError((_) {});
-    // Callers (swap / ensure / Ally nudge) may proceed; disk already flushed.
+    // Callers (swap / ensure / Ally nudge) may proceed; library.json is
+    // already current on disk.
     return Future<void>.value();
   }
 

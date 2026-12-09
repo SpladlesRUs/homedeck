@@ -32,6 +32,40 @@ public static class HdSettingsStress {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, uint tid);
+  [DllImport("kernel32.dll")] static extern bool GetThreadTimes(IntPtr h, out long c, out long e, out long k, out long u);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);
+  [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long k, out long u);
+  static IntPtr uiThread = IntPtr.Zero;
+  static IntPtr appProcess = IntPtr.Zero;
+  // CPU time (kernel + user, ms) of HomeDeck's window thread, all of its
+  // threads, and the calling harness thread, to attribute a slow FindAll.
+  public static void OpenUiThread(IntPtr hwnd) {
+    uint pid; uint tid = GetWindowThreadProcessId(hwnd, out pid);
+    uiThread = OpenThread(0x0800, false, tid);
+    appProcess = OpenProcess(0x1000, false, pid);
+  }
+  public static long AppCpuMs() {
+    long c, e, k, u;
+    if (appProcess == IntPtr.Zero || !GetProcessTimes(appProcess, out c, out e, out k, out u)) return -1;
+    return (k + u) / 10000;
+  }
+  // [busy, total] CPU ms summed over all cores (kernel time includes idle).
+  public static long[] SysCpuMs() {
+    long idle, k, u;
+    if (!GetSystemTimes(out idle, out k, out u)) return new long[] { -1, -1 };
+    return new long[] { (k + u - idle) / 10000, (k + u) / 10000 };
+  }
+  static long CpuMs(IntPtr h) {
+    long c, e, k, u;
+    if (h == IntPtr.Zero || !GetThreadTimes(h, out c, out e, out k, out u)) return -1;
+    return (k + u) / 10000;
+  }
+  public static long UiCpuMs() { return CpuMs(uiThread); }
+  public static long SelfCpuMs() { return CpuMs(GetCurrentThread()); }
   public static string Children(IntPtr p) {
     var sb = new StringBuilder();
     EnumChildWindows(p, (h, l) => { var c = new StringBuilder(256); GetClassName(h, c, 256); sb.AppendFormat("[{0}|v={1}] ", c, IsWindowVisible(h)); return true; }, IntPtr.Zero);
@@ -60,10 +94,56 @@ public static class HdSettingsStress {
     });
     prober.IsBackground = true;
     prober.Start();
+    StartSampler(hwnd);
   }
   public static void StopProbes() {
     stop = true;
     if (prober != null) { prober.Join(3000); }
+    if (sampler != null) { sampler.Join(3000); }
+  }
+
+  // UI-thread reply latency: WM_NULL every 10ms, each probe kept as
+  // (start, end) in Stopwatch ms. MaxLatency(t0, t1) is the slowest reply
+  // among probes that overlap [t0, t1], so a slow FindAll can be split into
+  // "the window thread was slow to answer" vs "UIA itself took the time".
+  static Thread sampler;
+  static readonly Stopwatch clock = Stopwatch.StartNew();
+  static readonly long[] latStart = new long[4096];
+  static readonly long[] latEnd = new long[4096];
+  static int latCount;
+  static long latInFlight = -1;
+  public static long Now() { return clock.ElapsedMilliseconds; }
+  public static void StartSampler(IntPtr hwnd) {
+    sampler = new Thread(() => {
+      while (!stop) {
+        long t0 = clock.ElapsedMilliseconds;
+        lock (latStart) { latInFlight = t0; }
+        IntPtr r;
+        SendMessageTimeout(hwnd, 0, IntPtr.Zero, IntPtr.Zero, 0, 2000, out r);
+        long t1 = clock.ElapsedMilliseconds;
+        lock (latStart) { int i = latCount % 4096; latStart[i] = t0; latEnd[i] = t1; latCount++; latInFlight = -1; }
+        Thread.Sleep(10);
+      }
+    });
+    sampler.IsBackground = true;
+    sampler.Start();
+  }
+  // [max reply ms, probes] for probes overlapping [t0, t1]; a probe still
+  // in flight at t1 counts up to t1.
+  public static long[] MaxLatency(long t0, long t1) {
+    long max = 0; long n = 0;
+    lock (latStart) {
+      int from = Math.Max(0, latCount - 4096);
+      for (int k = from; k < latCount; k++) {
+        int i = k % 4096;
+        if (latEnd[i] >= t0 && latStart[i] <= t1) { max = Math.Max(max, latEnd[i] - latStart[i]); n++; }
+      }
+      if (latInFlight >= 0 && latInFlight <= t1) {
+        max = Math.Max(max, t1 - latInFlight);
+        n++;
+      }
+    }
+    return new long[] { max, n };
   }
 }
 "@
@@ -78,6 +158,7 @@ $failures = New-Object System.Collections.Generic.List[string]
 $script:uiaErrors = 0
 $script:snapshots = 0
 function Log($m) { Write-Host ("[{0}] {1}" -f (Get-Date).ToString('HH:mm:ss.fff'), $m) }
+Log ("UIA client apartment={0}; logical CPUs={1}" -f [Threading.Thread]::CurrentThread.GetApartmentState(), [Environment]::ProcessorCount)
 function Check($name, [bool]$ok, $detail) {
   Log ("CHECK {0}: {1} -- {2}" -f $name, $(if ($ok) { 'PASS' } else { 'FAIL' }), $detail)
   if (-not $ok) { $failures.Add($name) }
@@ -87,6 +168,14 @@ function LibJson() {
   try { return (Get-Content $lib -Raw | ConvertFrom-Json) } catch { return $null }
 }
 function AppCount() { $j = LibJson; if ($null -eq $j) { return 0 }; return @($j.apps).Count }
+# Finished bare-key imports (lib/core/scan_trace.dart). library.json has the
+# apps before the import returns, and its completion focuses the first game
+# (opening that folder if the Library is up), so navigate after this moves.
+function ScanEnds([string]$label) {
+  $t = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (-not (Test-Path $t)) { return 0 }
+  return @(Select-String -Path $t -SimpleMatch "scan_end $label ").Count
+}
 function HomePins() {
   $j = LibJson
   if ($null -eq $j -or $null -eq $j.home) { return 0 }
@@ -161,11 +250,19 @@ function Dump-Diag([string]$label) {
 # per-element round-trips follow. Any exception counts as a UIA COM error.
 $cache = New-Object Windows.Automation.CacheRequest
 $cache.Add([Windows.Automation.AutomationElement]::AutomationIdProperty)
+$cache.Add([Windows.Automation.AutomationElement]::ClassNameProperty)
+$cache.Add([Windows.Automation.AutomationElement]::ControlTypeProperty)
+$script:stats = @{ Children = New-Object System.Collections.ArrayList; Descendants = New-Object System.Collections.ArrayList }
+$script:dumped = New-Object 'System.Collections.Generic.HashSet[string]'
+$script:childMax = 0
+$script:childMaxWhere = ''
 $script:light = $false
 $script:snapMaxMs = 0
 $script:snapMaxCount = 0
 $script:snapMaxAll = 0
 $script:snapMaxWhere = ''
+$script:snapMaxStarved = 0
+$script:snapMaxStarvedWhere = ''
 function Snapshot([string]$where) {
   $script:snapshots++
   if ($script:light) {
@@ -177,12 +274,59 @@ function Snapshot([string]$where) {
   }
   $activation = $cache.Activate()
   try {
-    $sw = [Diagnostics.Stopwatch]::StartNew()
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
-    $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
-    $ms = $sw.ElapsedMilliseconds
-    if ($ms -gt $script:snapMaxMs) { $script:snapMaxMs = $ms; $script:snapMaxCount = $all.Count }
-    if ($ms -gt $script:snapMaxAll) { $script:snapMaxAll = $ms; $script:snapMaxWhere = $where }
+    # Scoped query: the native peers (settings-open, settings-clear-recents
+    # and the rest) are direct child HWNDs of the top-level window, so a
+    # Children FindAll sees them without walking into the Flutter view's
+    # own UIA subtree. Timed next to the whole-tree query; the order
+    # alternates so neither always runs warm.
+    $first = if ($script:snapshots % 2 -eq 0) { 'Children' } else { 'Descendants' }
+    $res = @{}
+    foreach ($scope in @($first, $(if ($first -eq 'Children') { 'Descendants' } else { 'Children' }))) {
+      $gc0 = @(0..2 | ForEach-Object { [GC]::CollectionCount($_) })
+      $self0 = [HdSettingsStress]::SelfCpuMs()
+      $ui0 = [HdSettingsStress]::UiCpuMs()
+      $app0 = [HdSettingsStress]::AppCpuMs()
+      $sys0 = [HdSettingsStress]::SysCpuMs()
+      $t0 = [HdSettingsStress]::Now()
+      $sw = [Diagnostics.Stopwatch]::StartNew()
+      $found = $root.FindAll([Windows.Automation.TreeScope]::$scope, [Windows.Automation.Condition]::TrueCondition)
+      $ms = $sw.ElapsedMilliseconds
+      $lat = [HdSettingsStress]::MaxLatency($t0, [HdSettingsStress]::Now())
+      $sys1 = [HdSettingsStress]::SysCpuMs()
+      $sysPct = if ($sys1[1] -gt $sys0[1]) { [int](100 * ($sys1[0] - $sys0[0]) / ($sys1[1] - $sys0[1])) } else { -1 }
+      $uiCpu = [HdSettingsStress]::UiCpuMs() - $ui0
+      $appCpu = [HdSettingsStress]::AppCpuMs() - $app0
+      # Starved: HomeDeck's window thread was mostly idle while the runner's
+      # CPU was saturated, either system-wide or by HomeDeck's other threads
+      # (WARP rasterizing the transition). See the settings FindAll entry in
+      # docs/DECISIONS.md.
+      $starved = $uiCpu * 2 -lt $ms -and ($sysPct -ge 90 -or ($appCpu - $uiCpu) -ge 2 * $ms)
+      if ($ms -ge 150) {
+        $gc = (0..2 | ForEach-Object { [GC]::CollectionCount($_) - $gc0[$_] }) -join '/'
+        Log ("  slow FindAll[{0}] {1}ms/{2} els at {3}: uiReplyMax={4}ms/{5} probes harnessCpu={6}ms homedeckUiCpu={7}ms homedeckAllCpu={8}ms systemBusy={9}% starved={10} harnessGc0/1/2={11}" -f `
+            $scope, $ms, $found.Count, $where, $lat[0], $lat[1], ([HdSettingsStress]::SelfCpuMs() - $self0), $uiCpu,
+            $appCpu, $sysPct, $starved, $gc)
+      }
+      [void]$script:stats[$scope].Add(@($ms, $found.Count, $lat[0]))
+      $res[$scope] = $found
+      if ($scope -eq 'Descendants') {
+        if ($ms -gt $script:snapMaxMs) { $script:snapMaxMs = $ms; $script:snapMaxCount = $found.Count }
+        if ($starved) {
+          if ($ms -gt $script:snapMaxStarved) { $script:snapMaxStarved = $ms; $script:snapMaxStarvedWhere = $where }
+        } elseif ($ms -gt $script:snapMaxAll) { $script:snapMaxAll = $ms; $script:snapMaxWhere = $where }
+      } else {
+        if ($ms -gt $script:childMax) { $script:childMax = $ms; $script:childMaxWhere = $where }
+      }
+    }
+    if (-not $script:dumped.Contains($where.Split('#')[0])) {
+      [void]$script:dumped.Add($where.Split('#')[0])
+      foreach ($scope in 'Children', 'Descendants') {
+        $parts = foreach ($e in $res[$scope]) { '{0}|{1}|{2}' -f $e.Cached.AutomationId, $e.Cached.ClassName, $e.Cached.ControlType.ProgrammaticName }
+        Log ("  tree[{0}] at {1}: {2} els: {3}" -f $scope, $where, $res[$scope].Count, ($parts -join ' '))
+      }
+    }
+    $all = $res['Descendants']
     $ids = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($e in $all) { [void]$ids.Add([string]$e.Cached.AutomationId) }
     return , $ids
@@ -215,8 +359,11 @@ function Cycle([string]$label, [int]$i) {
     return $false
   }
   $tInvoke = $t.ElapsedMilliseconds
+  $i0 = [HdSettingsStress]::Now()
   $pattern.Invoke()
   $tInvoked = $t.ElapsedMilliseconds
+  $invLat = [HdSettingsStress]::MaxLatency($i0, [HdSettingsStress]::Now())
+  if ($tInvoked - $tInvoke -ge 500) { Log ("  slow Invoke {0}ms at {1}: uiReplyMax={2}ms/{3} probes" -f ($tInvoked - $tInvoke), $where, $invLat[0], $invLat[1]) }
   $opened = $false
   $openSnaps = 0
   $deadline = (Get-Date).AddSeconds(10)
@@ -312,10 +459,12 @@ try {
     $hwnd = $proc.MainWindowHandle
   }
   if ($hwnd -eq [IntPtr]::Zero) { throw 'HomeDeck window never appeared' }
+  [HdSettingsStress]::OpenUiThread($hwnd)
   [void](Wait-Uia 'library-open' 30)
   Focus-HomeDeck
+  $ends0 = ScanEnds 'steam'
   $shell.SendKeys('s')
-  Check 'settings_stress_imported' (WaitFor { (AppCount) -ge $games } 60) ("apps={0}" -f (AppCount))
+  Check 'settings_stress_imported' (WaitFor { (AppCount) -ge $games -and (ScanEnds 'steam') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
 
   [HdSettingsStress]::StartProbes($hwnd, 250, 1000)
 
@@ -324,6 +473,13 @@ try {
   Check 'settings_stress_folder_open' (Invoke-Id 'library-folder-open') 'InvokePattern'
   $inFolder = WaitFor { $null -ne (Find-Uia 'library-folder-page') -and (UiaName 'game-art-state') -match 'game=' } 15
   Check 'settings_stress_folder_game_focused' $inFolder ("art='{0}' page='{1}'" -f (UiaName 'game-art-state'), (UiaName 'library-folder-page'))
+  Start-Sleep -Milliseconds 500
+  $idleApp0 = [HdSettingsStress]::AppCpuMs(); $idleUi0 = [HdSettingsStress]::UiCpuMs(); $idleSys0 = [HdSettingsStress]::SysCpuMs()
+  Start-Sleep -Seconds 2
+  $idleSys1 = [HdSettingsStress]::SysCpuMs()
+  Log ("  idle focused game, 2s: homedeckAllCpu={0}ms homedeckUiCpu={1}ms systemBusy={2}%" -f `
+      ([HdSettingsStress]::AppCpuMs() - $idleApp0), ([HdSettingsStress]::UiCpuMs() - $idleUi0),
+      [int](100 * ($idleSys1[0] - $idleSys0[0]) / [Math]::Max(1, $idleSys1[1] - $idleSys0[1])))
   Shot 'library_folder'
   # Diagnostic only: FindFirst polls instead of whole-tree FindAll.
   $script:light = $true
@@ -350,6 +506,18 @@ try {
   $hungLog = @([HdSettingsStress]::HungLog) -join ', '
   Check 'settings_stress_no_hung_probes' ([HdSettingsStress]::Hung -eq 0) ("hung={0} of {1} probes (250ms cadence, 1000ms timeout) {2}" -f [HdSettingsStress]::Hung, [HdSettingsStress]::Probes, $hungLog)
   Check 'settings_stress_findall_fast' ($script:snapMaxAll -lt 200) ("slowest whole-tree FindAll {0}ms at {1} (limit 200ms)" -f $script:snapMaxAll, $script:snapMaxWhere)
+  Check 'settings_stress_findall_fast_starved' ($script:snapMaxStarved -lt 500) ("slowest FindAll while the CPU was saturated and the window thread mostly idle {0}ms at {1} (limit 500ms)" -f $script:snapMaxStarved, $script:snapMaxStarvedWhere)
+  foreach ($scope in 'Children', 'Descendants') {
+    $rows = @($script:stats[$scope])
+    if ($rows.Count -eq 0) { continue }
+    $ms = @($rows | ForEach-Object { $_[0] } | Sort-Object)
+    $lat = @($rows | ForEach-Object { $_[2] } | Sort-Object)
+    $els = @($rows | ForEach-Object { $_[1] } | Sort-Object)
+    Log ("  FindAll[{0}] n={1} ms p50={2} p90={3} p99={4} max={5}; els p50={6} max={7}; uiReplyMax p50={8} p99={9} max={10}" -f `
+        $scope, $rows.Count, $ms[[int]($ms.Count * 0.5)], $ms[[int]($ms.Count * 0.9)], $ms[[Math]::Min($ms.Count - 1, [int]($ms.Count * 0.99))], $ms[-1],
+        $els[[int]($els.Count * 0.5)], $els[-1], $lat[[int]($lat.Count * 0.5)], $lat[[Math]::Min($lat.Count - 1, [int]($lat.Count * 0.99))], $lat[-1])
+  }
+  Log ("  slowest Children FindAll {0}ms at {1}" -f $script:childMax, $script:childMaxWhere)
   Check 'settings_stress_no_uia_errors' ($script:uiaErrors -eq 0) ("{0} UIA error(s) in {1} whole-tree snapshots" -f $script:uiaErrors, $script:snapshots)
 } finally {
   [HdSettingsStress]::StopProbes()

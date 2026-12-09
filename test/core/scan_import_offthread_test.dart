@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/app_paths.dart';
 import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/library_controller.dart';
+import 'package:homedeck/core/models/audio_prefs.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/core/models/launch_target.dart';
@@ -209,6 +211,7 @@ void main() {
       final trace = ScanTrace.begin('unit');
       trace.phase('discover');
       trace.end(found: 3, added: 2);
+      await ScanTrace.idle;
 
       final lines = file.readAsLinesSync();
       expect(lines.first, matches(RegExp(r' scan_begin unit tid=\d+$')));
@@ -217,6 +220,54 @@ void main() {
         matches(RegExp(r' scan_end unit discover=\d+ms total=\d+ms found=3 added=2 maxLoopLagMs=-?\d+$')),
       );
       file.deleteSync();
+    });
+  });
+
+  group('commit flush stays off the UI isolate', () {
+    test('library.json is current before the off-thread flush runs', () async {
+      final dir = Directory.systemTemp.createTempSync('homedeck_flush_');
+      addTearDown(() {
+        try {
+          dir.deleteSync(recursive: true);
+        } on FileSystemException {
+          // Best-effort.
+        }
+      });
+      final paths = AppPaths(dir);
+      final gate = Completer<void>();
+      var offThreadCalls = 0;
+      Future<R> gated<R>(R Function() computation) async {
+        offThreadCalls++;
+        await gate.future;
+        return computation();
+      }
+
+      final controller = LibraryController(
+        adapter: FakePlatformAdapter(),
+        preferences: PreferencesRepository(paths),
+        icons: IconCache(paths),
+        idFactory: SequentialIds().call,
+        offThread: gated,
+      );
+      await controller.load();
+      final before = offThreadCalls;
+
+      bool diskMusic() {
+        final decoded =
+            jsonDecode(File(paths.libraryFile).readAsStringSync()) as Map;
+        return (decoded['audio'] as Map)['musicEnabled'] as bool;
+      }
+
+      await controller.setAudioPrefs(const AudioPrefs(musicEnabled: false));
+      expect(diskMusic(), isFalse);
+      await Future<void>.delayed(Duration.zero);
+      await controller.setAudioPrefs(const AudioPrefs(musicEnabled: true));
+      expect(diskMusic(), isTrue);
+      expect(offThreadCalls, greaterThan(before));
+
+      gate.complete();
+      await controller.persist();
+      expect(diskMusic(), isTrue);
     });
   });
 }
