@@ -254,7 +254,9 @@ function Test-FastExitSessions() {
     Check "launch_fast_${source}_responsive" ($p.Timeouts -eq 0) ("timeouts={0} max={1}ms" -f $p.Timeouts, $p.MaxMs)
     $ended = WaitFor {
       $j = RecentsJson
-      $null -ne $j -and @($j.entries).Count -eq 1 -and $j.entries[0].name -eq 'Launch Fast Exit Fixture' -and $j.entries[0].launches -eq 1 -and $null -ne $j.entries[0].endedAt
+      # Diagnostic appends are asynchronous; require their completion in
+      # the same existing session-end deadline before inspecting order.
+      $null -ne $j -and @($j.entries).Count -eq 1 -and $j.entries[0].name -eq 'Launch Fast Exit Fixture' -and $j.entries[0].launches -eq 1 -and $null -ne $j.entries[0].endedAt -and @(TraceLines $mark | Where-Object { $_ -like 'recents_end *' }).Count -eq 1
     } 10
     Check "launch_fast_${source}_ended" $ended ("recents.json={0}" -f $(if (Test-Path $recentsFile) { Get-Content $recentsFile -Raw } else { '<none>' }))
     $lines = @(TraceLines $mark)
