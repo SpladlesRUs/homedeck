@@ -25,12 +25,19 @@ Future<void> _mediaAction(
 ) async {
   await tester.runAsync(() async {
     await action();
-    final deadline = DateTime.now().add(const Duration(seconds: 10));
-    while (HomeScreen.mediaPeerStatus.contains('busy=true') &&
-        DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
   });
+  // Image reads were started in the widget's fake-async zone. Pump their
+  // completion/close callbacks while the real worker replaces the file.
+  for (
+    var i = 0;
+    i < 400 && HomeScreen.mediaPeerStatus.contains('busy=true');
+    i++
+  ) {
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+  }
   await tester.pump();
   await tester.pump();
   expect(HomeScreen.mediaPeerStatus, isNot(contains('busy=true')));

@@ -14,22 +14,31 @@ import 'package:path/path.dart' as p;
 import '../helpers/test_harness.dart';
 
 Future<void> _deleteArtFixture(WidgetTester tester, Directory directory) async {
-  // Async image reads may still be completing when the last assertion runs.
-  // Yield to their close callbacks instead of deleting on the fake-async turn.
-  await tester.runAsync(() async {
-    for (var attempt = 0; ; attempt++) {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+  // Alternate real IO with fake-async pumps so pending read/close callbacks
+  // finish before removing a Windows fixture. A persistent leak still fails.
+  for (var attempt = 0; ; attempt++) {
+    var removed = false;
+    FileSystemException? failure;
+    await tester.runAsync(() async {
       try {
         directory.deleteSync(recursive: true);
-        return;
+        removed = true;
       } on FileSystemException catch (error) {
-        if (!Platform.isWindows ||
-            attempt >= 40 ||
-            !{5, 32, 33}.contains(error.osError?.errorCode))
-          rethrow;
-        await Future<void>.delayed(const Duration(milliseconds: 25));
+        failure = error;
       }
-    }
-  });
+    });
+    if (removed) return;
+    if (!Platform.isWindows ||
+        attempt >= 80 ||
+        !{5, 32, 33}.contains(failure?.osError?.errorCode))
+      throw failure!;
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+  }
 }
 
 LaunchTarget _steam(String appId) => LaunchTarget(
