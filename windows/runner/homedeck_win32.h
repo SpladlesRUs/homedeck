@@ -249,6 +249,19 @@ constexpr WPARAM kEmptyRescanKickPump = 6;       // any top-level message
 #define WM_HOMEDECK_LAUNCH_DONE (WM_APP + 0xF2)
 #endif
 
+// M74 CI hook: posted by the power smoke. With HOMEDECK_POWER_TEST=1 the
+// runner sends itself the WM_POWERBROADCAST sequence for WPARAM
+// (kPowerTest*); without it the message is ignored.
+#ifndef WM_HOMEDECK_POWER_TEST
+#define WM_HOMEDECK_POWER_TEST (WM_APP + 0xF4)
+#endif
+
+constexpr WPARAM kPowerTestSuspend = 1;     // APMSUSPEND, then display off
+constexpr WPARAM kPowerTestResume = 2;      // RESUMEAUTOMATIC, RESUMESUSPEND,
+                                            // then display on
+constexpr WPARAM kPowerTestDisplayOff = 3;  // display off only
+constexpr WPARAM kPowerTestDisplayOn = 4;   // display on only
+
 // Native Win32 helpers for Ally: launch, F11 chrome, Enter→focused path,
 // PE/.lnk icon extraction, classic GetOpenFileName for Phase2 FindWindow,
 // bare S → Steam library scan, bare P → Start Menu Programs scan, bare R →
@@ -575,6 +588,25 @@ class HomedeckWin32 {
 
   bool SearchOpen() const { return search_open_; }
 
+  // M73 collections (x slots 70-77; 78-79 reserved). |status| non-empty
+  // shows `collections-state` (Text, Name `count=<n> names=<a|b>
+  // focused=<name> items=<k> ui=<mode>[ <detail>]`); each flag shows one
+  // Button: |add| `collection-add`, |create| `collection-new`, |overlay|
+  // `collection-confirm` + `collection-cancel`, |manage| `collection-rename`
+  // + `collection-delete`, |remove| `collection-remove`. Invoke posts
+  // `collectionsPeer` to Dart. While |overlay|, Enter posts one
+  // WM_HOMEDECK_CONFIRM (consumed); while |typing|, the hook sends letters /
+  // digits / space / Backspace to Dart `searchChar` (the name keyboard).
+  // Stale |seq| is ignored.
+  // M73: Start / `+` menu D-pad row (`tile-menu-state`); empty hides it.
+  void SetTileMenuPeer(int64_t seq, const std::wstring& status);
+  void SetCollectionPeers(int64_t seq, const std::wstring& status, bool add,
+                          bool create, bool overlay, bool manage, bool remove,
+                          bool typing);
+
+  // Search or the collection name keyboard takes typed keys.
+  bool TextEntryOpen() const { return search_open_ || collection_typing_; }
+
   // Search key for |vk| (lowercase ASCII, or VK_BACK), 0 when |vk| does
   // not type into Search.
   static wchar_t SearchCharForKey(DWORD vk);
@@ -623,17 +655,53 @@ class HomedeckWin32 {
   void SetRecentsPeers(int64_t seq, bool open_visible,
                        const std::wstring& status, bool drawer_open);
 
+  // M76: `jump-back-state` Text peer (Name |status|, e.g. `count=2
+  // focus=none order=Alpha|Bravo`; empty hides every jump-back peer) and
+  // `jump-back-item-<i>` Buttons for i < |count| (max 5). Invoke posts
+  // `jumpBackPeer` "item:<i>" to Dart. Stale |seq| is ignored.
+  void SetJumpBackPeers(int64_t seq, const std::wstring& status, int count);
+
   // Called once after the first frame shows the window. With --autostart,
   // claims foreground only from the shell / desktop (never from another
   // app), plus one delayed retry while the sign-in shell settles.
   void HandleFirstFrameShown();
 
+  // M74: WM_POWERBROADCAST on the top-level window (the caller returns
+  // TRUE). Suspend (PBT_APMSUSPEND, display off) and resume
+  // (PBT_APMRESUMEAUTOMATIC / PBT_APMRESUMESUSPEND, display on) are folded
+  // into one suspend and one resume per sleep, traced and sent to Dart
+  // (`powerSuspend` / `powerResume`). On resume, when HomeDeck was in front
+  // at suspend and no other app is in front now, the runner re-fits
+  // fullscreen and reclaims the foreground from the shell only.
+  void HandlePowerBroadcast(WPARAM wparam, LPARAM lparam);
+
+  // M74: WM_HOMEDECK_POWER_TEST. Ignored unless HOMEDECK_POWER_TEST=1.
+  void HandlePowerTest(WPARAM kind);
+
+  // M74: `power-state` Text peer (Name `last=<suspend|resume> count=<n>
+  // rescan=<...>`); empty hides it. Stale |seq| is ignored.
+  void SetPowerStatePeer(int64_t seq, const std::wstring& status);
+
  private:
+  void RegisterPowerNotifications();
+  void OnPowerSuspend(const char* src);
+  void OnPowerResume(const char* src);
+  // Foreground is HomeDeck, none, the shell, or the lock screen.
+  bool OtherAppInFront() const;
+  // Soft reclaim, only from the shell / desktop (never from another app or
+  // the lock screen). Returns true when HomeDeck is in front afterwards.
+  bool ReclaimForegroundAfterResume(const char* why);
+  void RestoreChromeAfterResume();
+  void HandlePowerReclaimTick();
+  static void CALLBACK PowerReclaimTimerProc(HWND hwnd, UINT message,
+                                             UINT_PTR id, DWORD time);
+
   void NotifyLibraryPeer(const char* action);
   void NotifySetupPeer(const char* action);
   void NotifyGameDetailPeer(const char* action);
   void NotifyAppearancePeer(const char* action);
   void NotifySearchPeer(const char* action);
+  void NotifyCollectionsPeer(const char* action);
   void HandleSettingsOpenInvoke();
   void HandleAutostartToggle();
   void ClaimAutostartForeground();
@@ -644,6 +712,7 @@ class HomedeckWin32 {
   void NotifyGameExited();
   void NotifyGameSessionEnded();
   void NotifyRecentsPeer(const char* action);
+  void NotifyJumpBackPeer(const char* action);
   void NotifyLaunchedFocused(const std::wstring& path);
   void NotifyPickedPath(const std::wstring& path);
   void InstallHook();
@@ -850,6 +919,49 @@ class HomedeckWin32 {
                                     L"search-back", L"Back", 56};
   int64_t search_seq_ = 0;
   bool search_open_ = false;
+  SettingsUiaPeer collections_state_peer_{SettingsUiaPeer::Kind::kText,
+                                          L"HomeDeckCollectionsStateUiaPeer",
+                                          L"collections-state", L"", 70};
+  SettingsUiaPeer collection_add_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckCollectionAddUiaPeer",
+                                       L"collection-add", L"Add to collection",
+                                       71};
+  SettingsUiaPeer collection_new_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckCollectionNewUiaPeer",
+                                       L"collection-new", L"New collection",
+                                       72};
+  SettingsUiaPeer collection_confirm_peer_{SettingsUiaPeer::Kind::kButton,
+                                           L"HomeDeckCollectionConfirmUiaPeer",
+                                           L"collection-confirm", L"Confirm",
+                                           73};
+  SettingsUiaPeer collection_rename_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckCollectionRenameUiaPeer",
+                                          L"collection-rename",
+                                          L"Rename collection", 74};
+  SettingsUiaPeer collection_delete_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckCollectionDeleteUiaPeer",
+                                          L"collection-delete",
+                                          L"Delete collection", 75};
+  SettingsUiaPeer collection_remove_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckCollectionRemoveUiaPeer",
+                                          L"collection-remove",
+                                          L"Remove from collection", 76};
+  SettingsUiaPeer collection_cancel_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckCollectionCancelUiaPeer",
+                                          L"collection-cancel", L"Cancel", 77};
+  SettingsUiaPeer tile_menu_state_peer_{SettingsUiaPeer::Kind::kText,
+                                        L"HomeDeckTileMenuStateUiaPeer",
+                                        L"tile-menu-state", L"", 78};
+  int64_t tile_menu_seq_ = 0;
+  // `tile-menu-state` is shown: Enter is one WM_HOMEDECK_CONFIRM.
+  bool tile_menu_open_ = false;
+  int64_t collections_seq_ = 0;
+  bool collection_overlay_ = false;
+  bool collection_typing_ = false;
+  // A collection peer that opens a sheet was just Invoked: Enter belongs
+  // to the sheet before Dart has reported it open.
+  bool collection_opening_ = false;
+  DWORD collection_opening_tick_ = 0;
   SettingsUiaPeer game_art_peer_{SettingsUiaPeer::Kind::kText,
                                  L"HomeDeckGameArtUiaPeer", L"game-art-state",
                                  L"", 10};
@@ -858,6 +970,25 @@ class HomedeckWin32 {
                                     L"HomeDeckMusicStateUiaPeer",
                                     L"music-state", L"", 40};
   int64_t music_state_seq_ = 0;
+  SettingsUiaPeer power_state_peer_{SettingsUiaPeer::Kind::kText,
+                                    L"HomeDeckPowerStateUiaPeer",
+                                    L"power-state", L"", 80};
+  int64_t power_state_seq_ = 0;
+  HPOWERNOTIFY display_notify_ = nullptr;
+  // Last display state from the power-setting notification: -1 unknown,
+  // 0 off, 1 on, 2 dimmed. The first notification (sent on registration)
+  // only sets it.
+  int display_state_ = -1;
+  bool power_suspended_ = false;
+  // HomeDeck was the foreground window when the suspend arrived.
+  bool power_was_front_ = false;
+  int power_resumes_ = 0;
+  ULONGLONG power_resume_tick_ = 0;
+  int power_reclaim_ticks_ = 0;
+  // Dart has been told HomeDeck is in front since the last resume.
+  bool power_front_sent_ = false;
+  // The last resume left a game in front.
+  bool power_resume_game_ = false;
   SettingsUiaPeer recents_open_peer_{SettingsUiaPeer::Kind::kButton,
                                      L"HomeDeckRecentsOpenUiaPeer",
                                      L"recents-open", L"Recents", 11};
@@ -871,6 +1002,31 @@ class HomedeckWin32 {
                                       L"settings-clear-recents",
                                       L"Clear Recents", 13};
   int64_t recents_seq_ = 0;
+  // M76 Home "Jump back in" strip peers (x slots 100-105).
+  SettingsUiaPeer jump_back_state_peer_{SettingsUiaPeer::Kind::kText,
+                                        L"HomeDeckJumpBackStateUiaPeer",
+                                        L"jump-back-state", L"", 100};
+  SettingsUiaPeer jump_back_item0_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckJumpBackItem0UiaPeer",
+                                        L"jump-back-item-0",
+                                        L"Jump back in 1", 101};
+  SettingsUiaPeer jump_back_item1_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckJumpBackItem1UiaPeer",
+                                        L"jump-back-item-1",
+                                        L"Jump back in 2", 102};
+  SettingsUiaPeer jump_back_item2_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckJumpBackItem2UiaPeer",
+                                        L"jump-back-item-2",
+                                        L"Jump back in 3", 103};
+  SettingsUiaPeer jump_back_item3_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckJumpBackItem3UiaPeer",
+                                        L"jump-back-item-3",
+                                        L"Jump back in 4", 104};
+  SettingsUiaPeer jump_back_item4_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckJumpBackItem4UiaPeer",
+                                        L"jump-back-item-4",
+                                        L"Jump back in 5", 105};
+  int64_t jump_back_seq_ = 0;
   // M67 Recents drawer open: Enter posts one WM_HOMEDECK_CONFIRM, consumed.
   bool recents_open_ = false;
   // Set inside the `settings-open` Invoke, cleared when Dart empties the

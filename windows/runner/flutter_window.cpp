@@ -225,7 +225,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // M70: keys posted to the top-level HWND type into an open Search, same
   // as the hook, instead of the bare-key actions below.
   if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) &&
-      win32_.SearchOpen()) {
+      win32_.TextEntryOpen()) {
     const bool mods = (GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
                       (GetKeyState(VK_MENU) & 0x8000) != 0 ||
                       (GetKeyState(VK_LWIN) & 0x8000) != 0 ||
@@ -341,6 +341,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // Launch worker finished ShellExecuteExW: watch / answer on this thread.
   if (message == WM_HOMEDECK_LAUNCH_DONE) {
     win32_.HandleLaunchDone(lparam);
+    return 0;
+  }
+
+  // M74: sleep / resume and display off / on. Plugins still see it below.
+  if (message == WM_POWERBROADCAST) {
+    win32_.HandlePowerBroadcast(wparam, lparam);
+  }
+  if (message == WM_HOMEDECK_POWER_TEST) {
+    win32_.HandlePowerTest(wparam);
     return 0;
   }
 

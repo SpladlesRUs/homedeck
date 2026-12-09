@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:homedeck/app.dart';
 import 'package:homedeck/core/app_paths.dart';
 import 'package:homedeck/core/autostart.dart';
+import 'package:homedeck/core/collections.dart';
 import 'package:homedeck/core/first_run.dart';
 import 'package:homedeck/core/game_art_cache.dart';
 import 'package:homedeck/core/icon_cache.dart';
@@ -48,6 +49,10 @@ Future<void> main(List<String> args) async {
       offThread: runInIsolate,
     ),
     recents: RecentsStore(path: paths.recentsFile, offThread: runInIsolate),
+    collections: CollectionsStore(
+      path: paths.collectionsFile,
+      offThread: runInIsolate,
+    ),
   );
   await controller.load();
   final firstRun = FirstRunStore(
@@ -76,6 +81,26 @@ Future<void> main(List<String> args) async {
       firstRun: firstRun,
       showFirstRun: showFirstRun,
       offThread: runInIsolate,
+      powerRescanAfter: _envDuration(
+        'HOMEDECK_POWER_RESCAN_AFTER_S',
+        const Duration(minutes: 10),
+        (v) => Duration(seconds: v),
+      ),
+      powerRescanDelay: _envDuration(
+        'HOMEDECK_POWER_RESCAN_DELAY_MS',
+        const Duration(seconds: 5),
+        (v) => Duration(milliseconds: v),
+      ),
     ),
   );
+}
+
+/// CI knobs for the M74 power smoke; unset in normal use.
+Duration _envDuration(
+  String name,
+  Duration fallback,
+  Duration Function(int value) unit,
+) {
+  final value = int.tryParse(Platform.environment[name]?.trim() ?? '');
+  return value == null || value < 0 ? fallback : unit(value);
 }

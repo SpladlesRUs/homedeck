@@ -81,9 +81,23 @@ class LibraryView extends StatelessWidget {
       controller.apps.isNotEmpty &&
       controller.home.lastOccupiedIndex < 0;
 
+  List<File> _collectionCovers(LibrarySection section) {
+    final covers = <File>[];
+    for (final app in section.apps) {
+      final file = controller.artFor(app)?.artCover ?? controller.iconFile(app);
+      if (file != null) {
+        covers.add(file);
+        if (covers.length == 4) {
+          break;
+        }
+      }
+    }
+    return covers;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final sections = controller.librarySections(mode);
+    final sections = controller.libraryFolders(mode);
     LibrarySection? open;
     if (openFolderTitle != null) {
       for (final section in sections) {
@@ -169,6 +183,7 @@ class LibraryView extends StatelessWidget {
               onAdd: onAdd,
               onPage: onPage,
               focusNodeFor: focusNodeFor,
+              coversFor: _collectionCovers,
             ),
           ),
         ],
@@ -239,10 +254,12 @@ class _FolderGrid extends StatelessWidget {
     required this.onOpen,
     required this.onAdd,
     required this.focusNodeFor,
+    required this.coversFor,
     this.onPage,
     this.moveMode = false,
   });
 
+  final List<File> Function(LibrarySection section) coversFor;
   final List<LibrarySection> sections;
   final HomeDeckMetrics metrics;
   final String? focusedId;
@@ -346,6 +363,8 @@ class _FolderGrid extends StatelessWidget {
       metrics: metrics,
       focused: focusedId == id,
       moveMode: moveMode,
+      collection: section.isCollection,
+      covers: section.isCollection ? coversFor(section) : const [],
       focusNode: focusNodeFor(id),
       onFocus: () => onFocus(id),
       onHover: (hover) => onHover(hover ? id : null),
@@ -475,6 +494,17 @@ class _FolderInteriorState extends State<FolderInterior> {
                     padded: false,
                   ),
                 SizedBox(height: 10 * widget.metrics.scale),
+                if (widget.section.isCollection && apps.isEmpty)
+                  Text(
+                    'No games yet. On any game, Start (or −) → '
+                    'Add to collection.',
+                    key: const Key('collection-empty'),
+                    style: TextStyle(
+                      color: HomeDeckColors.muted,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14 * widget.metrics.scale,
+                    ),
+                  ),
                 Expanded(
                   child: Column(
                     children: [

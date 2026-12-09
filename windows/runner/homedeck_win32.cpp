@@ -200,6 +200,57 @@ bool IsShellWindow(HWND hwnd) {
          wcscmp(class_name, L"Shell_SecondaryTrayWnd") == 0;
 }
 
+// M74: power-setting GUIDs (winnt.h declares them, but defining them needs
+// initguid.h or powrprof.lib; local copies avoid both).
+// GUID_CONSOLE_DISPLAY_STATE {6FE69556-704A-47A0-8F24-C28D936FDA47}
+constexpr GUID kConsoleDisplayState = {
+    0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
+// GUID_MONITOR_POWER_ON {02731015-4510-4526-99E6-E5A17EBD1AEA}
+constexpr GUID kMonitorPowerOn = {
+    0x02731015, 0x4510, 0x4526, {0x99, 0xe6, 0xe5, 0xa1, 0x7e, 0xbd, 0x1a, 0xea}};
+constexpr UINT_PTR kPowerReclaimTimerId = 0x4D74;
+constexpr UINT kPowerReclaimTickMs = 1000;
+// Ticks after a resume that still reclaim from the shell (the lock screen
+// can sit in front for a while before the user unlocks).
+constexpr int kPowerReclaimMaxTicks = 30;
+// RESUMEAUTOMATIC, RESUMESUSPEND and display-on of one wake arrive within
+// this long; the later ones only retry the reclaim.
+constexpr ULONGLONG kPowerResumeWindowMs = 15000;
+
+// LockApp.exe (the lock screen) can be in front right after a wake. It is
+// not a game, and HomeDeck never takes the foreground from it.
+bool IsLockScreenWindow(HWND hwnd) {
+  if (hwnd == nullptr) {
+    return false;
+  }
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  if (pid == 0) {
+    return false;
+  }
+  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (process == nullptr) {
+    return false;
+  }
+  wchar_t image[MAX_PATH] = {};
+  DWORD size = MAX_PATH;
+  const bool ok = QueryFullProcessImageNameW(process, 0, image, &size) != 0;
+  CloseHandle(process);
+  if (!ok) {
+    return false;
+  }
+  const wchar_t* name = wcsrchr(image, L'\\');
+  name = name != nullptr ? name + 1 : image;
+  return _wcsicmp(name, L"LockApp.exe") == 0;
+}
+
+bool PowerTestEnabled() {
+  wchar_t value[8] = {};
+  const DWORD len =
+      GetEnvironmentVariableW(L"HOMEDECK_POWER_TEST", value, ARRAYSIZE(value));
+  return len > 0 && len < ARRAYSIZE(value) && wcscmp(value, L"1") == 0;
+}
+
 struct IconDonePayload {
   std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result;
   std::optional<std::vector<uint8_t>> png;
@@ -667,6 +718,10 @@ HomedeckWin32::~HomedeckWin32() {
   // Invalidate any in-flight WaitForSingleObject → PostMessage restore.
   watch_generation_.fetch_add(1);
   empty_rescan_watch_->stop.store(true);
+  if (display_notify_ != nullptr) {
+    UnregisterPowerSettingNotification(display_notify_);
+    display_notify_ = nullptr;
+  }
   if (instance_ == this) {
     instance_ = nullptr;
   }
@@ -1199,6 +1254,77 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setCollectionPeers") {
+          std::string status;
+          bool add = false;
+          bool create = false;
+          bool overlay = false;
+          bool manage = false;
+          bool remove = false;
+          bool typing = false;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            const auto flag = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return false;
+              }
+              const auto* value = std::get_if<bool>(&found->second);
+              return value != nullptr && *value;
+            };
+            add = flag("add");
+            create = flag("create");
+            overlay = flag("overlay");
+            manage = flag("manage");
+            remove = flag("remove");
+            typing = flag("typing");
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetCollectionPeers(seq, Utf8ToWide(status), add, create, overlay,
+                             manage, remove, typing);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "setTileMenuPeer") {
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetTileMenuPeer(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setAppearancePeers") {
           std::string status;
           int64_t seq = 0;
@@ -1271,6 +1397,41 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
             }
           }
           SetMusicStatePeer(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "setJumpBackPeers") {
+          std::string status;
+          int64_t count = 0;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto count_it = args->find(flutter::EncodableValue("count"));
+            if (count_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&count_it->second)) {
+                count = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&count_it->second)) {
+                count = *v64;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetJumpBackPeers(seq, Utf8ToWide(status), static_cast<int>(count));
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -1367,9 +1528,35 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           }
           return;
         }
+        if (method == "setPowerStatePeer") {
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetPowerStatePeer(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         result->NotImplemented();
       });
   InstallHook();
+  RegisterPowerNotifications();
 }
 
 void HomedeckWin32::InstallHook() {
@@ -1466,7 +1653,7 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
       // Backspace type into it instead of the bare-key actions below
       // (s scans Steam, a opens Add, Backspace removes, …). Consumed so
       // Flutter does not see a second copy.
-      if (instance_->search_open_ && !ModifierHeld()) {
+      if (instance_->TextEntryOpen() && !ModifierHeld()) {
         const wchar_t ch = SearchCharForKey(info->vkCode);
         HWND hwnd = instance_->window_ != nullptr
                         ? instance_->window_->GetHandle()
@@ -1800,12 +1987,38 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
       return true;
     }
   }
+  // M73 collection sheet (picker / options / name keyboard / delete
+  // confirm): one confirm per press. Consumed: the mirror is empty under
+  // the sheet, and a late Flutter copy would act on the next sheet.
+  const bool collection_opening =
+      collection_opening_ &&
+      GetTickCount() - collection_opening_tick_ < kSettingsOpeningMs;
+  if (collection_overlay_ || collection_opening) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
   // M67 Recents drawer: one confirm launches the selected row. Consumed:
   // the mirror is empty under the drawer, so the unconsumed key also
   // reached Flutter and a late copy launched again.
   if (recents_open_) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
+  // M73 Start / `+` tile menu: one confirm runs the D-pad row (none: Dart
+  // ignores it). Consumed: Ally FAIL @ 8285bcb, the unconsumed key only
+  // reached the menu through Flutter Shortcuts, which had no focused node
+  // on the Ally, so the row never ran.
+  if (tile_menu_open_) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      AppendScanTrace(std::string("enter_confirm target=tile_menu src=") +
+                      (from_hook ? "hook" : "key"));
       PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
       return true;
     }
@@ -2094,6 +2307,292 @@ void HomedeckWin32::SetMusicStatePeer(int64_t seq,
   music_state_peer_.SetVisible(parent, !status.empty(), nullptr);
 }
 
+void HomedeckWin32::SetPowerStatePeer(int64_t seq,
+                                     const std::wstring& status) {
+  if (seq <= power_state_seq_) {
+    return;
+  }
+  power_state_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (!status.empty()) {
+    power_state_peer_.SetName(status);
+  }
+  power_state_peer_.SetVisible(parent, !status.empty(), nullptr);
+}
+
+void HomedeckWin32::RegisterPowerNotifications() {
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (hwnd == nullptr || display_notify_ != nullptr) {
+    return;
+  }
+  // Both report display off / on; GUID_MONITOR_POWER_ON only where the
+  // console display state is not available.
+  display_notify_ = RegisterPowerSettingNotification(
+      hwnd, &kConsoleDisplayState, DEVICE_NOTIFY_WINDOW_HANDLE);
+  if (display_notify_ == nullptr) {
+    display_notify_ = RegisterPowerSettingNotification(
+        hwnd, &kMonitorPowerOn, DEVICE_NOTIFY_WINDOW_HANDLE);
+  }
+  AppendScanTrace(std::string("power_register display=") +
+                  (display_notify_ != nullptr ? "1" : "0"));
+}
+
+void HomedeckWin32::HandlePowerBroadcast(WPARAM wparam, LPARAM lparam) {
+  switch (wparam) {
+    case PBT_APMSUSPEND:
+      OnPowerSuspend("apm");
+      return;
+    case PBT_APMRESUMEAUTOMATIC:
+      OnPowerResume("automatic");
+      return;
+    case PBT_APMRESUMESUSPEND:
+      OnPowerResume("suspend");
+      return;
+    case PBT_POWERSETTINGCHANGE:
+      break;
+    default:
+      return;
+  }
+  const auto* setting = reinterpret_cast<const POWERBROADCAST_SETTING*>(lparam);
+  if (setting == nullptr || setting->DataLength < sizeof(DWORD) ||
+      (!IsEqualGUID(setting->PowerSetting, kConsoleDisplayState) &&
+       !IsEqualGUID(setting->PowerSetting, kMonitorPowerOn))) {
+    return;
+  }
+  DWORD value = 0;
+  std::memcpy(&value, setting->Data, sizeof(DWORD));
+  const int previous = display_state_;
+  display_state_ = static_cast<int>(value);
+  if (previous < 0) {
+    return;
+  }
+  if (value == 0 && previous != 0) {
+    AppendScanTrace("display_off");
+    OnPowerSuspend("display");
+  } else if (value != 0 && previous == 0) {
+    AppendScanTrace("display_on");
+    OnPowerResume("display");
+  }
+}
+
+void HomedeckWin32::HandlePowerTest(WPARAM kind) {
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (hwnd == nullptr) {
+    return;
+  }
+  if (!PowerTestEnabled()) {
+    AppendScanTrace("power_test_ignored");
+    return;
+  }
+  AppendScanTrace("power_test kind=" + std::to_string(kind));
+  if (display_state_ < 0) {
+    display_state_ = 1;
+  }
+  struct {
+    POWERBROADCAST_SETTING setting;
+    BYTE extra[sizeof(DWORD)];
+  } display{};
+  display.setting.PowerSetting = kConsoleDisplayState;
+  display.setting.DataLength = sizeof(DWORD);
+  auto send_display = [&](DWORD value) {
+    std::memcpy(display.setting.Data, &value, sizeof(DWORD));
+    SendMessageW(hwnd, WM_POWERBROADCAST, PBT_POWERSETTINGCHANGE,
+                 reinterpret_cast<LPARAM>(&display.setting));
+  };
+  switch (kind) {
+    case kPowerTestSuspend:
+      SendMessageW(hwnd, WM_POWERBROADCAST, PBT_APMSUSPEND, 0);
+      send_display(0);
+      return;
+    case kPowerTestResume:
+      SendMessageW(hwnd, WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC, 0);
+      SendMessageW(hwnd, WM_POWERBROADCAST, PBT_APMRESUMESUSPEND, 0);
+      send_display(1);
+      return;
+    case kPowerTestDisplayOff:
+      send_display(0);
+      return;
+    case kPowerTestDisplayOn:
+      send_display(1);
+      return;
+    default:
+      return;
+  }
+}
+
+void HomedeckWin32::OnPowerSuspend(const char* src) {
+  if (power_suspended_) {
+    return;
+  }
+  power_suspended_ = true;
+  power_was_front_ = IsOurForeground();
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (hwnd != nullptr) {
+    KillTimer(hwnd, kPowerReclaimTimerId);
+  }
+  AppendScanTrace(std::string("power_suspend src=") + src +
+                  " front=" + (power_was_front_ ? "1" : "0"));
+  if (channel_ != nullptr) {
+    flutter::EncodableMap args{
+        {flutter::EncodableValue("src"),
+         flutter::EncodableValue(std::string(src))},
+        {flutter::EncodableValue("front"),
+         flutter::EncodableValue(power_was_front_)},
+    };
+    channel_->InvokeMethod("powerSuspend",
+                           std::make_unique<flutter::EncodableValue>(args));
+  }
+}
+
+void HomedeckWin32::OnPowerResume(const char* src) {
+  if (!power_suspended_) {
+    // A later event of the same wake (RESUMESUSPEND after RESUMEAUTOMATIC,
+    // or display on): the user is present now, so retry the reclaim.
+    if (power_was_front_ && !power_resume_game_ &&
+        GetTickCount64() - power_resume_tick_ < kPowerResumeWindowMs &&
+        !IsOurForeground()) {
+      ReclaimForegroundAfterResume(src);
+    }
+    return;
+  }
+  power_suspended_ = false;
+  power_resume_tick_ = GetTickCount64();
+  ++power_resumes_;
+  // A game: HomeDeck was not in front at suspend, or another app is in
+  // front now. Leave it alone (no chrome, no foreground).
+  const bool game = !power_was_front_ || OtherAppInFront();
+  power_resume_game_ = game;
+  bool front = IsOurForeground();
+  if (game) {
+    // Input during the wake can cancel the game's foreground right.
+    AllowSetForegroundWindow(ASFW_ANY);
+  } else {
+    RestoreChromeAfterResume();
+    front = ReclaimForegroundAfterResume(src);
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      power_reclaim_ticks_ = 0;
+      SetTimer(hwnd, kPowerReclaimTimerId, kPowerReclaimTickMs,
+               PowerReclaimTimerProc);
+    }
+  }
+  power_front_sent_ = front;
+  AppendScanTrace(std::string("power_resume src=") + src +
+                  " count=" + std::to_string(power_resumes_) +
+                  " front=" + (front ? "1" : "0") +
+                  " game=" + (game ? "1" : "0"));
+  if (channel_ != nullptr) {
+    flutter::EncodableMap args{
+        {flutter::EncodableValue("src"),
+         flutter::EncodableValue(std::string(src))},
+        {flutter::EncodableValue("front"), flutter::EncodableValue(front)},
+        {flutter::EncodableValue("game"), flutter::EncodableValue(game)},
+        {flutter::EncodableValue("count"),
+         flutter::EncodableValue(static_cast<int32_t>(power_resumes_))},
+    };
+    channel_->InvokeMethod("powerResume",
+                           std::make_unique<flutter::EncodableValue>(args));
+  }
+}
+
+bool HomedeckWin32::OtherAppInFront() const {
+  if (IsOurForeground()) {
+    return false;
+  }
+  HWND foreground = GetForegroundWindow();
+  return !IsShellWindow(foreground) && !IsLockScreenWindow(foreground);
+}
+
+bool HomedeckWin32::ReclaimForegroundAfterResume(const char* why) {
+  if (IsOurForeground()) {
+    return true;
+  }
+  HWND foreground = GetForegroundWindow();
+  if (!IsShellWindow(foreground)) {
+    // Another app or the lock screen: never take it from them.
+    return false;
+  }
+  BringHomeDeckToForeground();
+  const bool front = IsOurForeground();
+  AppendScanTrace(std::string("power_reclaim src=") + why +
+                  " ok=" + (front ? "1" : "0"));
+  return front;
+}
+
+void HomedeckWin32::RestoreChromeAfterResume() {
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (hwnd == nullptr || !fullscreen_) {
+    return;
+  }
+  HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO info{};
+  info.cbSize = sizeof(MONITORINFO);
+  RECT rect{};
+  if (monitor == nullptr || !GetMonitorInfo(monitor, &info) ||
+      !GetWindowRect(hwnd, &rect)) {
+    return;
+  }
+  const bool fits = EqualRect(&rect, &info.rcMonitor) != 0 &&
+                    (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_POPUP) != 0;
+  if (!fits) {
+    // The display can come back at another mode; re-fit without moving
+    // HomeDeck in the z-order or activating it.
+    const RECT& target = info.rcMonitor;
+    SetWindowLongPtr(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    SetWindowPos(hwnd, nullptr, target.left, target.top,
+                 target.right - target.left, target.bottom - target.top,
+                 SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE |
+                     SWP_SHOWWINDOW);
+    NotifyFullscreen();
+  }
+  AppendScanTrace(std::string("power_chrome fullscreen=1 refit=") +
+                  (fits ? "0" : "1"));
+}
+
+void CALLBACK HomedeckWin32::PowerReclaimTimerProc(HWND hwnd, UINT,
+                                                   UINT_PTR id, DWORD) {
+  if (instance_ == nullptr) {
+    KillTimer(hwnd, id);
+    return;
+  }
+  instance_->HandlePowerReclaimTick();
+}
+
+void HomedeckWin32::HandlePowerReclaimTick() {
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (hwnd == nullptr) {
+    return;
+  }
+  ++power_reclaim_ticks_;
+  if (power_suspended_ || power_reclaim_ticks_ >= kPowerReclaimMaxTicks) {
+    KillTimer(hwnd, kPowerReclaimTimerId);
+    return;
+  }
+  if (IsOurForeground()) {
+    // Back in front (reclaimed, or the lock screen went away).
+    KillTimer(hwnd, kPowerReclaimTimerId);
+    if (!power_front_sent_ && channel_ != nullptr) {
+      power_front_sent_ = true;
+      AppendScanTrace("power_front_after_resume");
+      channel_->InvokeMethod("powerReclaimed", nullptr);
+    }
+    return;
+  }
+  HWND foreground = GetForegroundWindow();
+  if (!IsShellWindow(foreground)) {
+    if (!IsLockScreenWindow(foreground)) {
+      // The user went to another app after the wake: leave it.
+      KillTimer(hwnd, kPowerReclaimTimerId);
+    }
+    return;
+  }
+  if (ReclaimForegroundAfterResume("retry") && channel_ != nullptr) {
+    KillTimer(hwnd, kPowerReclaimTimerId);
+    power_front_sent_ = true;
+    channel_->InvokeMethod("powerReclaimed", nullptr);
+  }
+}
+
 void HomedeckWin32::SetRecentsPeers(int64_t seq, bool open_visible,
                                     const std::wstring& status,
                                     bool drawer_open) {
@@ -2109,6 +2608,37 @@ void HomedeckWin32::SetRecentsPeers(int64_t seq, bool open_visible,
     recents_state_peer_.SetName(status);
   }
   recents_state_peer_.SetVisible(parent, !status.empty(), nullptr);
+}
+
+void HomedeckWin32::SetJumpBackPeers(int64_t seq, const std::wstring& status,
+                                     int count) {
+  if (seq <= jump_back_seq_) {
+    return;
+  }
+  jump_back_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool visible = !status.empty();
+  if (visible) {
+    jump_back_state_peer_.SetName(status);
+  }
+  jump_back_state_peer_.SetVisible(parent, visible, nullptr);
+  SettingsUiaPeer* items[] = {&jump_back_item0_peer_, &jump_back_item1_peer_,
+                              &jump_back_item2_peer_, &jump_back_item3_peer_,
+                              &jump_back_item4_peer_};
+  for (int i = 0; i < 5; ++i) {
+    items[i]->SetVisible(parent, visible && i < count, [this, i]() {
+      const std::string action = "item:" + std::to_string(i);
+      NotifyJumpBackPeer(action.c_str());
+    });
+  }
+}
+
+void HomedeckWin32::NotifyJumpBackPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "jumpBackPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
 }
 
 void HomedeckWin32::NotifyLibraryPeer(const char* action) {
@@ -2278,6 +2808,95 @@ void HomedeckWin32::NotifySearchPeer(const char* action) {
   if (channel_ != nullptr) {
     channel_->InvokeMethod(
         "searchPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
+}
+
+void HomedeckWin32::SetTileMenuPeer(int64_t seq, const std::wstring& status) {
+  if (seq <= tile_menu_seq_) {
+    return;
+  }
+  tile_menu_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool visible = !status.empty();
+  // The runner owns Enter while the menu is open (see HandleEnter).
+  tile_menu_open_ = visible;
+  if (visible) {
+    tile_menu_state_peer_.SetName(status);
+  }
+  tile_menu_state_peer_.SetVisible(parent, visible, nullptr);
+}
+
+void HomedeckWin32::SetCollectionPeers(int64_t seq, const std::wstring& status,
+                                       bool add, bool create, bool overlay,
+                                       bool manage, bool remove, bool typing) {
+  if (seq <= collections_seq_) {
+    return;
+  }
+  collections_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool on = !status.empty();
+  collection_overlay_ = on && overlay;
+  collection_typing_ = on && typing;
+  collection_opening_ = false;
+  const auto opening = [this]() {
+    collection_opening_ = true;
+    collection_opening_tick_ = GetTickCount();
+  };
+  collection_add_peer_.SetOnInvokeNow(opening);
+  collection_new_peer_.SetOnInvokeNow(opening);
+  collection_rename_peer_.SetOnInvokeNow(opening);
+  collection_delete_peer_.SetOnInvokeNow(opening);
+  if (on) {
+    collections_state_peer_.SetName(status);
+  }
+  // Show / hide can pump messages (UIA COM), so a newer call may run nested
+  // inside this one. Once it has, stop: the rest of this call is stale.
+  const auto stale = [this, seq]() { return collections_seq_ != seq; };
+  collections_state_peer_.SetVisible(parent, on, nullptr);
+  if (stale()) {
+    return;
+  }
+  collection_add_peer_.SetVisible(parent, on && add,
+                                  [this]() { NotifyCollectionsPeer("add"); });
+  if (stale()) {
+    return;
+  }
+  collection_new_peer_.SetVisible(parent, on && create,
+                                  [this]() { NotifyCollectionsPeer("new"); });
+  if (stale()) {
+    return;
+  }
+  collection_confirm_peer_.SetVisible(
+      parent, collection_overlay_,
+      [this]() { NotifyCollectionsPeer("confirm"); });
+  if (stale()) {
+    return;
+  }
+  collection_cancel_peer_.SetVisible(
+      parent, collection_overlay_,
+      [this]() { NotifyCollectionsPeer("cancel"); });
+  if (stale()) {
+    return;
+  }
+  collection_rename_peer_.SetVisible(
+      parent, on && manage, [this]() { NotifyCollectionsPeer("rename"); });
+  if (stale()) {
+    return;
+  }
+  collection_delete_peer_.SetVisible(
+      parent, on && manage, [this]() { NotifyCollectionsPeer("delete"); });
+  if (stale()) {
+    return;
+  }
+  collection_remove_peer_.SetVisible(
+      parent, on && remove, [this]() { NotifyCollectionsPeer("remove"); });
+}
+
+void HomedeckWin32::NotifyCollectionsPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "collectionsPeer",
         std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
 }

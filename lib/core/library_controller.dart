@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:homedeck/core/collections.dart';
 import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/game_art_cache.dart';
 import 'package:homedeck/core/generated_icon.dart';
@@ -41,14 +42,17 @@ class LibraryController extends ChangeNotifier {
     OffThreadRunner offThread = runInline,
     GameArtCache? art,
     RecentsStore? recents,
+    CollectionsStore? collections,
   }) : art = art ?? GameArtCache.disabled(),
        recents = recents ?? RecentsStore(),
+       collections = collections ?? CollectionsStore(),
        _adapter = adapter,
        _preferences = preferences,
        _icons = icons,
        _offThread = offThread,
        _idFactory = idFactory ?? const Uuid().v4 {
     this.recents.libraryIds = () => {for (final app in _state.apps) app.id};
+    this.collections.libraryIds = () => {for (final app in _state.apps) app.id};
   }
 
   /// Tiles per scan-import commit (M63). Small enough that each UI-isolate
@@ -67,6 +71,9 @@ class LibraryController extends ChangeNotifier {
 
   /// Recently launched games (M67). Memory only unless the app passes one.
   final RecentsStore recents;
+
+  /// Named collections (M73). Memory only unless the app passes one.
+  final CollectionsStore collections;
   bool _importSaveQueued = false;
   Future<void> _iconQueue = Future<void>.value();
 
@@ -110,6 +117,37 @@ class LibraryController extends ChangeNotifier {
     );
   }
 
+  /// One Library folder per collection (after the store / console
+  /// folders), holding the games still in the library in the order they
+  /// were added. Empty until the collections file has been read.
+  List<LibrarySection> collectionSections() {
+    final all = collections.collections;
+    if (!collections.loaded || all.isEmpty) {
+      return const [];
+    }
+    final byId = {for (final app in _state.apps) app.id: app};
+    return [
+      for (final collection in all)
+        LibrarySection(
+          title: collection.name,
+          collectionId: collection.id,
+          apps: List<AppRecord>.unmodifiable([
+            for (final id in collection.gameIds) ?byId[id],
+          ]),
+        ),
+    ];
+  }
+
+  /// Library root folders: [librarySections] then [collectionSections].
+  List<LibrarySection> libraryFolders(LibraryGroupMode mode) {
+    final sections = librarySections(mode);
+    final named = collectionSections();
+    if (named.isEmpty) {
+      return sections;
+    }
+    return [...sections, ...named];
+  }
+
   Future<void> load() async {
     await _icons.ensureReady();
     _state = await _preferences.load();
@@ -122,6 +160,73 @@ class LibraryController extends ChangeNotifier {
   }
 
   Future<void> persist() => _preferences.save(_state);
+
+  /// M74 suspend flush: write library.json (window and audio prefs
+  /// included) off the UI isolate, after any queued write. An empty library
+  /// is skipped: every commit already wrote it synchronously.
+  Future<void> flushOffThread() {
+    final done = _writeChain.catchError((_) {}).then((_) async {
+      final snapshot = _state;
+      if (snapshot.apps.isEmpty) {
+        return;
+      }
+      try {
+        await _preferences.saveOffThread(snapshot, _offThread);
+      } catch (_) {
+        // The next commit writes again.
+      }
+    });
+    _writeChain = done.catchError((_) {});
+    return done;
+  }
+
+  DateTime? _lastScanAt;
+
+  /// When the last store scan finished (any store, any path), or null.
+  DateTime? get lastScanAt => _lastScanAt;
+
+  bool _backgroundScanBusy = false;
+
+  /// True while [backgroundRescan] runs. It shows no busy chrome.
+  bool get backgroundScanBusy => _backgroundScanBusy;
+
+  /// M74 after-resume rescan: every store in the Rescan all order, with no
+  /// busy chrome, so a populated library stays on screen. Returns the
+  /// number of tiles added. A store that fails does not stop the rest.
+  Future<int> backgroundRescan() async {
+    if (_backgroundScanBusy) {
+      return 0;
+    }
+    _backgroundScanBusy = true;
+    notifyListeners();
+    final trace = ScanTrace.begin('background_rescan');
+    var added = 0;
+    try {
+      final scans = <Future<int> Function()>[
+        importEpic,
+        importDiscovered,
+        importGog,
+        importUbisoft,
+        importEa,
+        importBattlenet,
+        importXbox,
+        importRoms,
+        importStartMenu,
+      ];
+      for (final scan in scans) {
+        try {
+          added += await scan();
+        } catch (_) {
+          // Next store.
+        }
+      }
+    } finally {
+      trace.end(added: added);
+      _backgroundScanBusy = false;
+      notifyListeners();
+    }
+    return added;
+  }
 
   Future<AppRecord?> addFromPicker({bool pinToHome = true}) async {
     final picked = await _adapter.pickLaunchTarget();
@@ -218,6 +323,8 @@ class LibraryController extends ChangeNotifier {
     } catch (error) {
       trace.end(error: error);
       rethrow;
+    } finally {
+      _lastScanAt = DateTime.now();
     }
   }
 
@@ -592,6 +699,7 @@ class LibraryController extends ChangeNotifier {
       return next;
     });
     recents.forget(id);
+    collections.forget(id);
   }
 
   /// Recents that are still in the library, most recent first.
@@ -644,6 +752,11 @@ class LibraryController extends ChangeNotifier {
   /// Persist [value] so Library root can hide/show tracked empty folders.
   Future<void> setHideEmptyPlatforms(bool value) async {
     await _commit((state) => state.copyWith(hideEmptyPlatforms: value));
+  }
+
+  /// Settings → "Show Jump back in" (M76 Home strip).
+  Future<void> setShowJumpBack(bool value) async {
+    await _commit((state) => state.copyWith(showJumpBack: value));
   }
 
   /// Appearance → Dynamic borders (focused ring follows the art colour).

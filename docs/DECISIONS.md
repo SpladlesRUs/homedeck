@@ -3130,6 +3130,269 @@ arrives. Within 1.5s it must be dropped by the guard (A only); after 1.5s
 the same post must launch B. Checklist:
 `docs/proof/m72-ally-checklist.md`.
 
+### M73-core Collections (iiSU parity gap 8)
+
+Named collections of games, shown as their own Library folders.
+
+- Model. `CollectionsStore` (`lib/core/collections.dart`) holds
+  collections in creation order: an id (`c1`, `c2`, …), a name and the
+  game ids in the order they were added. A game can be in any number of
+  collections and stays in its store / console folder too.
+- Storage. `collections.json` (`{"version":1,"collections":[...]}`), next
+  to `library.json` and `recents.json`. Same pattern as M67 Recents: read
+  and written in an isolate, written to `collections.json.tmp` then
+  renamed, writes coalesced, and no IO while the store is inactive (the
+  art gate: no scan busy and a non-empty library). So nothing runs on the
+  scan / commit path or during the M60 empty rescan. Edits wait until the
+  first read; the UI only offers them then.
+- Drop-out. Library Remove forgets the game in every collection at once.
+  On activation and after Rescan all the store drops ids that are no
+  longer in the library (never against an empty library).
+- Names. Up to 32 characters, trimmed, with `"` and `|` dropped (they
+  delimit names in `collections-state`; the keyboard cannot type them,
+  but a hand-edited `collections.json` could). An empty name becomes the first
+  free "Collection N". Names must stay unique among Library folders: a
+  name whose folder slug matches a store / console folder (Steam, Native,
+  …) or another collection gets " 2", " 3", … appended. HomeScreen finds
+  folders by title, so the store / console code paths need no change.
+- Library. `libraryFolders(mode)` is `librarySections(mode)` plus one
+  section per collection, after the store / console folders, in both
+  By console and By app. Store / console reorder (M38) and the M64 paging
+  keep using `librarySections`, so collections never take part in folder
+  swaps. The folder tile shows the box art of the first games (one cover
+  full-bleed, a 2×2 mosaic from four) and a bookmark badge. Inside, A
+  launches through `_launch`, `-` opens the M68 detail page, B returns to
+  the same tile, and LB / RB / paging work as in any folder. An empty
+  collection shows a hint.
+- Controller path:
+  - Tile menu: Start / `+` / `=` opens it with no row selected. Up / Down
+    walk the rows (Down from none is the first row, Up from none the
+    last; no wrap), A / Enter runs the selected row, B closes. A with no
+    row selected does nothing, the same rule as Settings (it used to
+    close the menu, and a late copy of the Enter could reach the tile
+    behind it). A row's press counts as a confirm for the 450 ms guard
+    below, so a late copy cannot act on the sheet the row opens (Add to
+    collection → New collection). So Add to collection works from any
+    Library or Home tile on the controller alone.
+  - Add: the M68 detail page has a new action, "Add to collection",
+    between Pin and Remove (Right ×1 is still Pin; Left from Back is still
+    Remove). It opens a picker: "New collection", then every collection,
+    with a check on the ones holding the game. A on a collection adds the
+    game; on a checked one it asks to take it out (see Remove).
+  - New: the picker's first row opens the name keyboard (the M70 layout,
+    now a shared `OnScreenKeyboard`). The cursor starts on Done (labelled
+    Save), so A at once keeps the shown default name. A types the key, X
+    deletes, Y types a space, Start saves, B cancels. Physical keys type
+    (the runner hook routes letters, digits, space and Backspace to the
+    name while it is open, as for Search).
+  - Remove (decision: a confirm, not undo). Delete (bare Delete /
+    Backspace) inside a collection, the tile menu's Remove from collection,
+    `collection-remove` and A on a checked picker row all open "Remove from
+    collection?" (`collection-remove-confirm`; A removes, B keeps). It is a
+    collection sheet, so one Enter acts once (consumed natively, 450 ms
+    guard in Dart). A confirm was chosen over undo because undo needs a
+    timed toast and a button to reach it, and a late Enter copy could hit
+    either; the Library remove already confirms the same way. The game
+    stays in the Library; inside the collection focus moves to the game
+    that takes its place.
+  - Rename / delete: `-` on a collection folder at the Library root opens
+    Rename / Delete collection. Delete asks for a confirm; the games stay.
+- Tile menu rows: Add to collection and Remove from collection on a game,
+  New collection on Home and Library, Rename / Delete collection on a
+  collection folder or inside one.
+- With M76 Jump back in: a focused strip card is the game for Add to
+  collection (tile menu, `collection-add`, the picker), never the grid
+  tile behind it. Picking a collection closes the picker with focus still
+  on the same card; B then returns to the grid tile as usual.
+- Tile menu Enter on Windows (Ally FAIL @ 8285bcb). While
+  `tile-menu-state` shows, the runner's hook consumes Enter and posts one
+  `WM_HOMEDECK_CONFIRM` (trace `enter_confirm target=tile_menu src=hook`),
+  as for the other sheets. Before, the key went on to Flutter, and the menu
+  row ran only through the Shortcuts, which on the Ally had no focused
+  node (SendKeys stop reaching HardwareKeyboard after idle-hide), so Enter
+  on Add to collection did nothing. Dart also takes the runner's
+  `launchFocused` and a bare hardware Enter while only the menu is open.
+  No-row Enter stays inert. The menu has no duplicate rows: Library
+  with a game focused lists about 36 actions (store scans and Appearance
+  rows included), one each.
+- Home "New Collection" (decision). The old Home menu row of that name
+  only added an empty Home page. It is renamed "New Home page" and keeps
+  its key (`menu-new-page`); "New collection" now creates a named
+  collection on both tabs.
+- Pin a collection to Home: deferred. Home slots hold app ids, so pinning
+  a collection needs a second slot kind (and a Home tile, launch and
+  reorder story for it). That does not fit cleanly in this change; it is
+  a follow-up.
+- One action per press. On Windows one Enter can reach Dart up to three
+  times (runner confirm, `launchFocused`, the Flutter key). While any
+  collection sheet is open the runner consumes Enter and posts one
+  `WM_HOMEDECK_CONFIRM`. A peer that opens a sheet (`collection-add`,
+  `-new`, `-rename`, `-delete`) sets a short native "opening" flag on
+  Invoke, so an Enter that beats Dart's update is consumed too. In Dart,
+  any confirm within 450 ms of a press that opened, closed or acted on a
+  sheet is dropped (like the M68 / M70 guards), so a late copy cannot
+  confirm the next sheet (Delete → confirm), type on the keyboard it just
+  opened, or open the folder that takes the deleted one's place. The
+  name keyboard keeps the M70 80 ms echo rule between presses.
+- UIA (x slots 70–78; 79 reserved). `collections-state` (Text, Name
+  `count=<n> names="<a>"|"<b>" focused="<name>" items=<k> ui=<mode>[
+  <detail>]`, hidden until the store has loaded). Every collection name is
+  in double quotes, which a name can never contain, so names with spaces
+  parse without guessing (`names=` is empty with no collections,
+  `focused=""` with none focused). `ui` is `none`, `picker row=<new|"name">`,
+  `options row=<rename|delete>`, `name key=<k> text="<t>"`,
+  `delete name="<n>"` or `remove from="<collection>" game="<game>"` (the
+  game name last: it may contain a quote); `focused` / `items` are the
+  collection focused at the root or open. `tile-menu-state` (Text, x 78,
+  shown while the tile menu is open): `row=<menu-id|none> index=<i>
+  rows=<n>`, where the id is the row's AutomationId (`menu-add-to-collection`,
+  …). Buttons: `collection-add` (a game is focused, or a detail
+  page is open), `collection-new` (nothing open, or the picker), and while
+  a sheet is open `collection-confirm` (picker row / options row / save the
+  name / confirm delete) and `collection-cancel`, `collection-rename` and
+  `collection-delete` (a collection focused or open), `collection-remove`
+  (a game focused inside a collection). Updates carry a seq. Every
+  collection peer, `collections-state` included, is hidden while Settings,
+  the tile menu, Search or any other overlay is open (they cannot act
+  there, and the Settings UIA tree stays the size it is without
+  collections); the detail page and the collection sheets keep them.
+
+CI adds `tool/windows_collections_smoke.ps1` (fixture-only, first run
+skipped): creates two collections (one typed through the hook, one with
+the default name from the detail page), adds a third game through the
+picker reached through the tile menu on the D-pad alone (Enter with no
+row does nothing, one Enter on the row opens the picker once), checks
+`collections.json`, relaunches and checks the state comes
+back, opens the collection from the Library root and launches from it
+(fake launch counter exactly 1), renames, deletes with one Enter (no
+folder opens, nothing launches), and asserts zero hung WM_NULL probes.
+Checklist: `docs/proof/m73-ally-checklist.md`.
+
+### M74-core Sleep / resume
+
+The Ally sleeps a lot (lid-less handheld, power button). Before this,
+HomeDeck only reacted to app lifecycle and window focus: after a wake the
+focus ring could point at a tile that was not on screen, the music stayed
+paused, the desktop could keep the foreground and nothing noticed games
+installed while asleep.
+
+- Native: `FlutterWindow` forwards `WM_POWERBROADCAST` to
+  `HomedeckWin32::HandlePowerBroadcast` (and still lets Flutter /
+  `DefWindowProc` see it). `PBT_APMSUSPEND` and the console display turning
+  off (`GUID_CONSOLE_DISPLAY_STATE`, falling back to `GUID_MONITOR_POWER_ON`
+  via `RegisterPowerSettingNotification`; the first notification only sets
+  the baseline) are one suspend; `PBT_APMRESUMEAUTOMATIC`,
+  `PBT_APMRESUMESUSPEND` and the display coming back are one resume. Modern
+  Standby on the Ally mostly shows up as display off / on, so both paths
+  count. Traces: `power_suspend src=<apm|display> front=`, `power_resume
+  src=<automatic|suspend|display> count= front= game=`, `display_off`,
+  `display_on`.
+- "Was HomeDeck in front" is read at suspend. On resume, if it was and the
+  foreground is now the desktop / taskbar (Progman, WorkerW,
+  Shell_TrayWnd), the runner re-fits fullscreen and brings HomeDeck back
+  with the existing `BringHomeDeckToForeground`, retrying once a second
+  for 30s while the lock screen (`LockApp.exe`) is up, and tells Dart
+  `powerReclaimed` when it lands. It never takes the foreground from
+  another app or the lock screen. If a game (any other app) was in front
+  it only calls `AllowSetForegroundWindow(ASFW_ANY)` as in M72 and leaves
+  it. The launch path is unchanged.
+- Dart: `PowerResumeController` (`lib/core/power_resume.dart`). Suspend:
+  Recents flush, `LibraryController.flushOffThread` (library.json and
+  prefs on the off-thread writer chain; never writes an empty library) and
+  a music duck; while suspended the 1s foreground poll and window focus
+  never unduck. Resume: `gamepad.resync()` (XInput drops held / repeat
+  state and takes the next poll as a baseline, so a button held across the
+  wake does not fire), then with HomeDeck in front the focus heal and
+  unduck, with a game in front nothing (music stays ducked, `heal=game`).
+  The focus heal re-focuses the current focused tile if it is still in the
+  visible grid ids, else the first visible tile; it never leaves focus on a
+  tile that is not on screen, and does nothing over an overlay / move mode.
+  With M76, a focused "Jump back in" card keeps focus (`heal=ok`, trace
+  `power_focus_heal result=ok id=<card game> strip=1`); re-focusing the
+  grid tile behind it cleared the card (Ally FAIL @ 8285bcb).
+- Background re-scan: debounced (5s of quiet after the last resume; a new
+  suspend cancels it), then skipped when setup is running, the library is
+  empty (the M60 empty Rescan path is untouched and owns that case),
+  another scan is busy, the last scan is under 10 minutes old, or a game is
+  in front. Otherwise it runs the normal store imports with no busy chrome
+  (`library-rescanning` never shows) and only adds tiles.
+- Test hooks: `power-state` UIA Text peer (x slot 80), Name
+  `last=<suspend|resume> count=<n> rescan=<none|pending|running|ran|skipped>
+  [reason=<..>] heal=<..>`. `HOMEDECK_POWER_TEST=1` (CI only, off by
+  default) makes `WM_APP + 0xF4` simulate suspend (1), resume (2), display
+  off (3) and on (4) by sending real `WM_POWERBROADCAST` messages to the
+  window; without it the message is ignored. `HOMEDECK_POWER_RESCAN_AFTER_S`
+  and `HOMEDECK_POWER_RESCAN_DELAY_MS` shorten the re-scan threshold and
+  delay for CI.
+- CI: `tool/windows_power_resume_smoke.ps1` checks the hook is off by
+  default, then with a 24-game Steam fixture focuses a tile on folder page
+  2 and runs 5 suspend / resume cycles (every other one with the taskbar
+  taking the foreground): same page string, `heal=ok`, music state back
+  within 5s, HomeDeck in front, one re-scan on the first cycle and
+  `reason=recent` after, no busy chrome, then display off / on, then a
+  fixture game in front stays in front with the music ducked, and 0 hung
+  WM_NULL probes. Widget tests in `test/ui/power_resume_test.dart`.
+  Checklist: `docs/proof/m74-ally-checklist.md`.
+
+### M76-core Home "Jump back in" row (iiSU parity: Recents on Home)
+
+Home page 0 shows a "Jump back in" strip of the last five played games
+(M67 Recents still in the library, most recent first) with cover art (or
+the icon / letter face) and a "last played" line (`Just now`, `12 min
+ago`, `3 h ago`, `Yesterday`, `4 days ago`, then the date; the session end
+when tracked, else the launch). The most recent card is larger.
+
+- Placement. Its own row above page 0's grid, inside the Home glass panel
+  and spanning Now Playing and the pins; the grid gives up the height.
+  Pages 1+ are unchanged. Chosen over "Up past the top row" without a row
+  of its own because the strip needs room for art and text, and a
+  separate row reads like a console home. Up from the top pin row, or
+  from Now Playing, enters the strip on the most recent game (not the
+  column above), because the cards are wider than pins and the latest
+  game is the usual target. Left / Right move and clamp at the ends, Up
+  does nothing, and Down or B return to the grid tile the strip was
+  entered from (its focus node is kept; the grid shows no ring while a
+  card is focused). Move mode never enters the strip.
+- Focus is held by game id, not index, so a relaunch that moves the game
+  to the front keeps it focused. If the focused game leaves the strip
+  (Clear Recents, removed from the library, setting off) focus returns to
+  the grid tile. Any grid focus change, tab or page change leaves it.
+- Launch. A focused card is mirrored to the runner exactly like a focused
+  tile, so bare Enter runs the M72 native path (`LaunchMirrored`, one
+  dispatch, the in-flight / dedupe / 1.5s guards unchanged) and
+  `launchedFocused` records Recents with the card's id preferred. A from
+  the gamepad, a tap, and the item peer go through `_launch` (the M72
+  channel path). The empty-rescan and launch code paths are not touched.
+- `-` (Back) opens the card's game detail page; B on the page returns to
+  the card. Delete does nothing while a card is focused (the remembered
+  grid tile is not on screen, so it is never unpinned unseen).
+- Hidden, with no placeholder, while Recents is empty or not yet read (the
+  M67 art gate), and on Settings "Show Jump back in" off. The setting
+  (default on) sits under Clear Recents in Settings' Recents section and is
+  persisted as `showJumpBack` in `library.json`. With Recents seeded the
+  first Settings D-pad stop is still Clear Recents.
+- Self-contained widget for M75. `JumpBackStrip` (`lib/ui/jump_back_strip.dart`)
+  takes the games, entries, focused index, cover lookup and a tap callback,
+  and does no traversal of its own; `HomePagedView` places it through a
+  `header` slot on page 0. Carousel / XMB can place the same widget and
+  reuse `HomeScreen`'s strip focus state.
+- UIA (runner `SettingsUiaPeer`s): `jump-back-state` (Text, x 100) with
+  Name `count=<n> focus=<id|none> order=<name>|<name>…`, shown while Home
+  page 0 is on screen with no overlay and Recents is read (`count=0` when
+  the strip is hidden), and `jump-back-item-<i>` (Button, x 101-105,
+  shown for i < count). Invoke launches card i. Updates carry a seq. x 105
+  is also taken now (the five items and the state peer need six slots).
+
+CI adds `tool/windows_jump_back_smoke.ps1`: a fixture-only profile, M60
+Invoke populate, Enter launches of two Start Menu fixture games from the
+Library, then bare `h` pins a third onto Home. The strip must read
+`order=Bravo|Alpha`; `{UP}` enters it, `{RIGHT}` moves, `{ENTER}` relaunches
+Alpha with exactly one fixture launch and one `launch_dispatch` and flips
+the order with focus kept; `{ESC}` leaves it with the grid still on the
+pinned tile and nothing launched; `jump-back-item-1` Invoke launches Bravo
+once. Zero hung WM_NULL probes. Checklist:
+`docs/proof/m76-ally-checklist.md`.
+
 ### CI: recurring Windows smoke flakes
 
 Main's Windows workflow failed about 1 run in 4 on steps that pass on
@@ -3213,6 +3476,7 @@ Keyboard:
 - Enter launches (Add sheet also handles Enter / A via `LaunchFocusedIntent`;
   Library remove confirm uses Enter → `confirmFocused`, not ShellExecute)
 - Delete / Backspace unpins from Home; in Library it asks to remove the game
+  (inside an M73 collection it asks to take the game out of the collection)
   (Ally: `WM_HOMEDECK_REMOVE` — same as UI Remove; menu UIA not required)
 - Esc dismisses overlays (Ally: `WM_HOMEDECK_DISMISS` — same as
   DismissOverlayIntent; idle-hide safe)

@@ -481,12 +481,44 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'collectionsPeer') {
+        final value = call.arguments;
+        final handler = onCollectionsPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
       if (call.method == 'searchChar') {
         final value = call.arguments;
         final handler = onSearchChar;
         if (handler != null && value is String && value.isNotEmpty) {
           handler(value);
         }
+        return;
+      }
+      if (call.method == 'powerSuspend') {
+        final args = call.arguments;
+        final src = args is Map ? args['src'] : null;
+        onPowerSuspend?.call(src is String ? src : 'unknown');
+        return;
+      }
+      if (call.method == 'powerResume') {
+        final args = call.arguments;
+        if (args is Map) {
+          final src = args['src'];
+          onPowerResume?.call(
+            PowerResumeEvent(
+              src: src is String ? src : 'unknown',
+              front: args['front'] == true,
+              game: args['game'] == true,
+            ),
+          );
+        }
+        return;
+      }
+      if (call.method == 'powerReclaimed') {
+        onPowerReclaimed?.call();
         return;
       }
       if (call.method == 'appearancePeer') {
@@ -497,7 +529,48 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'jumpBackPeer') {
+        final value = call.arguments;
+        final handler = onJumpBackPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
     });
+  }
+
+  /// M74: the runner saw the system suspend or the display turn off
+  /// (`src` is `apm` or `display`). Once per sleep.
+  static void Function(String src)? onPowerSuspend;
+
+  /// M74: the first resume event of a wake (see [PowerResumeEvent]).
+  static void Function(PowerResumeEvent event)? onPowerResume;
+
+  /// M74: HomeDeck came back in front after a resume that left it behind
+  /// the shell or the lock screen.
+  static void Function()? onPowerReclaimed;
+
+  static int _powerStatePeerSeq = 0;
+
+  /// M74 `power-state` Text peer (Name [status], e.g. `last=resume count=2
+  /// rescan=skipped`); empty hides it. Rising `seq` like [setGameArtPeer].
+  static Future<void> setPowerStatePeer(String status) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_powerStatePeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setPowerStatePeer',
+        <String, Object?>{'status': status, 'seq': seq},
+      );
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
   }
 
   static int _recentsPeerSeq = 0;
@@ -531,6 +604,36 @@ class WindowsNativeBridge {
     }
   }
 
+  /// M76 `jump-back-item-<i>` UIA peer Invoked: `item:<i>`.
+  static void Function(String action)? onJumpBackPeer;
+
+  static int _jumpBackPeerSeq = 0;
+
+  /// Show the M76 `jump-back-state` Text peer (Name [status], e.g.
+  /// `count=2 focus=none order=Alpha|Bravo`; empty hides it) and the first
+  /// [count] `jump-back-item-<i>` Invoke peers. Carries a rising `seq`.
+  static Future<void> setJumpBackPeers({
+    required String status,
+    required int count,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_jumpBackPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setJumpBackPeers', <String, Object?>{
+        'status': status,
+        'count': count,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   /// M71 Appearance UIA peer Invoked: `accent`, `blur`, `bgopacity`,
   /// `gradient`, `font`, `borders`, `icons` or `reset`.
   static void Function(String action)? onAppearancePeer;
@@ -548,6 +651,28 @@ class WindowsNativeBridge {
     _ensureListening();
     try {
       await _channel.invokeMethod<void>('setAppearancePeers', <String, Object?>{
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  static int _tileMenuPeerSeq = 0;
+
+  /// Show the M73 `tile-menu-state` Text peer (Name [status], e.g.
+  /// `row=menu-add-to-collection index=3 rows=12`) while the Start / `+`
+  /// menu is open; empty [status] hides it. Carries a rising `seq`.
+  static Future<void> setTileMenuPeer(String status) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_tileMenuPeerSeq;
+    try {
+      await _channel.invokeMethod<void>('setTileMenuPeer', <String, Object?>{
         'status': status,
         'seq': seq,
       });
@@ -586,6 +711,50 @@ class WindowsNativeBridge {
       await _channel.invokeMethod<void>('setSearchPeers', <String, Object?>{
         'openVisible': openVisible,
         'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M73 collections UIA peer Invoked: `add`, `new`, `confirm`, `rename`,
+  /// `delete`, `remove` or `cancel`.
+  static void Function(String action)? onCollectionsPeer;
+
+  static int _collectionsPeerSeq = 0;
+
+  /// M73 collection peers (x slots 70-77). [status] is the
+  /// `collections-state` Name (empty hides it); each flag shows one button
+  /// peer: `collection-add`, `-new`, `-confirm` / `-cancel` ([overlay]),
+  /// `-rename` / `-delete` ([manage]) and `-remove`. [overlay] also makes
+  /// the runner consume Enter into one confirm; [typing] routes the hook's
+  /// letters, digits, space and Backspace to the name keyboard (as Search).
+  static Future<void> setCollectionPeers({
+    required String status,
+    bool add = false,
+    bool create = false,
+    bool overlay = false,
+    bool manage = false,
+    bool remove = false,
+    bool typing = false,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_collectionsPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setCollectionPeers', <String, Object?>{
+        'status': status,
+        'add': add,
+        'create': create,
+        'overlay': overlay,
+        'manage': manage,
+        'remove': remove,
+        'typing': typing,
         'seq': seq,
       });
     } on MissingPluginException {
@@ -1163,6 +1332,25 @@ class LibraryPeerState {
 
   @override
   int get hashCode => Object.hash(libraryTab, openFolder, folderStatus);
+}
+
+/// M74: the first resume event of a wake.
+///
+/// - [src]: `automatic`, `suspend` (PBT_APMRESUME*) or `display`.
+/// - [front]: HomeDeck is the foreground window (after the runner's
+///   reclaim from the shell).
+/// - [game]: HomeDeck was not in front at suspend, or another app is in
+///   front now. The runner left it alone; so does Dart.
+class PowerResumeEvent {
+  const PowerResumeEvent({
+    required this.src,
+    required this.front,
+    required this.game,
+  });
+
+  final String src;
+  final bool front;
+  final bool game;
 }
 
 /// The runner dropped a `launch` because another launch had not returned

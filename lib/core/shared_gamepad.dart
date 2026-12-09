@@ -51,4 +51,7 @@ class _GamepadView implements GamepadSource {
     handler = null;
     _owner._detach(this);
   }
+
+  @override
+  void resync() => _owner.source.resync();
 }

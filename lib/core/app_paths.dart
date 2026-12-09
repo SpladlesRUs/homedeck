@@ -29,6 +29,9 @@ class AppPaths {
   /// M67 recently launched games.
   String get recentsFile => _ctx.join(supportRoot, 'recents.json');
 
+  /// M73 named collections.
+  String get collectionsFile => _ctx.join(supportRoot, 'collections.json');
+
   /// M65 user art overrides: `art/<title-slug>/cover.*` and `hero.*`.
   String get customArtDirectory => _ctx.join(supportRoot, 'art');
 

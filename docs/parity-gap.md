@@ -29,13 +29,13 @@ surface exists but a controller user hits a wall or a placeholder.
 | Themes / appearance (theme editor, layout Standard/Carousel/XMB, fonts, glass blur, selection gradient, heroes, platform icons, background opacity, dynamic borders) | done except layouts (M71) — theme presets and accent / background / text colours, bundled fonts, glass blur on/off and strength, selection ring style and colours, background dim, dynamic borders from the focused game's art, platform badges and heroes all apply live, persist and survive relaunch. Layout is Standard only: **Carousel and XMB are "Coming soon"** and cannot be picked | `lib/ui/appearance_panel.dart`, `lib/core/appearance.dart`, `lib/core/border_colors.dart`, `lib/core/models/appearance_prefs.dart` |
 | Global search (Y) | done (M70) — on-screen keyboard on the D-pad (A / X / Y / B), physical typing, debounced filtering that ignores case and punctuation, D-pad / LB-RB through games and folders with cover art, A launches or opens the folder, `-` opens the detail page, B hides the keyboard then closes Search back on the same tile. Gaps: no recent searches, no fuzzy / typo matching, Latin letters and digits only on the on-screen keyboard | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart` |
 | Favorites (Add to home page) | done — Add to Home / Remove from Home, bare H | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
-| Collections | missing — "New Collection" adds an empty Home page; no named collections | `lib/ui/tile_menu.dart` `menu-new-page` |
-| Recents / app drawer | done (M67) — every launch is recorded and persisted. The drawer (D / menu) lists the last 20, most recent first, with cover art. It is D-pad navigable, A relaunches, and Settings can clear it. No Home "jump back in" row yet | `lib/core/recents.dart`, `lib/ui/recents_panel.dart` |
+| Collections | done (M73) — named collections as Library folders after the store / console folders, with box-art covers. Add from the detail page or the tile menu (now D-pad navigable), new / rename on the on-screen keyboard, Delete takes a game out after a confirm, delete with a confirm, persisted in `collections.json`; games that leave the library drop out. Gaps: a collection cannot be pinned to Home yet (deferred: Home slots hold app ids only, so it needs a second slot kind), no reordering inside a collection, collections are not search results | `lib/core/collections.dart`, `lib/ui/collection_sheets.dart`, `lib/ui/library_view.dart` |
+| Recents / app drawer | done (M67) — every launch is recorded and persisted. The drawer (D / menu) lists the last 20, most recent first, with cover art. It is D-pad navigable, A relaunches, and Settings can clear it. Home page 0 has a "Jump back in" strip of the last five (M76): cover art, last played, Up from the top row, A relaunches, `-` details, B back to the tile; Settings "Show Jump back in" hides it | `lib/core/recents.dart`, `lib/ui/recents_panel.dart`, `lib/ui/jump_back_strip.dart` |
 | Achievements (Trophies tab), Friends, Notifications | partial — chrome and panels exist; data is empty / placeholder | `lib/ui/achievements_view.dart`, `friends_panel.dart`, `notifications_panel.dart` |
 | Settings | done for Windows needs — fullscreen, borderless, restore on exit, music / clicks / volume, per-store scans, ROM folder, start at sign-in (M62) | `lib/ui/settings_stub.dart` |
 | Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread (M63) | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
 | Menu music + UI sounds | done — ten-track playlist, duck on launch / focus loss | `lib/core/menu_music.dart`, `lib/core/ui_clicks.dart` |
-| Sleep / resume | partial — music ducks/unducks on lifecycle and window focus, XInput re-polls a reconnected pad, library flushes on pause. No explicit `WM_POWERBROADCAST` handling (no re-scan, no focus-ring heal, no foreground reclaim after resume) | `lib/app.dart`, `lib/platform/windows_xinput.dart` |
+| Sleep / resume | done (M74) — `WM_POWERBROADCAST` and console display off / on reach Dart; suspend flushes library / Recents / prefs off the UI thread and pauses music; resume heals the focus ring onto the last tile, reclaims the foreground from the desktop (never from a game), re-fits fullscreen, re-polls XInput, restores music, and re-scans quietly only when the last scan is over 10 minutes old | `windows/runner/homedeck_win32.cpp`, `lib/core/power_resume.dart`, `lib/app.dart` |
 | First-run setup (onboarding: theme, ROM folder, scan, shortcuts) | done (M69) — controller-driven setup on first launch: pick stores (detected ones ticked), scan with progress, pin games with cover art, start at sign-in (default off). Settings "Run setup again". No theme or ROM-folder step yet (Appearance is set from the Home menu; the ROM folder stays in Settings) | `lib/ui/first_run_setup.dart`, `lib/core/first_run.dart` |
 | Start as the default home (launch at sign-in) | done (M62) | `lib/core/autostart.dart`, `windows/runner/homedeck_win32.cpp` |
 
@@ -70,8 +70,8 @@ plainer than iiSU.
 
 Further down: Appearance panels are all stubs (6, closed by M71 except
 Carousel / XMB layouts), Global Search has no D-pad selection or on-screen
-keyboard (7, closed by M70), no collections (8), sleep/resume has no
-explicit resume handling (9).
+keyboard (7, closed by M70), no collections (8, closed by M73),
+sleep/resume has no explicit resume handling (9, closed by M74).
 
 ## M64 build
 
@@ -145,3 +145,51 @@ the UI thread) and platform badges. Layout stays Standard; Carousel and XMB
 show as "Coming soon". Native `appearance-*` UIA peers drive it in CI and on
 the Ally. See `docs/DECISIONS.md` ("M71-core") and
 `docs/proof/m71-ally-checklist.md`.
+
+## M73 build
+
+M73 closes gap 8. Collections are named sets of games shown as their own
+Library folders after the store and console folders, with the box art of
+their games on the tile. From a game's detail page, "Add to collection"
+and the tile menu's "Add to collection" (the tile menu now walks its rows
+on the D-pad) open a picker: New collection (named on the M70 on-screen
+keyboard, or the default "Collection 1" with one A) or any existing
+collection (A again asks to take the game out). Inside a collection A
+launches through the same path, `-` opens the detail page, B returns to
+the same tile and Delete asks, then takes the game out. `-` on a
+collection folder renames or deletes it. They persist in
+`collections.json`, written off the UI thread, and games that leave the
+library drop out. The old Home "New Collection" row (an empty Home page)
+is now "New Home page". Pinning a collection to Home stays deferred: Home
+slots hold app ids only, so it needs a second slot kind with its own tile,
+launch and reorder rules (follow-up). Native `collection-*` and
+`tile-menu-state` UIA peers drive it in CI and on the Ally. See
+`docs/DECISIONS.md` ("M73-core") and `docs/proof/m73-ally-checklist.md`.
+
+## M74 build
+
+M74 closes gap 9. The runner handles `WM_POWERBROADCAST` (suspend,
+resume automatic / suspend) and the console display state, folds each wake
+into one suspend and one resume, and tells Dart. Suspend flushes library,
+Recents and prefs off the UI thread and pauses the music. Resume with
+HomeDeck in front re-takes the foreground from the desktop (never from a
+game or the lock screen), heals the focus ring onto the last focused tile,
+re-fits fullscreen, re-polls XInput and fades the music back; with a game
+in front it changes nothing and the music stays ducked. A debounced
+background re-scan runs only if the last scan is over 10 minutes old, with
+no busy chrome and never over the M60 empty library. A `power-state` UIA
+peer and a CI-only `HOMEDECK_POWER_TEST` hook drive it in CI. See
+`docs/DECISIONS.md` ("M74-core") and `docs/proof/m74-ally-checklist.md`.
+
+## M76 build
+
+M76 puts Recents on Home. Page 0 shows a "Jump back in" strip above the
+grid with the last five played games, most recent first and larger, each
+with cover art and when it was last played. Up from the top row (or Now
+Playing) enters it, Left / Right move, A relaunches through the M72 launch
+path, `-` opens the detail page, and Down or B return to the same grid
+tile. It updates live after a launch, follows Clear Recents and library
+removals, hides while Recents is empty, and Settings "Show Jump back in"
+turns it off. `jump-back-state` / `jump-back-item-<i>` UIA peers drive it
+in CI and on the Ally. See `docs/DECISIONS.md` ("M76-core") and
+`docs/proof/m76-ally-checklist.md`.

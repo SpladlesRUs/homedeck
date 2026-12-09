@@ -109,6 +109,16 @@ jobs:
           name: smoke-search
           path: smoke-search
           if-no-files-found: ignore
+      - name: Jump back in smoke (two fixture launches order the Home strip; D-pad Up into it; Enter relaunches once (one launch_dispatch); B back to the same tile; item peer launches; no hung probes)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_jump_back_smoke.ps1
+      - name: Upload Jump back in screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-jump-back
+          path: smoke-jump-back
+          if-no-files-found: ignore
       - name: Launch thread smoke (slow steam handler on the worker thread; 0 WM_NULL timeouts, one fixture, fixture foreground; local .exe watch + restore)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
@@ -120,6 +130,16 @@ jobs:
           name: smoke-launch
           path: smoke-launch
           if-no-files-found: ignore
+      - name: Power resume smoke (5 simulated suspend / resume cycles from folder page 2; same tile, music back within 5s, foreground reclaimed, a fixture game in front left alone; 0 hung probes)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_power_resume_smoke.ps1 -Cycles 5
+      - name: Upload power resume screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-power
+          path: smoke-power
+          if-no-files-found: ignore
       - name: Appearance smoke (accent, blur, bg opacity via UIA change the screen; persist across relaunch; no hung probes scrolling with blur + dynamic borders)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
@@ -130,6 +150,16 @@ jobs:
         with:
           name: smoke-appearance
           path: smoke-appearance
+          if-no-files-found: ignore
+      - name: Collections smoke (create two, add games, relaunch persists, launch once from a collection, rename, delete)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_collections_smoke.ps1
+      - name: Upload collections screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-collections
+          path: smoke-collections
           if-no-files-found: ignore
       - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
