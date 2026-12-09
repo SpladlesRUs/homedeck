@@ -31,6 +31,15 @@
 namespace {
 
 constexpr char kChannel[] = "homedeck/win32";
+
+bool LayoutTimingEnabled() {
+  static const bool enabled = []() {
+    wchar_t value[2] = {};
+    return GetEnvironmentVariableW(L"HOMEDECK_LAYOUT_TIMING", value, 2) == 1 &&
+           value[0] == L'1';
+  }();
+  return enabled;
+}
 constexpr int kDefaultIconSize = 256;
 
 constexpr wchar_t kRunKey[] =
@@ -2798,11 +2807,20 @@ void HomedeckWin32::SetHomeLayoutPeer(int64_t seq,
     return;
   }
   home_layout_seq_ = seq;
+  const ULONGLONG timing_start = LayoutTimingEnabled() ? GetTickCount64() : 0;
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   if (!status.empty()) {
     home_layout_state_peer_.SetName(status);
   }
   home_layout_state_peer_.SetVisible(parent, !status.empty(), nullptr);
+  if (LayoutTimingEnabled() && !status.empty()) {
+    const ULONGLONG now = GetTickCount64();
+    AppendScanTrace("layout_peer seq=" + std::to_string(seq) +
+                    " nudge_to_peer_ms=" +
+                    (layout_nudge_tick_ == 0 ? std::string("none")
+                                            : std::to_string(now - layout_nudge_tick_)) +
+                    " update_ms=" + std::to_string(now - timing_start));
+  }
 }
 
 void HomedeckWin32::NotifyAppearancePeer(const char* action) {
@@ -3548,6 +3566,10 @@ void HomedeckWin32::HandleNudgeKey(WPARAM vk) {
       return;
   }
   OutputDebugStringW(L"homedeck: HandleNudgeKey → Dart nudge\n");
+  if (LayoutTimingEnabled()) {
+    layout_nudge_tick_ = GetTickCount64();
+    AppendScanTrace(std::string("layout_nudge direction=") + direction);
+  }
   channel_->InvokeMethod(
       "nudge",
       std::make_unique<flutter::EncodableValue>(direction));

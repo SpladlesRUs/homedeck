@@ -902,6 +902,7 @@ class HomedeckWin32 {
                                           L"HomeDeckHomeLayoutStateUiaPeer",
                                           L"home-layout-state", L"", 90};
   int64_t home_layout_seq_ = 0;
+  ULONGLONG layout_nudge_tick_ = 0;  // HOMEDECK_LAYOUT_TIMING only.
   SettingsUiaPeer appearance_layout_standard_peer_{
       SettingsUiaPeer::Kind::kButton,
       L"HomeDeckAppearanceLayoutStandardUiaPeer",

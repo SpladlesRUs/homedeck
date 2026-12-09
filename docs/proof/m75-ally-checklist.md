@@ -144,8 +144,9 @@ hung, max latency and the slow (≥100ms) list.
 Record full SHA and the complete `home-layout-state` before and after each
 transition. These checks supplement the gates above:
 
-1. XMB Home: reach Isaac at 7/23 from below (visit Access at 9/23 first),
-   move to a Library column, then B / Esc to its top and back to Home.
+1. XMB with seeded Recents: visit Access at 9/23 first, move Up to Isaac
+   at 7/23, Right to Recents, Right to Native Library (Access 1/N), Down
+   once, Esc to Access at the top, then Esc back to Home.
    Require Isaac at 7/23, the visible ring on Isaac and Enter launching
    Isaac once; Access at 9/23 is a failure. Repeat via Settings and back.
 2. In Carousel and XMB, record a Home game, open Library, enter a folder,
@@ -166,6 +167,35 @@ Jump back in, power-hook and regression gates. M60 stays strict on both
 runs: `library-empty-rescan` AutomationId, `sawBusy=True` during Invoke,
 populate within 90 seconds via rescan with no Epic fallback, and no
 `library-rescanning` peer at cold empty rest.
+
+#### Follow-up after the 7af968f smoke
+
+The exact Recents → Native Library → Down → Esc → Esc sequence above is
+required, including a screenshot of the returned ring. Do not confirm if
+the id/index/ring differs from Isaac. Delayed accessibility-focus callbacks
+from the departing column are covered locally; keep Settings Back, both
+Library dock round trips, Move gating and Settings → Standard in the smoke.
+
+The strict 20-key latency gate includes the first key after the established
+layout-settle step and requires **every sample below 100ms**, including the
+maximum. Record all samples, median/max and hung probes; a settled repeat
+does not replace a failing strict run. If it fails, run a separate diagnostic
+repeat with `HOMEDECK_LAYOUT_TIMING=1` set before starting HomeDeck. The
+shared native trace then records `layout_nudge`, Dart `layout_focus`,
+`layout_frame focus_to_frame_ms`, and native `layout_peer nudge_to_peer_ms`
+plus `update_ms`; `layout_focus_ignored` identifies obsolete column callbacks.
+Diagnostics are off by default. Clear the variable and retain the original
+untraced strict gate as the acceptance result.
+
+M60's 7af968f harness observed busy only after Invoke returned, so its
+**busy-during-Invoke gate remains unverified**. The next smoke must prewarm
+an independent UIA observer thread and the Invoke thread, synchronize their
+start, and record a shared monotonic clock for Invoke entry/return and each
+busy observation. Require a positive `library-rescanning` observation whose
+timestamp is strictly inside the Invoke interval. A post-return sample,
+even while scanning continues, does not pass; if the observer cannot sample
+inside that interval, report the gate unverified. Do not extend Invoke with
+an artificial delay or loosen the 90-second / no-fallback / cold-rest gates.
 
 ## Regression gates (must still pass, all with the bypass)
 

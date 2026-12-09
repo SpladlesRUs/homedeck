@@ -319,7 +319,13 @@ class _ItemRow extends StatelessWidget {
         selectOnFocusGain: false,
         focusNode: focusNode,
         onActivate: onActivate,
-        onFocus: onFocus,
+        onFocus: () {
+          // A queued accessibility event cannot revive a detached row after
+          // leaving this column, tab or layout.
+          if (context.mounted) {
+            onFocus();
+          }
+        },
         onHover: onHover,
       );
     } else {

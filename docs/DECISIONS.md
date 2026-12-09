@@ -3446,6 +3446,33 @@ Settings → Layout → Standard, actual keyboard focus, one launch of the
 restored game, and menu availability in all three layouts. The M60 rescan
 and launch dispatch paths are unchanged.
 
+#### M75 second Ally focus / latency follow-up (7af968f)
+
+The precise failing route includes seeded Recents between Home and Native
+Library: visit Access 9/23, Up to Isaac 7/23, Right twice, Down, Esc twice.
+A late accessibility-focus callback from a detached column can still select
+Access despite suppressing incidental FocusNode gains. Focus nodes now belong
+to the layout/category, and XMB callbacks carry a column epoch that expires
+on departure (including a return to the same category). Current-column
+accessibility focus still selects normally. The regression recreates that
+route, delivers old Library and Home callbacks after returning, checks the
+actual ring/primary focus and launches the restored game once.
+
+Strict latency failed on the Ally at 233.172ms (Carousel) / 111.603ms (XMB),
+despite settled samples below 100ms. Home layout UIA updates now precede
+secondary artwork/status peer traffic within the same post-frame callback;
+they are not published before the committed focus frame. Backdrop fades
+isolate their repaint and reuse the tile's bounded cover decode. Optional
+`HOMEDECK_LAYOUT_TIMING=1` traces native nudge → Dart focus → committed frame
+→ UIA publication to diagnose any remaining outlier; the untraced strict
+maximum-below-100ms acceptance gate is unchanged. These optimizations need
+the next Ally measurement; local tests do not establish device latency.
+
+The prior M60 busy samples were post-Invoke, so busy-during-Invoke is still
+unverified. The checklist requires synchronized concurrent UIA observation
+inside the actual Invoke interval, without artificial holds. M60 product
+code and PR80's launch-completion / process-exit ordering are untouched.
+
 ### M76-core Home "Jump back in" row (iiSU parity: Recents on Home)
 
 Home page 0 shows a "Jump back in" strip of the last five played games

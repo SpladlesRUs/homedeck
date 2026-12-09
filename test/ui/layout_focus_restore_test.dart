@@ -33,7 +33,11 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 /// 23 pinned games (Game 01 … Game 23) plus 3 Library-only games.
-Future<Harness> _setUp(WidgetTester tester, String layout) async {
+Future<Harness> _setUp(
+  WidgetTester tester,
+  String layout, {
+  bool recents = false,
+}) async {
   tester.view.physicalSize = const Size(1280, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -55,6 +59,11 @@ Future<Harness> _setUp(WidgetTester tester, String layout) async {
     await harness.controller.updateAppearance(
       (s) => s.copyWith(layoutSelection: layout),
     );
+    if (recents) {
+      harness.controller.recents.recordLaunch('app-1', 'Game 01');
+      harness.controller.recents.recordLaunch('app-8', 'Game 08');
+      await harness.controller.recents.idle;
+    }
   });
   await pumpHomeDeck(tester, harness);
   await _settle(tester);
@@ -78,6 +87,94 @@ Future<void> _press(
 
 void main() {
   setUp(() => HomeScreen.homeLayoutPeerStatus = '');
+
+  for (final layout in ['carousel', 'xmb']) {
+    testWidgets('$layout: layout state follows the committed focus frame', (
+      tester,
+    ) async {
+      await _setUp(tester, layout);
+      final before = _state;
+      await tester.sendKeyEvent(
+        layout == 'carousel'
+            ? LogicalKeyboardKey.arrowRight
+            : LogicalKeyboardKey.arrowDown,
+      );
+      expect(_state, before);
+      await tester.pump();
+      await tester.pump();
+      expect(_state, contains('focus=app-2 index=2/23'));
+      _expectTileFocus(tester, layout, 'app-2');
+    });
+  }
+
+  testWidgets('XMB: Isaac row survives Recents, Native Down, Esc twice '
+      'and a late accessibility focus from the departed column', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      final harness = await _setUp(tester, 'xmb', recents: true);
+      for (var i = 0; i < 8; i++) {
+        await _key(tester, LogicalKeyboardKey.arrowDown);
+      }
+      expect(_state, contains('focus=app-9 index=9/23'));
+      VoidCallback accessFocus() => tester
+          .widget<Semantics>(
+            find.descendant(
+              of: find.byKey(const ValueKey('xmb-tile-app-9')),
+              matching: find.byWidgetPredicate(
+                (w) => w is Semantics && w.properties.label == 'AAA Access',
+              ),
+            ),
+          )
+          .properties
+          .onDidGainAccessibilityFocus!;
+      final pendingHomeFocus = accessFocus();
+      await _key(tester, LogicalKeyboardKey.arrowUp);
+      await _key(tester, LogicalKeyboardKey.arrowUp);
+      final before = _state;
+      expect(before, contains('category=home focus=app-7 index=7/23'));
+      await _key(tester, LogicalKeyboardKey.arrowRight);
+      expect(_state, contains('category=recents'));
+      await _key(tester, LogicalKeyboardKey.arrowRight);
+      expect(_state, contains('category=library:Native focus=app-9 index=1/'));
+      final pendingAccessibilityFocus = accessFocus();
+      await _key(tester, LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await _settle(tester);
+      expect(_state, contains('category=library:Native focus=app-9 index=1/'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      // The selection changed, but the old Library row is still attached
+      // until the next frame. Its queued focus event must already be stale.
+      pendingAccessibilityFocus();
+      await _settle(tester);
+      expect(_state, before);
+      _expectTileFocus(tester, 'xmb', 'app-7');
+
+      // Windows can deliver the old column's accessibility-focus notification
+      // after its Flutter row is detached. It must not select Home's Access.
+      pendingAccessibilityFocus();
+      pendingHomeFocus();
+      await _settle(tester);
+      expect(_state, before);
+      _expectTileFocus(tester, 'xmb', 'app-7');
+      // A new accessibility focus in the current Home column still selects.
+      accessFocus()();
+      await _settle(tester);
+      expect(_state, contains('category=home focus=app-9 index=9/23'));
+      await _key(tester, LogicalKeyboardKey.arrowUp);
+      await _key(tester, LogicalKeyboardKey.arrowUp);
+      await _press(tester, harness, GamepadButton.a);
+      await _settle(tester);
+      expect(harness.adapter.launchCount, 1);
+      expect(
+        harness.adapter.launched.single.value,
+        harness.controller.byId('app-7')!.targets.values.first.value,
+      );
+    } finally {
+      semantics.dispose();
+    }
+  });
 
   testWidgets('XMB: B back from another category restores the exact Home '
       'row, after the row was reached from below', (tester) async {

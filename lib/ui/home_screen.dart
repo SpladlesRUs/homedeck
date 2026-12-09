@@ -269,6 +269,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// M75 XMB: focused category id and the last item index per category.
   String _xmbCategoryId = 'home';
+  int _xmbFocusEpoch = 0;
   final _xmbItemIndex = <String, int>{};
 
   /// M75 Carousel: last focused index, so an unpin lands on a neighbour.
@@ -276,6 +277,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Last game selected in Home, independent of the Library tab selection.
   String? _homeGameFocus;
+
+  static final _layoutTiming =
+      Platform.environment['HOMEDECK_LAYOUT_TIMING'] == '1';
+  Stopwatch? _layoutFocusClock;
+  String? _layoutTimedId;
 
   LibraryController get _library => widget.controller;
   WindowModeController get _window => widget.windowMode;
@@ -5692,7 +5698,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   FocusNode _nodeFor(String id) {
-    return _focusNodes.putIfAbsent(id, FocusNode.new);
+    // A game can occur in Home, Recents and several Library columns. Its
+    // focus attachment belongs to that view, not to the shared game id.
+    final key = _tab == HomeTab.home && _homeLayout != 'standard'
+        ? '$_homeLayout:${_homeLayout == 'xmb' ? _xmbCategoryId : 'row'}:$id'
+        : id;
+    return _focusNodes.putIfAbsent(key, FocusNode.new);
   }
 
   int _pageCount(HomeDeckMetrics metrics) {
@@ -5707,6 +5718,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _focusId(String id, {bool click = true}) {
+    if (_layoutTiming && _tab == HomeTab.home && _homeLayout != 'standard') {
+      _layoutTimedId = id;
+      _layoutFocusClock = Stopwatch()..start();
+      ScanTrace.write('layout_focus layout=$_homeLayout '
+          'category=$_xmbCategoryId id=$id');
+    }
     final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
     if (click && id != _focusedId) {
       _click(UiClick.move);
@@ -6054,14 +6071,14 @@ class _HomeScreenState extends State<HomeScreen> {
         final current = _xmbCategoryIndexIn(categories);
         if (prefer != null && categories[current].indexOfId(prefer) >= 0) {
           if (_xmbCategoryId != categories[current].id) {
-            setState(() => _xmbCategoryId = categories[current].id);
+            _setXmbCategory(categories[current].id);
           }
           _focusId(prefer, click: click);
           return;
         }
         final found = xmbLocate(categories, prefer);
         if (found != null) {
-          setState(() => _xmbCategoryId = categories[found.category].id);
+          _setXmbCategory(categories[found.category].id);
           _focusId(prefer!, click: click);
           return;
         }
@@ -6070,7 +6087,7 @@ class _HomeScreenState extends State<HomeScreen> {
           0,
           category.items.length - 1,
         );
-        setState(() => _xmbCategoryId = category.id);
+        _setXmbCategory(category.id);
         _focusId(category.items[item].id, click: click);
       default:
         if (prefer != null && _library.isOnHome(prefer)) {
@@ -6159,6 +6176,16 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Retire accessibility callbacks owned by the departing column.
+  void _setXmbCategory(String id) {
+    setState(() {
+      if (_xmbCategoryId != id) {
+        _xmbCategoryId = id;
+        _xmbFocusEpoch++;
+      }
+    });
+  }
+
   /// Focuses category [index], on the item it showed last.
   void _xmbSelectCategory(
     List<XmbCategory> categories,
@@ -6176,7 +6203,7 @@ class _HomeScreenState extends State<HomeScreen> {
       next.items.length - 1,
     );
     _xmbItemIndex[next.id] = row;
-    setState(() => _xmbCategoryId = next.id);
+    _setXmbCategory(next.id);
     _focusId(next.items[row].id);
   }
 
@@ -6311,6 +6338,12 @@ class _HomeScreenState extends State<HomeScreen> {
       _nodeFor(selected).requestFocus();
     }
     final status = _homeLayoutPeerStatusNow();
+    if (_layoutTiming && _layoutTimedId == _focusedId &&
+        _layoutFocusClock != null) {
+      ScanTrace.write('layout_frame id=$_focusedId '
+          'focus_to_frame_ms=${_layoutFocusClock!.elapsedMilliseconds}');
+      _layoutFocusClock = null;
+    }
     HomeScreen.homeLayoutPeerStatus = status;
     if (!Platform.isWindows || status == _sentHomeLayoutPeer) {
       return;
@@ -6350,6 +6383,9 @@ class _HomeScreenState extends State<HomeScreen> {
         : null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
+        // Publish the committed Home focus before secondary artwork/status
+        // peer traffic. Keep this after the frame, never ahead of the UI.
+        _syncHomeLayoutPeer();
         _syncLibraryPeers(metrics);
         _syncGameArtPeer();
         _syncRecentsPeers();
@@ -6360,7 +6396,6 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncTileMenuPeer();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
-        _syncHomeLayoutPeer();
       }
     });
 
@@ -6386,7 +6421,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       // A fast return to the same game can overlap an outgoing
                       // backdrop. Let the switcher key each transition instance.
                       transitionBuilder: (child, animation) =>
-                          FadeTransition(opacity: animation, child: child),
+                          FadeTransition(
+                            opacity: animation,
+                            child: RepaintBoundary(child: child),
+                          ),
                       child: ArtBackdrop(
                         key: ValueKey(
                           _tab == HomeTab.allApps && heroFile == null
@@ -6881,6 +6919,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         if (_homeLayout == 'xmb') {
           final categories = _xmbCategories();
+          final focusEpoch = _xmbFocusEpoch;
           return XmbHome(
             controller: _library,
             metrics: metrics,
@@ -6890,6 +6929,16 @@ class _HomeScreenState extends State<HomeScreen> {
             hoveredId: _hoveredId,
             focusNodeFor: _nodeFor,
             onFocus: (id) {
+              // Windows accessibility focus can arrive after the old column
+              // was detached, including after returning to the same category.
+              if (_tab != HomeTab.home || _homeLayout != 'xmb' ||
+                  focusEpoch != _xmbFocusEpoch) {
+                if (_layoutTiming) {
+                  ScanTrace.write('layout_focus_ignored id=$id '
+                      'owner_epoch=$focusEpoch current_epoch=$_xmbFocusEpoch');
+                }
+                return;
+              }
               if (_focusedId != id) {
                 _focusId(id);
               }
