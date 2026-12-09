@@ -3,7 +3,9 @@
 Coordinator runs this on the frozen PR tip; do not merge first. Back up and
 restore the real profile in a finally block. Keep focus on HomeDeck and test
 games. Never sleep the Ally or turn its display off; power tests use only
-HOMEDECK_POWER_TEST.
+HOMEDECK_POWER_TEST. Leave autostart off and verify the Run key is unchanged.
+Only owner-authorized HomeDeckTest fixture files may be cleaned up; restore
+the original AppData files byte-identically.
 
 ## Media gates
 
@@ -23,6 +25,10 @@ HOMEDECK_POWER_TEST.
 4. Replace the cover using the same filename and extension with visibly
    different pixels. Every surface refreshes immediately without restart.
    `game-art-state` retains `art=custom hero=yes source=override game=...`.
+   Capture settled actual A/B pixels and previews on the media panel, Home,
+   Library, detail, Search, Recents and Jump back in. Verify the replacement
+   is visibly correct on each surface; UIA Names and file hashes alone do
+   not pass this gate.
 5. Choose an 8192-pixel PNG while a WM_NULL probe runs at 100 ms intervals
    (2 s timeout). Navigate before/after import; 0 hung probes. Check a
    corrupt PNG, empty/unreadable folder and B cancellation: clear feedback,
@@ -42,10 +48,17 @@ HOMEDECK_POWER_TEST.
   Invoke; population <=90 s with `path=rescan` and no Epic fallback; no
   `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` at cold Empty,
   empty rest or post-smoke dump. Do not weaken or substitute these gates.
+  Record Invoke entry/return and first busy observation on the same clock
+  using a concurrent observer. Post-return observations do not establish
+  the required in-flight gate; preserve failed timing evidence honestly.
 - M72: tile Enter, rapid double Enter and Recents launch each dispatch once
   per confirm, with 0 hung probes; scans remain responsive.
 - M68: View / `-` opens the correct game; B restores the same tile/page;
   Play, Pin and Remove still work without duplicate launches.
+  On an owned local fixture, open Remove by pointer, capture the settled
+  correct confirmation, then send exactly one guarded Enter. Verify the
+  record is durably absent and zero games launched. Also check cancel,
+  controller-opened confirmation, and rejection of the opening Enter echo.
 - M73: Library tile menu `+`, D-pad to Add to collection, Enter opens the
   picker; choose a collection and verify membership, rename/remove paths.
 - M76: Jump back in order, A launch, B return to same tile and View detail.
