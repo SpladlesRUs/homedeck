@@ -3463,6 +3463,15 @@ and end generations, plus Dart record/end order; the early regression
 uploads them even while the remaining smokes run. PR83's worker confirmed
 no changed-hunk overlap in these native launch paths.
 
+The fast-exit fixture sets up fullscreen through the existing HWND-directed
+F11 path and waits for both native chrome and Dart's persisted fullscreen
+notification within the same 5s deadline. A global SendKeys F11 in that
+setup missed fullscreen once while every session/probe gate passed; this
+fixture is testing session ordering, while the unchanged ordinary launch
+smoke retains the global keyboard-F11 coverage. Fast-exit check results are
+uploaded with the early trace artifacts so a setup failure can be diagnosed
+without waiting for the complete job log.
+
 - Flushed library.json writes on the UI thread (product). cdb caught the
   window thread for 1.6s in `NtFlushBuffersFile` from Dart, with
   `...\HomeDeck\library.json` on its stack. `_commit` called `saveSync`
