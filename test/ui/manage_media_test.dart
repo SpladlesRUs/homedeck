@@ -19,6 +19,23 @@ import 'package:path/path.dart' as p;
 
 import '../helpers/test_harness.dart';
 
+Future<void> _mediaAction(
+  WidgetTester tester,
+  FutureOr<void> Function() action,
+) async {
+  await tester.runAsync(() async {
+    await action();
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (HomeScreen.mediaPeerStatus.contains('busy=true') &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+  });
+  await tester.pump();
+  await tester.pump();
+  expect(HomeScreen.mediaPeerStatus, isNot(contains('busy=true')));
+}
+
 void main() {
   testWidgets('a live decoded art image does not lock its source file', (
     tester,
@@ -65,7 +82,7 @@ void main() {
       File(p.join(images.path, 'b.png'))
           .writeAsBytesSync(img.encodePng(img.Image(width: 30, height: 40)));
       final root = p.join(temp.path, 'art');
-      HomeScreen.mediaRunner = runInline;
+      HomeScreen.mediaRunner = runInIsolate;
       HomeScreen.mediaFolders = [images.path, temp.path];
       addTearDown(() {
         HomeScreen.mediaRunner = runInIsolate;
@@ -106,15 +123,12 @@ void main() {
         expect(find.byKey(Key('media-slot-${slot.name}')), findsOneWidget);
       }
       expect(HomeScreen.mediaPeerStatus, contains('slot=cover'));
-      harness.gamepad.emit(GamepadButton.a);
-      await tester.pump();
+      await _mediaAction(tester, () => harness.gamepad.emit(GamepadButton.a));
       expect(find.byKey(const Key('media-browser')), findsOneWidget);
       expect(HomeScreen.mediaPeerStatus, contains('ui=browser'));
-      harness.gamepad.emit(GamepadButton.rb);
-      await tester.pump();
+      await _mediaAction(tester, () => harness.gamepad.emit(GamepadButton.rb));
       expect(HomeScreen.mediaPeerStatus, contains('path=${temp.path}'));
-      harness.gamepad.emit(GamepadButton.lb);
-      await tester.pump();
+      await _mediaAction(tester, () => harness.gamepad.emit(GamepadButton.lb));
       expect(HomeScreen.mediaPeerStatus, contains('path=${images.path}'));
       // Parent folder is first, followed by a.png and b.png.
       harness.gamepad.emit(GamepadButton.dpadRight);
@@ -123,26 +137,27 @@ void main() {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 250)),
       );
-      harness.gamepad.emit(GamepadButton.a);
-      await tester.pump();
-      await tester.pump();
+      await _mediaAction(tester, () => harness.gamepad.emit(GamepadButton.a));
       expect(find.text('cover updated.'), findsOneWidget);
       final app = harness.controller.byId('app-1')!;
       final cover = harness.controller.artFor(app)!.cover!;
       final before = ArtFileImage(File(cover));
-      await tester.tap(find.byKey(const Key('media-choose-cover')));
-      await tester.pump();
+      await _mediaAction(
+        tester,
+        () => tester.tap(find.byKey(const Key('media-choose-cover'))),
+      );
       harness.gamepad.emit(GamepadButton.dpadRight);
       harness.gamepad.emit(GamepadButton.dpadRight);
       await tester.pump();
-      await tester.runAsync(() async {
+      await _mediaAction(tester, () async {
         await Future<void>.delayed(const Duration(milliseconds: 250));
         harness.gamepad.emit(GamepadButton.a);
-        await Future<void>.delayed(const Duration(milliseconds: 100));
       });
-      await tester.pump();
-      await tester.pump();
-      expect(ArtFileImage(File(cover)), isNot(before));
+      expect(
+        ArtFileImage(File(cover)),
+        isNot(before),
+        reason: HomeScreen.mediaPeerStatus,
+      );
       expect(img.decodePng(File(cover).readAsBytesSync())!.width, 30);
       harness.gamepad.emit(GamepadButton.b);
       await tester.pump();
@@ -157,20 +172,10 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('game-detail-action-media')));
       await tester.pump();
-      // The test's inline worker cannot let the engine finish a pending file
-      // decode while doing IO. Production retries sharing locks in an isolate.
-      await tester.runAsync(() async {
-        for (
-          var i = 0;
-          i < 80 && PaintingBinding.instance.imageCache.pendingImageCount > 0;
-          i++
-        ) {
-          await Future<void>.delayed(const Duration(milliseconds: 25));
-        }
-      });
-      await tester.tap(find.byKey(const Key('media-reset-cover')));
-      await tester.pump();
-      await tester.pump();
+      await _mediaAction(
+        tester,
+        () => tester.tap(find.byKey(const Key('media-reset-cover'))),
+      );
       expect(
         find.text('cover reset to default.'),
         findsOneWidget,
@@ -180,8 +185,10 @@ void main() {
       );
       expect(harness.controller.artFor(app)!.cover, isNull);
       // B in browser only cancels; the panel and detail remain.
-      await tester.tap(find.byKey(const Key('media-choose-hero')));
-      await tester.pump();
+      await _mediaAction(
+        tester,
+        () => tester.tap(find.byKey(const Key('media-choose-hero'))),
+      );
       harness.gamepad.emit(GamepadButton.b);
       await tester.pump();
       expect(find.byKey(const Key('media-browser')), findsNothing);

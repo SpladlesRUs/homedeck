@@ -13,6 +13,25 @@ import 'package:path/path.dart' as p;
 
 import '../helpers/test_harness.dart';
 
+Future<void> _deleteArtFixture(WidgetTester tester, Directory directory) async {
+  // Async image reads may still be completing when the last assertion runs.
+  // Yield to their close callbacks instead of deleting on the fake-async turn.
+  await tester.runAsync(() async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        directory.deleteSync(recursive: true);
+        return;
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows ||
+            attempt >= 40 ||
+            !{5, 32, 33}.contains(error.osError?.errorCode))
+          rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+    }
+  });
+}
+
 LaunchTarget _steam(String appId) => LaunchTarget(
   platform: AppPlatform.windows,
   kind: LaunchTargetKind.windowsUri,
@@ -28,7 +47,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final tmp = Directory.systemTemp.createTempSync('homedeck_art_ui_');
-    addTearDown(() => tmp.deleteSync(recursive: true));
+    addTearDown(() => _deleteArtFixture(tester, tmp));
     final cache = p.join(tmp.path, 'Steam', 'appcache', 'librarycache');
     for (final name in ['620_library_600x900.jpg', '620_library_hero.jpg']) {
       File(p.join(cache, name))
@@ -103,7 +122,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final tmp = Directory.systemTemp.createTempSync('homedeck_art_ui_');
-    addTearDown(() => tmp.deleteSync(recursive: true));
+    addTearDown(() => _deleteArtFixture(tester, tmp));
     final cache = p.join(tmp.path, 'Steam', 'appcache', 'librarycache');
     File(p.join(cache, '620', 'library_600x900.jpg'))
       ..parent.createSync(recursive: true)
@@ -130,7 +149,8 @@ void main() {
     await tester.tap(find.byKey(const Key('tab-allApps')));
     await tester.pump();
     final folder = find.byWidgetPredicate(
-      (w) => w.key is ValueKey<String> &&
+      (w) =>
+          w.key is ValueKey<String> &&
           (w.key! as ValueKey<String>).value.startsWith('folder-') &&
           w.key != const Key('folder-interior'),
     );
