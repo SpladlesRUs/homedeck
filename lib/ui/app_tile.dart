@@ -29,9 +29,16 @@ class AppTile extends StatelessWidget {
     this.focusNode,
     this.onDragStarted,
     this.onDroppedOn,
+    this.selectOnFocusGain = true,
   });
 
   final AppRecord app;
+
+  /// False on M75 Carousel / XMB rows: a FocusNode that gains focus on its
+  /// own (Flutter restoring focus to a node the same game shares with
+  /// another column) must not move Home's selection. Taps and UIA focus
+  /// still select.
+  final bool selectOnFocusGain;
   final HomeDeckMetrics metrics;
   final bool focused;
   final bool hovered;
@@ -113,7 +120,7 @@ class AppTile extends StatelessWidget {
       focusNode: focusNode,
       autofocus: autofocus,
       onFocusChange: (hasFocus) {
-        if (hasFocus && !focused) {
+        if (hasFocus && !focused && selectOnFocusGain) {
           onFocus();
         }
       },

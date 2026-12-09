@@ -274,6 +274,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// M75 Carousel: last focused index, so an unpin lands on a neighbour.
   int _carouselIndex = 0;
 
+  /// Last game selected in Home, independent of the Library tab selection.
+  String? _homeGameFocus;
+
   LibraryController get _library => widget.controller;
   WindowModeController get _window => widget.windowMode;
   GamepadSource get _gamepad => widget.gamepad ?? IdleGamepadSource();
@@ -1301,7 +1304,7 @@ class _HomeScreenState extends State<HomeScreen> {
               _library.unpinFromHome(focused.id);
               setState(() => _markMenuClosed());
             },
-      onMove: focused == null || _tab != HomeTab.home
+      onMove: focused == null || !_homeIsStandard
           ? null
           : () {
               setState(() {
@@ -2946,7 +2949,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _focusFirstForTab() {
     if (_tab == HomeTab.home && _homeLayout != 'standard') {
-      _healHomeLayoutFocus(prefer: _focusedId);
+      // Library uses the same selection field; restore Home as it was left.
+      _healHomeLayoutFocus(prefer: _homeGameFocus);
       return;
     }
     if (_tab == HomeTab.home) {
@@ -5707,6 +5711,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (click && id != _focusedId) {
       _click(UiClick.move);
     }
+    if (_tab == HomeTab.home && _library.byId(id) != null) {
+      _homeGameFocus = id;
+    }
     setState(() {
       _focusedId = id;
       _jumpBackId = null;
@@ -6274,12 +6281,34 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_tab == HomeTab.home && !_overlayOpen) {
       if (_homeLayoutChanged) {
         _homeLayoutChanged = false;
-        _healHomeLayoutFocus(prefer: _focusedId);
+        // Settings is reached through other XMB columns. Restore the Home
+        // row instead of a game passed on the way to the Layout action.
+        final id = _focusedId;
+        final homeRow = _xmbItemIndex['home'];
+        final pins = _pinnedApps;
+        final homeGame = homeRow != null && homeRow < pins.length
+            ? pins[homeRow].id
+            : _homeGameFocus;
+        _healHomeLayoutFocus(
+          prefer: id != null && _library.byId(id) != null ? id : homeGame,
+        );
       } else if (_homeLayout != 'standard' &&
           _homeLayoutHasContent &&
           !_homeLayoutFocusValid) {
         _healHomeLayoutFocus(prefer: _focusedId);
       }
+    }
+    // A column rebuild can reattach a previously focused node. Keep Flutter
+    // focus on the model selection, without selecting that stale row.
+    final selected = _focusedId;
+    if (_tab == HomeTab.home &&
+        _homeLayout != 'standard' &&
+        !_overlayOpen &&
+        _jumpBackRecord == null &&
+        selected != null &&
+        !_nodeFor(selected).hasFocus &&
+        _nodeFor(selected).context != null) {
+      _nodeFor(selected).requestFocus();
     }
     final status = _homeLayoutPeerStatusNow();
     HomeScreen.homeLayoutPeerStatus = status;
@@ -6354,6 +6383,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 280),
+                      // A fast return to the same game can overlap an outgoing
+                      // backdrop. Let the switcher key each transition instance.
+                      transitionBuilder: (child, animation) =>
+                          FadeTransition(opacity: animation, child: child),
                       child: ArtBackdrop(
                         key: ValueKey(
                           _tab == HomeTab.allApps && heroFile == null

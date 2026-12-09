@@ -173,6 +173,7 @@ class CarouselHome extends StatelessWidget {
           focused: isFocused && ringOnRow,
           hovered: hoveredId == app.id,
           moveMode: false,
+          selectOnFocusGain: false,
           focusNode: focusNodeFor(app.id),
           onActivate: () => onLaunch(app),
           onFocus: () => onFocus(app.id),

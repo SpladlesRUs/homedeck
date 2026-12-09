@@ -3426,6 +3426,26 @@ Carousel Right x20 and XMB Down x20, checks that a relaunch keeps XMB, and
 requires 0 hung WM_NULL probes. Checklist:
 `docs/proof/m75-ally-checklist.md`.
 
+#### M75 Ally focus follow-up (8db7074)
+
+Flutter can restore a previously focused game node when XMB replaces its
+column; that game can also occur in the Home column. Carousel / XMB now
+take selection from explicit navigation, taps or accessibility focus, not
+incidental FocusNode gains, and reattach keyboard focus to the selected row
+after rebuilding. Library has its own selection, so a tab round trip uses
+the remembered Home game. Leaving XMB Settings through Layout restores the
+remembered Home-column row when the focused item is an action; a directly
+focused game still follows the existing layout-switch rules.
+
+The separate tile-menu Move action now uses the same Standard-only gate as
+Reorder, New page and Refresh Home. Rapidly returning to a game also gives
+each backdrop fade a distinct transition key, avoiding duplicate outgoing
+keys while retaining the crossfade. `test/ui/layout_focus_restore_test.dart`
+covers the 23-pin shared-game case, B and Esc, both Library round trips,
+Settings → Layout → Standard, actual keyboard focus, one launch of the
+restored game, and menu availability in all three layouts. The M60 rescan
+and launch dispatch paths are unchanged.
+
 ### M76-core Home "Jump back in" row (iiSU parity: Recents on Home)
 
 Home page 0 shows a "Jump back in" strip of the last five played games

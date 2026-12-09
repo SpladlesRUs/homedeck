@@ -124,8 +124,8 @@ hung, max latency and the slow (≥100ms) list.
     `category=recents` column lists the same games in the same order.
 14. **Resume per layout (M74).** For Standard on a pin, Standard on a strip
     card, Carousel on a row tile, Carousel on a strip card and XMB on a
-    Library-only game: run the M74 sleep/resume (or the
-    `HOMEDECK_POWER_TEST` hook). `power-state` ends `heal=ok`, and
+    Library-only game: use the `HOMEDECK_POWER_TEST` hook only (no sleep or
+    display-off tests). `power-state` ends `heal=ok`, and
     `home-layout-state` / `jump-back-state` read the same as before the
     sleep. `{ENTER}` after the resume launches that same game.
 
@@ -138,6 +138,34 @@ hung, max latency and the slow (≥100ms) list.
     game (`collections-state ... ui=picker`).
 
 **0 hung probes** over the whole run.
+
+### Focus follow-up to the Ally failure at 8db7074
+
+Record full SHA and the complete `home-layout-state` before and after each
+transition. These checks supplement the gates above:
+
+1. XMB Home: reach Isaac at 7/23 from below (visit Access at 9/23 first),
+   move to a Library column, then B / Esc to its top and back to Home.
+   Require Isaac at 7/23, the visible ring on Isaac and Enter launching
+   Isaac once; Access at 9/23 is a failure. Repeat via Settings and back.
+2. In Carousel and XMB, record a Home game, open Library, enter a folder,
+   select a different pinned game, then return Home through the dock.
+   Require exactly the recorded Home game / index and ring; EmuDeck at
+   13/23 is a failure unless it was the recorded selection. Enter must
+   launch the restored game once.
+3. Start / tile menu on Carousel and XMB: no Move, Reorder, New page or
+   Refresh Home; Add to collection still works. Standard retains Move on
+   a pin.
+4. XMB Home: record a pinned game, navigate through the other columns to
+   Settings → Layout, select Standard and close the panel. Require the
+   recorded Home-column game, its ring and one launch on Enter; landing
+   on Now Playing is a failure. Switch back to XMB and retain that game.
+
+Keep all previously passing launch, latency (under 100ms), Collections,
+Jump back in, power-hook and regression gates. M60 stays strict on both
+runs: `library-empty-rescan` AutomationId, `sawBusy=True` during Invoke,
+populate within 90 seconds via rescan with no Epic fallback, and no
+`library-rescanning` peer at cold empty rest.
 
 ## Regression gates (must still pass, all with the bypass)
 

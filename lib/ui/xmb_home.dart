@@ -316,6 +316,7 @@ class _ItemRow extends StatelessWidget {
         focused: focused,
         hovered: hovered,
         moveMode: false,
+        selectOnFocusGain: false,
         focusNode: focusNode,
         onActivate: onActivate,
         onFocus: onFocus,
@@ -324,11 +325,7 @@ class _ItemRow extends StatelessWidget {
     } else {
       face = Focus(
         focusNode: focusNode,
-        onFocusChange: (has) {
-          if (has && !focused) {
-            onFocus();
-          }
-        },
+        // Like the game rows: a focus gain alone never selects (taps do).
         child: GestureDetector(
           onTap: () {
             onFocus();
