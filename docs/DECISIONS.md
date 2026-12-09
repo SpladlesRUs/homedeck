@@ -3459,7 +3459,7 @@ route, delivers old Library and Home callbacks after returning, checks the
 actual ring/primary focus and launches the restored game once.
 
 Strict latency failed on the Ally at 233.172ms (Carousel) / 111.603ms (XMB),
-despite settled samples below 100ms. Home layout UIA updates now precede
+despite settled samples below 100ms. During Carousel/XMB navigation, layout UIA updates precede
 secondary artwork/status peer traffic within the same post-frame callback;
 they are not published before the committed focus frame. Backdrop fades
 isolate their repaint and reuse the tile's bounded cover decode. Optional

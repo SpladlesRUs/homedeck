@@ -6384,8 +6384,13 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         // Publish the committed Home focus before secondary artwork/status
-        // peer traffic. Keep this after the frame, never ahead of the UI.
-        _syncHomeLayoutPeer();
+        // peer traffic during navigation. Overlay transitions retain their
+        // guard/mirror ordering. Never publish ahead of the committed frame.
+        final prioritizeLayout = _tab == HomeTab.home &&
+            _homeLayout != 'standard' && !_overlayOpen && !_mirrorOverlay;
+        if (prioritizeLayout) {
+          _syncHomeLayoutPeer();
+        }
         _syncLibraryPeers(metrics);
         _syncGameArtPeer();
         _syncRecentsPeers();
@@ -6396,6 +6401,9 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncTileMenuPeer();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
+        if (!prioritizeLayout) {
+          _syncHomeLayoutPeer();
+        }
       }
     });
 
