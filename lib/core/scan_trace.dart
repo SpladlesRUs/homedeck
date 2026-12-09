@@ -2,6 +2,10 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:homedeck/core/off_thread.dart';
+import 'package:homedeck/platform/windows_trace_append.dart';
+
 /// Per-store scan phase timings for CI / Ally (M63).
 ///
 /// Appends `<epochMs> <event>` lines to `%TEMP%\homedeck-m63-scan-trace.txt`
@@ -28,6 +32,12 @@ class ScanTrace {
 
   /// Wait for queued diagnostic appends (tests / orderly shutdown).
   static Future<void> get idle => _writes;
+
+  @visibleForTesting
+  static Future<void> Function(String path, String line)? appendForTest;
+
+  static void Function() _windowsAppend(String path, String line) =>
+      () => appendWindowsTrace(path, line);
 
   /// Overridable for tests; defaults to Windows-only.
   static bool enabled = Platform.isWindows;
@@ -108,7 +118,16 @@ class ScanTrace {
     // diagnostics ordered without performing disk IO on the window isolate.
     _writes = _writes.then((_) async {
       try {
-        await file.writeAsString(line, mode: FileMode.append);
+        final override = appendForTest;
+        if (override != null) {
+          await override(file.path, line);
+        } else if (Platform.isWindows) {
+          // Dart FileMode.append seeks at open, so concurrent native
+          // appends could be overwritten before its later async write.
+          await runInIsolate(_windowsAppend(file.path, line));
+        } else {
+          await file.writeAsString(line, mode: FileMode.append);
+        }
       } catch (_) {
         // A failed diagnostic append must not poison the queue.
       }

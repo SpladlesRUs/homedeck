@@ -3525,6 +3525,18 @@ another proves one append failure does not poison the queue. Existing
 trace content checks await the explicit queue drain, with no smoke gate
 or runtime guard change.
 
+The first async-trace run (48361053450) persisted all sessions correctly
+but lost one `recents_launch` diagnostic. Dart's Windows `FileMode.append`
+implementation seeks to EOF when opening, then writes later; a native
+append between those operations is overwritten. Both writers now use
+Win32 `FILE_APPEND_DATA` and a single WriteFile per complete line, so the
+kernel chooses EOF at write time. Dart executes this in a background
+isolate behind its ordered queue. A Windows regression reproduces the old
+seek/write collision explicitly, then requires 200 concurrent kernel
+appends to retain every distinct line. Event-order and completeness gates
+stay required. Implementation reference:
+https://github.com/dart-lang/sdk/blob/main/runtime/bin/file_win.cc (FileOpenW).
+
 Fast-exit CI covers native and Dart launch callbacks from both windowed
 and pre-existing-fullscreen states. Native cases move across two mounted
 fixture tiles so the launch mirror is synchronized; the trace asserts

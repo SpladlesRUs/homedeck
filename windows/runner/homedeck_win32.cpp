@@ -67,9 +67,11 @@ void AppendScanTrace(const std::string& event) {
   if (!dir.empty() && dir.back() != L'\\') {
     dir += L'\\';
   }
-  FILE* out =
-      _wfsopen((dir + L"homedeck-m63-scan-trace.txt").c_str(), L"a", _SH_DENYNO);
-  if (out == nullptr) {
+  HANDLE out = CreateFileW((dir + L"homedeck-m63-scan-trace.txt").c_str(),
+                          FILE_APPEND_DATA,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (out == INVALID_HANDLE_VALUE) {
     return;
   }
   FILETIME ft{};
@@ -77,8 +79,10 @@ void AppendScanTrace(const std::string& event) {
   const ULONGLONG ticks =
       (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
   const ULONGLONG epoch_ms = (ticks - 116444736000000000ULL) / 10000ULL;
-  std::fprintf(out, "%llu %s\n", epoch_ms, event.c_str());
-  std::fclose(out);
+  const std::string line = std::to_string(epoch_ms) + " " + event + "\n";
+  DWORD written = 0;
+  ::WriteFile(out, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+  CloseHandle(out);
 }
 
 // M66 empty-rescan request: timer id shared with FlutterWindow WM_TIMER.
