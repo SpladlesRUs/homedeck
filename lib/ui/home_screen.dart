@@ -1325,9 +1325,8 @@ class _HomeScreenState extends State<HomeScreen> {
           : () {
               setState(() {
                 _markMenuClosed();
-                _pendingRemoveId = focused.id;
               });
-              _syncNativeFocusedLaunch();
+              _showRemoveConfirmation(focused.id);
             },
     );
   }
@@ -2871,12 +2870,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     // Ally Phase2 sends Enter/F11 to the focused HWND. When Shortcuts do not
     // see a focused FocusNode after sheet teardown, still launch or toggle
-    // chrome. Leave Enter alone while an overlay is open so Add/Confirm
-    // Actions keep working.
+    // chrome. Remove confirmation also needs this fallback when opening it
+    // by pointer leaves no FocusNode under Shortcuts.
     final key = event.logicalKey;
     // The tile menu too (Ally FAIL @ 8285bcb): with no focused FocusNode
     // under the Shortcuts, Enter on its D-pad row went nowhere.
-    if ((!_overlayOpen || _onlyTileMenuOpen) &&
+    if ((!_overlayOpen || _onlyTileMenuOpen || _pendingRemoveId != null) &&
         (key == LogicalKeyboardKey.enter ||
             key == LogicalKeyboardKey.numpadEnter)) {
       _handleConfirm();
@@ -4378,9 +4377,10 @@ class _HomeScreenState extends State<HomeScreen> {
         _openMedia(app);
       case GameDetailAction.remove:
         _click(UiClick.select);
+        // Keep confirmation active while detail teardown restores tile focus.
+        // Arm the runner before clearing its launch mirror.
+        _showRemoveConfirmation(app.id);
         _closeGameDetail();
-        setState(() => _pendingRemoveId = app.id);
-        _syncNativeFocusedLaunch();
       case GameDetailAction.back:
         _click(UiClick.back);
         _closeGameDetail();
@@ -4797,8 +4797,14 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_removeFromOpenCollection()) {
       return;
     }
+    _showRemoveConfirmation(id);
+  }
+
+  void _showRemoveConfirmation(String id) {
     setState(() => _pendingRemoveId = id);
-    // Clear Enter mirror so confirm cannot ShellExecute the focused path.
+    // A pointer/controller-opened dialog needs the same runner routing as
+    // bare Delete: consume Enter as confirmation, never as a tile launch.
+    unawaited(WindowsNativeBridge.setRemoveArmed(true));
     _syncNativeFocusedLaunch();
   }
 
@@ -6494,9 +6500,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             : () {
                                 setState(() {
                                   _detailsOpen = false;
-                                  _pendingRemoveId = focused.id;
                                 });
-                                _syncNativeFocusedLaunch();
+                                _showRemoveConfirmation(focused.id);
                               },
                       ),
                     ?_gameDetailPage(metrics),
