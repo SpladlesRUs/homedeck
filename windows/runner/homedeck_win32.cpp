@@ -1400,6 +1400,25 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setMediaPeers") {
+          std::string status;
+          int64_t seq = 0;
+          bool open_visible = false;
+          if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) if (const auto* v = std::get_if<std::string>(&it->second)) status = *v;
+            it = args->find(flutter::EncodableValue("seq"));
+            if (it != args->end()) {
+              if (const auto* v = std::get_if<int32_t>(&it->second)) seq = *v;
+              else if (const auto* v = std::get_if<int64_t>(&it->second)) seq = *v;
+            }
+            it = args->find(flutter::EncodableValue("openVisible"));
+            if (it != args->end()) if (const auto* v = std::get_if<bool>(&it->second)) open_visible = *v;
+          }
+          SetMediaPeers(seq, open_visible, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setJumpBackPeers") {
           std::string status;
           int64_t count = 0;
@@ -1925,7 +1944,8 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
       // Consume so Flutter cannot double-nudge when focus is still alive.
       // Do not touch ModifierHeld.
       if ((info->vkCode == VK_LEFT || info->vkCode == VK_UP ||
-           info->vkCode == VK_RIGHT || info->vkCode == VK_DOWN) &&
+           info->vkCode == VK_RIGHT || info->vkCode == VK_DOWN ||
+           (instance_->media_open_ && (info->vkCode == VK_PRIOR || info->vkCode == VK_NEXT))) &&
           !ModifierHeld()) {
         HWND hwnd = instance_->window_ != nullptr
                         ? instance_->window_->GetHandle()
@@ -1970,7 +1990,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   }
   // M68 game detail page: one confirm runs the selected action. Consumed so
   // Flutter's Enter cannot deliver a second, late copy (it toggled Pin back).
-  if (game_detail_open_) {
+  if (game_detail_open_ || media_open_) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
       PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
@@ -2704,6 +2724,50 @@ void HomedeckWin32::NotifySetupPeer(const char* action) {
   if (channel_ != nullptr) {
     channel_->InvokeMethod(
         "setupPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
+}
+
+void HomedeckWin32::SetMediaPeers(int64_t seq, bool open_visible,
+                                 const std::wstring& status) {
+  if (seq <= media_seq_) return;
+  media_seq_ = seq;
+  const bool visible = !status.empty();
+  media_open_ = visible;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (visible) media_state_peer_.SetName(status);
+  media_state_peer_.SetVisible(parent, visible, nullptr);
+  if (seq != media_seq_) return;
+  media_open_peer_.SetVisible(parent, open_visible,
+      [this]() { NotifyMediaPeer("open"); });
+  if (seq != media_seq_) return;
+  media_choose_cover_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("choose-cover"); });
+  if (seq != media_seq_) return;
+  media_reset_cover_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("reset-cover"); });
+  if (seq != media_seq_) return;
+  media_choose_hero_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("choose-hero"); });
+  if (seq != media_seq_) return;
+  media_reset_hero_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("reset-hero"); });
+  if (seq != media_seq_) return;
+  media_choose_logo_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("choose-logo"); });
+  if (seq != media_seq_) return;
+  media_reset_logo_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("reset-logo"); });
+  if (seq != media_seq_) return;
+  media_choose_icon_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("choose-icon"); });
+  if (seq != media_seq_) return;
+  media_reset_icon_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("reset-icon"); });
+  if (seq != media_seq_) return;
+}
+
+void HomedeckWin32::NotifyMediaPeer(const char* action) {
+  if (std::string(action) == "open") {
+    // Immediate Enter after Invoke belongs to the overlay, before Dart's
+    // next frame clears the launch mirror.
+    media_open_ = true;
+    SetFocusedLaunch(L"", L"");
+  }
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod("mediaPeer",
         std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
 }
@@ -3499,6 +3563,12 @@ void HomedeckWin32::HandleNudgeKey(WPARAM vk) {
       break;
     case VK_DOWN:
       direction = "down";
+      break;
+    case VK_PRIOR:
+      direction = "previousFolder";
+      break;
+    case VK_NEXT:
+      direction = "nextFolder";
       break;
     default:
       return;

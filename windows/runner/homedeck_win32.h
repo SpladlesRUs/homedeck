@@ -600,6 +600,8 @@ class HomedeckWin32 {
   // Stale |seq| is ignored.
   // M73: Start / `+` menu D-pad row (`tile-menu-state`); empty hides it.
   void SetTileMenuPeer(int64_t seq, const std::wstring& status);
+  void SetMediaPeers(int64_t seq, bool open_visible, const std::wstring& status);
+  void NotifyMediaPeer(const char* action);
   void SetCollectionPeers(int64_t seq, const std::wstring& status, bool add,
                           bool create, bool overlay, bool manage, bool remove,
                           bool typing);
@@ -1027,6 +1029,29 @@ class HomedeckWin32 {
                                         L"jump-back-item-4",
                                         L"Jump back in 5", 105};
   int64_t jump_back_seq_ = 0;
+  // M77 reserved range 110-119. Do not reuse other milestone slots.
+  SettingsUiaPeer media_state_peer_{SettingsUiaPeer::Kind::kText,
+      L"HomeDeckMediaStateUiaPeer", L"media-state", L"", 110};
+  SettingsUiaPeer media_open_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckMediaOpenUiaPeer", L"media-open", L"Manage Media", 111};
+  SettingsUiaPeer media_choose_cover_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckMediaChooseCoverUiaPeer", L"media-choose-cover", L"Choose cover", 112};
+  SettingsUiaPeer media_reset_cover_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckMediaResetCoverUiaPeer", L"media-reset-cover", L"Reset cover", 113};
+  SettingsUiaPeer media_choose_hero_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckMediaChooseHeroUiaPeer", L"media-choose-hero", L"Choose hero", 114};
+  SettingsUiaPeer media_reset_hero_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckMediaResetHeroUiaPeer", L"media-reset-hero", L"Reset hero", 115};
+  SettingsUiaPeer media_choose_logo_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckMediaChooseLogoUiaPeer", L"media-choose-logo", L"Choose logo", 116};
+  SettingsUiaPeer media_reset_logo_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckMediaResetLogoUiaPeer", L"media-reset-logo", L"Reset logo", 117};
+  SettingsUiaPeer media_choose_icon_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckMediaChooseIconUiaPeer", L"media-choose-icon", L"Choose icon", 118};
+  SettingsUiaPeer media_reset_icon_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckMediaResetIconUiaPeer", L"media-reset-icon", L"Reset icon", 119};
+  int64_t media_seq_ = 0;
+  bool media_open_ = false;
   // M67 Recents drawer open: Enter posts one WM_HOMEDECK_CONFIRM, consumed.
   bool recents_open_ = false;
   // Set inside the `settings-open` Invoke, cleared when Dart empties the
