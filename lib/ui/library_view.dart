@@ -190,14 +190,15 @@ class LibraryView extends StatelessWidget {
       );
     }
 
-    if (!rescanning) {
-      return body;
-    }
-    // Shared shell banner: same AutomationId across Empty / root / interior.
+    // Keep the body's parent stable across busy transitions. Replacing
+    // body with Column(body) remounts LibraryEmptyView; on busy -> empty,
+    // the old view's dispose can hide the native rescan peer after the new
+    // view has published it, leaving no control for the next Invoke.
+    // The shared banner still spans Empty / root / folder interior.
     return Column(
       children: [
-        LibraryRescanningChrome(metrics: metrics),
-        Expanded(child: body),
+        if (rescanning) LibraryRescanningChrome(metrics: metrics),
+        Expanded(key: const ValueKey('library-body'), child: body),
       ],
     );
   }

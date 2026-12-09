@@ -3501,6 +3501,26 @@ hold the audio pause until an exit, covering both starting chrome states
 and restore-on/off; the old code fails the windowed/restore-on case.
 Pre-existing fullscreen and restore-off behavior are preserved.
 
+Ally PR80 follow-up (`ctx_0ee224e6e159`) found a separate empty-scan
+lifecycle failure. The first exact-AID Invoke returned in 13.44ms, acked
+seq1 in 16ms, added zero games and ended the scan after 2502ms; native busy
+cleared, but the empty-rescan control never returned. Both ordinary and
+silent second-Invoke attempts therefore stopped before seq2. This is
+distinct from the unavailable strict in-flight harness evidence.
+
+`LibraryView` returned the body directly at rest and wrapped it in a new
+Column while busy. On busy -> empty, Flutter mounted a replacement
+`LibraryEmptyView` before disposing the old one. The new view published
+the native CTA, then the old view's dispose hid it. The Dart CTA remained
+visible, so existing widget-only presence checks missed the failure.
+The body now keeps a stable keyed Expanded under the same Column, with
+only the banner conditional. A lifecycle regression fails against the
+byte-identical a62aa91/main body and passes with the stable shell; on
+Windows it also checks the actual visibility channel ends true after an
+empty scan, then false after a second scan populates. No UIA lookup is
+needed to advance either scan. Native peers, hold durations and scan
+timeouts are unchanged, and all a2cf5a0 fixes are retained.
+
 Run 48347676633 still lost a persisted session end despite an ordered
 `recents_launch` then `recents_end`. Recents atomically replaces its file,
 and Windows readers can allow read/write while denying delete sharing.
