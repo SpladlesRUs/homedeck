@@ -152,6 +152,7 @@ $failures = New-Object System.Collections.Generic.List[string]
 $script:uiaErrors = 0
 $script:snapshots = 0
 function Log($m) { Write-Host ("[{0}] {1}" -f (Get-Date).ToString('HH:mm:ss.fff'), $m) }
+Log ("UIA client apartment={0}; logical CPUs={1}" -f [Threading.Thread]::CurrentThread.GetApartmentState(), [Environment]::ProcessorCount)
 function Check($name, [bool]$ok, $detail) {
   Log ("CHECK {0}: {1} -- {2}" -f $name, $(if ($ok) { 'PASS' } else { 'FAIL' }), $detail)
   if (-not $ok) { $failures.Add($name) }
