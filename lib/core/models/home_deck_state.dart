@@ -1,3 +1,4 @@
+import 'package:homedeck/core/home_layouts.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/appearance_prefs.dart';
 import 'package:homedeck/core/models/audio_prefs.dart';
@@ -144,8 +145,8 @@ class HomeDeckState {
   /// Panel toggle only — no scrapers, network calls, or artwork replace.
   final bool manageMediaHints;
 
-  /// Layout selection. Only `standard` exists; Carousel and XMB are shown
-  /// as "coming soon" and cannot be picked.
+  /// Home layout (M75): `standard` (paged grid), `carousel` or `xmb`.
+  /// The Library tab is the same in every layout.
   final String layoutSelection;
 
   /// Bundled app font: `system` / `cal-sans` / `rounded`.
@@ -422,8 +423,8 @@ List<String> _stringList(Object? raw) {
   ]);
 }
 
-/// Only Standard is built, so every stored layout loads as `standard`.
-String _layoutSelection(Object? raw) => 'standard';
+/// `standard` / `carousel` / `xmb`; anything else loads as `standard`.
+String _layoutSelection(Object? raw) => normalizeHomeLayout(raw);
 
 /// Bundled font ids; anything else → `system`.
 String _fontSelection(Object? raw) {

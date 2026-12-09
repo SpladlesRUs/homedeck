@@ -5,6 +5,7 @@ import 'package:homedeck/core/collections.dart';
 import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/game_art_cache.dart';
 import 'package:homedeck/core/generated_icon.dart';
+import 'package:homedeck/core/home_layouts.dart';
 import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/library_groups.dart';
 import 'package:homedeck/core/models/app_platform.dart';
@@ -769,9 +770,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(manageMediaHints: value));
   }
 
-  /// Only `standard` is built; Carousel / XMB are "coming soon".
+  /// Home layout (M75): `standard`, `carousel` or `xmb`.
   Future<void> setLayoutSelection(String value) async {
-    await _commit((state) => state.copyWith(layoutSelection: 'standard'));
+    await _commit(
+      (state) => state.copyWith(layoutSelection: normalizeHomeLayout(value)),
+    );
   }
 
   /// Bundled app font (`system` / `cal-sans` / `rounded`).

@@ -31,6 +31,15 @@
 namespace {
 
 constexpr char kChannel[] = "homedeck/win32";
+
+bool LayoutTimingEnabled() {
+  static const bool enabled = []() {
+    wchar_t value[2] = {};
+    return GetEnvironmentVariableW(L"HOMEDECK_LAYOUT_TIMING", value, 2) == 1 &&
+           value[0] == L'1';
+  }();
+  return enabled;
+}
 constexpr int kDefaultIconSize = 256;
 
 constexpr wchar_t kRunKey[] =
@@ -1322,6 +1331,31 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
             }
           }
           SetTileMenuPeer(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "setHomeLayoutPeer") {
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetHomeLayoutPeer(seq, Utf8ToWide(status));
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -2759,6 +2793,34 @@ void HomedeckWin32::SetAppearancePeers(int64_t seq,
       parent, visible, [this]() { NotifyAppearancePeer("icons"); });
   appearance_reset_peer_.SetVisible(
       parent, visible, [this]() { NotifyAppearancePeer("reset"); });
+  appearance_layout_standard_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("layout-standard"); });
+  appearance_layout_carousel_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("layout-carousel"); });
+  appearance_layout_xmb_peer_.SetVisible(
+      parent, visible, [this]() { NotifyAppearancePeer("layout-xmb"); });
+}
+
+void HomedeckWin32::SetHomeLayoutPeer(int64_t seq,
+                                      const std::wstring& status) {
+  if (seq <= home_layout_seq_) {
+    return;
+  }
+  home_layout_seq_ = seq;
+  const ULONGLONG timing_start = LayoutTimingEnabled() ? GetTickCount64() : 0;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (!status.empty()) {
+    home_layout_state_peer_.SetName(status);
+  }
+  home_layout_state_peer_.SetVisible(parent, !status.empty(), nullptr);
+  if (LayoutTimingEnabled() && !status.empty()) {
+    const ULONGLONG now = GetTickCount64();
+    AppendScanTrace("layout_peer seq=" + std::to_string(seq) +
+                    " nudge_to_peer_ms=" +
+                    (layout_nudge_tick_ == 0 ? std::string("none")
+                                            : std::to_string(now - layout_nudge_tick_)) +
+                    " update_ms=" + std::to_string(now - timing_start));
+  }
 }
 
 void HomedeckWin32::NotifyAppearancePeer(const char* action) {
@@ -3504,6 +3566,10 @@ void HomedeckWin32::HandleNudgeKey(WPARAM vk) {
       return;
   }
   OutputDebugStringW(L"homedeck: HandleNudgeKey → Dart nudge\n");
+  if (LayoutTimingEnabled()) {
+    layout_nudge_tick_ = GetTickCount64();
+    AppendScanTrace(std::string("layout_nudge direction=") + direction);
+  }
   channel_->InvokeMethod(
       "nudge",
       std::make_unique<flutter::EncodableValue>(direction));

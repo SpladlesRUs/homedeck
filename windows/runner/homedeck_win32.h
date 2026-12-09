@@ -623,6 +623,13 @@ class HomedeckWin32 {
   // reset) to Dart. Stale |seq| is ignored.
   void SetAppearancePeers(int64_t seq, const std::wstring& status);
 
+  // M75: `home-layout-state` Text peer (Name = |status|, e.g.
+  // `layout=xmb category=home focus=<id> index=1/6 game=<name>`); empty
+  // hides it. The `appearance-layout-standard` / `-carousel` / `-xmb`
+  // Buttons show with the appearance peers and post `appearancePeer`
+  // `layout-<name>`. Stale |seq| is ignored.
+  void SetHomeLayoutPeer(int64_t seq, const std::wstring& status);
+
   // M64: Library UIA peers. |library_tab| shows `library-open`;
   // non-empty |open_folder| shows `library-folder-open` ("Open <folder>");
   // non-empty |folder_status| shows `library-folder-page` (Name = status)
@@ -891,6 +898,22 @@ class HomedeckWin32 {
       SettingsUiaPeer::Kind::kButton, L"HomeDeckAppearanceResetUiaPeer",
       L"appearance-reset", L"Restore appearance defaults", 68};
   int64_t appearance_seq_ = 0;
+  SettingsUiaPeer home_layout_state_peer_{SettingsUiaPeer::Kind::kText,
+                                          L"HomeDeckHomeLayoutStateUiaPeer",
+                                          L"home-layout-state", L"", 90};
+  int64_t home_layout_seq_ = 0;
+  ULONGLONG layout_nudge_tick_ = 0;  // HOMEDECK_LAYOUT_TIMING only.
+  SettingsUiaPeer appearance_layout_standard_peer_{
+      SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckAppearanceLayoutStandardUiaPeer",
+      L"appearance-layout-standard", L"Standard layout", 91};
+  SettingsUiaPeer appearance_layout_carousel_peer_{
+      SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckAppearanceLayoutCarouselUiaPeer",
+      L"appearance-layout-carousel", L"Carousel layout", 92};
+  SettingsUiaPeer appearance_layout_xmb_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckAppearanceLayoutXmbUiaPeer",
+      L"appearance-layout-xmb", L"XMB layout", 93};
   bool game_detail_open_ = false;
   SettingsUiaPeer search_open_peer_{SettingsUiaPeer::Kind::kButton,
                                     L"HomeDeckSearchOpenUiaPeer",

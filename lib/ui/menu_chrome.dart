@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:homedeck/core/generated_icon.dart';
+import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,8 +46,14 @@ class ArtBackdrop extends StatelessWidget {
     );
     Widget? photo;
     if (imageFile != null) {
-      photo = Image.file(
-        imageFile!,
+      // This fallback is heavily blurred. Reuse the tile's bounded decode
+      // instead of decoding the full cover again during a focus crossfade.
+      photo = Image(
+        image: ResizeImage(
+          FileImage(imageFile!),
+          width: tileCoverDecodeWidth,
+          policy: ResizeImagePolicy.fit,
+        ),
         fit: BoxFit.cover,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => const SizedBox.shrink(),
