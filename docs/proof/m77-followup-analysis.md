@@ -30,6 +30,22 @@ ordering. The Windows detail smoke additionally drives real Enter twice
 (open dialog, then confirm) and checks persisted removal and unchanged launch
 markers.
 
+Fresh PR83 evidence (`ctx_185958b46b4d`, report
+`C:/Users/trema/HomeDeckTest/M75-d220e07/evidence/REPORT-d220e07.md`)
+is a separate case: Delete confirmation removed Git Release Notes from 52 to
+51 records durably through relaunch; a later scan reimported it. Focus failed
+independently: Native page 2 returned to page 1 without a focused game. This
+does not retroactively establish persistence in the earlier M77 attempt.
+
+Three additional widget regressions reproduce that stale deleted focus ID:
+middle-of-page removal, final-item removal, and removal that eliminates the
+last page. The shared confirmation completion now waits for persistence,
+then focuses the next game at the old index (or the prior game at the end),
+only if the same folder and removed focus are still active. Empty folders
+clear the obsolete ID. Repeated confirmation cannot act during the write.
+No folder reset is needed: the existing pager follows the surviving focus.
+The Windows detail smoke also checks the adjacent surviving game's peer.
+
 ## M60: strict in-flight observation remains unresolved
 
 At a 10 MHz clock, the two Ally observations were:

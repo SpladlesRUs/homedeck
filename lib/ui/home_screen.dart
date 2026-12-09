@@ -4054,10 +4054,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_pendingRemoveId != null) {
-      final id = _pendingRemoveId!;
-      setState(() => _pendingRemoveId = null);
-      _library.remove(id);
-      unawaited(_clearRemoveArmedAndSyncLaunch());
+      unawaited(_confirmRemove());
       return;
     }
     if (_collectionOverlayOpen) {
@@ -4150,6 +4147,45 @@ class _HomeScreenState extends State<HomeScreen> {
     if (focused != null) {
       _click(UiClick.select);
       _launch(focused);
+    }
+  }
+
+  bool _removeInFlight = false;
+
+  Future<void> _confirmRemove() async {
+    final id = _pendingRemoveId;
+    if (id == null || _removeInFlight) return;
+    _removeInFlight = true;
+    final folder = _insideFolder ? _folderTitle : null;
+    final before = folder == null ? null : _sectionByTitle(folder)?.apps;
+    final index = before?.indexWhere((app) => app.id == id) ?? -1;
+    try {
+      // Keep Enter routed to confirmation until persistence finishes. A
+      // second confirm cannot launch the tile exposed below the dialog.
+      await _library.remove(id);
+      if (!mounted) return;
+      if (_pendingRemoveId == id) {
+        setState(() => _pendingRemoveId = null);
+      }
+      if (index >= 0 &&
+          _insideFolder &&
+          _folderTitle == folder &&
+          _focusedId == id) {
+        final remaining = _sectionByTitle(folder!)?.apps ?? const <AppRecord>[];
+        if (remaining.isNotEmpty) {
+          // The next game takes the removed cell; at the end use the prior
+          // game. Folder paging follows that real, surviving focus id.
+          _focusId(
+            remaining[index.clamp(0, remaining.length - 1)].id,
+            click: false,
+          );
+        } else {
+          setState(() => _focusedId = null);
+        }
+      }
+      await _clearRemoveArmedAndSyncLaunch();
+    } finally {
+      _removeInFlight = false;
     }
   }
 
@@ -6522,10 +6558,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             'this app',
                         scale: metrics.scale,
                         onConfirm: () {
-                          final id = _pendingRemoveId!;
-                          setState(() => _pendingRemoveId = null);
-                          _library.remove(id);
-                          unawaited(_clearRemoveArmedAndSyncLaunch());
+                          unawaited(_confirmRemove());
                         },
                         onCancel: () {
                           setState(() => _pendingRemoveId = null);

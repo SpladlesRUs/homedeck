@@ -389,6 +389,7 @@ try {
     $null -ne $j -and @($j.apps).Count -eq 2 -and
       @($j.apps | Where-Object { $_.displayName -eq 'Detail Game Alpha' }).Count -eq 0
   } 10) 'Alpha removed by one settled Enter'
+  [void](Wait-Name 'detail_remove_neighbor_focused' 'library-folder-page' 'focused Detail Game Bravo')
   Start-Sleep -Milliseconds 1200
   Check 'detail_remove_zero_launches' ((Plays 'Alpha') -eq $alphaBeforeRemove -and
     (Plays 'Bravo') -eq $bravoBeforeRemove -and (Plays 'Charlie') -eq $charlieBeforeRemove) 'all three launch markers unchanged'

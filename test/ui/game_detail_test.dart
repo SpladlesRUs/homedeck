@@ -267,10 +267,45 @@ void main() {
     expect(find.byKey(const Key('remove-confirm')), findsNothing);
     expect(harness.controller.byId('app-1'), isNull);
     expect(harness.controller.byId('app-2'), isNotNull);
+    expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
     expect(harness.adapter.launched, isEmpty);
     await tester.runAsync(() => harness.controller.load());
     expect(harness.controller.byId('app-1'), isNull);
   });
+
+  for (final scenario in [(14, 11, 12), (14, 14, 13), (10, 10, 9)]) {
+    final (count, removed, neighbor) = scenario;
+    testWidgets('Remove Game $removed of $count restores adjacent folder '
+        'focus to Game $neighbor after persistence', (tester) async {
+      _setView(tester);
+      final harness = await _libraryOnly(tester, count);
+      await pumpHomeDeck(tester, harness);
+      await _openNativeFolder(tester);
+      for (var i = 1; i < removed; i++) {
+        await sendArrow(tester, LogicalKeyboardKey.arrowRight);
+      }
+      expect(focusOn(tester, ValueKey('tile-app-$removed')), isTrue);
+      expect(_folderPage(tester), startsWith('Page 2 of 2'));
+      // Fresh Ally evidence: Delete confirmed persistence but left stale focus.
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(find.byKey(const Key('remove-confirm')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('remove-confirm-ok')));
+      await _settle(tester);
+      expect(harness.controller.byId('app-$removed'), isNull);
+      expect(focusOn(tester, ValueKey('tile-app-$neighbor')), isTrue);
+      if (count == 10) {
+        // The page indicator disappears when only one page remains.
+        expect(find.byKey(const Key('folder-page-label')), findsNothing);
+      } else {
+        expect(_folderPage(tester), startsWith('Page 2 of 2'));
+      }
+      expect(harness.adapter.launched, isEmpty);
+      await tester.runAsync(() => harness.controller.load());
+      expect(harness.controller.byId('app-$removed'), isNull);
+      expect(focusOn(tester, ValueKey('tile-app-$neighbor')), isTrue);
+    });
+  }
 
   testWidgets('detail Remove opening echo cannot confirm removal', (
     tester,

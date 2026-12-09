@@ -59,6 +59,10 @@ the original AppData files byte-identically.
   correct confirmation, then send exactly one guarded Enter. Verify the
   record is durably absent and zero games launched. Also check cancel,
   controller-opened confirmation, and rejection of the opening Enter echo.
+  Separately remove a page-2 game using Delete: its next neighbor must be
+  focused on the same page; removing the last game selects the prior game.
+  If the last page disappears, focus the prior surviving game on its page.
+  Check persistence through relaunch before any scan can reimport the game.
 - M73: Library tile menu `+`, D-pad to Add to collection, Enter opens the
   picker; choose a collection and verify membership, rename/remove paths.
 - M76: Jump back in order, A launch, B return to same tile and View detail.
