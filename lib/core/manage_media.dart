@@ -79,7 +79,8 @@ class MediaSession extends ChangeNotifier {
       if (_disposed || request != _listing) return;
       entries = found;
       message = found.any((entry) => !entry.folder)
-          ? '' : 'No images in this folder. Choose a subfolder or use LB/RB.';
+          ? ''
+          : 'No images in this folder. Choose a subfolder or use LB/RB.';
     } catch (_) {
       if (_disposed || request != _listing) return;
       message = 'Could not read this folder. Try another folder.';
@@ -266,7 +267,7 @@ class MediaSession extends ChangeNotifier {
     final destination = p.join(dir, '${slot.name}.png');
     final temp = File('$destination.tmp');
     temp.writeAsBytesSync(bytes, flush: true);
-    temp.renameSync(destination);
+    _changeFile(() => temp.renameSync(destination));
     // Delete alternative extensions only after a valid replacement is durable.
     _removeAlternates(dir, slot, keep: destination);
   };
@@ -284,7 +285,25 @@ class MediaSession extends ChangeNotifier {
       if (file.path != keep &&
           stems.contains(p.basenameWithoutExtension(file.path).toLowerCase()) &&
           mediaExtensions.contains(p.extension(file.path).toLowerCase())) {
-        file.deleteSync();
+        _changeFile(file.deleteSync);
+      }
+    }
+  }
+
+  /// Windows image decoding may briefly hold a file without delete sharing.
+  /// Retry that transient lock on the worker, leaving the window responsive.
+  static void _changeFile(void Function() action) {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        action();
+        return;
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows ||
+            attempt >= 20 ||
+            !{5, 32, 33}.contains(error.osError?.errorCode)) {
+          rethrow;
+        }
+        sleep(const Duration(milliseconds: 25));
       }
     }
   }

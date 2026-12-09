@@ -2739,6 +2739,7 @@ void HomedeckWin32::SetMediaPeers(int64_t seq, bool open_visible,
   if (visible) media_opening_ = false;
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   if (visible) media_state_peer_.SetName(status);
+  if (seq != media_seq_) return;
   media_state_peer_.SetVisible(parent, visible, nullptr);
   if (seq != media_seq_) return;
   media_open_peer_.SetOnInvokeNow([this]() {

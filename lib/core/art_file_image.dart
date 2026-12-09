@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/painting.dart';
 
 /// Same-path replacements must change both the Image widget's provider and
@@ -12,6 +14,24 @@ class ArtFileImage extends FileImage {
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
   }
+
+  // FileImage may retain a memory-mapped file for the codec's lifetime on
+  // Windows. Read asynchronously into owned bytes so a visible image never
+  // prevents its canonical override from being replaced or reset.
+  Future<ui.Codec> _load(
+    Future<ui.Codec> Function(ui.ImmutableBuffer) decode,
+  ) async {
+    final bytes = await file.readAsBytes();
+    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+  }
+
+  @override
+  ImageStreamCompleter loadImage(FileImage key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(
+        codec: _load(decode),
+        scale: scale,
+        debugLabel: file.path,
+      );
 
   @override
   bool operator ==(Object other) =>

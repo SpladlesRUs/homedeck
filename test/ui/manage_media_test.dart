@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -19,6 +20,37 @@ import 'package:path/path.dart' as p;
 import '../helpers/test_harness.dart';
 
 void main() {
+  testWidgets('a live decoded art image does not lock its source file', (
+    tester,
+  ) async {
+    final temp = Directory.systemTemp.createTempSync('media-lock-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final file = File(p.join(temp.path, 'cover.png'))
+      ..writeAsBytesSync(img.encodePng(img.Image(width: 24, height: 32)));
+    await tester.runAsync(() async {
+      final decoded = Completer<ImageInfo>();
+      final stream = ArtFileImage(file).resolve(ImageConfiguration.empty);
+      final listener = ImageStreamListener(
+        (info, _) {
+          if (!decoded.isCompleted) decoded.complete(info);
+        },
+        onError: (Object error, StackTrace? stack) {
+          decoded.completeError(error, stack);
+        },
+      );
+      stream.addListener(listener);
+      final image = await decoded.future;
+      try {
+        // Keep the stream and codec alive while replacing and deleting.
+        file.writeAsBytesSync(img.encodePng(img.Image(width: 16, height: 16)));
+        file.deleteSync();
+        expect(file.existsSync(), isFalse);
+      } finally {
+        stream.removeListener(listener);
+        image.dispose();
+      }
+    });
+  });
   testWidgets(
     'detail → media, controller chooses, replaces live and resets Epic art without launch',
     (tester) async {
@@ -70,8 +102,9 @@ void main() {
       await tester.tap(find.byKey(const Key('game-detail-action-media')));
       await tester.pump();
       expect(find.byKey(const Key('game-media-panel')), findsOneWidget);
-      for (final slot in ArtSlot.values)
+      for (final slot in ArtSlot.values) {
         expect(find.byKey(Key('media-slot-${slot.name}')), findsOneWidget);
+      }
       expect(HomeScreen.mediaPeerStatus, contains('slot=cover'));
       harness.gamepad.emit(GamepadButton.a);
       await tester.pump();
@@ -124,10 +157,27 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('game-detail-action-media')));
       await tester.pump();
+      // The test's inline worker cannot let the engine finish a pending file
+      // decode while doing IO. Production retries sharing locks in an isolate.
+      await tester.runAsync(() async {
+        for (
+          var i = 0;
+          i < 80 && PaintingBinding.instance.imageCache.pendingImageCount > 0;
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+      });
       await tester.tap(find.byKey(const Key('media-reset-cover')));
       await tester.pump();
       await tester.pump();
-      expect(find.text('cover reset to default.'), findsOneWidget);
+      expect(
+        find.text('cover reset to default.'),
+        findsOneWidget,
+        reason: tester
+            .widget<Text>(find.byKey(const Key('media-feedback')))
+            .data,
+      );
       expect(harness.controller.artFor(app)!.cover, isNull);
       // B in browser only cancels; the panel and detail remain.
       await tester.tap(find.byKey(const Key('media-choose-hero')));
@@ -158,9 +208,10 @@ void main() {
       }
     });
     final bytes = img.encodePng(img.Image(width: 4, height: 4));
-    for (var i = 0; i < 60; i++)
+    for (var i = 0; i < 60; i++) {
       File(p.join(temp.path, '${i.toString().padLeft(2, '0')}.png'))
           .writeAsBytesSync(bytes);
+    }
     final session = MediaSession(
       gameId: 'a',
       title: 'A',
