@@ -1409,8 +1409,8 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
             if (it != args->end()) if (const auto* v = std::get_if<std::string>(&it->second)) status = *v;
             it = args->find(flutter::EncodableValue("seq"));
             if (it != args->end()) {
-              if (const auto* v = std::get_if<int32_t>(&it->second)) seq = *v;
-              else if (const auto* v = std::get_if<int64_t>(&it->second)) seq = *v;
+              if (const auto* v32 = std::get_if<int32_t>(&it->second)) seq = *v32;
+              else if (const auto* v64 = std::get_if<int64_t>(&it->second)) seq = *v64;
             }
             it = args->find(flutter::EncodableValue("openVisible"));
             if (it != args->end()) if (const auto* v = std::get_if<bool>(&it->second)) open_visible = *v;
