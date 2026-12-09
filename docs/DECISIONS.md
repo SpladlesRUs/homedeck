@@ -3513,6 +3513,18 @@ keeps the atomic replacement and serialized write chain, and retains dirty
 state after a terminal failure. Save/retry/error traces distinguish this
 failure from launch-event ordering. No smoke deadline is changed.
 
+An MTA Settings failure in run 48352901031 was a real product stall:
+whole-tree FindAll took 2651ms, two WM_NULL probes timed out, system CPU
+was 20% (not starved), and the independent watchdog caught the window
+thread in Dart `NtWriteFile` for a 2581ms stall. Settings open/close emits
+Recents diagnostic lines via synchronous ScanTrace appends even without
+a preference change. ScanTrace now serializes asynchronous file appends,
+capturing each timestamp when called. A blocked-writer regression proves
+the caller returns without disk work and later lines remain ordered;
+another proves one append failure does not poison the queue. Existing
+trace content checks await the explicit queue drain, with no smoke gate
+or runtime guard change.
+
 Fast-exit CI covers native and Dart launch callbacks from both windowed
 and pre-existing-fullscreen states. Native cases move across two mounted
 fixture tiles so the launch mirror is synchronized; the trace asserts

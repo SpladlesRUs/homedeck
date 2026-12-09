@@ -24,6 +24,10 @@ class ScanTrace {
   static Stopwatch? _lagClock;
   static int _lagLastMs = 0;
   static int _maxLagMs = 0;
+  static Future<void> _writes = Future<void>.value();
+
+  /// Wait for queued diagnostic appends (tests / orderly shutdown).
+  static Future<void> get idle => _writes;
 
   /// Overridable for tests; defaults to Windows-only.
   static bool enabled = Platform.isWindows;
@@ -94,14 +98,20 @@ class ScanTrace {
     if (!enabled) {
       return;
     }
-    try {
-      final dir = Platform.environment['TEMP'] ??
-          Platform.environment['TMP'] ??
-          Directory.systemTemp.path;
-      File('$dir${Platform.pathSeparator}$fileName').writeAsStringSync(
-        '${DateTime.now().millisecondsSinceEpoch} $event\n',
-        mode: FileMode.append,
-      );
-    } catch (_) {}
+    final dir =
+        Platform.environment['TEMP'] ??
+        Platform.environment['TMP'] ??
+        Directory.systemTemp.path;
+    final file = File('$dir${Platform.pathSeparator}$fileName');
+    final line = '${DateTime.now().millisecondsSinceEpoch} $event\n';
+    // Even an unflushed WriteFile can block for seconds on Windows. Keep
+    // diagnostics ordered without performing disk IO on the window isolate.
+    _writes = _writes.then((_) async {
+      try {
+        await file.writeAsString(line, mode: FileMode.append);
+      } catch (_) {
+        // A failed diagnostic append must not poison the queue.
+      }
+    });
   }
 }

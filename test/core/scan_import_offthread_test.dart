@@ -211,6 +211,7 @@ void main() {
       final trace = ScanTrace.begin('unit');
       trace.phase('discover');
       trace.end(found: 3, added: 2);
+      await ScanTrace.idle;
 
       final lines = file.readAsLinesSync();
       expect(lines.first, matches(RegExp(r' scan_begin unit tid=\d+$')));

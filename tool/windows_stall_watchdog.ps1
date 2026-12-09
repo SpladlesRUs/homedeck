@@ -45,7 +45,7 @@ public static class HdWatchdog {
   static void Capture(int pid, uint tid, string startedAt) {
     if (_cdb == null || Interlocked.Increment(ref _captures) > _maxCaptures) { return; }
     var file = Path.Combine(_out, string.Format("stall-{0}.txt", _captures));
-    var cmd = string.Format("~~[0n{0}]kn 60; .sleep 400; ~~[0n{0}]kn 60; .sleep 400; ~~[0n{0}]kn 60; ~*kn 8; qd", tid);
+    var cmd = string.Format("~~[0n{0}]kn 60; r; !handle 0 f File; .sleep 400; ~~[0n{0}]kn 60; .sleep 400; ~~[0n{0}]kn 60; ~*kn 8; qd", tid);
     var psi = new ProcessStartInfo(_cdb, string.Format("-pvr -p {0} -y \"{1}\" -logo \"{2}\" -c \"{3}\"", pid, _sym, file, cmd));
     psi.UseShellExecute = false; psi.CreateNoWindow = true;
     psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
