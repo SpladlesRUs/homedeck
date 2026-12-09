@@ -22,6 +22,12 @@ $reads = @{ Count=0 }
 $read = { [Threading.Thread]::Sleep(120); $reads.Count++; if($reads.Count -eq 2){'ready'}else{'old'} }.GetNewClosure()
 $multiple = Measure-LayoutNavigation -Send {} -Read $read -IsExpected { param($v) $v -eq 'ready' }
 Require ($multiple.Polls -eq 2 -and $multiple.QueryMs -ge 210 -and !$multiple.Under100Ms) 'Earlier query overhead was dropped'
+$queries = @($multiple.QueryTicksJson | ConvertFrom-Json)
+Require ($queries.Count -eq 2) 'Per-query monotonic timestamps missing'
+foreach ($query in $queries) {
+  Require ($query.StartTick -ge $multiple.StartTick -and $query.EndTick -le $multiple.EndTick -and $query.EndTick -gt $query.StartTick) 'Query timestamps escaped raw interval'
+}
+
 
 # A screenshot/probe is a separate observation, never mislabeled as the
 # time at which pixels first became visible or subtracted from RawMs.

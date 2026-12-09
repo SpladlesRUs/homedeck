@@ -17,6 +17,7 @@ function Measure-LayoutNavigation {
   if ($ProductProcess) {
     try { $ProductProcess.Refresh(); $productBefore = $ProductProcess.TotalProcessorTime.TotalMilliseconds } catch {}
   }
+  $queryTicks = New-Object System.Collections.Generic.List[object]
   $startTick = [Diagnostics.Stopwatch]::GetTimestamp()
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $null = & $Send
@@ -28,10 +29,13 @@ function Measure-LayoutNavigation {
   $state = ''
   do {
     $queryStart = $clock.Elapsed.TotalMilliseconds
+    $queryStartTick = [Diagnostics.Stopwatch]::GetTimestamp()
     $state = & $Read
+    $queryEndTick = [Diagnostics.Stopwatch]::GetTimestamp()
     $duration = $clock.Elapsed.TotalMilliseconds - $queryStart
     $queryMs += $duration
     $maxQueryMs = [Math]::Max($maxQueryMs, $duration)
+    $queryTicks.Add([pscustomobject]@{ StartTick=$queryStartTick; EndTick=$queryEndTick })
     $polls++
     if (& $IsExpected $state) { $matched = $true; break }
     if ($PollDelayMs -gt 0) { Start-Sleep -Milliseconds $PollDelayMs }
@@ -65,6 +69,7 @@ function Measure-LayoutNavigation {
     RawMs = $rawMs
     SendMs = $sendMs
     QueryMs = $queryMs
+    QueryTicksJson = ConvertTo-Json -InputObject @($queryTicks.ToArray()) -Compress
     MaxQueryMs = $maxQueryMs
     OtherMs = $rawMs - $sendMs - $queryMs
     Polls = $polls
