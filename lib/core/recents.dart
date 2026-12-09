@@ -153,11 +153,13 @@ class RecentsStore extends ChangeNotifier {
 
   /// Record a successful launch of library game [id] ([name] is its title).
   void recordLaunch(String id, String name) {
+    ScanTrace.write('recents_launch id=$id');
     _apply(_Event.launch(id, name, _clock()));
   }
 
   /// The tracked process of the latest launch exited.
   void endSession() {
+    ScanTrace.write('recents_end id=${_sessionId ?? 'none'}');
     if (_sessionId == null) {
       return;
     }

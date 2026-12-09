@@ -30,7 +30,8 @@
 #      A only). The same post after 1.5s launches B.
 # Screenshots land in smoke-launch\.
 param(
-  [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
+  [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
+  [switch]$FastExitOnly
 )
 $ErrorActionPreference = 'Stop'
 $env:HOMEDECK_SKIP_FIRST_RUN = '1'
@@ -196,6 +197,53 @@ function UrisLogged() {
   return @(Get-Content $uriLog | Where-Object { $_ -match 'rungameid/9300001' }).Count
 }
 
+# Force the local process handle to be signaled before the worker returns.
+# Both launch paths must record the new Recents session before its end.
+function Test-FastExitSessions() {
+  foreach ($source in 'native', 'dart') {
+    Stop-HomeDeck
+    Remove-Item -Force $fixtureLog -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+    Start-HomeDeck @{ HOMEDECK_START_MENU_ROOT = $fastPrograms; HOMEDECK_LAUNCH_WAIT_FOR_EXIT_TEST = '1' }
+    [void](Wait-Uia 'library-open' 30)
+    Focus-HomeDeck
+    $ends0 = ScanEnds 'start_menu'
+    $shell.SendKeys('p')
+    Check "launch_fast_${source}_import" (WaitFor { (AppCount) -eq 1 -and (ScanEnds 'start_menu') -gt $ends0 } 60) ("apps={0}" -f (AppCount))
+    [void](Invoke-Id 'library-open')
+    [void](Invoke-Id 'library-folder-open')
+    [void](Wait-Name "launch_fast_${source}_focused" 'library-folder-page' 'focused Launch Fast Exit Fixture' 15)
+    if ($source -eq 'dart') {
+      Check 'launch_fast_dart_detail' (Invoke-Id 'game-detail-open') 'Dart launch from detail Play'
+      [void](Wait-Uia 'game-detail-play' 10)
+    }
+    Focus-HomeDeck
+    $mark = TraceCount
+    if ($source -eq 'native') { $shell.SendKeys('{ENTER}') } else { [void](Invoke-Id 'game-detail-play') }
+    $p = Probe-Launch 1800
+    Check "launch_fast_${source}_responsive" ($p.Timeouts -eq 0) ("timeouts={0} max={1}ms" -f $p.Timeouts, $p.MaxMs)
+    $ended = WaitFor {
+      $j = RecentsJson
+      $null -ne $j -and @($j.entries).Count -eq 1 -and $j.entries[0].name -eq 'Launch Fast Exit Fixture' -and $j.entries[0].launches -eq 1 -and $null -ne $j.entries[0].endedAt
+    } 10
+    Check "launch_fast_${source}_ended" $ended ("recents.json={0}" -f $(if (Test-Path $recentsFile) { Get-Content $recentsFile -Raw } else { '<none>' }))
+    $lines = @(TraceLines $mark)
+    $notified = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($line) $line -like 'launch_session_notified *' })
+    $exit = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($line) $line -like 'launch_session_end *' })
+    $recorded = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($line) $line -like 'recents_launch *' })
+    $endedEvent = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($line) $line -like 'recents_end *' })
+    Check "launch_fast_${source}_already_exited" (@($lines | Where-Object { $_ -eq 'launch_test_wait_for_exit signaled=true' }).Count -eq 1) 'process exited on worker before completion was reported'
+    Check "launch_fast_${source}_event_order" ($notified -ge 0 -and $exit -gt $notified -and $recorded -ge 0 -and $endedEvent -gt $recorded) (($lines | Where-Object { $_ -match '^(launch_|recents_)' }) -join ' | ')
+    Check "launch_fast_${source}_one_launch" ((FixtureStarts) -eq 1 -and @($lines | Where-Object { $_ -like 'launch_dispatch *' }).Count -eq 1) ("fixture starts={0}" -f (FixtureStarts))
+    if ($source -eq 'native') {
+      Check 'launch_fast_native_restored' (WaitFor { -not [HdLaunch]::IsPopup($hwnd) } 10) 'fullscreen-on-launch was restored after fast exit'
+    }
+    $lines | Set-Content (Join-Path $shots "fast_exit_${source}_trace.txt")
+    if (Test-Path $recentsFile) { Copy-Item $recentsFile (Join-Path $shots "fast_exit_${source}_recents.json") -Force }
+    if (-not $ended) { Dump-Diag "fast_exit_$source" }
+  }
+}
+
 # Probe HomeDeck with WM_NULL (SMTO_ABORTIFHUNG, 250ms timeout) every 100ms
 # for $durationMs. Optionally send a second {ENTER} at $secondEnterAtMs, and
 # note when the foreground window first belongs to a LaunchFixture process.
@@ -243,10 +291,11 @@ $uriLog = Join-Path $bin 'handler-uris.txt'
 $steamRoot = Join-Path $fixRoot 'Steam'
 $programs = Join-Path $fixRoot 'Programs'
 $guardPrograms = Join-Path $fixRoot 'GuardPrograms'
+$fastPrograms = Join-Path $fixRoot 'FastPrograms'
 $steamEnv = @{ HOMEDECK_STEAM_ROOT = $steamRoot; HOMEDECK_LAUNCH_DELAY_MS = '2000' }
 try {
   Remove-Item -Recurse -Force $fixRoot -ErrorAction SilentlyContinue
-  New-Item -ItemType Directory -Force -Path $bin, (Join-Path $steamRoot 'steamapps'), $programs, $guardPrograms | Out-Null
+  New-Item -ItemType Directory -Force -Path $bin, (Join-Path $steamRoot 'steamapps'), $programs, $guardPrograms, $fastPrograms | Out-Null
 
   # Fixture game: a window that activates itself when shown (like a game),
   # logs its start, and closes after argv[0] ms.
@@ -299,6 +348,11 @@ public static class SlowSteamHandlerMain {
   $lnk.Arguments = '3000'
   $lnk.WorkingDirectory = $bin
   $lnk.Save()
+  $lnk = $shell.CreateShortcut((Join-Path $fastPrograms 'Launch Fast Exit Fixture.lnk'))
+  $lnk.TargetPath = $fixtureExe
+  $lnk.Arguments = '500'
+  $lnk.WorkingDirectory = $bin
+  $lnk.Save()
   # B gets its own copy of the fixture so its path differs from A's (the
   # same-path dedupe must not be what drops the redelivered Enter).
   Copy-Item $fixtureExe $fixtureBExe
@@ -320,6 +374,12 @@ public static class SlowSteamHandlerMain {
     Log 'warn: HKCU steam: protocol already registered; leaving it alone'
   }
 
+  if ($FastExitOnly) {
+    Test-FastExitSessions
+    if ($failures.Count -gt 0) { throw ("FAST_EXIT_SMOKE FAIL: {0}" -f ($failures -join ', ')) }
+    Log 'FAST_EXIT_SMOKE PASS'
+    return
+  }
   # Fresh profile with the Steam fixture imported (bare `s`), the folder
   # open and the game focused.
   function Open-SteamGame([string]$label, [hashtable]$envs) {

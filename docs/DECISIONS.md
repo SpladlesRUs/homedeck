@@ -3423,7 +3423,10 @@ maxima 146ms and 129ms, versus 118ms and 91ms for Children scope. Keep the
 whole-tree gates: scoped queries do not exercise the same tree. One run
 also reproduced ~2s settings Invokes with WM_NULL max replies of 2–39ms
 over those calls; that delay is not a blocked HomeDeck window thread.
-Its cause is still being investigated independently of the busy-poll fix.
+The STA/MTA control at `3be57f8` reproduced these ~2s calls only in STA;
+the MTA pass had no slow Invoke and the same FindAll/WM_NULL gates passed.
+This supports a client-apartment effect rather than a HomeDeck input stall;
+the original STA coverage stays alongside the MTA control.
 
 Windows validation also exposed Collections widget-test timing races:
 copies of one simulated Enter could be delivered more than 450ms apart
@@ -3434,6 +3437,30 @@ confirmation timestamps (default `DateTime.now`); Collections tests freeze
 it during copies and advance it explicitly between presses. A regression
 delays a copy by 500ms of real time while keeping its input time fixed.
 Runtime guard durations and focus/navigation logic are unchanged.
+
+One of three runs at `3be57f8` then failed only
+`jump_back_enter_session_ended`: Alpha launched and dispatched once, both
+resume heals and all focus/order checks passed, and 216 probes had no
+timeouts, but Recents had no `endedAt` after 30s. `HandleLaunchDone`
+started the process-exit waiter before invoking the callback that reports
+the launch to Dart. An already-exited process could post its exit before
+the new Recents session was recorded, ending the previous session and
+then clearing the new entry's `endedAt` with no future exit to repair it.
+Tracking/fullscreen state is now initialized first, the completion is
+queued second, and only then is the waiter started. URI behavior and the
+normal launch guards are unchanged.
+
+The launch smoke's `-FastExitOnly` regression runs both mirrored native
+Enter and Dart detail Play against a 500ms local fixture. A CI-only
+`HOMEDECK_LAUNCH_WAIT_FOR_EXIT_TEST=1` hook waits for that process on the
+launch worker before reporting completion, guaranteeing a signaled
+process handle. The gates require one fixture/dispatch, ordered session
+start/end events, a persisted `endedAt`, zero WM_NULL timeouts, and restored
+native fullscreen chrome. The existing launch and Jump back in gates stay
+in place with their existing timeouts. Traces include session notification
+and end generations, plus Dart record/end order; the early regression
+uploads them even while the remaining smokes run. PR83's worker confirmed
+no changed-hunk overlap in these native launch paths.
 
 - Flushed library.json writes on the UI thread (product). cdb caught the
   window thread for 1.6s in `NtFlushBuffersFile` from Dart, with

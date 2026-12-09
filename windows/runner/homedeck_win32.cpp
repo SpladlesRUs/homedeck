@@ -430,6 +430,15 @@ bool LaunchSyncForTest() {
   return len == 1 && value[0] == L'1';
 }
 
+// CI-only: make a local process exit on the launch worker before its
+// completion reaches the UI thread. Exercises an already-signaled handle.
+bool LaunchWaitForExitForTest() {
+  wchar_t value[8] = {};
+  const DWORD len = GetEnvironmentVariableW(
+      L"HOMEDECK_LAUNCH_WAIT_FOR_EXIT_TEST", value, ARRAYSIZE(value));
+  return len == 1 && value[0] == L'1';
+}
+
 // HOMEDECK_LAUNCH_DELAY_MS=<n> (harness only, capped at 5 s) sleeps before
 // ShellExecuteExW on whichever thread runs it: a protocol handler as slow
 // as Steam's IPC on the Ally, which a plain HKCU command handler cannot
@@ -472,6 +481,12 @@ LaunchDonePayload RunShellExecute(const std::wstring& path,
   info.nShow = SW_SHOWNORMAL;
   out.ok = ShellExecuteExW(&info) != FALSE;
   out.process = out.ok ? info.hProcess : nullptr;
+  if (out.process != nullptr && !LooksLikeLaunchUri(path) &&
+      LaunchWaitForExitForTest()) {
+    const bool exited = WaitForSingleObject(out.process, 5000) == WAIT_OBJECT_0;
+    AppendScanTrace(std::string("launch_test_wait_for_exit signaled=") +
+                    (exited ? "true" : "false"));
+  }
   if (SUCCEEDED(init)) {
     CoUninitialize();
   }
@@ -2116,8 +2131,10 @@ void HomedeckWin32::SetRestoreOnExit(bool enabled) {
   restore_on_exit_ = enabled;
 }
 
-void HomedeckWin32::StartWatchingProcess(HANDLE process) {
+void HomedeckWin32::StartWatchingProcess(HANDLE process,
+                                         std::function<void()> on_started) {
   if (process == nullptr || process == INVALID_HANDLE_VALUE) {
+    on_started();
     return;
   }
   const uint64_t generation = watch_generation_.fetch_add(1) + 1;
@@ -2127,8 +2144,17 @@ void HomedeckWin32::StartWatchingProcess(HANDLE process) {
   if (hwnd == nullptr) {
     watching_active_ = false;
     CloseHandle(process);
+    on_started();
     return;
   }
+  // Queue the launch result / launchedFocused before the waiter can post
+  // an exit. Otherwise an already-exited process can end the old Recents
+  // session, then its launch clears endedAt with no future exit to fix it.
+  // Watch state is initialized first so fullscreen-on-launch still marks
+  // chrome for restore-on-exit inside this callback.
+  on_started();
+  AppendScanTrace("launch_session_notified generation=" +
+                  std::to_string(generation));
   // Detached waiter: notepad / short-lived Ally pins exit quickly; games may
   // run for hours. Generation invalidates stale posts after a re-launch.
   std::thread([hwnd, process, generation]() {
@@ -2174,6 +2200,8 @@ void HomedeckWin32::HandleGameExit(uint64_t generation) {
     return;
   }
   watching_active_ = false;
+  AppendScanTrace("launch_session_end generation=" +
+                  std::to_string(generation));
   NotifyGameSessionEnded();
   if (!restore_on_exit_) {
     entered_fullscreen_for_launch_ = false;
@@ -3758,16 +3786,20 @@ void HomedeckWin32::HandleLaunchDone(LPARAM lparam) {
     // store client may start the game only after this.
     AllowSetForegroundWindow(ASFW_ANY);
   }
+  auto report = [done = std::move(done), ok = payload->ok]() {
+    if (done) {
+      done(ok);
+    }
+  };
   if (payload->process != nullptr) {
     if (is_uri) {
       CloseHandle(payload->process);
     } else {
-      StartWatchingProcess(payload->process);
+      StartWatchingProcess(payload->process, std::move(report));
+      return;
     }
   }
-  if (done) {
-    done(payload->ok);
-  }
+  report();
 }
 
 bool HomedeckWin32::WriteFileBytes(const std::wstring& path,

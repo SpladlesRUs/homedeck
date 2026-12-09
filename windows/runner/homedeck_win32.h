@@ -333,7 +333,8 @@ class HomedeckWin32 {
 
   // ShellExecuteEx the path (.exe / .lnk / URI) on a launch worker thread;
   // |done| runs on the UI thread with the result. Local .exe/.lnk: tracks
-  // the process handle (before |done|) and restores HomeDeck on exit when
+  // sets up tracking before |done|, starts its exit waiter after |done|,
+  // and restores HomeDeck on exit when
   // restore-on-exit is enabled. Store URIs (steam:// etc.) are best-effort
   // launch only — no process wait / Steam overlay hooks. Returns false
   // without dispatching (and never calls |done|) while another launch is in
@@ -718,7 +719,7 @@ class HomedeckWin32 {
   void InstallHook();
   void RemoveHook();
   bool IsOurForeground() const;
-  void StartWatchingProcess(HANDLE process);
+  void StartWatchingProcess(HANDLE process, std::function<void()> on_started);
   // Soft reclaim of our HWND after brief non-elevated FG steals (ToddlerDesk).
   // Elevated AsHotplugCtrl typically ignores SetForegroundWindow — owner-side.
   void BringHomeDeckToForeground();

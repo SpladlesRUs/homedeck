@@ -36,6 +36,17 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$PWD\tool\windows_stall_watchdog.ps1", '-Out', "$PWD\smoke-diag"
+      - name: Already-exited local launch sessions (native and Dart; session starts before exit)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_launch_thread_smoke.ps1 -FastExitOnly
+      - name: Upload already-exited launch session evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-launch-sessions
+          path: smoke-launch
+          if-no-files-found: ignore
       - name: Settings transition stress (20 open/close from a Library folder game and 20 from Home; whole-tree FindAll each transition; no UIA errors or hung probes)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
