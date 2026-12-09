@@ -1990,7 +1990,9 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   }
   // M68 game detail page: one confirm runs the selected action. Consumed so
   // Flutter's Enter cannot deliver a second, late copy (it toggled Pin back).
-  if (game_detail_open_ || media_open_) {
+  const bool media_opening = media_opening_ &&
+      GetTickCount() - media_opening_tick_ < kSettingsOpeningMs;
+  if (game_detail_open_ || media_open_ || media_opening) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
       PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
@@ -2734,10 +2736,17 @@ void HomedeckWin32::SetMediaPeers(int64_t seq, bool open_visible,
   media_seq_ = seq;
   const bool visible = !status.empty();
   media_open_ = visible;
+  if (visible) media_opening_ = false;
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   if (visible) media_state_peer_.SetName(status);
   media_state_peer_.SetVisible(parent, visible, nullptr);
   if (seq != media_seq_) return;
+  media_open_peer_.SetOnInvokeNow([this]() {
+    // Only native state here: the hook runs before the posted activation.
+    media_opening_ = true;
+    media_opening_tick_ = GetTickCount();
+    SetFocusedLaunch(L"", L"");
+  });
   media_open_peer_.SetVisible(parent, open_visible,
       [this]() { NotifyMediaPeer("open"); });
   if (seq != media_seq_) return;

@@ -1052,6 +1052,8 @@ class HomedeckWin32 {
       L"HomeDeckMediaResetIconUiaPeer", L"media-reset-icon", L"Reset icon", 119};
   int64_t media_seq_ = 0;
   bool media_open_ = false;
+  bool media_opening_ = false;
+  DWORD media_opening_tick_ = 0;
   // M67 Recents drawer open: Enter posts one WM_HOMEDECK_CONFIRM, consumed.
   bool recents_open_ = false;
   // Set inside the `settings-open` Invoke, cleared when Dart empties the
