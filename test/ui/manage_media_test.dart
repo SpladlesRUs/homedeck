@@ -126,6 +126,7 @@ void main() {
       await tester.tap(find.byKey(const Key('game-detail-action-media')));
       await tester.pump();
       expect(find.byKey(const Key('game-media-panel')), findsOneWidget);
+      expect(find.text('ICON · placeholder'), findsOneWidget);
       for (final slot in ArtSlot.values) {
         expect(find.byKey(Key('media-slot-${slot.name}')), findsOneWidget);
       }

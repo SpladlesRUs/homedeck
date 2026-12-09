@@ -141,9 +141,6 @@ class GameMediaPanel extends StatelessWidget {
 
   String _source(ArtSlot slot) {
     final source = art?.sourceFor(slot) ?? ArtSource.placeholder;
-    if (slot == ArtSlot.icon && source == ArtSource.placeholder && icon != null) {
-      return 'exe icon';
-    }
     return switch (source) {
       ArtSource.custom => 'user override',
       ArtSource.steam => 'Steam cache',
