@@ -290,6 +290,42 @@ void main() {
     expect(harness.adapter.launched, isEmpty);
   });
 
+  testWidgets('connected controller keeps the Search keyboard on for physical '
+      'Y and Enter; Back then opens the folder result', (tester) async {
+    final harness = await _harness(tester);
+    harness.gamepad.connected = true;
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyY);
+    await tester.pump();
+    expect(_state, endsWith('keyboard=on key=q'));
+    await _typeKeys(tester, 'native');
+    await _filter(tester);
+    expect(_state, 'query=native results=1 focused=Native keyboard=on key=q');
+
+    // The Ally transcript sent Enter here without first hiding the keyboard.
+    // Enter selects its current q key, rather than opening the Native result.
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await _filter(tester);
+    expect(_state, 'query=nativeq results=0 focused= keyboard=on key=q');
+    expect(find.byKey(const Key('folder-interior')), findsNothing);
+    expect(harness.adapter.launched, isEmpty);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+    await _filter(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(_state, 'query=native results=1 focused=Native keyboard=off');
+    await _gap(tester, 500);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_sheet, findsNothing);
+    expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+    expect(focusOn(tester, const ValueKey('tile-app-4')), isTrue);
+    expect(harness.adapter.launched, isEmpty);
+  });
+
   testWidgets('folder Search round trip restores the Standard Home pin', (
     tester,
   ) async {

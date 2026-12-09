@@ -229,6 +229,16 @@ Also repeat Standard Home Armello → Search Native folder result → Esc back
 to Library root → Home dock: require original Armello pin/ring and one correct
 launch. This failed on main and PR83 before the scoped Search bookmark fix.
 Do not conflate that inherited case with the already passing Isaac fix.
+
+For the separate Search typing/folder/detail regression, record controller
+connection state and `search-state` before Enter. A connected controller
+intentionally keeps `keyboard=on`; Enter then presses its selected key
+(`q` at first), even after physical typing. Back once must hide the
+keyboard before Enter opens the focused result. Keep the no-controller
+expectation only in a verified no-controller setup. PR80 a2cf5a0's
+`query=nativeq` failure follows this different sequence; its dependent
+folder/detail failures require a fresh, correctly prepared check.
+
 Remove focus/page restoration is coordinated separately with the media
 worker; M60 still requires the genuine during-Invoke proof above, without
 any speculative publication or artificial Invoke delay.

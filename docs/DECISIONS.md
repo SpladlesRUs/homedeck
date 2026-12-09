@@ -3504,6 +3504,20 @@ regression verifies the original pin and one correct launch after return.
 Remove focus/page restoration belongs to the media worker. M60 publication
 is unchanged and its in-flight busy proof remains unresolved.
 
+The separate PR80 a2cf5a0 Search transcript has a different failure: physical
+`y` opens `keyboard=on key=q`, physical typing produces `query=native`,
+and Enter produces `query=nativeq` rather than opening the folder. Main
+and this PR intentionally show the keyboard when a controller is connected;
+the packaged Search smoke assumes no controller. A regression with a
+connected in-memory controller reproduces that exact sequence with both
+main a62aa912's HomeScreen and this PR, then confirms Back hides the
+keyboard and Enter opens Native without launching a game. The archived
+transcript does not directly record controller connection state, so device
+setup remains an inference. Record actual connection/keyboard state and
+honor the existing Back-to-results step before testing folder activation;
+do not count the dependent folder/detail failures as an isolated product
+regression or conflate them with the Standard Home bookmark fix.
+
 ### M76-core Home "Jump back in" row (iiSU parity: Recents on Home)
 
 Home page 0 shows a "Jump back in" strip of the last five played games
