@@ -1,0 +1,27 @@
+name: Exact fresh runtime binding v2 validation only
+on:
+  push:
+    branches: ['diagnostics/m60-fresh-binding-v2-20261210T054451Z']
+permissions:
+  contents: read
+jobs:
+  validation-only:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact sealed validation once without runtime target
+        shell: powershell
+        run: .\.github\diagnostics\adapter.ps1
+      - name: Retain genuine raw results on every outcome
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m60-fresh-binding-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.M60_ARTIFACT_ROOT }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
