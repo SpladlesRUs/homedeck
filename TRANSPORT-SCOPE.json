@@ -1,0 +1,12 @@
+{
+  "scope": "Transport/setup only. Exact sealed entry once; read-only post-emission calls to exact accepted metadata/semantic predicates. No semantic source adapter, native export rewrite or case retry. Copy all sealed-produced ordinary exports/journals/case snapshots/stdout/stderr, do not follow reparse points. No owner/product/continuity/device launch.",
+  "sourceZipSha256": "e5d3dbc6e47ca7ba0ff1130d9486b6a86643014a3cdc3f2546d75163b63c58ac",
+  "manifestSha256": "22b995759de9b2488b2d99ef2cce52b8c1dae96f966ca7dfc9efda18e8ec25bb",
+  "sourceAcceptanceSha256": "c38fddaef4e6e1ecdde2215bf787379fd30424601f6cae2e51267d981892b1ec",
+  "frozenProduct": "8a37fe56f25fec9674cc043bd15a030c1dc9f8c9",
+  "entryInvocations": 1,
+  "caseRetries": 0,
+  "ownerProfileRead": false,
+  "productRun": false,
+  "deviceInput": false
+}

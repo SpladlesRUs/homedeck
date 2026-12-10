@@ -1,0 +1,35 @@
+name: Boundary v2 Windows-only validation
+on:
+  push:
+    branches: ['validation/pr80-boundary-v2-20261210T053306Z']
+permissions:
+  contents: read
+jobs:
+  exact-sealed-validation:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Exact sealed validation once, Windows PowerShell 5.1 x64
+        run: ./hosted-validate.ps1
+      - name: Bind all raw evidence, including failure and cleanup records
+        if: always()
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          $root=(Resolve-Path evidence).Path
+          $items=@(Get-ChildItem -LiteralPath $root -File -Recurse -Force | ForEach-Object { @{path=$_.FullName.Substring($root.Length+1).Replace('\','/'); bytes=$_.Length; sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} })
+          $items | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath evidence/EVIDENCE-SHA256.json -Encoding UTF8
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: boundary-v2-validation-evidence
+          path: evidence/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30

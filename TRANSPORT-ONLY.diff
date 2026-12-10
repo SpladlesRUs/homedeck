@@ -1,0 +1,34 @@
+--- v4-transport/hosted-validate.ps1
++++ boundary-v2-transport/hosted-validate.ps1
+@@ -9,10 +9,10 @@
+ try {
+  $transport=Get-Content -LiteralPath (Join-Path $root 'TRANSPORT.json') -Raw -Encoding UTF8|ConvertFrom-Json
+  foreach($f in $transport.files){$p=Join-Path $root $f.path;if((Get-Item -LiteralPath $p).Length -ne $f.bytes -or (Hash $p) -cne $f.sha256){throw "Transport mismatch: $($f.path)"}}
+- if((Hash (Join-Path $root 'payload.zip')) -cne '3de65b6b6e722ec872ce90336b7a910de65f35d8c23a1c65749ba3fc4a542a72'){throw 'Sealed ZIP differs'}
++ if((Hash (Join-Path $root 'payload.zip')) -cne 'e5d3dbc6e47ca7ba0ff1130d9486b6a86643014a3cdc3f2546d75163b63c58ac'){throw 'Sealed ZIP differs'}
+  Expand-Archive -LiteralPath (Join-Path $root 'payload.zip') -DestinationPath (Join-Path $root 'unpacked')
+- $source=Join-Path $root 'unpacked/preservation-observer-v4'
+- $manifest='08c3d217cf828cd52349f7afb67782e0ad469b56a3e2af52ed4b225a3b92d594'
++ $source=Join-Path $root 'unpacked/preservation-boundary-v2'
++ $manifest='22b995759de9b2488b2d99ef2cce52b8c1dae96f966ca7dfc9efda18e8ec25bb'
+  if((Hash (Join-Path $source 'MANIFEST.json')) -cne $manifest){throw 'Source manifest differs'}
+  $before=@(Get-ChildItem -LiteralPath $source -File -Recurse -Force|ForEach-Object {@{path=$_.FullName.Substring($source.Length+1);bytes=$_.Length;sha256=(Hash $_.FullName)}})
+  Json (Join-Path $output 'source-before.json') $before
+@@ -24,7 +24,7 @@
+  $compilers=@();foreach($framework in 'Framework64','Framework'){$p=Join-Path $env:WINDIR "Microsoft.NET/$framework/v4.0.30319/csc.exe";if(Test-Path -LiteralPath $p){$f=Get-Item -LiteralPath $p;$compilers+=@{path=$p;sha256=(Hash $p);fileVersion=$f.VersionInfo.FileVersion;productVersion=$f.VersionInfo.ProductVersion}}}
+  Json (Join-Path $output 'host-provenance.json') @{runId=$env:GITHUB_RUN_ID;runAttempt=$env:GITHUB_RUN_ATTEMPT;commit=$env:GITHUB_SHA;imageOS=$env:ImageOS;imageVersion=$env:ImageVersion;psVersion=$PSVersionTable.PSVersion.ToString();edition=$PSVersionTable.PSEdition;clr=$PSVersionTable.CLRVersion.ToString();os=[Environment]::OSVersion.VersionString;bitness=64;processPath=(Get-Process -Id $PID).Path;fixtureRoot=$validation;driveName=$drive.Name;driveFormat=$drive.DriveFormat;volume=$volume;volumeQueryError=$volumeError;compilerCandidates=$compilers;scope='Exact sealed file-only fixture validator, no owner/product target';ownerProfileRead=$false;productRun=$false;deviceInput=$false;frequency=[Diagnostics.Stopwatch]::Frequency;startTick=$start}
+  Copy-Item -LiteralPath (Join-Path $root 'TRANSPORT.json'),(Join-Path $root 'SOURCE-ACCEPTANCE.md'),(Join-Path $source 'MANIFEST.json') -Destination $output
+- & (Join-Path $source 'Validate-PreservationOnly.ps1') -ExpectedManifestSha256 $manifest -EvidenceRoot $validation
++ & (Join-Path $source 'Validate-BoundaryOnly.ps1') -ExpectedManifestSha256 $manifest -EvidenceRoot $validation
+  $returned=$true
+  # Check the genuine emitted result with the exact same sealed metadata predicate.
+  . (Join-Path $source 'observer/Preservation.Common.ps1')
+@@ -32,6 +32,8 @@
+  $proof=Get-Content -LiteralPath $proofFile -Raw -Encoding UTF8|ConvertFrom-Json
+  $controls=Get-Content -LiteralPath (Join-Path $validation 'Windows.Controls.json') -Raw -Encoding UTF8|ConvertFrom-Json
+  if(!(P-TestProofBundle $proof $controls $manifest (Hash (Join-Path $source 'observer/Preservation.cs')) (Hash (Join-Path $source 'derived/Run-Continuity.ps1')) (Hash (Join-Path $validation 'Preservation.dll')) (Hash (Join-Path $validation 'Windows.Controls.json')))){throw 'Emitted proof did not pass exact sealed metadata validator'}
++ . (Join-Path $source 'observer/Boundary.Evidence.ps1')
++ if(!(B-TestImplementationEvidence $proof $validation $source)){throw 'Emitted proof failed exact accepted semantic admission gate'}
+  $validated=$true
+ } catch {
+  $failure=$_.Exception.ToString()
