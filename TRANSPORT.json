@@ -1,0 +1,51 @@
+{
+  "scope": {
+    "scope": "Single exact fresh Windows5.1 x64 diagnostic-only host; compilation/AppDomain/managed fixtures and Python source tooling only; no native lifetime/diagnostic child fixture/app/owner/device activity. Same original suite pipelines and errors; no retry or semantic adapter. Outer transport Continue preference only allows redirected native stderr to return for direct exit capture; inner sealed preferences unchanged and all outer errors retained. Always-run export is byte transport only. Separate source-only recursive parser runs once outside the diagnostic entry; its deliberate invalid fixture and actual nonzero exit are retained, never normalized.",
+    "frozenProduct": "8a37fe56f25fec9674cc043bd15a030c1dc9f8c9",
+    "parentlessTransportBranch": "validation/pr80-owner-diagnostic-v5-20261210T124357Z",
+    "entryInvocationsPlanned": 1,
+    "caseRetries": 0,
+    "managedReceipt": "NOT_EMITTED_BY_DESIGN",
+    "runtimeSchema2Proof": "ABSENT",
+    "nativeLifetime4": "UNMEASURED",
+    "original17": "NOT_REACHED_IN_ORIGINAL_RUN",
+    "publication": "No release/PR/product modification; isolated validation-only transport branch"
+  },
+  "files": [
+    {
+      "path": ".gitattributes",
+      "bytes": 8,
+      "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+    },
+    {
+      "path": "payload.zip",
+      "bytes": 61999182,
+      "sha256": "f6e5604dfe2d8b828db2d3208acae4b0bc04ced7e3daba7e133d4f85c21b44d3"
+    },
+    {
+      "path": "SOURCE-ACCEPTANCE.md",
+      "bytes": 7167,
+      "sha256": "23fc534b882386bac1f263543a638c21c2b8409fb096ab14d39b6b109d1b5e8f"
+    },
+    {
+      "path": "hosted-validate.ps1",
+      "bytes": 6906,
+      "sha256": "44e7537330fa0675bd3bcec6d20eec60f71d481920e1b92cd1500a6ccfda116a"
+    },
+    {
+      "path": "export-evidence.ps1",
+      "bytes": 3984,
+      "sha256": "e156d9cdca10b81796caf20e010b4d539163bdda9e61b456f4dae5d347809111"
+    },
+    {
+      "path": "TRANSPORT-SCOPE.json",
+      "bytes": 1130,
+      "sha256": "935aef0df7a5d9e51fb8e16962dd45d34dcd146a031fed75de6d8da4edf98f35"
+    },
+    {
+      "path": ".github/workflows/owner-managed-diagnostic.yml",
+      "bytes": 923,
+      "sha256": "c0bf036a9f27b9668bb86f1a637da4cf0e9fdc752ff56780d7448097c06e4f7e"
+    }
+  ]
+}
