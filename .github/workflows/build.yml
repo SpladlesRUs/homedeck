@@ -1,0 +1,49 @@
+name: Exact main candidate matched full Windows builds only
+on:
+  push:
+    branches: ['diagnostics/m60-matched-full-builds-20261210T062822Z']
+permissions:
+  contents: read
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.autocrlf
+  GIT_CONFIG_VALUE_0: 'false'
+jobs:
+  paired-build-only:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: transport
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a62aa91251c8af674c45ec9ff7144f514d8232a4
+          path: source-main
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 8a37fe56f25fec9674cc043bd15a030c1dc9f8c9
+          path: source-candidate
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: false
+      - name: Build both exact inputs once without application execution
+        shell: powershell
+        run: .\transport\.github\diagnostics\build-pair.ps1
+      - name: Retain complete outputs and raw failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m60-matched-full-builds-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.M60_ARTIFACT_ROOT }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
