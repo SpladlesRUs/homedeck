@@ -1,0 +1,57 @@
+{
+    "allRetainedPaths":  [
+                             "C:\\Users\\trema\\HomeDeckTest\\M60-validation-ctx_96b6d307a9ab\\evidence\\WINDOWS-VALIDATION.json",
+                             "C:\\Users\\trema\\HomeDeckTest\\M60-validation-ctx_96b6d307a9ab\\evidence\\M77Watch.dll",
+                             "C:\\Users\\trema\\HomeDeckTest\\M60-validation-ctx_96b6d307a9ab\\evidence\\HdProbe.dll",
+                             "C:\\Users\\trema\\HomeDeckTest\\M60-validation-ctx_96b6d307a9ab\\evidence\\NativeUi.dll",
+                             "C:\\Users\\trema\\HomeDeckTest\\M60-validation-ctx_96b6d307a9ab\\evidence\\NoiseFixture.exe",
+                             "C:\\Users\\trema\\HomeDeckTest\\M60-continuity-review-v2-ctx_677538467d88\\evidence\\OVERLAY-WINDOWS-VALIDATION.json",
+                             "C:\\Users\\trema\\HomeDeckTest\\M60-validation-ctx_96b6d307a9ab\\evidence-sha256.json",
+                             "C:\\Users\\trema\\HomeDeckTest\\M60-continuity-review-v2-ctx_677538467d88\\evidence-sha256.json"
+                         ],
+    "files":  [
+                  {
+                      "path":  "M60-validation-ctx_96b6d307a9ab/evidence/WINDOWS-VALIDATION.json",
+                      "bytes":  1964,
+                      "sha256":  "4b2a0770639a63b262d1cd8e12658046ddeeb13e2e41a056456ae5df4c1673e9"
+                  },
+                  {
+                      "path":  "M60-validation-ctx_96b6d307a9ab/evidence/M77Watch.dll",
+                      "bytes":  7168,
+                      "sha256":  "6bd10f0554c692eee87770b76048f69ba62faf9d213e076d0587c0fd28b2afae"
+                  },
+                  {
+                      "path":  "M60-validation-ctx_96b6d307a9ab/evidence/HdProbe.dll",
+                      "bytes":  5120,
+                      "sha256":  "43581861218655000d4a11a4ea3062f1f534fa8ac10012db7fb6c41d26e5e983"
+                  },
+                  {
+                      "path":  "M60-validation-ctx_96b6d307a9ab/evidence/NativeUi.dll",
+                      "bytes":  3072,
+                      "sha256":  "9ef2ec3d34045cbf1a7a18d1a7b69e827a878fdd2ce5cc8dd8d16531545564db"
+                  },
+                  {
+                      "path":  "M60-validation-ctx_96b6d307a9ab/evidence/NoiseFixture.exe",
+                      "bytes":  4096,
+                      "sha256":  "e79ce5a4dee445a3d74585a2d1af39e24c3ed13d036b6a45d3d7d1508e494d5f"
+                  },
+                  {
+                      "path":  "M60-continuity-review-v2-ctx_677538467d88/evidence/OVERLAY-WINDOWS-VALIDATION.json",
+                      "bytes":  739,
+                      "sha256":  "dbdc8a623f1bb851c411f1a8f692716fb484d2bdec5d08303f01eb1806e55714"
+                  },
+                  {
+                      "path":  "M60-validation-ctx_96b6d307a9ab/evidence-sha256.json",
+                      "bytes":  3600,
+                      "sha256":  "bbe8327705134650e3e6bbb71d75f34839ebda72714e3d9a271fd5145c3c8ca3"
+                  },
+                  {
+                      "path":  "M60-continuity-review-v2-ctx_677538467d88/evidence-sha256.json",
+                      "bytes":  721,
+                      "sha256":  "df09d57292d9be2130bb858dc104dd2909f606ff56d7a29fbe93acadc0f08316"
+                  }
+              ],
+    "roots":  [
+                  null
+              ]
+}
