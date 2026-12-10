@@ -1,0 +1,64 @@
+name: Exact Parent v6a no-target Windows validation once
+on:
+  push:
+    branches: ['diagnostics/m60-parent-v6a-no-target-20261210T144954Z']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.autocrlf
+  GIT_CONFIG_VALUE_0: 'false'
+jobs:
+  parent-no-target-only:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - name: Initialize external raw evidence before checkout or download
+        id: init
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP "m60-parent-v6a-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if(Test-Path -LiteralPath $root){throw 'Fresh evidence root required'}
+          [void](New-Item -ItemType Directory -Path $root)
+          $row=@{scope='EARLY_PARENT_NO_TARGET_EVIDENCE';runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;workflowSha=$env:GITHUB_SHA;powershell=$PSVersionTable.PSVersion.ToString();edition=$PSVersionTable.PSEdition;bits=([IntPtr]::Size*8);imageOS=$env:ImageOS;imageVersion=$env:ImageVersion;runtimeReady=$false;productRun=$false;deviceInput=$false}
+          [IO.File]::WriteAllText((Join-Path $root 'RUN-INITIALIZED.json'),(ConvertTo-Json -InputObject $row -Depth 10),[Text.UTF8Encoding]::new($false))
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify exact inputs and run accepted no-target entry once
+        id: validate
+        shell: powershell
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: .\.github\diagnostics\adapter.ps1
+      - name: Always retain direct workflow status and external exact inventory
+        if: always()
+        shell: powershell
+        env:
+          INIT_OUTCOME: ${{ steps.init.outcome }}
+          VALIDATE_OUTCOME: ${{ steps.validate.outcome }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP "m60-parent-v6a-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if(!(Test-Path -LiteralPath $root)){[void](New-Item -ItemType Directory -Path $root)}
+          $status=@{scope='ALWAYS_RAW_WORKFLOW_STATUS_NOT_RUNTIME_PROOF';runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;workflowSha=$env:GITHUB_SHA;initOutcome=$env:INIT_OUTCOME;validationOutcome=$env:VALIDATE_OUTCOME;runtimeReady=$false;nativeAssigned=$false;productRun=$false;deviceInput=$false}
+          [IO.File]::WriteAllText((Join-Path $root 'WORKFLOW-STEP-STATUS.json'),(ConvertTo-Json -InputObject $status -Depth 10),[Text.UTF8Encoding]::new($false))
+          $transport=Join-Path $root 'transport-inputs';[void](New-Item -ItemType Directory -Path $transport)
+          if(Test-Path -LiteralPath '.github/diagnostics'){Get-ChildItem -LiteralPath '.github/diagnostics' -File|Where-Object {$_.Extension -cne '.part'}|Copy-Item -Destination $transport}
+          if(Test-Path -LiteralPath '.github/workflows/parent.yml'){Copy-Item -LiteralPath '.github/workflows/parent.yml' -Destination $transport}
+          $manifest=Join-Path $root 'EXTERNAL-ARTIFACT-MANIFEST.json'
+          $files=@(Get-ChildItem -LiteralPath $root -Recurse -File -Force|Where-Object {![string]::Equals($_.FullName,$manifest,[StringComparison]::Ordinal)}|ForEach-Object {@{path=$_.FullName.Substring($root.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})
+          $inventory=@{scope='PARENT_V6A_NO_TARGET_VALIDATION_OR_RAW_FAILURE_ONLY';runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;workflowSha=$env:GITHUB_SHA;files=$files;runtimeReady=$false;productRun=$false;deviceInput=$false}
+          [IO.File]::WriteAllText($manifest,(ConvertTo-Json -InputObject $inventory -Depth 100),[Text.UTF8Encoding]::new($false))
+      - name: Upload all raw outputs and failures exactly once
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m60-parent-v6a-no-target-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/m60-parent-v6a-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
