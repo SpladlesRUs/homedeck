@@ -1,0 +1,26 @@
+{
+  "scope": "Transport only. Exact sealed preservation v3 validation, fresh owned NTFS fixtures. No semantic adapter, owner/product/device launch.",
+  "frozenProduct": "8a37fe56f25fec9674cc043bd15a030c1dc9f8c9",
+  "files": [
+    {
+      "path": ".gitattributes",
+      "bytes": 8,
+      "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+    },
+    {
+      "path": "payload.zip",
+      "bytes": 74061,
+      "sha256": "15f99117babbbffea01811980e470cc814ae0eeee0e7c7bff5b558fadb1ce91e"
+    },
+    {
+      "path": "SOURCE-ACCEPTANCE.md",
+      "bytes": 9343,
+      "sha256": "7385e332c245d8a3612ac8e7f88c4a240c1f2f4d42d6cb1a38df05f6b338b2fd"
+    },
+    {
+      "path": "hosted-validate.ps1",
+      "bytes": 8809,
+      "sha256": "5f683f1c3868ddaf9d653d74186261e73636198eef9770141f449a2651b68355"
+    }
+  ]
+}
