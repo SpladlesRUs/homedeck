@@ -1,0 +1,16 @@
+{
+  "scope": "EXACT_SAME_OFFICIAL_FLUTTER_DART_ARCHIVE_SETUP_ONLY",
+  "catalogUrl": "https://storage.googleapis.com/flutter_infra_release/releases/releases_windows.json",
+  "catalogSha256": "9a77afe383c3bfd1c8586e9e489ed3f42cf1733bc1796c43b67710b1e6293ba4",
+  "release": {
+    "hash": "ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+    "channel": "stable",
+    "version": "3.50.1",
+    "dart_sdk_version": "3.14.0",
+    "dart_sdk_arch": "x64",
+    "release_date": "2026-11-20T00:20:12.723196Z",
+    "archive": "stable/windows/flutter_windows_3.50.1-stable.zip",
+    "sha256": "33c1e3d4dd08f1136ddb9c7976cfd2b0ab20296f1565b78ba176a4cbb4e140eb"
+  },
+  "archiveUrl": "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.50.1-stable.zip"
+}

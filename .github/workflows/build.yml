@@ -1,0 +1,80 @@
+name: Exact matched full builds v2 existing SDK extraction only
+on:
+  push:
+    branches: ['diagnostics/m60-matched-full-builds-v2-20261210T064049Z']
+permissions:
+  contents: read
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.autocrlf
+  GIT_CONFIG_VALUE_0: 'false'
+jobs:
+  paired-build-only:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Initialize external evidence before every setup or checkout
+        id: init
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP "m60-paired-full-builds-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if(Test-Path -LiteralPath $root){throw 'Fresh run evidence root required'}
+          [void](New-Item -ItemType Directory $root)
+          "M60_ARTIFACT_ROOT=$root"|Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append
+          $row=@{scope='EARLY_EVIDENCE_NOT_BUILD_PROOF';runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;workflowSha=$env:GITHUB_SHA;imageOS=$env:ImageOS;imageVersion=$env:ImageVersion;powershell=$PSVersionTable.PSVersion.ToString();bits=([IntPtr]::Size*8);tick=[Diagnostics.Stopwatch]::GetTimestamp();frequency=[Diagnostics.Stopwatch]::Frequency;appLaunched=$false}
+          [IO.File]::WriteAllText((Join-Path $root 'RUN-INITIALIZED.json'),(ConvertTo-Json -InputObject $row -Depth 8),[Text.UTF8Encoding]::new($false))
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: transport
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a62aa91251c8af674c45ec9ff7144f514d8232a4
+          path: source-main
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 8a37fe56f25fec9674cc043bd15a030c1dc9f8c9
+          path: source-candidate
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify and expand exact official SDK using existing PowerShell
+        id: sdk
+        shell: pwsh
+        run: .\transport\.github\diagnostics\setup-sdk.ps1
+      - name: Build both exact inputs once without application execution
+        id: build
+        shell: powershell
+        run: .\transport\.github\diagnostics\build-pair.ps1
+      - name: Always finalize raw setup and build evidence independently
+        if: always()
+        shell: powershell
+        env:
+          M60_INIT_OUTCOME: ${{ steps.init.outcome }}
+          M60_SDK_OUTCOME: ${{ steps.sdk.outcome }}
+          M60_BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP "m60-paired-full-builds-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if(!(Test-Path -LiteralPath $root)){[void](New-Item -ItemType Directory $root)}
+          $metadata=@{scope='ALWAYS_RAW_STEP_STATUS_NOT_BUILD_PROOF';init=$env:M60_INIT_OUTCOME;sdk=$env:M60_SDK_OUTCOME;build=$env:M60_BUILD_OUTCOME;workflowSha=$env:GITHUB_SHA;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;appLaunched=$false;observerLaunched=$false;smokeRun=$false;deviceActivity=$false}
+          [IO.File]::WriteAllText((Join-Path $root 'FINAL-STEP-STATUS.json'),(ConvertTo-Json -InputObject $metadata -Depth 8),[Text.UTF8Encoding]::new($false))
+          $transport=Join-Path $env:GITHUB_WORKSPACE 'transport/.github/diagnostics'
+          if(Test-Path -LiteralPath $transport){$copy=Join-Path $root 'transport-inputs';[void](New-Item -ItemType Directory $copy);Get-ChildItem -LiteralPath $transport -File|Copy-Item -Destination $copy}
+          function Hash($p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
+          $manifest=Join-Path $root 'EXTERNAL-ARTIFACT-MANIFEST.json'
+          $files=@(Get-ChildItem -LiteralPath $root -Recurse -File -Force|Where-Object {![string]::Equals($_.FullName,$manifest,[StringComparison]::Ordinal)}|ForEach-Object {@{path=$_.FullName.Substring($root.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Hash $_.FullName)}})
+          $record=@{scope='EXACT_FULL_BUILD_OR_RAW_SETUP_FAILURE_ONLY';runId=$env:GITHUB_RUN_ID;workflowSha=$env:GITHUB_SHA;attempt=$env:GITHUB_RUN_ATTEMPT;files=$files;appLaunched=$false;observerLaunched=$false;fixtureLaunched=$false;smokeRun=$false;deviceActivity=$false}
+          [IO.File]::WriteAllText($manifest,(ConvertTo-Json -InputObject $record -Depth 20),[Text.UTF8Encoding]::new($false))
+      - name: Retain complete outputs and raw failures regardless of setup
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m60-matched-full-builds-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/m60-paired-full-builds-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
