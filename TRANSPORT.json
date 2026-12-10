@@ -1,0 +1,41 @@
+{
+  "scope": "Transport only. Exact sealed validator, genuine pre-existing proofs/binaries. No semantic adapter, product or device launch.",
+  "frozenProduct": "8a37fe56f25fec9674cc043bd15a030c1dc9f8c9",
+  "files": [
+    {
+      "path": ".gitattributes",
+      "bytes": 8,
+      "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+    },
+    {
+      "path": "base.zip",
+      "bytes": 44330027,
+      "sha256": "9e2927c1d2e58844e2332cf584c47f5eed61c7c6eccf6674d45b358997dbbc00"
+    },
+    {
+      "path": "continuity.zip",
+      "bytes": 28042,
+      "sha256": "35f0d54f3a20ae3b57fa452aa09b03f1f120437c20172d5ce09b91d01f83d2b6"
+    },
+    {
+      "path": "shared.zip",
+      "bytes": 265192,
+      "sha256": "dca7228f0e4bb1d96ec4a139a7fab7d9929140822f6433a6c848131851d22f37"
+    },
+    {
+      "path": "parents.zip",
+      "bytes": 12665,
+      "sha256": "430beb7b6c05357ed7e6d7d426a3568c0558915628acc049c3a0db586f20bcbd"
+    },
+    {
+      "path": "PARENT-REMOTE-MANIFEST.json",
+      "bytes": 3394,
+      "sha256": "77e2cd9b94f702e67abe0a3d22745975dd93d5c9a27cb0809b4f546bd86aa14a"
+    },
+    {
+      "path": "hosted-validate.ps1",
+      "bytes": 6137,
+      "sha256": "83dc2ed25895d6fd7bd1ba20ae47b738fb0330228eeb38c3fca3b2269dba3077"
+    }
+  ]
+}
