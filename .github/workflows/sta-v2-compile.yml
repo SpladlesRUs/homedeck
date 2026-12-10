@@ -1,0 +1,29 @@
+name: Exact M60 STA v2 compilation only
+on:
+  push:
+    branches:
+      - 'diagnostics/m60-sta-v2-compile-*'
+permissions:
+  contents: read
+jobs:
+  compile-only:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Checkout isolated transport branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify exact v2 and execute compilation only
+        shell: powershell
+        run: .\.github\diagnostics\compile-adapter.ps1
+      - name: Retain complete compile evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m60-sta-v2-compile-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.M60_ARTIFACT_ROOT }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
