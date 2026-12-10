@@ -1,0 +1,12 @@
+{
+  "scope": "Single exact fresh Windows5.1 x64 diagnostic-only host; compilation/AppDomain/managed fixtures and Python source tooling only; no native lifetime/diagnostic child fixture/app/owner/device activity. Same original suite pipelines and errors; no retry or semantic adapter. Outer transport Continue preference only allows redirected native stderr to return for direct exit capture; inner sealed preferences unchanged and all outer errors retained. Always-run export is byte transport only.",
+  "frozenProduct": "8a37fe56f25fec9674cc043bd15a030c1dc9f8c9",
+  "parentlessTransportBranch": "validation/pr80-owner-diagnostic-v4-20261210T121107Z",
+  "entryInvocationsPlanned": 1,
+  "caseRetries": 0,
+  "managedReceipt": "NOT_EMITTED_BY_DESIGN",
+  "runtimeSchema2Proof": "ABSENT",
+  "nativeLifetime4": "UNMEASURED",
+  "original17": "NOT_REACHED_IN_ORIGINAL_RUN",
+  "publication": "No release/PR/product modification; isolated validation-only transport branch"
+}

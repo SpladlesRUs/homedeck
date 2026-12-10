@@ -1,0 +1,51 @@
+{
+  "scope": {
+    "scope": "Single exact fresh Windows5.1 x64 diagnostic-only host; compilation/AppDomain/managed fixtures and Python source tooling only; no native lifetime/diagnostic child fixture/app/owner/device activity. Same original suite pipelines and errors; no retry or semantic adapter. Outer transport Continue preference only allows redirected native stderr to return for direct exit capture; inner sealed preferences unchanged and all outer errors retained. Always-run export is byte transport only.",
+    "frozenProduct": "8a37fe56f25fec9674cc043bd15a030c1dc9f8c9",
+    "parentlessTransportBranch": "validation/pr80-owner-diagnostic-v4-20261210T121107Z",
+    "entryInvocationsPlanned": 1,
+    "caseRetries": 0,
+    "managedReceipt": "NOT_EMITTED_BY_DESIGN",
+    "runtimeSchema2Proof": "ABSENT",
+    "nativeLifetime4": "UNMEASURED",
+    "original17": "NOT_REACHED_IN_ORIGINAL_RUN",
+    "publication": "No release/PR/product modification; isolated validation-only transport branch"
+  },
+  "files": [
+    {
+      "path": ".gitattributes",
+      "bytes": 8,
+      "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+    },
+    {
+      "path": "payload.zip",
+      "bytes": 61256521,
+      "sha256": "550c613d6dba1b005b1798fcd44f52ff3b463a3f52a2b77e0096e1462731d82b"
+    },
+    {
+      "path": "SOURCE-ACCEPTANCE.md",
+      "bytes": 8140,
+      "sha256": "693d5de39b2195a327ef70daed4fa374365cb5dcc64b83df48647e078d3d9acc"
+    },
+    {
+      "path": "hosted-validate.ps1",
+      "bytes": 5532,
+      "sha256": "4d9f3cc4e8c783312469f6b827c90e86a9b822df05e2a966c224a3e8fae0f743"
+    },
+    {
+      "path": "export-evidence.ps1",
+      "bytes": 3984,
+      "sha256": "8b63356e2a964b47de2b58be28fbdc14b7ced190567f1666466203b00e5f93d4"
+    },
+    {
+      "path": "TRANSPORT-SCOPE.json",
+      "bytes": 965,
+      "sha256": "62ab8d40fd7b03a5606311fcc0749d6793a0a20d9fc6b3434138f2f9dbe75e6f"
+    },
+    {
+      "path": ".github/workflows/owner-managed-diagnostic.yml",
+      "bytes": 923,
+      "sha256": "3d308b8ab99cf1207742b6c3db92698f6fbd08ec50d0d1a2af7fcbe226bdc9d8"
+    }
+  ]
+}

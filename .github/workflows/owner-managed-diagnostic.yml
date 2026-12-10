@@ -1,0 +1,30 @@
+name: Exact owner pipeline diagnostics v4
+on:
+  push:
+    branches: ['validation/pr80-owner-diagnostic-v4-20261210T121107Z']
+permissions:
+  contents: read
+jobs:
+  sealed-diagnostic:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Exact fresh Windows5.1 diagnostic command once
+        run: ./hosted-validate.ps1
+      - name: Preserve complete raw bytes on all outcomes
+        if: always()
+        run: ./export-evidence.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: owner-managed-diagnostic-v4-evidence
+          path: evidence/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30

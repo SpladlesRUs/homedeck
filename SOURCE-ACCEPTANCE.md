@@ -1,0 +1,40 @@
+# Independent diagnostic v4 flow review
+
+Verdict: ACCEPTED SOURCE/PRODUCER for the bounded diagnostic-only workflow, eligible for a separately assigned single isolated Windows diagnostic after this review is accepted. No Windows execution, managed acceptance, runtime readiness, owner continuation or historical-cause conclusion follows from this verdict.
+
+Reviewed REPORT.md SHA256: `67f36dbf6fb383468d1ba0019a30695edb64962653c14aee6ffa292704915b8f`.
+
+## Exact source-flow correction
+
+Get-HDLegacyProofFlow hashes and parses the original legacy source `ff233e8169ecebf2a2ae92732ff0723cca3e7692b5dd53e16097fb7673052dd8`, verifies exactly two I-TestControls call ASTs in managed/native order, and derives exact original return lines/expressions/constant values and guard topology. It does not trust the observation's own verdict or invented call labels. Each controls/proof return is checked against those actual source rules after the existing typed, ordinal, nested stack/sequence/tick checks.
+
+False controls cannot be followed by a later controls invocation, including in failed/exception summaries. Proof true requires two completed true controls. Managed-false, native compound-guard false, earlier/later false branches match the actual short-circuit alternatives. In particular, native status can short-circuit before the second controls call; the validator does not incorrectly require that call for this valid failure. Valid parse errors before entry and interrupted structurally valid failed prefixes remain negative observations, not successful proof results. No input truth or native behavior is inferred from trace shape alone.
+
+Independent replay of all three v3 malformed records rejects directly and after JSON: false managed result/true proof, false native result/true proof, and accepted proof with both controls calls removed. The returned-without-enter case also rejects in both forms. Declared52 flow controls cover real private-module producer positives, early/managed/native/late false results, invalid native JSON not read after managed failure, native status/flag short-circuits, managed/native parse exceptions, failed-summary masking, impossible constant/expression/branch mutations and a clearly labeled interrupted-prefix model. They retain the old v3 admissions as malformed-record history. No model is presented as a Windows branch trace.
+
+The actual pinned helper/private-module producer and raw JSON transport are unchanged. Get-HDLegacyProofFlow rejects a changed reference pin: independently copied the byte-identical helper/reference into a fresh owned file-only fixture, validated the original, then altered only that owned reference and observed the actual hash guard throw. The first mutation attempt was denied because Copy-Item preserved read-only mode; a fresh owned copy with its copied file made writable exercised the intended fault. The immutable packet/reference was never changed.
+
+## Complete inventory and local controls
+
+Verified HANDOFF SHA256 `bf4d5cd77bcc8ef24155b9f4e04b6d4d81e28a9e4b76b3ce1f472cb2b2dcceed`, ZIP `550c613d6dba1b005b1798fcd44f52ff3b463a3f52a2b77e0096e1462731d82b`, outer manifest `2573b686d25fbd8dcbc5406a22820b38af47b9ca3bd2df7290460d94b9631098`, all723 ZIP files/722 payload hashes/sizes, CRC and exact unique inventory. Reconstructed every inverse against immutable v3 references and regenerated EXACT.diff, NEW-SOURCE.diff and all six METADATA.diff pairs. Schema metadata changes only its explanatory description/source revision; no authority/type constraint is relaxed. New derived manifest is `62449b2ffbfa18b5352877a47a4c84698883d6b60e104c9dd2f4326305d5975e`.
+
+Replayed52 flow,36 correction,82 probe,131 diagnostic,138 source/inverse,53 original source and62 parse controls: all typed true and exact unique names/paths. Eight additional independent prior-case replays rejected. Full SDK, projection, diagnostic common/reader/HadErrors/fatal guards, corrected Check/Rejected pairing, strict integration/lifetime/native/driver/worker/consumer/managed bodies and private producer suffix are byte-identical to v3. Source hashing/AST validation adds explicit diagnostic scheduling/I/O work; that is not a product measurement or acceptance optimization.
+
+Confirmed the retained initial two failures are `actual file-bound diagnostic consumer clean` and `actual file-bound diagnostic consumer hadErrors`, both Unexpected source directories. The old failure export remains present. Environment.Helpers and its exact directory guard are unchanged, and the final sealed inventory includes the populated staging evidence. Targeted recheck of the affected131-control suite is not a waiver or retroactive pass of the earlier run. Current independent replay against the final sealed bytes passes without altering that gate.
+
+Identity audit `/private/tmp/diagnostic-v4-review-identities.py`; local outputs `/private/tmp/diagnostic-v4-review-{flow/Legacy.Flow.Controls,corrections/Corrections.Controls,probes/Probe.Controls,controls/Diagnostic.Controls}.json` and `/private/tmp/diagnostic-v4-review-{source,original-source,parses}.json`. Independent scripts/results: `/private/tmp/diagnostic-v4-review-independent.ps1`, `/private/tmp/diagnostic-v4-review-independent-results.json`, `/private/tmp/diagnostic-v4-review-flow-pin.ps1`, `/private/tmp/diagnostic-v4-review-flow-pin-results.json`.
+
+## Bounded single Windows diagnostic command
+
+After separate coordinator assignment only, place exact immutable bytes in a fresh isolated hosted Windows workspace. Use existing Windows PowerShell5.1 Desktop x64, Framework64 csc/SMA and Python; no installation/elevation, app/diagnostic process fixture, native lifetime method, owner profile/Run, device or runtime entry. Create one fresh empty owned output directory beneath the host's actual TEMP, outside input. From a64-bit host invoke once, substituting only placement paths:
+
+```powershell
+& "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '<fresh-package-root>\Validate-DiagnosticOnly.ps1' -ExpectedPackageManifest 2573b686d25fbd8dcbc5406a22820b38af47b9ca3bd2df7290460d94b9631098 -OutputRoot '<fresh-empty-owned-host-TEMP-output>' -Purpose DIAGNOSTIC_ONLY
+$diagnosticExit = $LASTEXITCODE
+```
+
+Entry SHA256 is `f39083f1828a2c30626d36f8fbf9597be073993c4d359f46a62f273917f89c60`. Use that external package pin, never a recomputed replacement after mismatch. No retries or old output reuse. Tooling compiler/Python execution is explicit; no native/real-child fixture is supplied. Probe/correction/flow suites reuse declared probe exports without fallback rerunning; their failures remain outer fatal errors while later independent collection may continue.
+
+Retain direct outer exit/stdout/stderr/hosted log and all partial files; actual compiler arguments/version/hash/direct exits/streams/source/DLL bindings; actual SMA/SDK AppDomain identities; full initial/final flags/errors/history/partial output and checkpoint call IDs/caught chains/sequence/QPC/thread/coverage faults; canonical legacy source AST/rules, private helper/module/raw type/branch/exception exports before assertions; all complete or explicitly missing control outputs; independent environment snapshots and source-before/after inventories, transcript, fatal/non-admitting envelope and external archive/index hashes. Actual produced evidence needs independent artifact review afterward. Declaration/source passes cannot substitute for that run or erase any failed group.
+
+No Windows/compiler/AppDomain/native/real process/owner/device/publication/product action occurred here. Every true/unknown HadErrors sample, capture fault or incomplete group remains fatal regardless of later positive rows. Diagnostic statuses provide no managed receipt/schema2/runtime authority. Original17 remain NOT_REACHED, native4 UNMEASURED, Context/bridge/runtime prerequisites separate, historical direct32/actual0 FAIL preserved and frozen product/strict gates unchanged. An observed checkpoint interval is not an exact transition time or cause; historical Windows/actual ea0 uncertainty remains intact.
