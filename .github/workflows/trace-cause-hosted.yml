@@ -1,0 +1,71 @@
+name: Frozen trace reader independent cases v3 only
+on:
+  push:
+    branches: [validation/pr80-trace-reader-cause-v3-20261210002626]
+permissions:
+  contents: read
+jobs:
+  frozen-append:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Verify exact packet and warm locked dependency cache only
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory evidence | Out-Null
+          $zip='trace-reader-cause-v3.zip'
+          $sha=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if($sha -cne 'a4158e419af811a4937f99b88941de5277e18f8230e9fba823b16f1f68d494a1'){throw 'Transport ZIP differs'}
+          Expand-Archive -LiteralPath $zip -DestinationPath input
+          $kit=(Resolve-Path input/kit).Path
+          if((Get-FileHash "$kit/MANIFEST.json" -Algorithm SHA256).Hash.ToLowerInvariant() -cne '2209c48aa29608c4ce0558abdeacae42b66c5f6ecf8245cb9aad521758a79a1b'){throw 'Manifest differs'}
+          $manifest=Get-Content "$kit/MANIFEST.json" -Raw|ConvertFrom-Json
+          foreach($f in $manifest.files){$p=Join-Path $kit $f.path;if((Get-Item $p).Length -ne $f.bytes -or (Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant() -cne $f.sha256){throw "Payload differs: $($f.path)"}}
+          $actual=@(Get-ChildItem -LiteralPath $kit -File -Recurse -Force|ForEach-Object {$_.FullName.Substring($kit.Length+1).Replace('\','/')}|Where-Object {$_ -cne 'MANIFEST.json'})
+          if(Compare-Object @($actual|Sort-Object) @($manifest.files.path|Sort-Object)){throw 'Unexpected packet members'}
+          $flutter=(Get-Command flutter).Source
+          $provenance=@{commit=$env:GITHUB_SHA;ref=$env:GITHUB_REF;run=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;runner=$env:RUNNER_OS;image=$env:ImageVersion;packetSha256=$sha;manifestSha256='2209c48aa29608c4ce0558abdeacae42b66c5f6ecf8245cb9aad521758a79a1b';flutter=$flutter;productRun=$false;targetRead=$false;deviceInput=$false;packetEdited=$false}
+          $provenance|ConvertTo-Json|Set-Content evidence/TRANSPORT-PROVENANCE.json
+          New-Item -ItemType Directory dependency-cache | Out-Null
+          Copy-Item "$kit/pubspec.yaml","$kit/pubspec.lock" dependency-cache/
+          Push-Location dependency-cache
+          & $flutter pub get --enforce-lockfile > ../evidence/dependency-cache.txt 2>&1
+          $code=$LASTEXITCODE
+          Pop-Location
+          if($code -ne 0){throw 'Locked cache setup failed'}
+      - name: Compile and execute sealed validation entry unchanged
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(New-Item -ItemType Directory evidence/validation).FullName
+          $saved=@{};foreach($n in @('TEMP','TMP','TRACE_CAUSE_ROOT','TRACE_CAUSE_NATIVE_DLL')){$saved[$n]=[Environment]::GetEnvironmentVariable($n,'Process')}
+          $start=[Diagnostics.Stopwatch]::GetTimestamp();$outcome='FAILED';$failure=$null
+          try {
+            & ./input/kit/Validate-WindowsOnly.ps1 -Flutter (Get-Command flutter).Source -EvidenceRoot $root
+            $outcome='SEALED_ENTRY_RETURNED_SUCCESS'
+          } catch {$failure="$_";throw} finally {
+            $restored=$true;$after=@{}
+            foreach($n in $saved.Keys){$after[$n]=[Environment]::GetEnvironmentVariable($n,'Process');if($after[$n] -cne $saved[$n]){$restored=$false}}
+            @{outcome=$outcome;failure=$failure;startTick=$start;stopTick=[Diagnostics.Stopwatch]::GetTimestamp();frequency=[Diagnostics.Stopwatch]::Frequency;processEnvironmentRestored=$restored;productRun=$false;targetRead=$false;deviceInput=$false;sealedEntryEdited=$false}|ConvertTo-Json|Set-Content evidence/HOSTED-ENTRY-OUTCOME.json
+            if(!$restored){throw 'Caller environment differs'}
+          }
+      - name: Record complete evidence hashes
+        if: always()
+        shell: powershell
+        run: |
+          $rows=@(Get-ChildItem evidence -File -Recurse -Force|ForEach-Object {@{path=$_.FullName.Substring((Resolve-Path evidence).Path.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})
+          @{files=$rows;sourceCommit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;actualAllyCauseEstablished=$false}|ConvertTo-Json -Depth 10|Set-Content evidence/EVIDENCE-MANIFEST.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: frozen-trace-reader-cause-v3-evidence
+          path: evidence
+          if-no-files-found: error
+          include-hidden-files: true
