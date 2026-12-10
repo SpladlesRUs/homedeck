@@ -1,0 +1,59 @@
+{
+  "scope": "INDEPENDENT_OBSERVATION_ONLY_SOURCE_ACCEPTANCE_EXACT_TEN_FIELD_PRODUCER",
+  "files": [
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v3-independent-review.md",
+      "bytes": 9367,
+      "sha256": "8e2547caa62b93ed7e0bb81cb7a7234b3a2eb2329b7dbfeff30a590a292441a0"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v3/REPORT.md",
+      "bytes": 8940,
+      "sha256": "9bef3a5b56a8391fa0cd83743d1228702cdfa2fab8dc6efeb4c3d43de1a21f29"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v3/MANIFEST.json",
+      "bytes": 480027,
+      "sha256": "a014b079e12f321750b21da1af58e69a804ca213027fea0e010fe5ad0d6d4362"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v3/OBSERVATION-SOURCE.diff",
+      "bytes": 79790,
+      "sha256": "306993575fb5eea6f41c07b2772dab9ed74b3712dfedce527e43838b91fd30ea"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v3/OBSERVATION-INVERSE.diff",
+      "bytes": 79781,
+      "sha256": "e0a6a607e7d071e83561702677832803734857547a7c47a83282f8e5d45b68d0"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v3.zip",
+      "bytes": 37935935,
+      "sha256": "f601b2ea99a238e1db83a5b6511dce3cf6fe07e0124e6e5335b4f731c2f734d1"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v3-sealed-replay/REPORT.json",
+      "bytes": 4506,
+      "sha256": "fa543822d67a88db7d6ddf0ea556cfcaf088c4a73dd4a58eaf6a9e42b426ee15"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v3-sealed-replay/INDEX.json",
+      "bytes": 29305,
+      "sha256": "a3a0f1674dbb41c2693fbc6e497a852fea8e7621de1d5c47896373009cb1b6da"
+    },
+    {
+      "path": "/private/tmp/m60-observation-v3-combined.json",
+      "bytes": 506,
+      "sha256": "9ee445098f3612b14aa0a2ecacdcb0c7463bf96a16d1242f0fb16f5fa5b095c4"
+    },
+    {
+      "path": "/private/tmp/m60-observer-v3-review-7naa2ez1/Schema-Controls/duplicate-parser-observation.json",
+      "bytes": 163,
+      "sha256": "6be65261bce850ff843b93efff5bc67f8b890cfe9d4e7bfe7cc935f745068c24"
+    }
+  ],
+  "sourceAccepted": true,
+  "windowsExecuted": false,
+  "receiptAuthority": false,
+  "runtimeReady": false
+}
