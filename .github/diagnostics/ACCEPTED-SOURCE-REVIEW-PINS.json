@@ -1,0 +1,59 @@
+{
+  "scope": "INDEPENDENT_OBSERVATION_ONLY_SOURCE_ACCEPTANCE_NOT_EXECUTION_OR_RUNTIME_PROOF",
+  "files": [
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v2-independent-review.md",
+      "bytes": 9197,
+      "sha256": "e75b4a5e6837d012802e20147bfbf393c06d1e8f4f97d889d317d1e8cfb29ee2"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v2/REPORT.md",
+      "bytes": 5652,
+      "sha256": "3396d039ca8e826f37cfcb03f154cad8df46dda06316fa49866e69ab2a1cdc32"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v2/MANIFEST.json",
+      "bytes": 312732,
+      "sha256": "1340648fa976986ff4b57989122a10726a494cfb7cc0dae74282e43a26ca827e"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v2/OBSERVATION-SOURCE.diff",
+      "bytes": 62489,
+      "sha256": "926b9cefb605e9fea9e275a6565b0824159a9c6ef682085b7fdea34758973b1f"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v2/OBSERVATION-INVERSE.diff",
+      "bytes": 62597,
+      "sha256": "090aef13152e3346170d0516d34627d735215936845d403b06cc042413135486"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v2.zip",
+      "bytes": 36652780,
+      "sha256": "44da84e12806abb4d2b32713a24ee31043fc0a558d41c108d6d1e0c393e9e732"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v2-sealed-replay/REPORT.json",
+      "bytes": 3950,
+      "sha256": "4a1a51c35417a89e9f7d351424f84854f37404d5a1ce92284130f2791e344600"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-pipeline-observation-v2-sealed-replay/INDEX.json",
+      "bytes": 8831,
+      "sha256": "7d081fe84036fa012feaf492a5be5bfb4bba4d550af22faae217766fe29f9386"
+    },
+    {
+      "path": "/private/tmp/m60-observer-v2-review-3maz4f4t/Formatting-Review-Replay.ps1.stdout",
+      "bytes": 499,
+      "sha256": "25e2e117481c087f4d0704e8caada8329a73679f9ffadc2b0fb4156e17baab15"
+    },
+    {
+      "path": "/private/tmp/m60-observation-v2-extra-fixed.json",
+      "bytes": 213,
+      "sha256": "f6fec298fc18503b8fbbef9db0c7aab9994ab1dfee3d92b716012ca70e2a8ae7"
+    }
+  ],
+  "windowsExecuted": false,
+  "sourceAccepted": true,
+  "receiptAuthority": false,
+  "runtimeReady": false
+}
