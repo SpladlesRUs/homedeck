@@ -1,7 +1,7 @@
 name: Exact Parent v4 no-target Windows validation once
 on:
   push:
-    branches: ['diagnostics/m60-parent-v4-no-target-20261210T130533Z']
+    branches: ['diagnostics/m60-parent-v4-no-target-20261210T134123Z']
 permissions:
   contents: read
   actions: read
