@@ -1,0 +1,29 @@
+name: Exact empty lookup v2 managed validation only
+on:
+  push:
+    branches:
+      - 'diagnostics/m60-empty-lookup-v2-validation-20261210T040234Z'
+permissions:
+  contents: read
+jobs:
+  validation-only:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Checkout isolated transport branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify exact packet and run validation only
+        shell: powershell
+        run: .\.github\diagnostics\validation-adapter.ps1
+      - name: Retain all raw validation evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m60-empty-lookup-v2-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.M60_ARTIFACT_ROOT }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
