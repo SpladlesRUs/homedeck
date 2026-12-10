@@ -1,0 +1,49 @@
+{
+  "scope": {
+    "scope": "Isolated Windows5.1 x64 no-target managed validation; exact sealed entry once, no retries or semantic adapter. Source95 and sealed inventory16 once; original303 plus producer351 including17 whole-chain cases. Only Shell/Python/compiler/Actions infrastructure tooling; no native lifetime backend, diagnostic/app/owner/device activity. Export is separate always-run byte transport, not receipt validation in a new PID.",
+    "frozenProduct": "8a37fe56f25fec9674cc043bd15a030c1dc9f8c9",
+    "parentlessTransportBranch": "validation/pr80-owner-managed-v3-20261210T094400Z",
+    "entryInvocationsPlanned": 1,
+    "caseRetries": 0,
+    "publication": "No release/PR/product changes; validation-only source transport branch",
+    "runtimeSchema2Proof": "ABSENT",
+    "nativeLifetime4": "EXCLUDED_UNMEASURED"
+  },
+  "files": [
+    {
+      "path": ".gitattributes",
+      "bytes": 8,
+      "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+    },
+    {
+      "path": "payload.zip",
+      "bytes": 3265278,
+      "sha256": "cf7137fc27ce38057671ab68698f6a57377d8e1faeb91b95ca6e50a87c992b2c"
+    },
+    {
+      "path": "SOURCE-ACCEPTANCE.md",
+      "bytes": 9071,
+      "sha256": "916156887033501db728b261298343f5890afd73f1e8d9bb766380c1c215af1e"
+    },
+    {
+      "path": "hosted-validate.ps1",
+      "bytes": 6768,
+      "sha256": "da46152518fac9e80f4e39b95444c09ef7ff13d13329cad5b40183cde6f8f5c6"
+    },
+    {
+      "path": "export-evidence.ps1",
+      "bytes": 4040,
+      "sha256": "035a6e2973f2017980970488724679bfffbe89c280b3f51b01198cdf4dd53527"
+    },
+    {
+      "path": "TRANSPORT-SCOPE.json",
+      "bytes": 803,
+      "sha256": "73abca74512775713f300722ea71b03c1c4e836e31599dec69d5d85c0737e5fc"
+    },
+    {
+      "path": ".github/workflows/owner-managed-validation.yml",
+      "bytes": 960,
+      "sha256": "47a89635e1a022c0927bf6c2afc89cd0f20f59dd9c39288b69fcf4665e703458"
+    }
+  ]
+}

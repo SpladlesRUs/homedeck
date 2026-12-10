@@ -1,0 +1,10 @@
+{
+  "scope": "Isolated Windows5.1 x64 no-target managed validation; exact sealed entry once, no retries or semantic adapter. Source95 and sealed inventory16 once; original303 plus producer351 including17 whole-chain cases. Only Shell/Python/compiler/Actions infrastructure tooling; no native lifetime backend, diagnostic/app/owner/device activity. Export is separate always-run byte transport, not receipt validation in a new PID.",
+  "frozenProduct": "8a37fe56f25fec9674cc043bd15a030c1dc9f8c9",
+  "parentlessTransportBranch": "validation/pr80-owner-managed-v3-20261210T094400Z",
+  "entryInvocationsPlanned": 1,
+  "caseRetries": 0,
+  "publication": "No release/PR/product changes; validation-only source transport branch",
+  "runtimeSchema2Proof": "ABSENT",
+  "nativeLifetime4": "EXCLUDED_UNMEASURED"
+}

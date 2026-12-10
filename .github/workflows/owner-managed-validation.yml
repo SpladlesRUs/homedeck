@@ -1,0 +1,30 @@
+name: Exact owner managed v3 no-target validation
+on:
+  push:
+    branches: ['validation/pr80-owner-managed-v3-20261210T094400Z']
+permissions:
+  contents: read
+jobs:
+  sealed-managed-validation:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Exact source and managed producer once in Windows PowerShell 5.1 x64
+        run: ./hosted-validate.ps1
+      - name: Export all raw evidence even after host or entry failure
+        if: always()
+        run: ./export-evidence.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: owner-managed-v3-evidence
+          path: evidence/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
