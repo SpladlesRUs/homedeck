@@ -1,0 +1,36 @@
+{
+  "scope": "Transport only. Exact sealed preservation v4 validation, fresh owned NTFS fixtures. No semantic adapter, owner/product/device launch.",
+  "frozenProduct": "8a37fe56f25fec9674cc043bd15a030c1dc9f8c9",
+  "files": [
+    {
+      "path": ".gitattributes",
+      "bytes": 8,
+      "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+    },
+    {
+      "path": "payload.zip",
+      "bytes": 172274,
+      "sha256": "3de65b6b6e722ec872ce90336b7a910de65f35d8c23a1c65749ba3fc4a542a72"
+    },
+    {
+      "path": "SOURCE-ACCEPTANCE.md",
+      "bytes": 9685,
+      "sha256": "e766e05b3a4aad7774722e35edc4b7a121c8653a95fb90d163abf9b8e89037f6"
+    },
+    {
+      "path": "hosted-validate.ps1",
+      "bytes": 7655,
+      "sha256": "312cc7f422d14e56f491639b25320b858735939addffc7fcd7b3be06ed404b1b"
+    },
+    {
+      "path": "TRANSPORT-SCOPE.json",
+      "bytes": 787,
+      "sha256": "f769539cd4cdb6c3077e66b46361bc7ae46a58b397c752e1d29c65422ad62f5a"
+    },
+    {
+      "path": "TRANSPORT-ONLY.diff",
+      "bytes": 4990,
+      "sha256": "7b2a155abe56efda48a1365cea65a50e547bbddc1847176be61bb885eb804cc4"
+    }
+  ]
+}

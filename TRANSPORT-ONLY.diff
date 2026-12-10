@@ -1,0 +1,54 @@
+--- v3-transport/hosted-validate.ps1
++++ v4-transport/hosted-validate.ps1
+@@ -9,10 +9,10 @@
+ try {
+  $transport=Get-Content -LiteralPath (Join-Path $root 'TRANSPORT.json') -Raw -Encoding UTF8|ConvertFrom-Json
+  foreach($f in $transport.files){$p=Join-Path $root $f.path;if((Get-Item -LiteralPath $p).Length -ne $f.bytes -or (Hash $p) -cne $f.sha256){throw "Transport mismatch: $($f.path)"}}
+- if((Hash (Join-Path $root 'payload.zip')) -cne '15f99117babbbffea01811980e470cc814ae0eeee0e7c7bff5b558fadb1ce91e'){throw 'Sealed ZIP differs'}
++ if((Hash (Join-Path $root 'payload.zip')) -cne '3de65b6b6e722ec872ce90336b7a910de65f35d8c23a1c65749ba3fc4a542a72'){throw 'Sealed ZIP differs'}
+  Expand-Archive -LiteralPath (Join-Path $root 'payload.zip') -DestinationPath (Join-Path $root 'unpacked')
+- $source=Join-Path $root 'unpacked/preservation-observer-v3'
+- $manifest='acf8c86497a2e7e12d9b1c485d6a5a4b72afc70f4e8232cbfa8bb4cc615b3dab'
++ $source=Join-Path $root 'unpacked/preservation-observer-v4'
++ $manifest='08c3d217cf828cd52349f7afb67782e0ad469b56a3e2af52ed4b225a3b92d594'
+  if((Hash (Join-Path $source 'MANIFEST.json')) -cne $manifest){throw 'Source manifest differs'}
+  $before=@(Get-ChildItem -LiteralPath $source -File -Recurse -Force|ForEach-Object {@{path=$_.FullName.Substring($source.Length+1);bytes=$_.Length;sha256=(Hash $_.FullName)}})
+  Json (Join-Path $output 'source-before.json') $before
+@@ -45,7 +45,6 @@
+   $copyRoot=(New-Item -ItemType Directory (Join-Path $output 'validation')).FullName
+   $stack=New-Object Collections.Generic.Stack[string];$stack.Push($validation)
+   $reparse=New-Object Collections.Generic.List[object]
+-  $streams=New-Object Collections.Generic.List[object]
+   while($stack.Count){
+    $dir=$stack.Pop()
+    try{$entries=@(Get-ChildItem -LiteralPath $dir -Force)}catch{$exportErrors.Add(@{path=$dir;operation='enumerate';error="$($_.Exception)"});continue}
+@@ -55,26 +54,12 @@
+     if($item.PSIsContainer){[void][IO.Directory]::CreateDirectory($destination);$stack.Push($item.FullName)}else{
+      try{[void][IO.Directory]::CreateDirectory((Split-Path -Parent $destination));[IO.File]::Copy($item.FullName,$destination,$false)}catch{$exportErrors.Add(@{path=$relative;operation='copy ordinary bytes';error="$($_.Exception)"})}
+     }
+-    # Only exact ADS names created by sealed owned NTFS fixtures; no owner paths.
+-    if($relative -like 'owned-fixtures-*'){
+-     $names=if($item.PSIsContainer){@('directory-meta')}elseif($item.Name -ceq 'library.json'){@('meta','extra')}else{@()}
+-     foreach($name in $names){
+-      $path=$item.FullName+':'+$name
+-      try {
+-       $bytes=[IO.File]::ReadAllBytes($path)
+-       $id=$streams.Count.ToString('D4');$export=Join-Path $output ('ads-export/'+$id+'.bin');[void][IO.Directory]::CreateDirectory((Split-Path -Parent $export));[IO.File]::WriteAllBytes($export,$bytes)
+-       $streams.Add(@{objectPath=$relative;stream=$name;status='EXPORTED_OWNED_FIXTURE_BYTES';bytes=$bytes.Length;sha256=(Hash $export);export=('ads-export/'+$id+'.bin')})
+-      } catch {
+-       $exception=$_.Exception;while($exception.InnerException){$exception=$exception.InnerException}
+-       if($exception -is [IO.FileNotFoundException] -or $exception -is [IO.DirectoryNotFoundException]){$streams.Add(@{objectPath=$relative;stream=$name;status='NOT_PRESENT_AT_EXPORT';error=$exception.Message})}
+-       else{$exportErrors.Add(@{path=$relative;stream=$name;operation='owned ADS export';error=$exception.ToString()})}
+-      }
+-     }
+-    }
++    # Native ADS exports and journals are copied above as ordinary evidence files.
++
+    }
+   }
+   Json (Join-Path $output 'reparse-export.json') @{entries=$reparse.ToArray();followed=$false;scope='Raw fixture junction metadata only; no traversal or cleanup'}
+-  Json (Join-Path $output 'ads-export.json') @{entries=$streams.ToArray();scope='Post-validation diagnostic copy of exact fixture-created ADS names; not a substitute for boundary hashes; reads may affect fixture access times'}
++  Json (Join-Path $output 'ads-export-source.json') @{scope='Exact sealed native helper exports copied as ordinary bytes; no transport ADS path-string API';paths=@('validation/fixture-io-ads-export','validation/observer-fixture-ads-export');notObserverPass=$true}
+  }
+  Json (Join-Path $output 'export-errors.json') $exportErrors.ToArray()
+  Json (Join-Path $output 'execution-result.json') @{entryReturned=$returned;emittedProofAccepted=$validated;error=$failure;immutableSourceUnchanged=$unchanged;exportErrorCount=$exportErrors.Count;entryInvocations=1;caseRetries=0;startTick=$start;stopTick=[Diagnostics.Stopwatch]::GetTimestamp();frequency=[Diagnostics.Stopwatch]::Frequency;ownerProfileRead=$false;productRun=$false;deviceInput=$false;saclRead=$false;policyChanged=$false;timestampSetterUsed=$false;fixturesRetained=$validation;fixtureCleanup='No delete or unknown cleanup; fixture data retained/exported';scope='Validation-only; actual owner preservation and continuity NOT_TESTED'}

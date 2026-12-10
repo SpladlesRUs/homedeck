@@ -1,0 +1,13 @@
+{
+  "scope": "Setup/transport only. Exact sealed validation once; no semantic edits. Native ADS exports from exact sealed packet are copied as ordinary artifact files; obsolete failing v3 managed ADS transport export removed.",
+  "v3TransportSha256": "5f683f1c3868ddaf9d653d74186261e73636198eef9770141f449a2651b68355",
+  "v4TransportSha256": "312cc7f422d14e56f491639b25320b858735939addffc7fcd7b3be06ed404b1b",
+  "sealedZipSha256": "3de65b6b6e722ec872ce90336b7a910de65f35d8c23a1c65749ba3fc4a542a72",
+  "frozenProduct": "8a37fe56f25fec9674cc043bd15a030c1dc9f8c9",
+  "entryInvocations": 1,
+  "caseRetries": 0,
+  "ownerProfileRead": false,
+  "productRun": false,
+  "deviceInput": false,
+  "originalV3FailureRetained": "/Users/grokbot/orca/staging/homedeck/preservation-observer-v3-hosted"
+}
