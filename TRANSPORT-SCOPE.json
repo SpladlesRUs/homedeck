@@ -1,0 +1,15 @@
+{
+  "scope": "Transport/setup only; sealed flat ZIP and immutable parent verification, exact declared source-only control once, exact sealed Windows entry once, original post-proof predicates and complete raw export. No semantic adapter/case retries/native/product/owner changes.",
+  "pins": {
+    "preservation-boundary-v4.zip": "611d49abcb7e216ea627e10b6b872bbce495fa157f080a872457768aa77372d6",
+    "preservation-boundary-v4/MANIFEST.json": "25bc768ef08314a0f6014a9bd47deac302b81351cd51c18e8052a6c40605f5b6",
+    "preservation-boundary-v4-independent-review.md": "70c5e20f7232c81830c75c072f96edc4cdb6c9e631f782163edc8444fc9d1215",
+    "preservation-boundary-v3.zip": "9ec6c7bf8d89c831fc10e62800f35487befba547f6d36e834bdd4087491fb908"
+  },
+  "frozenProduct": "8a37fe56f25fec9674cc043bd15a030c1dc9f8c9",
+  "entryInvocations": 1,
+  "caseRetries": 0,
+  "ownerProfileRead": false,
+  "productRun": false,
+  "deviceInput": false
+}
