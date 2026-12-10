@@ -1,0 +1,44 @@
+{
+  "scope": "INDEPENDENT_PHASE1_SOURCE_ACCEPTANCE_NOT_WINDOWS_OR_RUNTIME_PROOF",
+  "files": [
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-validation-producers-v10-independent-review.md",
+      "bytes": 8761,
+      "sha256": "e12c274669329dc512df1c4aa70b13cc7f8079ac3f5db62fa012ed36afa0ea8b"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-validation-producers-v10/REPORT.md",
+      "bytes": 5376,
+      "sha256": "a89816d99a1c422ca7bdaa9947f3838ea949dfecfce323a00bfadfcf67b21eda"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-validation-producers-v10/MANIFEST.json",
+      "bytes": 288440,
+      "sha256": "0f992ca622ac7f14fbb1529b4b90464861fc5856b5554d3172b5662319e427b7"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-validation-producers-v10/V9-TO-V10.diff",
+      "bytes": 85360,
+      "sha256": "fce8961b934dee6d4d9a6b03b34bc5ea42b3b96d26784328386eb18a343f94eb"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-validation-producers-v10.zip",
+      "bytes": 35492558,
+      "sha256": "481763a1e3eacd819f856a1abea10f8ef260abe960891a4193466beb524bdb48"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-validation-producers-v10-sealed-replay/REPORT.md",
+      "bytes": 1922,
+      "sha256": "c7b401521c72c172f970ef63865b8bb15a922605957aef5282caa016e866d5d8"
+    },
+    {
+      "path": "/Users/grokbot/orca/staging/homedeck/m60-parent-validation-producers-v10-sealed-replay/INDEX.json",
+      "bytes": 13247,
+      "sha256": "2250ab9b12be99f08a59502597b11425323890eb26492b31f84c02d099a424c2"
+    }
+  ],
+  "windowsExecuted": false,
+  "frameworkExecuted": false,
+  "nativeInvoked": false,
+  "runtimeReady": false
+}
