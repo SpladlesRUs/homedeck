@@ -1,0 +1,50 @@
+{
+  "scope": "FROZEN_TRANSPORT_SOURCE_NOT_EXECUTION_AUTHORITY",
+  "files": [
+    {
+      "path": ".github/workflows/pair.yml",
+      "bytes": 7712,
+      "sha256": "7b6700fd9fb8f4319aec7115d3c10adc5425e48c1fa46324d6b94f930ec94bc2"
+    },
+    {
+      "path": "payload/ACCEPTED-SOURCE-REVIEW-PINS.json",
+      "bytes": 2475,
+      "sha256": "bf1f0005690c6e10eb84e66b2a630da3a8b10ff25fceca11b50ca6cf284022a9"
+    },
+    {
+      "path": "payload/ACCEPTED-SOURCE-REVIEW.md",
+      "bytes": 12178,
+      "sha256": "6c4ea58c0b603331fc3984f7434adbc1f53bdc9162e0a45f9f64a5bc820b1e27"
+    },
+    {
+      "path": "payload/SOURCE-MANIFEST.json",
+      "bytes": 23737,
+      "sha256": "841a3926c6f590bcf8e386616b01f36ac7e734420c87a928b8de9a8ea45ffc71"
+    },
+    {
+      "path": "payload/source.zip",
+      "bytes": 442665,
+      "sha256": "38073b5bf404cd091df8daeaa1aa336f39daf2f94d0bd3034c1eb59a7dc77928"
+    },
+    {
+      "path": "transport/Common.ps1",
+      "bytes": 14316,
+      "sha256": "db80805e07b162454d6702eca65717ad1c6adb17fedb78c48a2d6e67e4d7cf5f"
+    },
+    {
+      "path": "transport/Finalize.ps1",
+      "bytes": 2900,
+      "sha256": "ca19573455c6201424ede22ade799932222e05d334a9314b3eb87e6809716622"
+    },
+    {
+      "path": "transport/Launch-Capture.cs",
+      "bytes": 5176,
+      "sha256": "ed99af2743e8dad98bea188899d6434d8281c74c10b9c3e9d8d821fafbc02839"
+    },
+    {
+      "path": "transport/Transport.ps1",
+      "bytes": 13302,
+      "sha256": "36dad3595370a12789cbe42b92adfaebf0ab92fb0050e52c327b98c13f2d2986"
+    }
+  ]
+}

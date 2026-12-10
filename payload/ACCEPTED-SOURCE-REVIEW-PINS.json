@@ -1,0 +1,81 @@
+{
+  "scope": "ACCEPTED_SCOPED_SOURCE_AND_SEAL_SEPARATE_SINGLE_MANAGED_DIAGNOSTIC_ASSIGNMENT_REQUIRED",
+  "task": "task_9c5c260faecc",
+  "reportSha256": "6c4ea58c0b603331fc3984f7434adbc1f53bdc9162e0a45f9f64a5bc820b1e27",
+  "sourceReportSha256": "ce1dba4431f5c0af331d5bcea8eaf0f93a71e9ab7faab96ccaea7982d427abd7",
+  "sourceManifestSha256": "841a3926c6f590bcf8e386616b01f36ac7e734420c87a928b8de9a8ea45ffc71",
+  "sourceArchiveSha256": "38073b5bf404cd091df8daeaa1aa336f39daf2f94d0bd3034c1eb59a7dc77928",
+  "sourcePinsSha256": "449bf6892ebc75bb38055b9c0a35ed0a825ca95e6b647e8fcef4744668fe5c3b",
+  "sourceCounts": {
+    "physical": 141,
+    "payloads": 139,
+    "zipMembers": 140
+  },
+  "allSource0444": true,
+  "closedBlockers": [
+    "B1",
+    "B2",
+    "B3"
+  ],
+  "localReplayed": {
+    "inert": 141,
+    "parses": 7,
+    "sourceArtifactChecks": 212,
+    "packagingNegatives": 7,
+    "privateArtifactRecords": 95,
+    "additionalIndependentChecks": 24
+  },
+  "reviewFiles": [
+    {
+      "path": "CHALLENGE.json",
+      "bytes": 4861,
+      "sha256": "63c78220c0de98a0154a395cf0981044f3d9305e0cce4c3710fa5e8aa5e2f68c"
+    },
+    {
+      "path": "CHECKS.json",
+      "bytes": 27573,
+      "sha256": "5462cc8a0801a289128315f9deb4dd1ec2be5b9eae2df2d68a9334286b17c26d"
+    },
+    {
+      "path": "Challenge.ps1",
+      "bytes": 4807,
+      "sha256": "1b39e5baaa2352d33e19b0e9009ed1f9230b570df6257e6192462f1b783f7cfa"
+    },
+    {
+      "path": "REGRESSIONS.json",
+      "bytes": 427825,
+      "sha256": "c0dfa24b7dc2c4e1dc10517b14466038d8d2153cc550dfb99c6e7630cb0ab94b"
+    },
+    {
+      "path": "REPORT.md",
+      "bytes": 12178,
+      "sha256": "6c4ea58c0b603331fc3984f7434adbc1f53bdc9162e0a45f9f64a5bc820b1e27"
+    },
+    {
+      "path": "SEAL-FAULTS.json",
+      "bytes": 1696,
+      "sha256": "cf514cbbb8f71238ff6b9dc721e3ed2517b388259e151792eadb23f8f538789f"
+    },
+    {
+      "path": "STATIC.json",
+      "bytes": 30142,
+      "sha256": "2b34c27853ae3fcbef28af74d8e20d331779bf475c371f9116311ffad33fc1c9"
+    },
+    {
+      "path": "check.py",
+      "bytes": 4991,
+      "sha256": "5b1466e1aceea67685cd5425ec59c7430ec9680b6d5da7cd89a598179611e72b"
+    },
+    {
+      "path": "seal.py",
+      "bytes": 1826,
+      "sha256": "9c904053a18b048b97bdb00877c418f26e63adac1a8589794926092365288f0f"
+    }
+  ],
+  "FrameworkExecuted": false,
+  "pairExecuted": false,
+  "executionAssigned": false,
+  "receiptAuthority": false,
+  "runtimeReady": false,
+  "historicalCauseKnown": false
+}
