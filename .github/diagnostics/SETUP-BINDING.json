@@ -1,0 +1,8 @@
+{
+  "dependencyZipSha256": "0850f1e321759f2aa4ee5d97913119ae44e701bafd1aeafbde8f8d56cf667b17",
+  "dependencyManifestSha256": "35b3361a065666709c063ab37bdaa710c2ac8077bf30c10d29aad3f350f15710",
+  "dependencyFiles": 37,
+  "canonicalDriverSha256": "ba9f9909a05c32c0efb39bb5937b4eda3421f167c4320e4591adbf4f32494eb6",
+  "canonicalAdapterDiffSha256": "7b07dfc279b0d3017264d1aba113c2bd43a4bd5b24c6f1ac73040636181d15d1",
+  "scope": "TRANSPORT_ONLY_CANONICAL_INPUT_ROOTS_EXPECTED_REASON_ASSERTIONS_NO_VERIFIER_OR_PACKET_EDIT"
+}

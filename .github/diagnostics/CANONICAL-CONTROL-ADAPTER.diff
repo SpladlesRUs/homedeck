@@ -1,0 +1,46 @@
+--- sealed/Verifier.Controls.py
++++ transport/canonical-negative-controls.py
+@@ -3,19 +3,21 @@
+ """
+ from pathlib import Path
+ import ast,json,hashlib,subprocess,sys,os,tempfile,shutil,struct
+-r=Path(__file__).parent;s=r.parent;out=r/'local-controls/verifier';out.mkdir(exist_ok=True)
+-verifier=r/'Verify-PeManifests.py';kit=r/'host-kit';old=s/'m60-sta-v2-hosted-compile/artifact/compile'
++import argparse
++parser=argparse.ArgumentParser();parser.add_argument('--packet',type=Path,required=True);parser.add_argument('--old-compile',type=Path,required=True);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--scratch',type=Path,required=True);binding=parser.parse_args()
++r=binding.packet.resolve();out=binding.output.resolve()/'verifier';out.mkdir();verifier=r/'Verify-PeManifests.py';kit=r/'host-kit';old=binding.old_compile.resolve()
++expected={'actual-old-proof':'Compile proof source/status differs','synthetic-source-status':'Compile proof source/status differs','synthetic-flag-zero':'Missing/malformed/true compile scope flag','synthetic-flag-array':'Missing/malformed/true compile scope flag','synthetic-duplicate-output':'Output paths missing/duplicate/unexpected','synthetic-output-hash':'Compiled output digest differs','synthetic-managed-source':'Managed source digest differs','old-pe-guid-missing':'Embedded manifest policy failed','bad-dos':'DOS signature differs','bad-pe-signature':'AMD64 PE required','bad-optional-magic':'PE32+ optional header required','bad-resource-directory':'Unmapped/unbacked resource RVA','resource-cycle':'Resource cycle/depth invalid','truncated-resource':'Resource-relative bounds invalid','bad-manifest-xml':'Malformed manifest XML'}
+ sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+ pin=sha(kit/'MANIFEST.json');base=json.loads((old/'COMPILE-PROOF.json').read_text(encoding='utf-8-sig'))
+ if any(isinstance(node,ast.Assert) for node in ast.walk(ast.parse(verifier.read_text()))):raise RuntimeError('Assert-dependent acceptance remains')
+ rows=[]
+ modes=[('normal',[],None),('optimized',['-O'],None),('double-optimized',['-OO'],None),('environment-optimized',[],'1')]
+-with tempfile.TemporaryDirectory(prefix='SYNTHETIC-m60-verifier-negative-') as tmp:
++with tempfile.TemporaryDirectory(prefix='SYNTHETIC-m60-verifier-negative-',dir=str(binding.scratch.resolve())) as tmp:
+  root=Path(tmp)
+  for scenario in ['actual-old-proof','synthetic-source-status','synthetic-flag-zero','synthetic-flag-array','synthetic-duplicate-output','synthetic-output-hash','synthetic-managed-source','old-pe-guid-missing','bad-dos','bad-pe-signature','bad-optional-magic','bad-resource-directory','resource-cycle','truncated-resource','bad-manifest-xml']:
+   build=root/scenario;build.mkdir();proof=json.loads(json.dumps(base))
+   for item in base['files']:
+-   dst=build/item['path'];dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(old/item['path'],dst)
++   dst=build/item['path'];dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(old/item['path'],dst)
+   if scenario!='actual-old-proof':proof['packetManifestSha256']=pin
+   if scenario=='synthetic-source-status':proof['status']=[]
+   if scenario=='synthetic-flag-zero':proof['hostStarted']=0
+@@ -51,7 +53,9 @@
+    result=subprocess.run(command,capture_output=True,timeout=10,env=env)
+    (out/(label+'.stdout')).write_bytes(result.stdout);(out/(label+'.stderr')).write_bytes(result.stderr)
+    if result.returncode==0 or output.exists() or b'VALIDATION_ERROR:' not in result.stderr:raise RuntimeError('Verifier failed-open/missing explicit refusal: '+label)
+-   rows.append({'case':scenario,'mode':mode,'exit':result.returncode,'verificationRecordExists':output.exists(),'stderrSha256':hashlib.sha256(result.stderr).hexdigest(),'passed':True,'inputKind':'GENUINE_OLD_PROOF' if scenario=='actual-old-proof' else 'SYNTHETIC_NEGATIVE_METADATA_OR_MALFORMED_PE_NEVER_EXECUTED'})
++   
++   if expected[scenario].encode() not in result.stderr or b'Symlink boundary refused' in result.stderr or b'Reparse boundary refused' in result.stderr:raise RuntimeError('Unrelated early refusal cannot cover intended check: '+label)
++   rows.append({'expectedReason':expected[scenario],'case':scenario,'mode':mode,'exit':result.returncode,'verificationRecordExists':output.exists(),'stderrSha256':hashlib.sha256(result.stderr).hexdigest(),'passed':True,'inputKind':'GENUINE_OLD_PROOF' if scenario=='actual-old-proof' else 'SYNTHETIC_NEGATIVE_METADATA_OR_MALFORMED_PE_NEVER_EXECUTED'})
+  # Check policy positive and malformed XML through the real parser under each mode.
+  for mode,args,optimize in modes:
+   env=dict(os.environ);env.pop('PYTHONOPTIMIZE',None)
+@@ -60,5 +64,5 @@
+   result=subprocess.run([sys.executable,'-B',*args,'-c',script],capture_output=True,timeout=10,env=env)
+   if result.returncode!=0:raise RuntimeError('Actual source-XML policy positive failed')
+   rows.append({'case':'new-source-xml-policy-only','mode':mode,'exit':0,'passed':True,'newPeProof':False})
+-(r/'local-controls/VERIFIER-CONTROLS.json').write_text(json.dumps({'scope':'ACTUAL_VERIFIER_NORMAL_OPTIMIZED_AND_ENVIRONMENT_STATIC_NEGATIVE_CONTROLS','cases':rows,'assertNodesInVerifier':0,'nativeOrHostExecuted':False,'genuineNewCompileOrVerificationProofCreated':False},indent=2)+'\n')
++(binding.output.resolve()/'VERIFIER-CONTROLS.json').write_text(json.dumps({'scope':'ACTUAL_VERIFIER_NORMAL_OPTIMIZED_AND_ENVIRONMENT_STATIC_NEGATIVE_CONTROLS','cases':rows,'assertNodesInVerifier':0,'nativeOrHostExecuted':False,'genuineNewCompileOrVerificationProofCreated':False},indent=2)+'\n')
+ print(json.dumps({'controls':len(rows),'normalAndOptimizedOldProofRejected':True,'nativeOrHostExecuted':False}))

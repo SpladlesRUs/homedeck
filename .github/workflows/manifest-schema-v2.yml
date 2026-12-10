@@ -1,0 +1,27 @@
+name: Exact manifest schema v2 compile and metadata only
+on:
+  push:
+    branches: ['diagnostics/m60-manifest-schema-v2-20261210T045705Z']
+permissions:
+  contents: read
+jobs:
+  compile-metadata-only:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact fresh build and no-target metadata validation once
+        shell: powershell
+        run: .\.github\diagnostics\dual-adapter.ps1
+      - name: Retain raw evidence on every outcome
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m60-manifest-schema-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.M60_ARTIFACT_ROOT }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
