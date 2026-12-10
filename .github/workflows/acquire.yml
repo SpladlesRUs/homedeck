@@ -1,0 +1,62 @@
+name: Exact Framework implementation evidence acquisition once
+on:
+  push:
+    branches: ['diagnostics/m60-framework-acquisition-once-20261210T202212Z']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence-only:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - name: Initialize raw acquisition evidence
+        shell: powershell
+        run: |
+          $root=Join-Path $env:RUNNER_TEMP "m60-framework-acquire-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if(Test-Path -LiteralPath $root){throw 'Fresh evidence root required'}
+          [void][IO.Directory]::CreateDirectory($root)
+          [IO.File]::WriteAllText((Join-Path $root 'INITIALIZED.txt'),"Run=$env:GITHUB_RUN_ID; Attempt=$env:GITHUB_RUN_ATTEMPT; Commit=$env:GITHUB_SHA; Image=$env:ImageOS; ImageVersion=$env:ImageVersion; Scope=EVIDENCE_ONLY_NOT_VALIDATION")
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Acquire exact matching bytes and fresh command metadata only once
+        id: acquire
+        shell: powershell
+        run: |
+          $root=Join-Path $env:RUNNER_TEMP "m60-framework-acquire-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          & .\.github\evidence\acquire.ps1 -EvidenceRoot $root 1> (Join-Path $root 'acquire.stdout') 2> (Join-Path $root 'acquire.stderr')
+          $code=$LASTEXITCODE
+          [IO.File]::WriteAllText((Join-Path $root 'IMMEDIATE-ACQUISITION-EXIT.txt'),"exit=$code; kind=ORIGINAL_ACQUISITION_SCRIPT_RETURN; notCompilerExit=true")
+          exit $code
+      - name: Always retain workflow status and exact external inventory
+        if: always()
+        shell: powershell
+        env:
+          ACQUIRE_OUTCOME: ${{ steps.acquire.outcome }}
+        run: |
+          $root=Join-Path $env:RUNNER_TEMP "m60-framework-acquire-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if(!(Test-Path -LiteralPath $root)){[void][IO.Directory]::CreateDirectory($root)}
+          [IO.File]::WriteAllText((Join-Path $root 'WORKFLOW-STATUS.txt'),"Run=$env:GITHUB_RUN_ID; Attempt=$env:GITHUB_RUN_ATTEMPT; Commit=$env:GITHUB_SHA; AcquisitionOutcome=$env:ACQUIRE_OUTCOME; receiptAuthority=false")
+          $transport=Join-Path $root 'transport';[void][IO.Directory]::CreateDirectory($transport)
+          if(Test-Path -LiteralPath '.github/evidence'){Get-ChildItem -LiteralPath '.github/evidence' -File|ForEach-Object {[IO.File]::Copy($_.FullName,(Join-Path $transport $_.Name),$false)}}
+          if(Test-Path -LiteralPath '.github/workflows/acquire.yml'){[IO.File]::Copy((Join-Path $env:GITHUB_WORKSPACE '.github/workflows/acquire.yml'),(Join-Path $transport 'acquire.yml'),$false)}
+          $manifest=Join-Path $root 'EXTERNAL-ARTIFACT-MANIFEST.xml'
+          $xml=[Xml.XmlDocument]::new();$top=$xml.CreateElement('Files');[void]$xml.AppendChild($top)
+          foreach($f in Get-ChildItem -LiteralPath $root -Recurse -File -Force){
+            if($f.FullName -ceq $manifest){continue}
+            $stream=[IO.File]::OpenRead($f.FullName);$hash=[Security.Cryptography.SHA256]::Create()
+            try{$sha=[BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$hash.Dispose();$stream.Dispose()}
+            $n=$xml.CreateElement('File');$n.SetAttribute('path',$f.FullName.Substring($root.Length+1).Replace('\','/'));$n.SetAttribute('bytes',[string]$f.Length);$n.SetAttribute('sha256',$sha);[void]$top.AppendChild($n)
+          }
+          $xml.Save($manifest)
+      - name: Upload all raw acquisition evidence and failures once
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m60-framework-acquisition-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/m60-framework-acquire-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30

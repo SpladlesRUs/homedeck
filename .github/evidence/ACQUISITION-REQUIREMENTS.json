@@ -1,0 +1,63 @@
+{
+  "scope": "MINIMAL_READONLY_IMPLEMENTATION_EVIDENCE_REQUIREMENT_NOT_AUTHORIZATION",
+  "acquisitionExecuted": false,
+  "executionAssigned": false,
+  "observedRuntimeContext": {
+    "edition": "Desktop",
+    "version": "5.1.20348.5773",
+    "clr": "4.0.30319.42000",
+    "os": "Microsoft Windows NT 10.0.20348.0",
+    "pointerBytes": 8,
+    "qpcFrequency": 10000000
+  },
+  "exactObservedSma": {
+    "sha256": "126ac1c6a64b8836ba4e3b4e9f3ab93b48e8291bb05eceb1fd298bae71e09207",
+    "path": "C:\\Windows\\Microsoft.Net\\assembly\\GAC_MSIL\\System.Management.Automation\\v4.0_3.0.0.0__31bf3856ad364e35\\System.Management.Automation.dll"
+  },
+  "exactObservedCompilerContextOnly": {
+    "path": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe",
+    "sha256": "baef2676444878d5818628f46483f4e55241d6380ecff0bbb855c470852e1872",
+    "kind": "Add-Type CodeDom",
+    "numericCompilerExit": null,
+    "numericExitExposed": false
+  },
+  "exactObservedMscorlibContext": {
+    "sha256": "11ac114c43ecf6996bef58ba3c99fba3693a4560a84eeadde54d193060dc626c",
+    "path": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\mscorlib.dll"
+  },
+  "exactObservedDiagnosticXmlReferenceNotTerminalJson": {
+    "sha256": "08bb5145db0ec469eb1818ef386bf8f8ae74696f947300ad7299d1b7328314c4",
+    "path": "C:\\Windows\\Microsoft.Net\\assembly\\GAC_MSIL\\System.Xml\\v4.0_4.0.0.0__b77a5c561934e089\\System.Xml.dll"
+  },
+  "terminalJsonResolution": {
+    "command": "ConvertTo-Json",
+    "parameters": "-Depth 30",
+    "implementingType": null,
+    "modulePath": null,
+    "moduleVersion": null,
+    "assemblyPath": null,
+    "sha256": null,
+    "actualHistoricalResolutionCaptured": false
+  },
+  "minimumNextInputs": [
+    "Read-only bytes matching the exact recorded SMA SHA256, with source/provenance and before-copy/after-copy byte hashes.",
+    "A separately acquired identity record and bytes for the actually resolved terminal JSON command assembly, and only its metadata-required serializer dependency closure; historical binding must remain unknown if not recoverable.",
+    "Exact already observed mscorlib bytes only if needed to resolve relevant metadata; compiler/XML are context, not terminal JSON substitutes."
+  ],
+  "offlineInspectionBoundary": [
+    "Parse/disassemble matching PE/CLR bytes without Assembly.Load, invoking getters, executing copied code or running PowerShell pipelines.",
+    "Limit SMA inspection to HadErrors getter/state writers and synchronous Invoke/completion publication.",
+    "Limit JSON inspection to the resolved command terminal conversion, getter/depth/error/reporting/completion paths and necessary dependencies."
+  ],
+  "forbiddenSubstitutions": [
+    "Core or different SDK build",
+    "same version/path without matching bytes",
+    "assumed utility/Newtonsoft implementation based on name alone",
+    "fresh-session resolution relabeled as the old invocation resolution"
+  ],
+  "noAuthority": [
+    "No Windows/device read or acquisition is executed or assigned here.",
+    "No hosted retry/new checkpoint/timeout extension/reset/stream clear/acceptance redesign.",
+    "No native/owner/runtime or parked legacy lane authority."
+  ]
+}
