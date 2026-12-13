@@ -3451,3 +3451,41 @@ Gamepad input on Windows polls XInput directly (D-pad, A, B, LB, RB, Start,
 Back) so buttons still work when Flutter does not deliver gamepad keys. Keyboard
 arrows / Enter / Esc remain wired through Shortcuts. Battery uses
 GetSystemPowerStatus and hides itself when there is no battery.
+
+### M77-core Manage Media per game
+
+Details now includes Manage Media after Add to collection. The Library tile
+menu opens the same panel when a game is focused; the platform root keeps
+a help panel pointing to Details. B returns to the exact detail/tile context.
+
+- Four independent slots: cover, hero, logo and icon. Overrides merge with
+  locally resolved defaults rather than suppressing the other slots. Reset
+  removes only that slot's override, including legacy cover/box/grid and
+  hero/background aliases. Steam logos resolve from grid/librarycache.
+  The detail page displays logos; custom icons flow through every icon consumer.
+- The controller browser lists Pictures, Downloads and persisted recent
+  folders. D-pad navigates the four-column thumbnail grid, LB/RB switches
+  roots, A enters a folder or chooses an image, B cancels browsing.
+  Directory listing, image decoding, orientation, resize, PNG encoding,
+  copy/reset and recent-folder IO use worker isolates. Invalid files keep
+  the existing override. Imports accept PNG/JPEG/WebP, cap input at 128 MiB,
+  and resize to 1920 px for hero, 1200 px for cover/logo, 512 px for icon.
+- Canonical copies remain in art/<title-slug>/<slot>.png. A temporary file
+  is renamed only after successful encoding. Same-path changes bump
+  ArtFileImage keys (including ResizeImage keys) and invalidate the per-game
+  resolver entry. A generation check rejects stale in-flight resolver results;
+  the M65 empty-library/scan gate still controls resolution.
+- game-art-state keeps its existing art=... hero=... prefix and adds
+  source=override before game= only for overridden games. Existing ArtSource
+  custom/steam/gog/icon/placeholder values and old index JSON remain supported.
+- Native UIA uses only slots 110–119: media-state, media-open and
+  media-choose-<slot>/media-reset-<slot>. Updates carry a sequence and nested
+  stale updates stop. Enter is consumed while media is open, including the
+  interval immediately after media-open Invoke; PageUp/PageDown route folder
+  changes through the real keyboard hook.
+- Epic and all other sources can receive custom artwork. An online scraper
+  such as SteamGridDB needs a per-user API key and remains a later opt-in.
+  This feature does not add an online source.
+- Validation: core/widget coverage and tool/windows_media_smoke.ps1 in Windows
+  CI; hardware checklist docs/proof/m77-ally-checklist.md. No launch or
+  empty-rescan behavior is changed.

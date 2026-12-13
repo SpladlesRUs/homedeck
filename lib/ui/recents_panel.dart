@@ -1,3 +1,4 @@
+import 'package:homedeck/core/art_file_image.dart';
 import 'dart:io';
 
 import 'package:homedeck/core/models/app_record.dart';
@@ -287,7 +288,7 @@ class _RecentRow extends StatelessWidget {
                       ? face
                       : Image(
                           image: ResizeImage(
-                            FileImage(file),
+                            ArtFileImage(file),
                             width: (coverWidth * 2).round(),
                           ),
                           fit: BoxFit.cover,

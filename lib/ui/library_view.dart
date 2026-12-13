@@ -1,3 +1,4 @@
+import 'package:homedeck/core/art_file_image.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -772,7 +773,7 @@ class _HeroPortrait extends StatelessWidget {
                     Image(
                       key: const Key('folder-hero-cover-art'),
                       image: ResizeImage(
-                        FileImage(cover!),
+                        ArtFileImage(cover!),
                         width: heroCoverDecodeWidth,
                         policy: ResizeImagePolicy.fit,
                       ),

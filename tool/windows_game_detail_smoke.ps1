@@ -364,6 +364,36 @@ try {
   Wait-Closed 'detail_home_closed'
   [void](Wait-Name 'detail_home_same_tile' 'game-art-state' 'game=Detail Game Bravo')
 
+  # Remove opened from detail must route one settled Enter to confirmation,
+  # without launching either the removed game or the tile revealed beneath it.
+  Check 'detail_remove_library_open' (Invoke-Id 'library-open') 'InvokePattern'
+  Check 'detail_remove_folder_open' (Invoke-Id 'library-folder-open') 'InvokePattern'
+  Focus-HomeDeck
+  Key '{LEFT}{LEFT}'
+  [void](Wait-Name 'detail_remove_alpha_focus' 'library-folder-page' 'focused Detail Game Alpha')
+  Check 'detail_remove_open' (Invoke-Id 'game-detail-open') 'InvokePattern'
+  [void](Wait-State 'detail_remove_alpha_state' 'game=Detail Game Alpha')
+  # Play, Pin, Collection, Media, Remove. Navigation does not confirm.
+  Key '{RIGHT}{RIGHT}{RIGHT}{RIGHT}'
+  $alphaBeforeRemove = Plays 'Alpha'
+  $bravoBeforeRemove = Plays 'Bravo'
+  $charlieBeforeRemove = Plays 'Charlie'
+  Key '{ENTER}'
+  Wait-Closed 'detail_remove_dialog_open'
+  Check 'detail_remove_waits_for_confirmation' ((AppCount) -eq 3) 'record retained before confirmation'
+  Start-Sleep -Milliseconds 800
+  Shot 'remove_confirmation'
+  Key '{ENTER}'
+  Check 'detail_remove_one_enter_persisted' (WaitFor {
+    $j = LibJson
+    $null -ne $j -and @($j.apps).Count -eq 2 -and
+      @($j.apps | Where-Object { $_.displayName -eq 'Detail Game Alpha' }).Count -eq 0
+  } 10) 'Alpha removed by one settled Enter'
+  [void](Wait-Name 'detail_remove_neighbor_focused' 'library-folder-page' 'focused Detail Game Bravo')
+  Start-Sleep -Milliseconds 1200
+  Check 'detail_remove_zero_launches' ((Plays 'Alpha') -eq $alphaBeforeRemove -and
+    (Plays 'Bravo') -eq $bravoBeforeRemove -and (Plays 'Charlie') -eq $charlieBeforeRemove) 'all three launch markers unchanged'
+
   # 7: Steam games (steam://rungameid) through a fake `steam:` protocol
   # handler under HKCU that logs each URI. UIA Play, Enter on the page and
   # Enter on the tile must each launch exactly that game once.

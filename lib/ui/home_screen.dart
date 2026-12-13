@@ -11,6 +11,10 @@ import 'package:homedeck/core/collections.dart';
 import 'package:homedeck/core/device_status.dart';
 import 'package:homedeck/core/empty_rescan_requests.dart';
 import 'package:homedeck/core/game_art.dart';
+import 'package:homedeck/core/art_file_image.dart';
+import 'package:homedeck/core/manage_media.dart';
+import 'package:homedeck/core/off_thread.dart';
+import 'package:homedeck/ui/game_media_panel.dart';
 import 'package:homedeck/core/game_detail_info.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/global_search.dart';
@@ -96,6 +100,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `jump-back-state` Name computed (empty = hidden); read by tests.
   static String jumpBackPeerStatus = '';
+  static String mediaPeerStatus = '';
+  static OffThreadRunner mediaRunner = runInIsolate;
+  static List<String>? mediaFolders;
 
   /// Dynamic borders colour sampler; tests swap in a fake.
   static ArtColorReader borderColorReader = sampleArtColor;
@@ -233,6 +240,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final _settingsFocus = FocusScopeNode(debugLabel: 'settings');
   bool _widgetsOpen = false;
   bool _manageMediaOpen = false;
+  MediaSession? _media;
 
   /// M71: open Appearance panel and its selected row (D-pad owned here).
   AppearancePanelKind? _appearancePanel;
@@ -332,6 +340,7 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onGameSessionEnded = _gameSessionEndedFromNative;
       WindowsNativeBridge.onRecentsPeer = _recentsPeerFromNative;
       WindowsNativeBridge.onJumpBackPeer = _jumpBackPeerFromNative;
+      WindowsNativeBridge.onMediaPeer = _mediaPeerFromNative;
       WindowsNativeBridge.onGameDetailPeer = _gameDetailPeerFromNative;
       WindowsNativeBridge.onAppearancePeer = _appearancePeerFromNative;
       final startAtSignIn = _library.state.window.startAtSignIn;
@@ -369,6 +378,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _media?.removeListener(_onMedia);
+    _media?.dispose();
+    if (identical(WindowsNativeBridge.onMediaPeer, _mediaPeerFromNative)) {
+      WindowsNativeBridge.onMediaPeer = null;
+      unawaited(
+        WindowsNativeBridge.setMediaPeers(openVisible: false, status: ''),
+      );
+    }
     _menuOpenRetry?.cancel();
     _menuOpenRetry = null;
     _cancelDockIdleTimer();
@@ -1103,10 +1120,15 @@ class _HomeScreenState extends State<HomeScreen> {
                     AppearancePanelKind.dynamicBorders,
                   );
             },
-      // Library +: iiSU Manage Media — local artwork help only.
+      // Game tiles open the editor; platform root keeps the entry-point help.
       onManageMedia: _tab != HomeTab.allApps
           ? null
           : () {
+              final app = _focusedRecord;
+              if (app != null) {
+                _openMedia(app);
+                return;
+              }
               setState(() {
                 _markMenuClosed();
                 _manageMediaOpen = true;
@@ -1303,9 +1325,8 @@ class _HomeScreenState extends State<HomeScreen> {
           : () {
               setState(() {
                 _markMenuClosed();
-                _pendingRemoveId = focused.id;
               });
-              _syncNativeFocusedLaunch();
+              _showRemoveConfirmation(focused.id);
             },
     );
   }
@@ -1493,6 +1514,11 @@ class _HomeScreenState extends State<HomeScreen> {
   /// SendKeys {RIGHT} never reached HardwareKeyboard @1c87412.
   Future<void> _nudgeFromNative(String direction) async {
     if (!mounted) {
+      return;
+    }
+    if (_media != null &&
+        (direction == 'previousFolder' || direction == 'nextFolder')) {
+      _media!.shiftFolder(direction == 'previousFolder' ? -1 : 1);
       return;
     }
     final TraversalDirection? dir = switch (direction) {
@@ -2205,6 +2231,106 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _openMedia(AppRecord app) {
+    if (_media != null || _anyScanBusy) return;
+    final root = _library.art.customRoot;
+    if (root == null) return;
+    late final MediaSession session;
+    session = MediaSession(
+      gameId: app.id,
+      title: app.displayName,
+      root: root,
+      offThread: HomeScreen.mediaRunner,
+      folders: HomeScreen.mediaFolders,
+      onChanged: () async {
+        for (final slot in ArtSlot.values) {
+          ArtFileImage.changed(
+            '${session.directory}${Platform.pathSeparator}${slot.name}.png',
+          );
+        }
+        _library.art.invalidate(app.id);
+        _library.artFor(app);
+      },
+    );
+    session.addListener(_onMedia);
+    setState(() {
+      _markMenuClosed();
+      _manageMediaOpen = true;
+      _media = session;
+    });
+    session.initialize();
+    _syncNativeFocusedLaunch();
+    _syncMediaPeers();
+  }
+
+  void _onMedia() {
+    if (mounted) {
+      setState(() {});
+      _syncMediaPeers();
+    }
+  }
+
+  void _closeMedia() {
+    final session = _media;
+    if (session != null && !session.back()) return;
+    session?.removeListener(_onMedia);
+    session?.dispose();
+    setState(() {
+      _media = null;
+      _manageMediaOpen = false;
+    });
+    _syncNativeFocusedLaunch();
+    _syncMediaPeers();
+  }
+
+  void _mediaPeerFromNative(String action) {
+    if (!mounted || _anyScanBusy) return;
+    if (action == 'open') {
+      final app = _detailGameId == null
+          ? _focusedRecord
+          : _library.byId(_detailGameId!);
+      if (app != null && (_detailGameId != null || !_overlayOpen)) {
+        _openMedia(app);
+      }
+      return;
+    }
+    final media = _media;
+    if (media == null || _failure != null || _settingsOpen) return;
+    final parts = action.split('-');
+    if (parts.length != 2) return;
+    final slot = ArtSlot.values.where((s) => s.name == parts[1]).firstOrNull;
+    if (slot == null) return;
+    if (parts[0] == 'choose') media.choose(slot);
+    if (parts[0] == 'reset') media.reset(slot);
+  }
+
+  String _sentMediaPeers = '';
+  void _syncMediaPeers() {
+    final media = _media;
+    final app = media == null ? null : _library.byId(media.gameId);
+    final art = app == null ? null : _library.artFor(app);
+    final source = media == null ? null : art?.sourceFor(media.slot);
+    final status = media == null
+        ? ''
+        : 'game=${media.gameId} slot=${media.slot.name} '
+              'source=${source == ArtSource.custom ? 'override' : source?.name ?? 'pending'} '
+              'ui=${media.browser ? 'browser' : 'panel'} busy=${media.busy} path=${media.path} '
+              'focus=${media.selected?.name ?? 'none'} message=${media.message}';
+    HomeScreen.mediaPeerStatus = status;
+    final canOpen =
+        media == null &&
+        !_anyScanBusy &&
+        _library.art.customRoot != null &&
+        ((_detailGameId != null && !_collectionOverlayOpen) ||
+            (!_overlayOpen && _focusedRecord != null));
+    final signature = '$canOpen|$status';
+    if (_sentMediaPeers == signature) return;
+    _sentMediaPeers = signature;
+    unawaited(
+      WindowsNativeBridge.setMediaPeers(openVisible: canOpen, status: status),
+    );
+  }
+
   void _onRecents() {
     if (mounted) {
       setState(() {});
@@ -2217,6 +2343,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _onArt() {
     if (mounted) {
       setState(() {});
+      _syncMediaPeers();
       // Refresh the peer now, not on the next frame: under the Ally's UIA
       // poll flood a frame may not come until input arrives.
       _syncGameArtPeer();
@@ -2743,12 +2870,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     // Ally Phase2 sends Enter/F11 to the focused HWND. When Shortcuts do not
     // see a focused FocusNode after sheet teardown, still launch or toggle
-    // chrome. Leave Enter alone while an overlay is open so Add/Confirm
-    // Actions keep working.
+    // chrome. Remove confirmation also needs this fallback when opening it
+    // by pointer leaves no FocusNode under Shortcuts.
     final key = event.logicalKey;
     // The tile menu too (Ally FAIL @ 8285bcb): with no focused FocusNode
     // under the Shortcuts, Enter on its D-pad row went nowhere.
-    if ((!_overlayOpen || _onlyTileMenuOpen) &&
+    if ((!_overlayOpen || _onlyTileMenuOpen || _pendingRemoveId != null) &&
         (key == LogicalKeyboardKey.enter ||
             key == LogicalKeyboardKey.numpadEnter)) {
       _handleConfirm();
@@ -2855,6 +2982,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _shiftTab(int delta) {
+    if (_media != null) {
+      _media!.shiftFolder(delta);
+      return;
+    }
     if (_searchTakesInput) {
       _moveSearchResult(delta);
       return;
@@ -3618,6 +3749,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) {
       return;
     }
+    // Finish or cancel the media operation before opening another overlay.
+    // A save keeps its session until the worker has durably replaced the file.
+    if (_media != null) return;
     setState(() {
       _markMenuClosed();
       _settingsOpen = true;
@@ -3836,6 +3970,19 @@ class _HomeScreenState extends State<HomeScreen> {
   /// arrives exactly once per press.
   void _handleConfirm({bool fromRunner = false}) {
     final now = DateTime.now();
+    if (_media case final media?) {
+      if (!fromRunner &&
+          now.difference(_lastConfirm) < const Duration(milliseconds: 220)) {
+        return;
+      }
+      _lastConfirm = now;
+      if (media.row == 4 && !media.browser) {
+        _closeMedia();
+      } else {
+        media.confirm();
+      }
+      return;
+    }
     final bothFromRunner = fromRunner && _lastConfirmFromRunner;
     if (_naming != null && _failure == null) {
       // Same echo rule as the Search keyboard, and no copy of the press
@@ -3907,10 +4054,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_pendingRemoveId != null) {
-      final id = _pendingRemoveId!;
-      setState(() => _pendingRemoveId = null);
-      _library.remove(id);
-      unawaited(_clearRemoveArmedAndSyncLaunch());
+      unawaited(_confirmRemove());
       return;
     }
     if (_collectionOverlayOpen) {
@@ -4006,6 +4150,45 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  bool _removeInFlight = false;
+
+  Future<void> _confirmRemove() async {
+    final id = _pendingRemoveId;
+    if (id == null || _removeInFlight) return;
+    _removeInFlight = true;
+    final folder = _insideFolder ? _folderTitle : null;
+    final before = folder == null ? null : _sectionByTitle(folder)?.apps;
+    final index = before?.indexWhere((app) => app.id == id) ?? -1;
+    try {
+      // Keep Enter routed to confirmation until persistence finishes. A
+      // second confirm cannot launch the tile exposed below the dialog.
+      await _library.remove(id);
+      if (!mounted) return;
+      if (_pendingRemoveId == id) {
+        setState(() => _pendingRemoveId = null);
+      }
+      if (index >= 0 &&
+          _insideFolder &&
+          _folderTitle == folder &&
+          _focusedId == id) {
+        final remaining = _sectionByTitle(folder!)?.apps ?? const <AppRecord>[];
+        if (remaining.isNotEmpty) {
+          // The next game takes the removed cell; at the end use the prior
+          // game. Folder paging follows that real, surviving focus id.
+          _focusId(
+            remaining[index.clamp(0, remaining.length - 1)].id,
+            click: false,
+          );
+        } else {
+          setState(() => _focusedId = null);
+        }
+      }
+      await _clearRemoveArmedAndSyncLaunch();
+    } finally {
+      _removeInFlight = false;
+    }
+  }
+
   Future<void> _clearRemoveArmedAndSyncLaunch() async {
     await WindowsNativeBridge.setRemoveArmed(false);
     if (!mounted) {
@@ -4015,6 +4198,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _dismiss() {
+    if (_media != null) {
+      _closeMedia();
+      return;
+    }
     if (_failure != null) {
       setState(() {
         _failure = null;
@@ -4222,11 +4409,14 @@ class _HomeScreenState extends State<HomeScreen> {
         unawaited(_toggleGameDetailPin(app.id));
       case GameDetailAction.collection:
         _openCollectionPicker(app);
+      case GameDetailAction.media:
+        _openMedia(app);
       case GameDetailAction.remove:
         _click(UiClick.select);
+        // Keep confirmation active while detail teardown restores tile focus.
+        // Arm the runner before clearing its launch mirror.
+        _showRemoveConfirmation(app.id);
         _closeGameDetail();
-        setState(() => _pendingRemoveId = app.id);
-        _syncNativeFocusedLaunch();
       case GameDetailAction.back:
         _click(UiClick.back);
         _closeGameDetail();
@@ -4288,7 +4478,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// M68 game detail UIA peer Invoked (`open` / `play` / `pin` / `back`).
   void _gameDetailPeerFromNative(String action) {
-    if (!mounted) {
+    if (!mounted|| _media != null) {
       return;
     }
     if (action == 'open') {
@@ -4452,7 +4642,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _closeGameDetail();
       return;
     }
-    final status = app == null
+    final status = app == null || _media != null
         ? ''
         : gameDetailStatus(app, pinned: _library.isOnHome(app.id));
     final next = (
@@ -4643,8 +4833,14 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_removeFromOpenCollection()) {
       return;
     }
+    _showRemoveConfirmation(id);
+  }
+
+  void _showRemoveConfirmation(String id) {
     setState(() => _pendingRemoveId = id);
-    // Clear Enter mirror so confirm cannot ShellExecute the focused path.
+    // A pointer/controller-opened dialog needs the same runner routing as
+    // bare Delete: consume Enter as confirmation, never as a tile launch.
+    unawaited(WindowsNativeBridge.setRemoveArmed(true));
     _syncNativeFocusedLaunch();
   }
 
@@ -5206,7 +5402,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// M73 collection UIA peer Invoked.
   void _collectionsPeerFromNative(String action) {
-    if (!mounted || !_collections.loaded) {
+    if (!mounted || !_collections.loaded || _media != null) {
       return;
     }
     final blocked = _failure != null || _pendingRemoveId != null;
@@ -5306,7 +5502,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// small as without collections). The detail page and the collection
   /// sheets keep them: Add to collection works from there.
   bool get _collectionPeersHidden =>
-      _overlayOpen && !_collectionOverlayOpen && _detailGameId == null;
+      _media != null || (_overlayOpen && !_collectionOverlayOpen && _detailGameId == null);
 
   void _syncCollectionPeers() {
     final status = _collectionPeersHidden ? '' : _collectionsPeerStatus();
@@ -5468,6 +5664,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onDirection(TraversalDirection direction, HomeDeckMetrics metrics) {
     _bumpDockActivity();
+    if (_media case final media?) {
+      media.move(
+        direction == TraversalDirection.left
+            ? -1
+            : direction == TraversalDirection.right
+            ? 1
+            : 0,
+        direction == TraversalDirection.up
+            ? -1
+            : direction == TraversalDirection.down
+            ? 1
+            : 0,
+      );
+      return;
+    }
     if (_collectionOverlayOpen &&
         _failure == null &&
         _pendingRemoveId == null) {
@@ -5910,6 +6121,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncRecentsPeers();
         _syncJumpBackPeers();
         _syncGameDetailPeers();
+        _syncMediaPeers();
         _syncSearchPeers();
         _syncCollectionPeers();
         _syncTileMenuPeer();
@@ -6151,7 +6363,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           _focusId(nowPlayingId);
                         },
                       ),
-                    if (_manageMediaOpen)
+                    if (_manageMediaOpen && _media == null)
                       ManageMediaPanel(
                         scale: metrics.scale,
                             onClose: () =>
@@ -6324,12 +6536,20 @@ class _HomeScreenState extends State<HomeScreen> {
                             : () {
                                 setState(() {
                                   _detailsOpen = false;
-                                  _pendingRemoveId = focused.id;
                                 });
-                                _syncNativeFocusedLaunch();
+                                _showRemoveConfirmation(focused.id);
                               },
                       ),
                     ?_gameDetailPage(metrics),
+                    if (_media case final media?)
+                      GameMediaPanel(
+                        session: media,
+                        art: _library.byId(media.gameId) == null
+                            ? null : _library.artFor(_library.byId(media.gameId)!),
+                        icon: _library.byId(media.gameId) == null
+                            ? null : _library.iconFile(_library.byId(media.gameId)!),
+                        onClose: _closeMedia,
+                      ),
                     ?_collectionSheet(metrics),
                     if (_pendingRemoveId != null)
                       _RemoveConfirm(
@@ -6338,10 +6558,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             'this app',
                         scale: metrics.scale,
                         onConfirm: () {
-                          final id = _pendingRemoveId!;
-                          setState(() => _pendingRemoveId = null);
-                          _library.remove(id);
-                          unawaited(_clearRemoveArmedAndSyncLaunch());
+                          unawaited(_confirmRemove());
                         },
                         onCancel: () {
                           setState(() => _pendingRemoveId = null);
