@@ -1053,6 +1053,7 @@ class HomedeckWin32 {
   int64_t media_seq_ = 0;
   bool media_open_ = false;
   bool media_opening_ = false;
+  bool media_invoke_now_installed_ = false;
   DWORD media_opening_tick_ = 0;
   // M67 Recents drawer open: Enter posts one WM_HOMEDECK_CONFIRM, consumed.
   bool recents_open_ = false;

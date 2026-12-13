@@ -265,9 +265,28 @@ class MediaSession extends ChangeNotifier {
     final bytes = img.encodePng(resized);
     Directory(dir).createSync(recursive: true);
     final destination = p.join(dir, '${slot.name}.png');
-    final temp = File('$destination.tmp');
-    temp.writeAsBytesSync(bytes, flush: true);
-    _changeFile(() => temp.renameSync(destination));
+    // Atomic same-name replace: the complete PNG is made durable under a
+    // unique name, then MoveFileEx swaps it in. Readers see either the old
+    // or the new file, never a truncated one, and a leftover temp from an
+    // earlier failure can never be renamed over the override.
+    final temp = File(
+      p.join(
+        dir,
+        '.${slot.name}.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
+      ),
+    );
+    try {
+      temp.writeAsBytesSync(bytes, flush: true);
+      _changeFile(() => temp.renameSync(destination));
+    } finally {
+      if (temp.existsSync()) {
+        try {
+          temp.deleteSync();
+        } on FileSystemException {
+          /* Best effort; never a canonical name. */
+        }
+      }
+    }
     // Delete alternative extensions only after a valid replacement is durable.
     _removeAlternates(dir, slot, keep: destination);
   };

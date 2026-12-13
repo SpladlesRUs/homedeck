@@ -207,6 +207,137 @@ void main() {
     },
   );
 
+  testWidgets(
+    'same-name cover overwrite 20x with an immediate focus move keeps live images',
+    (tester) async {
+      // Ally FAIL @ 4cbb04d: HomeDeck crashed (0xc0000005, null address) right
+      // after replacing an already-overridden cover with a same-name file and
+      // moving focus toward the hero slot.
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final temp = Directory.systemTemp.createTempSync('media-overwrite-');
+      addTearDown(() {
+        try {
+          temp.deleteSync(recursive: true);
+        } on FileSystemException {
+          /* Windows decoder. */
+        }
+      });
+      final images = Directory(p.join(temp.path, 'images'))..createSync();
+      final source = File(p.join(images.path, 'a.png'));
+      final root = p.join(temp.path, 'art');
+      late final MediaSession session;
+      var changes = 0;
+      session = MediaSession(
+        gameId: 'g',
+        title: 'Epic Game',
+        root: root,
+        folders: [images.path],
+        offThread: runInline,
+        onChanged: () async {
+          changes++;
+          for (final slot in ArtSlot.values) {
+            ArtFileImage.changed(p.join(session.directory, '${slot.name}.png'));
+          }
+        },
+      );
+      addTearDown(session.dispose);
+      final cover = p.join(session.directory, 'cover.png');
+      // An unrelated surface's art (another game's tile) that is on screen.
+      final other = File(p.join(temp.path, 'other.png'))
+        ..writeAsBytesSync(img.encodePng(img.Image(width: 8, height: 8)));
+      Future<void> settle() async {
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+      }
+
+      Future<void> overwrite(int round) async {
+        await tester.runAsync(() async {
+          source.writeAsBytesSync(
+            img.encodePng(img.Image(width: 20 + round, height: 30)),
+          );
+          await session.choose(ArtSlot.cover);
+          session.move(1, 0); // parent folder → a.png
+          await session.confirm();
+        });
+      }
+
+      await overwrite(0);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ListenableBuilder(
+            listenable: session,
+            builder: (_, _) => Column(
+              children: [
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: Image(
+                    key: const Key('other-art'),
+                    image: ArtFileImage(other),
+                  ),
+                ),
+                Expanded(
+                  child: GameMediaPanel(
+                    session: session,
+                    art: GameArt(
+                      source: ArtSource.custom,
+                      cover: cover,
+                      overrides: const {ArtSlot.cover},
+                    ),
+                    onClose: () {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await settle();
+      // FileImage is its own cache key (no ResizeImage on this surface).
+      final otherKey = ArtFileImage(other);
+      expect(PaintingBinding.instance.imageCache.containsKey(otherKey), isTrue);
+      for (var round = 1; round <= 20; round++) {
+        final before = ArtFileImage(File(cover));
+        await overwrite(round);
+        expect(session.message, 'cover updated.', reason: 'round $round');
+        expect(session.browser, isFalse);
+        // Immediately move toward hero while the replaced cover reloads.
+        session.move(0, 1);
+        await tester.pump();
+        expect(session.slot, ArtSlot.hero);
+        await settle();
+        expect(tester.takeException(), isNull, reason: 'round $round');
+        expect(ArtFileImage(File(cover)), isNot(before));
+        expect(img.decodePng(File(cover).readAsBytesSync())!.width, 20 + round);
+        // The replace must not tear down unrelated cached / live images.
+        expect(
+          PaintingBinding.instance.imageCache.containsKey(otherKey),
+          isTrue,
+          reason: 'round $round evicted another surface\'s art',
+        );
+        session.move(0, -1);
+        await tester.pump();
+      }
+      expect(changes, 21);
+      // Only the canonical override remains: no temp left behind.
+      expect(
+        Directory(session.directory)
+            .listSync()
+            .map((e) => p.basename(e.path))
+            .toList(),
+        ['cover.png'],
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('controller grid scrolls to an image beyond the first viewport', (
     tester,
   ) async {

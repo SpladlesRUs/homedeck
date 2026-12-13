@@ -2742,12 +2742,18 @@ void HomedeckWin32::SetMediaPeers(int64_t seq, bool open_visible,
   if (seq != media_seq_) return;
   media_state_peer_.SetVisible(parent, visible, nullptr);
   if (seq != media_seq_) return;
-  media_open_peer_.SetOnInvokeNow([this]() {
-    // Only native state here: the hook runs before the posted activation.
-    media_opening_ = true;
-    media_opening_tick_ = GetTickCount();
-    SetFocusedLaunch(L"", L"");
-  });
+  // Installed once: reassigning this std::function on every media-state
+  // update (each focus move / message) replaced it under any UIA Invoke
+  // that was re-entrantly in flight on the UI thread.
+  if (!media_invoke_now_installed_) {
+    media_invoke_now_installed_ = true;
+    media_open_peer_.SetOnInvokeNow([this]() {
+      // Only native state here: the hook runs before the posted activation.
+      media_opening_ = true;
+      media_opening_tick_ = GetTickCount();
+      SetFocusedLaunch(L"", L"");
+    });
+  }
   media_open_peer_.SetVisible(parent, open_visible,
       [this]() { NotifyMediaPeer("open"); });
   if (seq != media_seq_) return;

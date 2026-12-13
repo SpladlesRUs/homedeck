@@ -12,6 +12,10 @@ BSTR AllocBstr(const wchar_t* value) {
   return value == nullptr ? nullptr : ::SysAllocString(value);
 }
 
+#ifndef UIA_E_ELEMENTNOTAVAILABLE
+#define UIA_E_ELEMENTNOTAVAILABLE ((HRESULT)0x80040201L)
+#endif
+
 constexpr UINT kActivateMessage = WM_APP + 0x167;
 constexpr UINT_PTR kHideTimerId = 1;
 
@@ -145,10 +149,19 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
 
   // IInvokeProvider
   IFACEMETHODIMP Invoke() override {
+    // UIA may call a provider it still holds after its peer HWND is gone
+    // (Detach clears peer_), and an STA re-entrant call can land while the
+    // peer is mid-update. Copy the callback so a SetOnInvokeNow / Destroy
+    // during the call can never free the target being executed.
+    SettingsUiaPeer* peer = peer_;
+    if (peer == nullptr || hwnd_ == nullptr) {
+      return UIA_E_ELEMENTNOTAVAILABLE;
+    }
+    std::function<void()> now = peer->on_invoke_now_;
+    if (now) {
+      now();
+    }
     if (peer_ != nullptr) {
-      if (peer_->on_invoke_now_) {
-        peer_->on_invoke_now_();
-      }
       peer_->PostActivate();
     }
     return S_OK;
@@ -156,9 +169,10 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
 
   // IToggleProvider
   IFACEMETHODIMP Toggle() override {
-    if (peer_ != nullptr) {
-      peer_->PostActivate();
+    if (peer_ == nullptr || hwnd_ == nullptr) {
+      return UIA_E_ELEMENTNOTAVAILABLE;
     }
+    peer_->PostActivate();
     return S_OK;
   }
 
@@ -303,8 +317,11 @@ void SettingsUiaPeer::SetToggleState(bool on) {
   old_value.lVal = on ? ToggleState_Off : ToggleState_On;
   new_value.vt = VT_I4;
   new_value.lVal = on ? ToggleState_On : ToggleState_Off;
+  SettingsUiaProvider* provider = provider_;
+  provider->AddRef();
   UiaRaiseAutomationPropertyChangedEvent(
-      provider_, UIA_ToggleToggleStatePropertyId, old_value, new_value);
+      provider, UIA_ToggleToggleStatePropertyId, old_value, new_value);
+  provider->Release();
 }
 
 void SettingsUiaPeer::SetName(const std::wstring& name) {
@@ -320,10 +337,18 @@ void SettingsUiaPeer::SetName(const std::wstring& name) {
   name_ = name;
   if (provider_ != nullptr && hwnd_ != nullptr) {
     SetWindowTextW(hwnd_, name_.c_str());
+  }
+  // Raising can re-enter (UIA queries the provider, STA pumps); only do it
+  // for a shown peer with listeners, and keep the provider alive across it.
+  if (provider_ != nullptr && hwnd_ != nullptr && IsWindowVisible(hwnd_) &&
+      UiaClientsAreListening()) {
+    SettingsUiaProvider* provider = provider_;
+    provider->AddRef();
     new_value.vt = VT_BSTR;
     new_value.bstrVal = AllocBstr(name_.c_str());
-    UiaRaiseAutomationPropertyChangedEvent(provider_, UIA_NamePropertyId,
+    UiaRaiseAutomationPropertyChangedEvent(provider, UIA_NamePropertyId,
                                            old_value, new_value);
+    provider->Release();
   }
   VariantClear(&old_value);
   VariantClear(&new_value);
@@ -368,9 +393,11 @@ void SettingsUiaPeer::Destroy() {
     return;
   }
   if (provider_ != nullptr) {
-    provider_->Detach();
-    provider_->Release();
+    SettingsUiaProvider* provider = provider_;
     provider_ = nullptr;
+    provider->Detach();
+    UiaDisconnectProvider(provider);
+    provider->Release();
   }
 }
 
@@ -417,9 +444,13 @@ LRESULT CALLBACK SettingsUiaPeer::WndProc(HWND hwnd, UINT message,
       self->hwnd_ = nullptr;
     }
     if (self->provider_ != nullptr) {
-      self->provider_->Detach();
-      self->provider_->Release();
+      // Detach first so any call UIA still routes to this provider is a
+      // no-op, then tell UIA core to drop the client references it holds.
+      SettingsUiaProvider* provider = self->provider_;
       self->provider_ = nullptr;
+      provider->Detach();
+      UiaDisconnectProvider(provider);
+      provider->Release();
     }
   }
 

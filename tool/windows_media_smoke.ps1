@@ -230,6 +230,54 @@ function Set-Image([string]$slot) {
   [void](Wait-Name "media_override_$slot" 'media-state' 'source=override')
   Shot "set_$slot"
 }
+function Save-Source([int]$width, [Drawing.Color]$color) {
+  $bmp = New-Object Drawing.Bitmap $width, 480
+  $graphics = [Drawing.Graphics]::FromImage($bmp)
+  $graphics.Clear($color)
+  $bmp.Save((Join-Path $roots.HOMEDECK_MEDIA_ROOTS 'a.png'), [Drawing.Imaging.ImageFormat]::Png)
+  $graphics.Dispose(); $bmp.Dispose()
+}
+# IHDR width without opening an image decoder (which would lock the file).
+function PngWidth([string]$path) {
+  try {
+    $b = [IO.File]::ReadAllBytes($path)
+    if ($b.Length -lt 24) { return 0 }
+    return ($b[16] -shl 24) -bor ($b[17] -shl 16) -bor ($b[18] -shl 8) -bor $b[19]
+  } catch { return 0 }
+}
+function Alive() { $script:proc.Refresh(); return -not $script:proc.HasExited }
+# Ally FAIL @ 4cbb04d: one 0xc0000005 crash right after replacing an already
+# overridden cover with a same-name file, while moving focus toward hero.
+# Overwrite the same canonical cover.png 20 times, moving focus between.
+function Overwrite-Stress([int]$rounds) {
+  $cover = Join-Path $profileDir 'art\media-epic\cover.png'
+  $bad = 0
+  $hungBefore = $script:hung
+  for ($round = 1; $round -le $rounds; $round++) {
+    $width = 500 + $round
+    $color = if ($round % 2) { [Drawing.Color]::SeaGreen } else { [Drawing.Color]::Goldenrod }
+    Save-Source $width $color
+    if (-not (Invoke-Id 'media-choose-cover')) { $bad++; Log "  round $round choose-cover missing"; break }
+    $ok = WaitFor { $s = UiaName 'media-state'; $s.Contains('ui=browser') -and $s.Contains('focus=') -and ($s.Contains('busy=false') -or $s.Contains('busy=False')) } 15
+    Focus-HomeDeck
+    Key '{RIGHT}' # parent folder -> a.png
+    $ok = $ok -and (WaitFor { (UiaName 'media-state').Contains('focus=a.png') } 10)
+    $shell.SendKeys('{ENTER}')
+    # Move toward hero the moment the replace has settled (no extra sleep).
+    $ok = $ok -and (WaitFor { (PngWidth $cover) -eq $width -and (UiaName 'media-state').Contains('message=cover updated.') -and (UiaName 'media-state').Contains('ui=panel') } 15)
+    $shell.SendKeys('{DOWN}')
+    $ok = $ok -and (WaitFor { (UiaName 'media-state').Contains('slot=hero') } 10)
+    Key '{UP}'
+    $ok = $ok -and (WaitFor { (UiaName 'media-state').Contains('slot=cover') } 10)
+    if (-not (Alive)) { $bad++; Log "  round ${round}: HomeDeck exited (code $($script:proc.ExitCode))"; break }
+    if (-not $ok) { $bad++; Log ("  round {0} stalled: {1}" -f $round, (UiaName 'media-state')) }
+  }
+  Check 'media_overwrite_stress_alive' (Alive) "process alive after $rounds same-name overwrites"
+  Check 'media_overwrite_stress_rounds' ($bad -eq 0) "bad rounds=$bad of $rounds"
+  Check 'media_overwrite_stress_hung' ($script:hung -eq $hungBefore) ("hung probes during stress={0}" -f ($script:hung - $hungBefore))
+  Check 'media_overwrite_stress_no_temp' (@(Get-ChildItem (Split-Path $cover) -Filter '*.tmp' -Force -ErrorAction SilentlyContinue).Count -eq 0) 'no temp files left beside the override'
+  Shot 'overwrite_stress'
+}
 try {
   Get-Process homedeck -ErrorAction SilentlyContinue | Stop-Process -Force
   if (Test-Path $profileDir) { Move-Item $profileDir $backup }
@@ -269,6 +317,7 @@ try {
   $bmp.Save((Join-Path $roots.HOMEDECK_MEDIA_ROOTS 'a.png'), [Drawing.Imaging.ImageFormat]::Png)
   $graphics.Dispose(); $bmp.Dispose()
   Set-Image 'cover'
+  Overwrite-Stress 20
   Key '{ESC}' # media -> detail
   Key '{ESC}' # detail -> same folder tile
   [void](Wait-Name 'media_return_focus' 'library-folder-page' 'focused Media Epic')
