@@ -274,8 +274,11 @@ void EmptyRescanUiaPeer::Destroy() {
 }
 
 void EmptyRescanUiaPeer::NotifyInvoke() {
-  if (on_invoke_) {
-    on_invoke_();
+  // Copy: the callback can re-enter Destroy(), which clears on_invoke_;
+  // destroying the std::function being executed is a use-after-free.
+  std::function<void()> callback = on_invoke_;
+  if (callback) {
+    callback();
   } else {
     AllyM60Breadcrumb("empty_rescan_invoke_no_callback");
   }

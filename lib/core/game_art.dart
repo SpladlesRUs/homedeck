@@ -25,8 +25,18 @@ enum ArtSource {
 }
 
 /// Resolved art for one game. Paths are absolute local files.
+enum ArtSlot { cover, hero, logo, icon }
+
 class GameArt {
-  const GameArt({required this.source, this.cover, this.hero});
+  const GameArt({
+    required this.source,
+    this.cover,
+    this.hero,
+    this.logo,
+    this.icon,
+    this.overrides = const {},
+    this.defaultSource,
+  });
 
   static const placeholder = GameArt(source: ArtSource.placeholder);
 
@@ -37,9 +47,28 @@ class GameArt {
 
   /// Wide hero / background image.
   final String? hero;
+  final String? logo;
+  final String? icon;
+  final Set<ArtSlot> overrides;
+  final ArtSource? defaultSource;
+
+  String? pathFor(ArtSlot slot) => switch (slot) {
+    ArtSlot.cover => cover,
+    ArtSlot.hero => hero,
+    ArtSlot.logo => logo,
+    ArtSlot.icon => icon,
+  };
+
+  ArtSource sourceFor(ArtSlot slot) => overrides.contains(slot)
+      ? ArtSource.custom
+      : pathFor(slot) == null
+      ? ArtSource.placeholder
+      : slot == ArtSlot.icon
+      ? ArtSource.icon
+      : defaultSource ?? source;
 
   /// Cover to draw on tiles instead of the icon / generated face.
-  File? get artCover => source.isArt && cover != null ? File(cover!) : null;
+  File? get artCover => sourceFor(ArtSlot.cover).isArt && cover != null ? File(cover!) : null;
 
   File? get heroFile => hero == null ? null : File(hero!);
 
@@ -47,6 +76,10 @@ class GameArt {
     'source': source.name,
     if (cover != null) 'cover': cover,
     if (hero != null) 'hero': hero,
+    if (logo != null) 'logo': logo,
+    if (icon != null) 'icon': icon,
+    if (defaultSource != null) 'defaultSource': defaultSource!.name,
+    'overrides': overrides.map((slot) => slot.name).toList(),
   };
 
   static GameArt fromJson(Map<String, Object?> json) {
@@ -61,6 +94,15 @@ class GameArt {
       source: source,
       cover: json['cover'] as String?,
       hero: json['hero'] as String?,
+      logo: json['logo'] as String?,
+      icon: json['icon'] as String?,
+      defaultSource: ArtSource.values
+          .where((s) => s.name == json['defaultSource'])
+          .firstOrNull,
+      overrides: {
+        for (final slot in ArtSlot.values)
+          if ((json['overrides'] as List?)?.contains(slot.name) ?? false) slot,
+      },
     );
   }
 
@@ -69,10 +111,23 @@ class GameArt {
       other is GameArt &&
       other.source == source &&
       other.cover == cover &&
-      other.hero == hero;
+      other.hero == hero &&
+      other.logo == logo &&
+      other.icon == icon &&
+      other.defaultSource == defaultSource &&
+      other.overrides.length == overrides.length &&
+      other.overrides.containsAll(overrides);
 
   @override
-  int get hashCode => Object.hash(source, cover, hero);
+  int get hashCode => Object.hash(
+    source,
+    cover,
+    hero,
+    logo,
+    icon,
+    defaultSource,
+    Object.hashAll(ArtSlot.values.where(overrides.contains)),
+  );
 
   @override
   String toString() => 'GameArt(${source.name}, cover=$cover, hero=$hero)';
@@ -85,7 +140,7 @@ String gameArtStatus(String displayName, GameArt? art) {
     return 'art=pending hero=no game=$displayName';
   }
   final hero = art.hero != null ? 'yes' : 'no';
-  return 'art=${art.source.name} hero=$hero game=$displayName';
+  return 'art=${art.source.name} hero=$hero${art.overrides.isEmpty ? '' : ' source=override'} game=$displayName';
 }
 
 /// Local folders the resolver looks in. Built once per session by
@@ -264,17 +319,36 @@ Map<String, GameArt> resolveGameArtBatchSync(
 ) => {for (final query in queries) query.id: resolveGameArtSync(query, roots)};
 
 GameArt _resolve(ArtQuery query, ArtRoots roots) {
+  final defaults = _resolveDefaults(query, roots);
   final custom = roots.customRoot;
   if (custom != null) {
     final dir = p.join(custom, artSlugFor(query.displayName));
     final names = _listNames(dir);
     final cover = _pick(dir, names, const ['cover', 'box', 'grid']);
     final hero = _pick(dir, names, const ['hero', 'background']);
-    if (cover != null || hero != null) {
-      return GameArt(source: ArtSource.custom, cover: cover, hero: hero);
+    final logo = _pick(dir, names, const ['logo']);
+    final icon = _pick(dir, names, const ['icon']);
+    if (cover != null || hero != null || logo != null || icon != null) {
+      return GameArt(
+        source: ArtSource.custom,
+        cover: cover ?? defaults.cover,
+        hero: hero ?? defaults.hero,
+        logo: logo ?? defaults.logo,
+        icon: icon ?? defaults.icon ?? query.iconPath,
+        defaultSource: defaults.source,
+        overrides: {
+          if (cover != null) ArtSlot.cover,
+          if (hero != null) ArtSlot.hero,
+          if (logo != null) ArtSlot.logo,
+          if (icon != null) ArtSlot.icon,
+        },
+      );
     }
   }
+  return defaults;
+}
 
+GameArt _resolveDefaults(ArtQuery query, ArtRoots roots) {
   final appId = steamAppIdFor(query.targetValue);
   if (appId != null) {
     final steam = _resolveSteam(appId, roots);
@@ -303,7 +377,7 @@ GameArt _resolve(ArtQuery query, ArtRoots roots) {
           kind == LaunchTargetKind.windowsEmulated) &&
       File(target).existsSync() &&
       _pngLargerThanOnePixel(icon)) {
-    return GameArt(source: ArtSource.icon, cover: icon);
+    return GameArt(source: ArtSource.icon, cover: icon, icon: icon);
   }
   return GameArt.placeholder;
 }
@@ -311,7 +385,9 @@ GameArt _resolve(ArtQuery query, ArtRoots roots) {
 GameArt? _resolveSteam(String appId, ArtRoots roots) {
   String? cover;
   String? hero;
+  String? logo;
   for (final grid in roots.steamGridDirs) {
+    logo ??= _firstFile(grid, ['${appId}_logo.png', '${appId}_logo.webp']);
     cover ??= _firstFile(grid, [
       '${appId}p.png',
       '${appId}p.jpg',
@@ -324,9 +400,13 @@ GameArt? _resolveSteam(String appId, ArtRoots roots) {
     ]);
   }
   for (final cache in roots.steamLibraryCaches) {
-    if (cover != null && hero != null) {
+    if (cover != null && hero != null && logo != null) {
       break;
     }
+    logo ??= _firstFile(cache, [
+      '${appId}_logo.png',
+      '${appId}_library_logo.png',
+    ]);
     // Pre-2024 flat layout: <appid>_library_600x900.jpg etc.
     cover ??= _firstFile(cache, [
       '${appId}_library_600x900_2x.jpg',
@@ -348,14 +428,15 @@ GameArt? _resolveSteam(String appId, ArtRoots roots) {
         'library_capsule',
       ]);
       hero ??= _byStem(files, const ['library_hero']);
+      logo ??= _byStem(files, const ['logo', 'library_logo']);
       cover ??= _byStem(files, const ['header']);
     }
     cover ??= _firstFile(cache, ['${appId}_header.jpg', '${appId}_header.png']);
   }
-  if (cover == null && hero == null) {
+  if (cover == null && hero == null && logo == null) {
     return null;
   }
-  return GameArt(source: ArtSource.steam, cover: cover, hero: hero);
+  return GameArt(source: ArtSource.steam, cover: cover, hero: hero, logo: logo);
 }
 
 GameArt? _resolveGog(String productId, ArtRoots roots) {
@@ -374,8 +455,7 @@ GameArt? _resolveGog(String productId, ArtRoots roots) {
       return null;
     }
 
-    final cover =
-        match('vertical_cover') ?? match('cover') ?? match('boxart');
+    final cover = match('vertical_cover') ?? match('cover') ?? match('boxart');
     final hero = match('background') ?? match('hero');
     if (cover != null || hero != null) {
       return GameArt(source: ArtSource.gog, cover: cover, hero: hero);

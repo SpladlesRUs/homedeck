@@ -1,3 +1,4 @@
+import 'package:homedeck/core/art_file_image.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -50,7 +51,7 @@ class ArtBackdrop extends StatelessWidget {
       // instead of decoding the full cover again during a focus crossfade.
       photo = Image(
         image: ResizeImage(
-          FileImage(imageFile!),
+          ArtFileImage(imageFile!),
           width: tileCoverDecodeWidth,
           policy: ResizeImagePolicy.fit,
         ),
@@ -81,7 +82,7 @@ class ArtBackdrop extends StatelessWidget {
               child: Image(
                 key: const Key('backdrop-hero-art'),
                 image: ResizeImage(
-                  FileImage(heroFile!),
+                  ArtFileImage(heroFile!),
                   width: backdropHeroDecodeWidth,
                   policy: ResizeImagePolicy.fit,
                 ),
