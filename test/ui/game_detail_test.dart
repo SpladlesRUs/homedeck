@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -242,6 +243,152 @@ void main() {
     await tester.tap(find.byKey(const Key('remove-confirm-ok')));
     await _settle(tester);
     expect(harness.controller.byId('app-1'), isNull);
+  });
+
+  testWidgets('pointer-opened Remove accepts one settled Enter without '
+      'Shortcuts focus and never launches the next game', (tester) async {
+    _setView(tester);
+    final harness = await _libraryOnly(tester, 2);
+    await pumpHomeDeck(tester, harness);
+    await _openNativeFolder(tester);
+    harness.gamepad.emit(GamepadButton.back);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('game-detail-action-remove')));
+    await tester.pump();
+    expect(find.byKey(const Key('remove-confirm')), findsOneWidget);
+    expect(find.text('Game 01'), findsWidgets);
+    // Ally captured settled dialog frames before Enter, well outside the
+    // detail echo guard. Reproduce the missing Shortcuts focus independently.
+    await _afterConfirm(tester);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _settle(tester);
+    expect(find.byKey(const Key('remove-confirm')), findsNothing);
+    expect(harness.controller.byId('app-1'), isNull);
+    expect(harness.controller.byId('app-2'), isNotNull);
+    expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+    expect(harness.adapter.launched, isEmpty);
+    await tester.runAsync(() => harness.controller.load());
+    expect(harness.controller.byId('app-1'), isNull);
+  });
+
+  for (final scenario in [(14, 11, 12), (14, 14, 13), (10, 10, 9)]) {
+    final (count, removed, neighbor) = scenario;
+    testWidgets('Remove Game $removed of $count restores adjacent folder '
+        'focus to Game $neighbor after persistence', (tester) async {
+      _setView(tester);
+      final harness = await _libraryOnly(tester, count);
+      await pumpHomeDeck(tester, harness);
+      await _openNativeFolder(tester);
+      for (var i = 1; i < removed; i++) {
+        await sendArrow(tester, LogicalKeyboardKey.arrowRight);
+      }
+      expect(focusOn(tester, ValueKey('tile-app-$removed')), isTrue);
+      expect(_folderPage(tester), startsWith('Page 2 of 2'));
+      // Fresh Ally evidence: Delete confirmed persistence but left stale focus.
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(find.byKey(const Key('remove-confirm')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('remove-confirm-ok')));
+      await _settle(tester);
+      expect(harness.controller.byId('app-$removed'), isNull);
+      expect(focusOn(tester, ValueKey('tile-app-$neighbor')), isTrue);
+      if (count == 10) {
+        // The page indicator disappears when only one page remains.
+        expect(find.byKey(const Key('folder-page-label')), findsNothing);
+      } else {
+        expect(_folderPage(tester), startsWith('Page 2 of 2'));
+      }
+      expect(harness.adapter.launched, isEmpty);
+      await tester.runAsync(() => harness.controller.load());
+      expect(harness.controller.byId('app-$removed'), isNull);
+      expect(focusOn(tester, ValueKey('tile-app-$neighbor')), isTrue);
+    });
+  }
+
+  testWidgets('detail Remove opening echo cannot confirm removal', (
+    tester,
+  ) async {
+    _setView(tester);
+    final harness = await _libraryOnly(tester, 2);
+    await pumpHomeDeck(tester, harness);
+    await _openNativeFolder(tester);
+    harness.gamepad.emit(GamepadButton.back);
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      harness.gamepad.emit(GamepadButton.dpadRight);
+      await tester.pump();
+    }
+    harness.gamepad.emit(GamepadButton.a);
+    await tester.pump();
+    expect(find.byKey(const Key('remove-confirm')), findsOneWidget);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.byKey(const Key('remove-confirm')), findsOneWidget);
+    expect(harness.controller.byId('app-1'), isNotNull);
+    await _afterConfirm(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _settle(tester);
+    expect(harness.controller.byId('app-1'), isNull);
+    expect(harness.controller.byId('app-2'), isNotNull);
+    expect(harness.adapter.launched, isEmpty);
+  });
+
+  testWidgets('detail Remove arms native confirmation before clearing the '
+      'mirror; cancel disarms it', (tester) async {
+    if (!Platform.isWindows) return;
+    _setView(tester);
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('homedeck/win32'),
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('homedeck/win32'),
+        null,
+      ),
+    );
+    final harness = await _libraryOnly(tester, 2);
+    await pumpHomeDeck(tester, harness);
+    await _openNativeFolder(tester);
+    harness.gamepad.emit(GamepadButton.back);
+    await tester.pump();
+    calls.clear();
+    await tester.tap(find.byKey(const Key('game-detail-action-remove')));
+    await tester.pump();
+    final arm = calls.indexWhere(
+      (call) =>
+          call.method == 'setRemoveArmed' &&
+          (call.arguments as Map)['armed'] == true,
+    );
+    final mirror = calls.indexWhere(
+      (call) => call.method == 'setFocusedLaunch',
+    );
+    expect(arm, greaterThanOrEqualTo(0));
+    expect(mirror, greaterThan(arm));
+    expect(
+      calls
+          .where((call) => call.method == 'setFocusedLaunch')
+          .map((call) => (call.arguments as Map)['path']),
+      everyElement(isEmpty),
+    );
+    harness.gamepad.emit(GamepadButton.b);
+    await _settle(tester);
+    expect(
+      calls
+          .where((call) => call.method == 'setRemoveArmed')
+          .map((call) => (call.arguments as Map)['armed']),
+      [true, false],
+    );
+    expect(harness.controller.byId('app-1'), isNotNull);
+    expect(harness.adapter.launched, isEmpty);
   });
 
   testWidgets('native game-detail peers open, pin and go back', (tester) async {

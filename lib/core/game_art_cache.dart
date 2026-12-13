@@ -77,6 +77,17 @@ class GameArtCache extends ChangeNotifier {
 
   bool get active => _active;
 
+  /// A user edit queues a new resolution; the existing scan/busy gate still
+  /// owns when IO may start. In-flight stale batches cannot mark it resolved.
+  void invalidate(String id) {
+    _resolvedThisSession.remove(id);
+    _memory.remove(id);
+    _generations[id] = (_generations[id] ?? 0) + 1;
+    notifyListeners();
+  }
+
+  final Map<String, int> _generations = {};
+
   /// Gate for all art IO. Turning it on starts any queued work.
   set active(bool value) {
     if (_active == value) {
@@ -119,7 +130,12 @@ class GameArtCache extends ChangeNotifier {
     try {
       while (_queue.isNotEmpty && _active) {
         final batch = _queue.values.take(batchSize).toList(growable: false);
-        ScanTrace.write('art_hop_begin n=${batch.length} first=${_roots == null}');
+        final generations = {
+          for (final q in batch) q.id: _generations[q.id] ?? 0,
+        };
+        ScanTrace.write(
+          'art_hop_begin n=${batch.length} first=${_roots == null}',
+        );
         for (final query in batch) {
           _queue.remove(query.id);
         }
@@ -149,6 +165,10 @@ class GameArtCache extends ChangeNotifier {
         }
         var changed = false;
         for (final query in batch) {
+          if (generations[query.id] != (_generations[query.id] ?? 0)) {
+            _queue[query.id] = query;
+            continue;
+          }
           final art = results[query.id] ?? GameArt.placeholder;
           final prior = _memory[query.id];
           _resolvedThisSession.add(query.id);

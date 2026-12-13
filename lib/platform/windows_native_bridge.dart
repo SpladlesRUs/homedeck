@@ -529,6 +529,10 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'mediaPeer') {
+        if (call.arguments case final String action) onMediaPeer?.call(action);
+        return;
+      }
       if (call.method == 'jumpBackPeer') {
         final value = call.arguments;
         final handler = onJumpBackPeer;
@@ -606,6 +610,26 @@ class WindowsNativeBridge {
 
   /// M76 `jump-back-item-<i>` UIA peer Invoked: `item:<i>`.
   static void Function(String action)? onJumpBackPeer;
+  static void Function(String action)? onMediaPeer;
+  static int _mediaPeerSeq = 0;
+  static Future<void> setMediaPeers({
+    required bool openVisible,
+    required String status,
+  }) async {
+    if (!Platform.isWindows) return;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setMediaPeers', {
+        'seq': ++_mediaPeerSeq,
+        'openVisible': openVisible,
+        'status': status,
+      });
+    } on MissingPluginException {
+      /* Non-runner hosts. */
+    } on PlatformException {
+      /* UIA assist only. */
+    }
+  }
 
   static int _jumpBackPeerSeq = 0;
 

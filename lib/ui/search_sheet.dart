@@ -1,3 +1,4 @@
+import 'package:homedeck/core/art_file_image.dart';
 import 'dart:io';
 
 import 'package:homedeck/core/global_search.dart';
@@ -293,11 +294,10 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     if (cover == null) {
       return placeholder();
     }
-    return Image.file(
-      cover,
+    return Image(
+      image: ResizeImage(ArtFileImage(cover), width: 96),
       key: Key('search-thumb-${hit.id}'),
       fit: BoxFit.cover,
-      cacheWidth: 96,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) => placeholder(),
     );

@@ -7,9 +7,9 @@ import 'package:material_ui/material_ui.dart';
 /// Local artwork only: no scrapers, network calls, or third-party API keys.
 const String kManageMediaHelpCopy =
     'Artwork comes from files already saved with each game. Missing art '
-    'stays a generated tile. Replace is not wired yet. The toggle only '
-    'remembers a hint preference — no scrapers, network calls, or '
-    'third-party API keys.';
+    'stays a generated tile. Select a game and open Details → Manage Media '
+    'to choose or reset its cover, hero, logo and icon. Pictures, Downloads '
+    'and recent folders are available with the controller.';
 
 /// Lightweight Manage Media panel (iiSU Customize Platforms chrome).
 /// Help copy plus an optional hints stub — no artwork fetch or replace.
