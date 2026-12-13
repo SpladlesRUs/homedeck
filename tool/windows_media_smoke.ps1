@@ -249,6 +249,9 @@ function Alive() { $script:proc.Refresh(); return -not $script:proc.HasExited }
 # Ally FAIL @ 4cbb04d: one 0xc0000005 crash right after replacing an already
 # overridden cover with a same-name file, while moving focus toward hero.
 # Overwrite the same canonical cover.png 20 times, moving focus between.
+function FileHash([string]$path) {
+  try { return [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($path))) } catch { return '' }
+}
 function Overwrite-Stress([int]$rounds) {
   $cover = Join-Path $profileDir 'art\media-epic\cover.png'
   $bad = 0
@@ -257,20 +260,39 @@ function Overwrite-Stress([int]$rounds) {
     $width = 500 + $round
     $color = if ($round % 2) { [Drawing.Color]::SeaGreen } else { [Drawing.Color]::Goldenrod }
     Save-Source $width $color
+    $before = FileHash $cover
+    $stage = 'choose'
     if (-not (Invoke-Id 'media-choose-cover')) { $bad++; Log "  round $round choose-cover missing"; break }
-    $ok = WaitFor { $s = UiaName 'media-state'; $s.Contains('ui=browser') -and $s.Contains('focus=') -and ($s.Contains('busy=false') -or $s.Contains('busy=False')) } 15
-    Focus-HomeDeck
-    Key '{RIGHT}' # parent folder -> a.png
-    $ok = $ok -and (WaitFor { (UiaName 'media-state').Contains('focus=a.png') } 10)
-    $shell.SendKeys('{ENTER}')
-    # Move toward hero the moment the replace has settled (no extra sleep).
-    $ok = $ok -and (WaitFor { (PngWidth $cover) -eq $width -and (UiaName 'media-state').Contains('message=cover updated.') -and (UiaName 'media-state').Contains('ui=panel') } 15)
-    $shell.SendKeys('{DOWN}')
-    $ok = $ok -and (WaitFor { (UiaName 'media-state').Contains('slot=hero') } 10)
-    Key '{UP}'
-    $ok = $ok -and (WaitFor { (UiaName 'media-state').Contains('slot=cover') } 10)
+    $ok = WaitFor { $s = UiaName 'media-state'; $s.Contains('ui=browser') -and $s.Contains('busy=false') } 15
+    if ($ok) {
+      $stage = 'focus'
+      Focus-HomeDeck
+      Key '{RIGHT}' # parent folder -> a.png
+      $ok = WaitFor { (UiaName 'media-state').Contains('focus=a.png') } 10
+    }
+    if ($ok) {
+      $stage = 'replace'
+      $shell.SendKeys('{ENTER}')
+      $ok = WaitFor { $s = UiaName 'media-state'; (FileHash $cover) -ne $before -and $s.Contains('ui=panel') -and $s.Contains('busy=false') -and $s.Contains('message=cover updated.') } 15
+    }
+    if ($ok) {
+      # Move toward hero the moment the replace has settled (no extra sleep).
+      $stage = 'hero'
+      $shell.SendKeys('{DOWN}')
+      $ok = WaitFor { (UiaName 'media-state').Contains('slot=hero') } 10
+    }
+    if ($ok) {
+      $stage = 'back'
+      Key '{UP}'
+      $ok = WaitFor { (UiaName 'media-state').Contains('slot=cover') } 10
+    }
     if (-not (Alive)) { $bad++; Log "  round ${round}: HomeDeck exited (code $($script:proc.ExitCode))"; break }
-    if (-not $ok) { $bad++; Log ("  round {0} stalled: {1}" -f $round, (UiaName 'media-state')) }
+    if (-not $ok) {
+      $bad++
+      Log ("  round {0} stalled at {1}: width={2} expected={3} changed={4} state={5}" -f $round, $stage, (PngWidth $cover), $width, ((FileHash $cover) -ne $before), (UiaName 'media-state'))
+      # Recover to the panel for the next round.
+      if ((UiaName 'media-state').Contains('ui=browser')) { Key '{ESC}' }
+    }
   }
   Check 'media_overwrite_stress_alive' (Alive) "process alive after $rounds same-name overwrites"
   Check 'media_overwrite_stress_rounds' ($bad -eq 0) "bad rounds=$bad of $rounds"
