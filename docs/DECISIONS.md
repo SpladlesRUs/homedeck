@@ -3566,6 +3566,56 @@ measures the worker operation before the fullscreen resize, matching the
 ordinary local-launch test's separation. Chrome restoration remains a
 separate required gate, including the already-exited process.
 
+PR80 hand-off cleanup (2026-12-13, owner decision: Ally M60 keeps its
+original four gates; no stricter timing harnesses). Kept: every product fix
+above, the independent busy poll and first-observation retention, the
+already-exited launch regression, the stall watchdog, the async/atomic
+trace appends and the PowerShell poll regressions. Dropped as plumbing for
+the parked strict-timing work: the Settings stress in-flight WM_NULL latch
+(an unfinished probe no longer counts toward a FindAll's reply latency;
+finished probes and the separate hung-probe gate still do), the duplicate
+MTA Settings stress step (the STA/MTA question is answered: the ~2000ms
+settings-open Invoke is UIA client side, WM_NULL replies stayed <=44ms) and
+`workflow_dispatch`. The M60 gates are unchanged: exact-AID
+`library-empty-rescan` Invoke, sawBusy during that rescan, populate within
+90s via path=rescan without Epic fallback, and no `library-rescanning` at
+cold empty rest.
+
+Settings stress gates the scoped Children FindAll. Its native peers
+(`settings-open`, `settings-clear-recents` and the rest) are direct child
+HWNDs of the top-level window, and the UIA tree is only 15-27 elements, so
+Children and Descendants return the same set. Descendants additionally asks
+every child for its own children, one more cross-process round trip each.
+Over ~25 instrumented runs whole-tree p50 was 25-65ms but the maximum was
+146-361ms. Every failure (216, 217, 265, 299, 361ms) came with 89-100%
+system CPU and HomeDeck's other threads burning 3+ cores: WARP software
+rasterization of the Settings transition on a 4-vCPU runner. Meanwhile the
+window thread was idle and answered WM_NULL in <=44ms. So the 200ms
+whole-tree gate measured runner scheduling, not HomeDeck. Children over
+the same runs: p99 <=111ms, max 179ms (starved) and <=148ms otherwise. Now
+the snapshot reads presence from the Children query and gates it at 200ms,
+or 500ms when independently measured as starved (the existing split). The
+whole-tree FindAll still runs on every snapshot for the original
+E_UNEXPECTED UIA-error gate and is bounded at 1000ms
+(`settings_stress_tree_findall_bounded`), which still fails a real window
+thread stall such as the 2651ms NtWriteFile case in run 48352901031. That
+stall also trips the unchanged hung-probe gates.
+
+Other named flakes and their causes, all fixed on this branch:
+`stress_it2_saw_busy` and `recents_empty_rescan_saw_busy`: the harness only
+polled busy while library.json was empty, and the sync Epic fixture import
+filled it in 66-108ms. Busy now uses its own immediate + 50ms / 12s poll.
+KEY_SMOKE `responsive_rescan_all` (run 47627716976: 4 consecutive hung
+probes 1.2-4.3s after the Invoke): FlushFileBuffers on library.json on the
+window thread. Flushes now run off-thread and unflushed saves overwrite in
+place. `jump_back_no_hung_probes` (one hung probe of 94, not kept in CI
+logs): no reproduction since the trace fix. The only window-thread stalls
+over 1s the watchdog sees on green runs are the launch smoke's intentional
+UI-thread ShellExecute control (cdb: `Sleep(2000)` under the channel
+handler). The known mechanism is the synchronous Dart ScanTrace NtWriteFile
+stall that launch and Recents traces hit on the window thread, now
+queued and atomic. If it recurs, the watchdog captures the stack.
+
 - Flushed library.json writes on the UI thread (product). cdb caught the
   window thread for 1.6s in `NtFlushBuffersFile` from Dart, with
   `...\HomeDeck\library.json` on its stack. `_commit` called `saveSync`
