@@ -198,15 +198,22 @@ void main() {
   group('ScanTrace', () {
     test('writes begin / end with phases, counts and loop lag', () async {
       final prior = ScanTrace.enabled;
+      final priorAppend = ScanTrace.appendForTest;
+      // Other test files emit diagnostics concurrently on Windows. Keep this
+      // reader's events out of the shared product / smoke trace.
+      await ScanTrace.idle;
+      final dir = Directory.systemTemp.createTempSync('homedeck-scan-trace-');
+      final file = File(p.join(dir.path, ScanTrace.fileName));
       ScanTrace.enabled = true;
-      addTearDown(() => ScanTrace.enabled = prior);
-      final dir = Platform.environment['TEMP'] ??
-          Platform.environment['TMP'] ??
-          Directory.systemTemp.path;
-      final file = File('$dir${Platform.pathSeparator}${ScanTrace.fileName}');
-      if (file.existsSync()) {
-        file.deleteSync();
-      }
+      ScanTrace.appendForTest = (_, line) async {
+        await file.writeAsString(line, mode: FileMode.append);
+      };
+      addTearDown(() async {
+        await ScanTrace.idle;
+        ScanTrace.enabled = prior;
+        ScanTrace.appendForTest = priorAppend;
+        dir.deleteSync(recursive: true);
+      });
 
       final trace = ScanTrace.begin('unit');
       trace.phase('discover');
@@ -214,12 +221,12 @@ void main() {
       await ScanTrace.idle;
 
       final lines = file.readAsLinesSync();
+      expect(lines, hasLength(2));
       expect(lines.first, matches(RegExp(r' scan_begin unit tid=\d+$')));
       expect(
         lines.last,
         matches(RegExp(r' scan_end unit discover=\d+ms total=\d+ms found=3 added=2 maxLoopLagMs=-?\d+$')),
       );
-      file.deleteSync();
     });
   });
 
