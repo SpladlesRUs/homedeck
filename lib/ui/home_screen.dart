@@ -2334,12 +2334,14 @@ class _HomeScreenState extends State<HomeScreen> {
     session.initialize();
     _syncNativeFocusedLaunch();
     _syncMediaPeers();
+    _syncAchievementsPeers();
   }
 
   void _onMedia() {
     if (mounted) {
       setState(() {});
       _syncMediaPeers();
+      _syncAchievementsPeers();
     }
   }
 
@@ -2354,6 +2356,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     _syncNativeFocusedLaunch();
     _syncMediaPeers();
+    _syncAchievementsPeers();
   }
 
   void _mediaPeerFromNative(String action) {
@@ -3959,7 +3962,17 @@ class _HomeScreenState extends State<HomeScreen> {
     final id = _detailGameId;
     final detail = id == null ? null : _library.byId(id);
     final appId = detail == null ? null : steamAppIdOf(detail);
-    if (detail != null && appId != null && _media == null) {
+    // Hidden under anything opened over the page (Manage Media, collection
+    // sheets, remove confirm, launch error), like the other page peers.
+    final covered =
+        _media != null ||
+        _manageMediaOpen ||
+        _collectionOverlayOpen ||
+        _pendingRemoveId != null ||
+        _failure != null ||
+        _settingsOpen ||
+        _menuOpen;
+    if (detail != null && appId != null && !covered) {
       game = gameAchievementsStatus(
         appId,
         _achievements.forApp(detail),
@@ -5881,6 +5894,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _media != null || (_overlayOpen && !_collectionOverlayOpen && _detailGameId == null);
 
   void _syncCollectionPeers() {
+    _syncAchievementsPeers();
     final status = _collectionPeersHidden ? '' : _collectionsPeerStatus();
     HomeScreen.collectionsPeerStatus = status;
     final on = status.isNotEmpty;

@@ -3742,3 +3742,33 @@ a help panel pointing to Details. B returns to the exact detail/tile context.
   the generator and marked `-text`). No real user data is committed.
   Validation: core/widget tests, `tool/windows_achievements_smoke.ps1` in
   Windows CI, hardware checklist `docs/proof/m78-ally-checklist.md`.
+- Ally fixes after @ 8e4d26f:
+  - Unlock times: the stats file's per-bit `AchievementTimes` disagreed with
+    the Steam client by days for some Armello achievements (Kingdom:
+    Classic matched). The client's own library page reads
+    `userdata\<account>\config\librarycache\<appid>.json` (the account is
+    the one in the chosen `UserGameStats_<account>_<appid>.bin`); its
+    `achievements` entry lists objects with `strID` (api name) and
+    `rtUnlocked` (unix seconds). HomeDeck now takes `rtUnlocked` from there
+    when it is non-zero and falls back to the stats file's time otherwise.
+    Unlock state still comes from the stats file's bits (counts matched).
+    Each read traces `achievements_game app=<id> unlocked=<u> total=<t>
+    times_json=<n> times_bin=<n> time_diff=<n> library_cache=<n>
+    icons=<n>` so a remaining mismatch can be traced to its source.
+  - Times are stored in UTC and shown in local time like Steam:
+    "Jul 30, 2026 @ 7:48pm" (`formatUnlockTime`).
+  - Percent is rounded to nearest (6 / 34 = 18%), as Steam shows it.
+  - `game-achievements-state` is hidden while Manage Media, a collection
+    sheet, the remove confirm, a launch error, Settings or the menu is over
+    the page, and comes back when it closes.
+  - Rows have fixed heights and each column / the detail section shows only
+    as many whole rows as fit its measured height, so the focused row
+    (including the last one) is never clipped at the Ally's 1920x1080 with
+    Windows scaling.
+  - Icons: Steam normally does not keep achievement icons on disk (the
+    client loads them from its CDN into the web-view cache, which is not a
+    plain file store). HomeDeck searches `appcache\librarycache\<appid>\`
+    and two levels of subfolders, the flat `appcache\librarycache\`, and
+    `appcache\stats\`, for the schema's icon name or the library cache's
+    `strImage` file name. When none is found (the Ally case) the trophy
+    glyph stays; locked ones use a dimmed glyph. No network fetch.

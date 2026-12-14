@@ -197,6 +197,46 @@ abstract final class AchievementFixtures {
 }
 ''';
 
+  /// Unix seconds of the Steam client's (library cache) unlock time for
+  /// ACH_THIRD; the stats file says 2026-04-02 for it (Ally @ 8e4d26f saw
+  /// the two disagree by days; the client shows the library cache's).
+  static int get thirdClientUnlock => unixSeconds(2026, 7, 30, 19) + 48 * 60;
+
+  /// `userdata/<account>/config/librarycache/900001.json`, shaped like the
+  /// Steam client's library cache (a list of `[key, {data}]` pairs).
+  static String get alphaLibraryCache => jsonEncode([
+    [
+      'friends',
+      {
+        'data': {'played_ever': []},
+        'version': 1,
+      },
+    ],
+    [
+      'achievements',
+      {
+        'version': 3,
+        'data': {
+          'vecHighlight': [
+            {
+              'strID': 'ACH_THIRD',
+              'strName': 'Third Time',
+              'bAchieved': true,
+              'rtUnlocked': thirdClientUnlock,
+              'strImage':
+                  'https://cdn.example.invalid/apps/900001/ach_third.jpg',
+            },
+          ],
+          'vecUnachieved': [
+            {'strID': 'ACH_LOCKED', 'bAchieved': false, 'rtUnlocked': 0},
+          ],
+          'nTotal': 5,
+          'nAchieved': 3,
+        },
+      },
+    ],
+  ]);
+
   /// Relative path → bytes for the fixture Steam root's stats cache.
   static Map<String, Uint8List> get files => {
     'appcache/stats/UserGameStatsSchema_$alpha.bin': encodeBinaryKeyValues(
@@ -210,6 +250,9 @@ abstract final class AchievementFixtures {
     ),
     'appcache/stats/UserGameStats_${account}_$bravo.bin': encodeBinaryKeyValues(
       bravoStats,
+    ),
+    'userdata/$account/config/librarycache/$alpha.json': utf8.encode(
+      alphaLibraryCache,
     ),
   };
 }

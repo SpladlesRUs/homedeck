@@ -4,13 +4,28 @@ import 'package:homedeck/core/art_file_image.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/steam_achievements.dart';
 import 'package:homedeck/ui/branding.dart';
-import 'package:homedeck/ui/game_detail_page.dart' show formatLastPlayed;
+import 'package:homedeck/ui/game_detail_page.dart' show formatUnlockTime;
 import 'package:homedeck/ui/menu_chrome.dart' show backdropColorFor;
 import 'package:material_ui/material_ui.dart';
 
-/// Rows shown at once in each column; the window follows the D-pad focus.
+/// Most rows shown at once in each column; fewer when the column is
+/// shorter (see [achievementsRowsThatFit]). The window follows the focus.
 const int kAchievementsVisibleGames = 6;
 const int kAchievementsVisibleRecent = 5;
+
+/// Fixed row heights (before scale), margin included, so the number of
+/// rows that fit is exact and the focused row is never clipped.
+const double kAchievementsGameRowExtent = 80;
+const double kAchievementsRecentRowExtent = 88;
+const double _kRowGap = 8;
+
+/// Whole rows of [extent] that fit in [height] (at least 1, at most [max]).
+int achievementsRowsThatFit(double height, double extent, int max) {
+  if (!height.isFinite || extent <= 0) {
+    return max;
+  }
+  return (height / extent).floor().clamp(1, max);
+}
 
 /// First row of a [visible]-row window that keeps [focus] on screen with a
 /// row of context above it where possible.
@@ -120,16 +135,26 @@ class AchievementsView extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(flex: 5, child: _clipped(_recentColumn())),
+          Expanded(
+            flex: 5,
+            child: LayoutBuilder(
+              builder: (context, box) => _clipped(_recentColumn(box.maxHeight)),
+            ),
+          ),
           SizedBox(width: 32 * s),
-          Expanded(flex: 6, child: _clipped(_gamesColumn())),
+          Expanded(
+            flex: 6,
+            child: LayoutBuilder(
+              builder: (context, box) => _clipped(_gamesColumn(box.maxHeight)),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  /// Rows past the bottom are clipped, not an overflow: the D-pad window
-  /// keeps the focused row near the top.
+  /// Safety net only: the row count is fitted to the height, so nothing
+  /// should reach the bottom edge.
   Widget _clipped(Widget column) => SingleChildScrollView(
     physics: const NeverScrollableScrollPhysics(),
     child: column,
@@ -163,14 +188,23 @@ class AchievementsView extends StatelessWidget {
     );
   }
 
-  Widget _recentColumn() {
+  /// Heading row (22 px title + 12 px gap) and the games footer.
+  double get _headingExtent => 44 * metrics.scale;
+  double get _footerExtent => 32 * metrics.scale;
+
+  Widget _recentColumn(double height) {
     final recent = overview.recent;
+    final visible = achievementsRowsThatFit(
+      height - _headingExtent,
+      kAchievementsRecentRowExtent * metrics.scale,
+      kAchievementsVisibleRecent,
+    );
     final start = achievementsWindowStart(
       recentColumn ? recentIndex : 0,
       recent.length,
-      kAchievementsVisibleRecent,
+      visible,
     );
-    final end = (start + kAchievementsVisibleRecent).clamp(0, recent.length);
+    final end = (start + visible).clamp(0, recent.length);
     return Column(
       key: const Key('achievements-recent'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -199,22 +233,27 @@ class AchievementsView extends StatelessWidget {
     );
   }
 
-  Widget _gamesColumn() {
+  Widget _gamesColumn(double height) {
     final games = overview.games;
     final focus = games.indexWhere((g) => g.appId == focusAppId);
+    final visible = achievementsRowsThatFit(
+      height - _headingExtent - _footerExtent,
+      kAchievementsGameRowExtent * metrics.scale,
+      kAchievementsVisibleGames,
+    );
     final start = achievementsWindowStart(
       recentColumn ? 0 : focus,
       games.length,
-      kAchievementsVisibleGames,
+      visible,
     );
-    final end = (start + kAchievementsVisibleGames).clamp(0, games.length);
+    final end = (start + visible).clamp(0, games.length);
     return Column(
       key: const Key('achievements-games'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _heading(
           'Steam games',
-          games.length > kAchievementsVisibleGames
+          games.length > visible
               ? '${focus < 0 ? 1 : focus + 1} of ${games.length}'
               : '',
         ),
@@ -230,6 +269,7 @@ class AchievementsView extends StatelessWidget {
         SizedBox(height: 8 * metrics.scale),
         Text(
           'A Open  ·  D-pad Move  ·  LB / RB Tabs',
+          maxLines: 1,
           style: TextStyle(
             color: HomeDeckColors.muted,
             fontWeight: FontWeight.w600,
@@ -269,9 +309,7 @@ class _RecentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = row.achievement;
-    final when = a.unlockedAt == null
-        ? ''
-        : formatLastPlayed(a.unlockedAt!, now);
+    final when = a.unlockedAt == null ? '' : formatUnlockTime(a.unlockedAt!);
     return Semantics(
       button: true,
       selected: selected,
@@ -281,8 +319,12 @@ class _RecentRow extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          margin: EdgeInsets.only(bottom: 8 * scale),
-          padding: EdgeInsets.all(10 * scale),
+          height: (kAchievementsRecentRowExtent - _kRowGap) * scale,
+          margin: EdgeInsets.only(bottom: _kRowGap * scale),
+          padding: EdgeInsets.symmetric(
+            horizontal: 10 * scale,
+            vertical: 6 * scale,
+          ),
           decoration: _rowDecoration(selected, scale),
           child: Row(
             children: [
@@ -290,6 +332,7 @@ class _RecentRow extends StatelessWidget {
               SizedBox(width: 12 * scale),
               Expanded(
                 child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -366,8 +409,12 @@ class _GameRow extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          margin: EdgeInsets.only(bottom: 8 * scale),
-          padding: EdgeInsets.all(10 * scale),
+          height: (kAchievementsGameRowExtent - _kRowGap) * scale,
+          margin: EdgeInsets.only(bottom: _kRowGap * scale),
+          padding: EdgeInsets.symmetric(
+            horizontal: 10 * scale,
+            vertical: 6 * scale,
+          ),
           decoration: _rowDecoration(selected, scale),
           child: Row(
             children: [
@@ -395,6 +442,7 @@ class _GameRow extends StatelessWidget {
               SizedBox(width: 12 * scale),
               Expanded(
                 child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(

@@ -232,9 +232,9 @@ try {
   Key '{DOWN}'
   [void](Wait-Name 'ach_down_alpha' 'achievements-state' 'focus=900001 col=games')
   Key '{LEFT}'
-  [void](Wait-Name 'ach_left_recent' 'achievements-state' 'focus=900002 col=recent')
+  [void](Wait-Name 'ach_left_recent' 'achievements-state' 'focus=900001 col=recent')
   Key '{DOWN}'
-  [void](Wait-Name 'ach_recent_down' 'achievements-state' 'focus=900001 col=recent')
+  [void](Wait-Name 'ach_recent_down' 'achievements-state' 'focus=900002 col=recent')
   Key '{RIGHT}'
   [void](Wait-Name 'ach_right_games' 'achievements-state' 'focus=900001 col=games')
 

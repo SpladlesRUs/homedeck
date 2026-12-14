@@ -2,13 +2,17 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:homedeck/core/game_art.dart';
+import 'package:homedeck/core/game_art_cache.dart';
 import 'package:homedeck/core/game_detail_info.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/steam_achievements.dart';
+import 'package:homedeck/ui/game_detail_page.dart';
 import 'package:homedeck/ui/home_screen.dart';
+import 'package:homedeck/ui/branding.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -47,8 +51,10 @@ void _setUp(WidgetTester tester, {List<String>? roots}) {
 Future<Harness> _steamLibrary(
   WidgetTester tester, {
   bool withLocal = true,
+  int extraSteam = 0,
+  GameArtCache? art,
 }) async {
-  final harness = await createHarnessForWidgets(tester);
+  final harness = await createHarnessForWidgets(tester, art: art);
   await tester.runAsync(() async {
     await harness.controller.addRecord(
       displayName: 'Achievement Alpha',
@@ -64,6 +70,12 @@ Future<Harness> _steamLibrary(
       displayName: 'Achievement Charlie',
       target: _steam(AchievementFixtures.charlie),
     );
+    for (var i = 1; i <= extraSteam; i++) {
+      await harness.controller.addRecord(
+        displayName: 'Zz Steam ${i.toString().padLeft(2, '0')}',
+        target: _steam('${910000 + i}'),
+      );
+    }
     if (withLocal) {
       await harness.controller.addRecord(
         displayName: 'Local Game',
@@ -99,6 +111,32 @@ bool _rowSelected(WidgetTester tester, String key) {
         .first,
   );
   return semantics.properties.selected ?? false;
+}
+
+/// [row] is fully inside the column / section clip and the screen.
+void _expectFullyVisible(WidgetTester tester, Finder row, String reason) {
+  expect(row, findsOneWidget, reason: reason);
+  final rect = tester.getRect(row);
+  final clip = tester.getRect(
+    find.ancestor(of: row, matching: find.byType(SingleChildScrollView)).first,
+  );
+  final screen =
+      Offset.zero & tester.view.physicalSize / tester.view.devicePixelRatio;
+  expect(
+    rect.top >= clip.top - 0.5 && rect.bottom <= clip.bottom + 0.5,
+    isTrue,
+    reason: '$reason: row $rect outside clip $clip',
+  );
+  expect(
+    rect.bottom <= screen.bottom + 0.5,
+    isTrue,
+    reason: '$reason: row $rect below screen $screen',
+  );
+}
+
+void _allyView(WidgetTester tester, double dpr) {
+  tester.view.physicalSize = const Size(1920, 1080);
+  tester.view.devicePixelRatio = dpr;
 }
 
 void main() {
@@ -141,8 +179,10 @@ void main() {
     await sendArrow(tester, LogicalKeyboardKey.arrowLeft);
     expect(HomeScreen.achievementsPeerStatus, contains('col=recent'));
     expect(_rowSelected(tester, 'achievements-recent-0'), isTrue);
-    await sendArrow(tester, LogicalKeyboardKey.arrowDown);
+    // Newest unlock: Alpha's Third Time (Steam client time, Jul 30).
     expect(HomeScreen.achievementsPeerStatus, contains('focus=900001'));
+    await sendArrow(tester, LogicalKeyboardKey.arrowDown);
+    expect(HomeScreen.achievementsPeerStatus, contains('focus=900002'));
     await sendArrow(tester, LogicalKeyboardKey.arrowRight);
     expect(HomeScreen.achievementsPeerStatus, contains('col=games'));
 
@@ -298,5 +338,129 @@ void main() {
     harness.gamepad.emit(GamepadButton.a);
     await _settle(tester);
     expect(harness.adapter.launched, hasLength(launches));
+  });
+
+  for (final dpr in [1.0, 1.25, 1.5]) {
+    testWidgets('Ally 1920x1080 at ${dpr}x: the focused last game row is '
+        'fully visible', (tester) async {
+      _setUp(tester);
+      _allyView(tester, dpr);
+      final harness = await _steamLibrary(tester, extraSteam: 12);
+      await pumpHomeDeck(tester, harness);
+      await _openTab(tester);
+      expect(HomeScreen.achievementsPeerStatus, contains('games=15'));
+      for (var i = 0; i < 16; i++) {
+        await sendArrow(tester, LogicalKeyboardKey.arrowDown);
+        final focus = RegExp(r'focus=(\d+)')
+            .firstMatch(HomeScreen.achievementsPeerStatus)!
+            .group(1)!;
+        _expectFullyVisible(
+          tester,
+          find.byKey(Key('achievements-game-$focus')),
+          'step $i focus $focus',
+        );
+      }
+      expect(HomeScreen.achievementsPeerStatus, contains('focus=910012'));
+      await sendArrow(tester, LogicalKeyboardKey.arrowLeft);
+      for (var i = 0; i < 4; i++) {
+        await sendArrow(tester, LogicalKeyboardKey.arrowDown);
+      }
+      _expectFullyVisible(
+        tester,
+        find.byKey(const Key('achievements-recent-3')),
+        'last recent row',
+      );
+    });
+
+    testWidgets('Ally 1920x1080 at ${dpr}x: the detail section shows the '
+        'focused last achievement in full', (tester) async {
+      _allyView(tester, dpr);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final app = await tester.runAsync(() async {
+        final h = await createHarness();
+        return h.controller.addRecord(
+          displayName: 'Big Game',
+          target: _steam('920001'),
+        );
+      });
+      final items = [
+        for (var i = 0; i < 40; i++)
+          Achievement(
+            id: 'A$i',
+            name: 'Achievement $i',
+            description: 'Do thing $i',
+            hidden: i.isOdd,
+            unlocked: i < 10,
+            unlockedAt: i < 10 ? DateTime.utc(2026, 7, 30, 19, 48) : null,
+          ),
+      ];
+      final size = tester.view.physicalSize / dpr;
+      for (final index in [0, 20, 39]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(size: size),
+              child: GameDetailPage(
+                app: app!,
+                pinned: false,
+                selected: GameDetailAction.achievements,
+                scale: HomeDeckMetrics.of(size).scale,
+                now: DateTime(2026, 8),
+                onAction: (_) {},
+                achievements: GameAchievements(appId: '920001', items: items),
+                achievementsOpen: true,
+                achievementIndex: index,
+              ),
+            ),
+          ),
+        );
+        _expectFullyVisible(
+          tester,
+          find.byKey(Key('game-detail-achievement-$index')),
+          'detail row $index',
+        );
+      }
+    });
+  }
+
+  testWidgets('game-achievements-state hides under Manage Media and comes '
+      'back after B', (tester) async {
+    _setUp(tester);
+    final temp = Directory.systemTemp.createTempSync('homedeck_ach_media_');
+    final root = p.join(temp.path, 'art');
+    HomeScreen.mediaFolders = [temp.path];
+    addTearDown(() {
+      HomeScreen.mediaFolders = null;
+      try {
+        temp.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Windows image handle.
+      }
+    });
+    final harness = await _steamLibrary(
+      tester,
+      art: GameArtCache(
+        customRoot: root,
+        discoverRoots: () => ArtRoots(customRoot: root),
+      ),
+    );
+    await pumpHomeDeck(tester, harness);
+    await sendArrow(tester, LogicalKeyboardKey.arrowRight);
+    harness.gamepad.emit(GamepadButton.back);
+    await _settle(tester);
+    expect(HomeScreen.gameAchievementsPeerStatus, contains('game=900001'));
+    await tester.tap(find.byKey(const Key('game-detail-action-media')));
+    await _settle(tester);
+    expect(find.byKey(const Key('game-media-panel')), findsOneWidget);
+    expect(HomeScreen.gameAchievementsPeerStatus, '');
+    harness.gamepad.emit(GamepadButton.b);
+    await _settle(tester);
+    expect(find.byKey(const Key('game-media-panel')), findsNothing);
+    expect(find.byKey(const Key('game-detail-page')), findsOneWidget);
+    expect(
+      HomeScreen.gameAchievementsPeerStatus,
+      'game=900001 unlocked=3 total=5 state=ready section=closed',
+    );
   });
 }

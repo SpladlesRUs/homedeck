@@ -35,6 +35,9 @@ List<GameDetailAction> gameDetailActions(AppRecord app) => [
 /// Rows of the detail achievements section shown at once.
 const int kDetailAchievementRows = 6;
 
+/// Detail section row height before scale, margin included.
+const double kDetailAchievementRowExtent = 80;
+
 /// Store / source id shown on the page and in `game-detail-state`:
 /// the storefront wire name for native games (inferred from the target
 /// when the record has none), `rom` for emulated ones.
@@ -98,6 +101,20 @@ String formatPlayTime(Duration value) {
     return '$minutes min';
   }
   return 'under a minute';
+}
+
+/// Steam-style unlock time in local time: "Jul 30, 2026 @ 7:48pm".
+String formatUnlockTime(DateTime value) {
+  final local = value.toLocal();
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  final hour12 = local.hour % 12 == 0 ? 12 : local.hour % 12;
+  final minute = local.minute.toString().padLeft(2, '0');
+  final half = local.hour < 12 ? 'am' : 'pm';
+  return '${months[local.month - 1]} ${local.day}, ${local.year} '
+      '@ $hour12:$minute$half';
 }
 
 /// "Today, 14:05", "Yesterday, 09:30", "12 Mar 2026".
@@ -216,10 +233,12 @@ class GameDetailPage extends StatelessWidget {
                   SizedBox(width: 44 * scale),
                   Expanded(
                     child: achievementsOpen && _steam
-                        ? Center(
-                            child: SingleChildScrollView(
-                              physics: const NeverScrollableScrollPhysics(),
-                              child: _achievementsSection(),
+                        ? LayoutBuilder(
+                            builder: (context, box) => Center(
+                              child: SingleChildScrollView(
+                                physics: const NeverScrollableScrollPhysics(),
+                                child: _achievementsSection(box.maxHeight),
+                              ),
                             ),
                           )
                         : _body(path),
@@ -408,18 +427,21 @@ extension on GameDetailPage {
 
   /// Full list: unlocks newest first, then locked (greyed; hidden ones
   /// keep their secret). D-pad Up / Down walks it, B goes back.
-  Widget _achievementsSection() {
+  Widget _achievementsSection(double height) {
     final data = achievements;
     final items = data?.ordered ?? const <Achievement>[];
     final focus = items.isEmpty
         ? -1
         : achievementIndex.clamp(0, items.length - 1);
-    final start = achievementsWindowStart(
-      focus,
-      items.length,
+    // Header (title, progress, bar) and footer (counter, hint) around the
+    // rows; only whole rows are shown so the focused one is never clipped.
+    final visible = achievementsRowsThatFit(
+      height - 168 * scale,
+      kDetailAchievementRowExtent * scale,
       kDetailAchievementRows,
     );
-    final end = (start + kDetailAchievementRows).clamp(0, items.length);
+    final start = achievementsWindowStart(focus, items.length, visible);
+    final end = (start + visible).clamp(0, items.length);
     final muted = TextStyle(
       color: HomeDeckColors.muted,
       fontWeight: FontWeight.w600,
@@ -471,7 +493,7 @@ extension on GameDetailPage {
             scale: scale,
             now: now,
           ),
-        if (items.length > kDetailAchievementRows)
+        if (items.length > visible)
           Text('${focus + 1} of ${items.length}', style: muted),
         SizedBox(height: 12 * scale),
         Text('B Back  ·  D-pad Scroll', style: muted),
@@ -498,9 +520,7 @@ class _AchievementRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = achievement;
     final status = a.unlocked
-        ? (a.unlockedAt == null
-              ? 'Unlocked'
-              : 'Unlocked ${formatLastPlayed(a.unlockedAt!, now)}')
+        ? (a.unlockedAt == null ? 'Unlocked' : formatUnlockTime(a.unlockedAt!))
         : 'Locked';
     final faded = !a.unlocked;
     return Semantics(
@@ -508,8 +528,12 @@ class _AchievementRow extends StatelessWidget {
       label: '${a.shownName}, $status',
       excludeSemantics: true,
       child: Container(
+        height: (kDetailAchievementRowExtent - 8) * scale,
         margin: EdgeInsets.only(bottom: 8 * scale),
-        padding: EdgeInsets.all(10 * scale),
+        padding: EdgeInsets.symmetric(
+          horizontal: 10 * scale,
+          vertical: 6 * scale,
+        ),
         decoration: BoxDecoration(
           color: selected ? const Color(0x337AE7FF) : HomeDeckColors.pill,
           borderRadius: BorderRadius.circular(14 * scale),
@@ -524,6 +548,7 @@ class _AchievementRow extends StatelessWidget {
             SizedBox(width: 12 * scale),
             Expanded(
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(

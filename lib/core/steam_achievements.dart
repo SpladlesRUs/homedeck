@@ -367,7 +367,12 @@ class GameAchievements {
     required this.appId,
     required this.items,
     this.lastPlayed,
+    this.diagnostics = '',
   });
+
+  /// Where unlock times and icons came from, for the scan trace, e.g.
+  /// `times_json=3 times_bin=5 time_diff=3 library_cache=8 icons=0`.
+  final String diagnostics;
 
   final String appId;
   final List<Achievement> items;
@@ -378,7 +383,9 @@ class GameAchievements {
   bool get hasData => items.isNotEmpty;
   int get total => items.length;
   int get unlocked => items.where((a) => a.unlocked).length;
-  int get percent => total == 0 ? 0 : (unlocked * 100 / total).floor();
+
+  /// Rounded to nearest like the Steam client (6 / 34 = 17.6 → 18).
+  int get percent => total == 0 ? 0 : (unlocked * 100 / total).round();
 
   /// Unlocked achievements, newest first (no time sorts last).
   List<Achievement> get recent {
@@ -463,16 +470,80 @@ Map<String, GameAchievements> readSteamAchievementsSync(
   final userStats = _newestUserStats(statsDir);
   final lastPlayed = _lastPlayedByApp(steam, appIds.toSet());
   for (final id in appIds) {
+    final game = _readGame(steam, statsDir, id, userStats[id], language);
     out[id] = GameAchievements(
       appId: id,
-      items: _readGame(steam, statsDir, id, userStats[id], language),
+      items: game.items,
       lastPlayed: lastPlayed[id],
+      diagnostics: game.diagnostics,
     );
   }
   return out;
 }
 
-List<Achievement> _readGame(
+/// Unlock time / image for one achievement from the Steam library cache.
+typedef LibraryCacheAchievement = ({int unlockedAt, String? image});
+
+/// Achievements in a Steam library cache file,
+/// `userdata/<account>/config/librarycache/<appid>.json` (the data the
+/// Steam client's own library page shows). The file is a JSON list of
+/// `[key, {data: ...}]` pairs; every object under the `achievements` entry
+/// with a `strID` is collected, so the exact nesting (`vecHighlight`,
+/// `vecUnachieved`, ...) does not matter. `rtUnlocked` is unix seconds (0 =
+/// locked). Returns api name → time / image; empty on any parse problem.
+Map<String, LibraryCacheAchievement> parseLibraryCacheAchievements(
+  String text,
+) {
+  final out = <String, LibraryCacheAchievement>{};
+  Object? root;
+  try {
+    root = jsonDecode(text);
+  } catch (_) {
+    return out;
+  }
+  void walk(Object? node, int depth) {
+    if (depth > 12) {
+      return;
+    }
+    if (node is List) {
+      for (final child in node) {
+        walk(child, depth + 1);
+      }
+    } else if (node is Map) {
+      final id = node['strID'];
+      if (id is String && id.isNotEmpty) {
+        final rt = _int(node['rtUnlocked']) ?? 0;
+        final image = node['strImage'];
+        final prior = out[id];
+        if (prior == null || rt > prior.unlockedAt) {
+          out[id] = (
+            unlockedAt: rt,
+            image: image is String && image.isNotEmpty ? image : null,
+          );
+        }
+      }
+      for (final child in node.values) {
+        walk(child, depth + 1);
+      }
+    }
+  }
+
+  if (root is List) {
+    for (final pair in root) {
+      if (pair is List && pair.length >= 2 && pair[0] == 'achievements') {
+        walk(pair[1], 0);
+      }
+    }
+  } else if (root is Map && root['achievements'] != null) {
+    walk(root['achievements'], 0);
+  }
+  return out;
+}
+
+/// Seconds two unlock times may differ before the trace counts a mismatch.
+const int _kTimeSlackSeconds = 120;
+
+({List<Achievement> items, String diagnostics}) _readGame(
   String steam,
   String statsDir,
   String appId,
@@ -483,7 +554,7 @@ List<Achievement> _readGame(
   try {
     final file = File(p.join(statsDir, 'UserGameStatsSchema_$appId.bin'));
     if (!file.existsSync()) {
-      return const [];
+      return (items: const <Achievement>[], diagnostics: 'schema=none');
     }
     defs = parseAchievementSchema(
       parseBinaryKeyValues(file.readAsBytesSync()),
@@ -491,9 +562,10 @@ List<Achievement> _readGame(
     );
   } catch (_) {
     // Corrupt / locked schema: no data, never an error.
-    return const [];
+    return (items: const <Achievement>[], diagnostics: 'schema=corrupt');
   }
   var progress = SteamAchievementProgress.empty;
+  var library = const <String, LibraryCacheAchievement>{};
   if (userStatsPath != null) {
     try {
       progress = parseAchievementProgress(
@@ -502,45 +574,145 @@ List<Achievement> _readGame(
     } catch (_) {
       // Corrupt stats: show everything locked rather than nothing.
     }
+    final account = RegExp(
+      r'^UserGameStats_(\d+)_',
+      caseSensitive: false,
+    ).firstMatch(p.basename(userStatsPath))?.group(1);
+    if (account != null) {
+      final json = File(
+        p.join(
+          steam,
+          'userdata',
+          account,
+          'config',
+          'librarycache',
+          '$appId.json',
+        ),
+      );
+      try {
+        if (json.existsSync()) {
+          library = parseLibraryCacheAchievements(json.readAsStringSync());
+        }
+      } catch (_) {
+        // Unreadable library cache: the stats file's times stand.
+      }
+    }
   }
   final icons = _IconFinder(steam, appId);
-  return [for (final def in defs) _achievement(def, progress, icons)];
-}
-
-Achievement _achievement(
-  SteamAchievementDef def,
-  SteamAchievementProgress progress,
-  _IconFinder icons,
-) {
-  final unlocked = progress.unlocked(def.statId, def.bit);
-  return Achievement(
-    id: def.apiName,
-    name: def.name,
-    description: def.description,
-    hidden: def.hidden,
-    unlocked: unlocked,
-    unlockedAt: unlocked ? progress.unlockedAt(def.statId, def.bit) : null,
-    iconPath: unlocked
-        ? icons.find(def.icon)
-        : icons.find(def.iconGray) ?? icons.find(def.icon),
+  var fromJson = 0;
+  var fromBin = 0;
+  var diff = 0;
+  var iconCount = 0;
+  final items = <Achievement>[];
+  for (final def in defs) {
+    final unlocked = progress.unlocked(def.statId, def.bit);
+    DateTime? when;
+    if (unlocked) {
+      // The Steam client shows the library cache's time; the stats file's
+      // per-bit time is the fallback (it can differ, Ally @ 8e4d26f).
+      final bin = progress.unlockedAt(def.statId, def.bit);
+      final rt = library[def.apiName]?.unlockedAt ?? 0;
+      if (rt > 0) {
+        when = DateTime.fromMillisecondsSinceEpoch(rt * 1000, isUtc: true);
+        fromJson++;
+        if (bin != null &&
+            bin.difference(when).inSeconds.abs() > _kTimeSlackSeconds) {
+          diff++;
+        }
+      } else if (bin != null) {
+        when = bin;
+        fromBin++;
+      }
+    }
+    final image = library[def.apiName]?.image;
+    final imageName = image?.split(RegExp(r'[/\\]')).last;
+    final iconPath = unlocked
+        ? icons.find(def.icon) ?? icons.find(imageName)
+        : icons.find(def.iconGray) ??
+              icons.find(def.icon) ??
+              icons.find(imageName);
+    if (iconPath != null) {
+      iconCount++;
+    }
+    items.add(
+      Achievement(
+        id: def.apiName,
+        name: def.name,
+        description: def.description,
+        hidden: def.hidden,
+        unlocked: unlocked,
+        unlockedAt: when,
+        iconPath: iconPath,
+      ),
+    );
+  }
+  return (
+    items: items,
+    diagnostics:
+        'times_json=$fromJson times_bin=$fromBin time_diff=$diff '
+        'library_cache=${library.length} icons=$iconCount',
   );
 }
 
+/// Finds a schema icon file name in Steam's local caches. Steam usually
+/// does not keep achievement icons on disk (it loads them from its CDN
+/// into the web-view cache), so a trophy glyph is the normal fallback.
+/// Searched: `appcache/librarycache/<appid>/` and its subfolders (two
+/// levels), the flat `appcache/librarycache/`, and `appcache/stats/`.
 class _IconFinder {
   _IconFinder(String steam, this.appId)
-    : _cache = p.join(steam, 'appcache', 'librarycache');
+    : _cache = p.join(steam, 'appcache', 'librarycache'),
+      _stats = p.join(steam, 'appcache', 'stats');
 
   final String appId;
   final String _cache;
+  final String _stats;
+  Map<String, String>? _appFiles;
+
+  /// Lower-case basename → path for every file under the app's
+  /// librarycache folder (two levels deep), listed once.
+  Map<String, String> get _files {
+    final cached = _appFiles;
+    if (cached != null) {
+      return cached;
+    }
+    final out = <String, String>{};
+    void list(String dir, int depth) {
+      List<FileSystemEntity> entries;
+      try {
+        entries = Directory(dir).listSync(followLinks: false);
+      } catch (_) {
+        return;
+      }
+      for (final entry in entries) {
+        if (entry is File) {
+          out.putIfAbsent(
+            p.basename(entry.path).toLowerCase(),
+            () => entry.path,
+          );
+        } else if (entry is Directory && depth < 2) {
+          list(entry.path, depth + 1);
+        }
+      }
+    }
+
+    list(p.join(_cache, appId), 0);
+    return _appFiles = out;
+  }
 
   String? find(String? name) {
-    if (name == null || name.contains('/') || name.contains(r'\')) {
+    if (name == null ||
+        name.isEmpty ||
+        name.contains('/') ||
+        name.contains(r'\') ||
+        name.contains('..')) {
       return null;
     }
-    for (final candidate in [
-      p.join(_cache, appId, name),
-      p.join(_cache, name),
-    ]) {
+    final inApp = _files[name.toLowerCase()];
+    if (inApp != null) {
+      return inApp;
+    }
+    for (final candidate in [p.join(_cache, name), p.join(_stats, name)]) {
       if (File(candidate).existsSync()) {
         return candidate;
       }
@@ -809,6 +981,14 @@ class AchievementsLoader extends ChangeNotifier {
     ScanTrace.write(
       'achievements_read_done games=${result.length} with_data=$withData',
     );
+    for (final game in result.values) {
+      if (game.hasData) {
+        ScanTrace.write(
+          'achievements_game app=${game.appId} unlocked=${game.unlocked} '
+          'total=${game.total} ${game.diagnostics}',
+        );
+      }
+    }
   }
 
   // Static so the isolate closure captures only sendable values.

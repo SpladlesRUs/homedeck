@@ -51,6 +51,29 @@ runs).
    (`section=open`); B goes back to the page (`section=closed`); B again
    to the same tile.
 
+## Re-smoke after the @ 8e4d26f fixes
+
+8. Dates: Armello Kingslayer, Art of War and Hyena in the Pack now read
+   `Jul 30, 2026 @ 7:48pm` (or exactly what the Steam client shows) in both
+   the Recent unlocks column and the detail section; Kingdom: Classic still
+   matches. Copy the trace lines `achievements_game app=290340 ...` and
+   `app=368230 ...` into the report: `times_json` > 0 means the client's
+   library cache was found; `time_diff` counts achievements whose stats
+   file time differed by more than 2 minutes. If a date is still wrong,
+   report those lines and whether
+   `<Steam>\userdata\<account>\config\librarycache\290340.json` exists
+   (existence and size only; do not copy it).
+9. Percent: Kingdom: Classic 6 / 34 reads 18%; Armello 8 / 50 reads 16%.
+10. Manage Media from a Steam game's page: `game-achievements-state`
+    disappears while the panel and the browser are open and returns
+    (`section=closed`) after B.
+11. Trophies list at 1920x1080 with the Ally's Windows scaling: D-pad down
+    to the last game and the last recent unlock; each focused row is fully
+    visible (screenshot). Same for the last achievement in Armello's
+    section.
+12. Icons: `icons=` in the trace is expected to be 0 on the Ally (Steam
+    keeps no achievement icons on disk there); the trophy glyph shows.
+
 ## Required regressions
 
 - Run M60 empty-rescan twice with fresh empty profiles and preserve-sawBusy:

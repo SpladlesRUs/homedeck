@@ -9,6 +9,7 @@ import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/png_encoder.dart';
 import 'package:homedeck/core/steam_achievements.dart';
+import 'package:homedeck/ui/game_detail_page.dart' show formatUnlockTime;
 import 'package:path/path.dart' as p;
 
 import '../helpers/binary_kv.dart';
@@ -117,6 +118,70 @@ void main() {
         throwsFormatException,
       );
       expect(parseBinaryKeyValues(Uint8List(0)), isEmpty);
+    });
+  });
+
+  group('library cache and display', () {
+    test('parses nested achievement entries; garbage is empty', () {
+      final parsed = parseLibraryCacheAchievements(
+        AchievementFixtures.alphaLibraryCache,
+      );
+      expect(parsed.keys, containsAll(['ACH_THIRD', 'ACH_LOCKED']));
+      expect(
+        parsed['ACH_THIRD']!.unlockedAt,
+        AchievementFixtures.thirdClientUnlock,
+      );
+      expect(parsed['ACH_THIRD']!.image, endsWith('ach_third.jpg'));
+      expect(parsed['ACH_LOCKED']!.unlockedAt, 0);
+      expect(parseLibraryCacheAchievements('not json'), isEmpty);
+      expect(parseLibraryCacheAchievements('[["friends", {}]]'), isEmpty);
+      expect(
+        parseLibraryCacheAchievements(
+          '{"achievements": {"data": [{"strID": "X", "rtUnlocked": "42"}]}}',
+        )['X']!.unlockedAt,
+        42,
+      );
+    });
+
+    test('percent rounds to nearest like Steam', () {
+      GameAchievements game(int unlocked, int total) => GameAchievements(
+        appId: '1',
+        items: [
+          for (var i = 0; i < total; i++)
+            Achievement(
+              id: 'A$i',
+              name: 'A$i',
+              description: '',
+              hidden: false,
+              unlocked: i < unlocked,
+            ),
+        ],
+      );
+      expect(game(6, 34).percent, 18); // 17.6
+      expect(game(8, 50).percent, 16);
+      expect(game(1, 3).percent, 33); // 33.3
+      expect(game(2, 3).percent, 67); // 66.7
+      expect(game(1, 200).percent, 1); // 0.5 rounds up
+      expect(game(0, 5).percent, 0);
+      expect(game(5, 5).percent, 100);
+    });
+
+    test('unlock time reads like Steam, in local time', () {
+      expect(
+        formatUnlockTime(DateTime(2026, 7, 30, 19, 48)),
+        'Jul 30, 2026 @ 7:48pm',
+      );
+      expect(
+        formatUnlockTime(DateTime(2026, 1, 2, 0, 5)),
+        'Jan 2, 2026 @ 12:05am',
+      );
+      expect(
+        formatUnlockTime(DateTime(2026, 12, 9, 12, 0)),
+        'Dec 9, 2026 @ 12:00pm',
+      );
+      // UTC input is shown in the machine's local time.
+      final utc = DateTime.utc(2026, 7, 30, 19, 48);
+      expect(formatUnlockTime(utc), formatUnlockTime(utc.toLocal()));
     });
   });
 
@@ -238,6 +303,60 @@ void main() {
       final charlie = result[AchievementFixtures.charlie]!;
       expect(charlie.hasData, isFalse);
       expect(charlie.lastPlayed, isNull);
+    });
+
+    test('unlock time follows the Steam client (library cache), stats '
+        'file is the fallback', () {
+      final alpha = readSteamAchievementsSync(
+        [AchievementFixtures.alpha],
+        roots: [steam],
+      )[AchievementFixtures.alpha]!;
+      DateTime? at(String id) =>
+          alpha.items.firstWhere((a) => a.id == id).unlockedAt;
+      // Library cache wins where it has a time (stats file: 2026-04-02).
+      expect(
+        at('ACH_THIRD'),
+        DateTime.fromMillisecondsSinceEpoch(
+          AchievementFixtures.thirdClientUnlock * 1000,
+          isUtc: true,
+        ),
+      );
+      expect(at('ACH_THIRD')!.isUtc, isTrue);
+      // Not in the library cache: the stats file's per-bit time.
+      expect(at('ACH_FIRST'), DateTime.utc(2026, 3, 1, 12));
+      expect(at('ACH_SECOND'), DateTime.utc(2026, 3, 5, 12));
+      // Locked stays without a time even if the cache lists it.
+      expect(at('ACH_LOCKED'), isNull);
+      expect(alpha.recent.first.id, 'ACH_THIRD');
+      expect(alpha.diagnostics, contains('times_json=1 times_bin=2'));
+      expect(alpha.diagnostics, contains('time_diff=1'));
+    });
+
+    test('icons in librarycache subfolders and appcache/stats are found', () {
+      final nested = File(
+        p.join(
+          steam,
+          'appcache',
+          'librarycache',
+          AchievementFixtures.alpha,
+          'a1b2',
+          'ach_third.jpg',
+        ),
+      )..parent.createSync(recursive: true);
+      nested.writeAsBytesSync(_icon(10));
+      File(p.join(steam, 'appcache', 'stats', 'bravo_two_gray.jpg'))
+          .writeAsBytesSync(_icon(20));
+      final result = readSteamAchievementsSync(
+        [AchievementFixtures.alpha, AchievementFixtures.bravo],
+        roots: [steam],
+      );
+      final third = result[AchievementFixtures.alpha]!.items.firstWhere(
+        (a) => a.id == 'ACH_THIRD',
+      );
+      expect(third.iconPath, nested.path);
+      // BRAVO_TWO has no schema icon: still no file.
+      final two = result[AchievementFixtures.bravo]!.items.last;
+      expect(two.iconPath, isNull);
     });
 
     test('newest account stats file wins', () {
@@ -381,8 +500,8 @@ void main() {
         AchievementFixtures.charlie,
       ]);
       expect(overview.recent.map((r) => r.achievement.id), [
-        'BRAVO_ONE',
         'ACH_THIRD',
+        'BRAVO_ONE',
         'ACH_SECOND',
         'ACH_FIRST',
       ]);
