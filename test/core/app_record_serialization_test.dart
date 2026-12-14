@@ -150,14 +150,17 @@ void main() {
     expect(decoded.appearance.accent, const AppearancePrefs().accent);
   });
 
-  test('stored Carousel / XMB layouts load as standard (coming soon)', () {
-    final decoded = HomeDeckState.fromJson({
-      'version': 1,
-      'apps': <Object?>[],
-      'layout': {'orderedIds': <Object?>[]},
-      'layoutSelection': 'carousel',
-    });
-    expect(decoded.layoutSelection, 'standard');
+  test('stored Carousel / XMB layouts round-trip (M75)', () {
+    for (final id in ['carousel', 'xmb', 'standard']) {
+      final decoded = HomeDeckState.fromJson({
+        'version': 1,
+        'apps': <Object?>[],
+        'layout': {'orderedIds': <Object?>[]},
+        'layoutSelection': id,
+      });
+      expect(decoded.layoutSelection, id);
+      expect(HomeDeckState.fromJson(decoded.toJson()).layoutSelection, id);
+    }
   });
 
   test('layoutSelection defaults to standard when JSON omits the key', () {

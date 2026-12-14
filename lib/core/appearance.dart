@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:homedeck/core/home_layouts.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/appearance_prefs.dart';
 import 'package:homedeck/core/models/game_source.dart';
@@ -350,6 +351,13 @@ HomeDeckState? applyAppearancePeer(HomeDeckState state, String action) {
       );
     case 'reset':
       return resetAppearance(state);
+  }
+  // M75 `appearance-layout-<id>` peers pick a Home layout.
+  if (action.startsWith('layout-')) {
+    final id = action.substring('layout-'.length);
+    if (kHomeLayouts.contains(id)) {
+      return state.copyWith(layoutSelection: id);
+    }
   }
   return null;
 }
