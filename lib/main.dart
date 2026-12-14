@@ -15,6 +15,7 @@ import 'package:homedeck/core/menu_music.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/recents.dart';
+import 'package:homedeck/core/search_history.dart';
 import 'package:homedeck/core/native_window_mode.dart';
 import 'package:homedeck/platform/select_adapter.dart';
 import 'package:homedeck/platform/select_device.dart';
@@ -51,6 +52,10 @@ Future<void> main(List<String> args) async {
     recents: RecentsStore(path: paths.recentsFile, offThread: runInIsolate),
     collections: CollectionsStore(
       path: paths.collectionsFile,
+      offThread: runInIsolate,
+    ),
+    searchHistory: SearchHistoryStore(
+      path: paths.searchHistoryFile,
       offThread: runInIsolate,
     ),
   );

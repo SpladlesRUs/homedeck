@@ -22,6 +22,7 @@ import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/placeholder_png.dart';
 import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/recents.dart';
+import 'package:homedeck/core/search_history.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/epic_library.dart';
@@ -44,7 +45,9 @@ class LibraryController extends ChangeNotifier {
     GameArtCache? art,
     RecentsStore? recents,
     CollectionsStore? collections,
+    SearchHistoryStore? searchHistory,
   }) : art = art ?? GameArtCache.disabled(),
+       searchHistory = searchHistory ?? SearchHistoryStore(),
        recents = recents ?? RecentsStore(),
        collections = collections ?? CollectionsStore(),
        _adapter = adapter,
@@ -72,6 +75,10 @@ class LibraryController extends ChangeNotifier {
 
   /// Recently launched games (M67). Memory only unless the app passes one.
   final RecentsStore recents;
+
+  /// Recent Global Search queries (M80). Memory only unless the app passes
+  /// one.
+  final SearchHistoryStore searchHistory;
 
   /// Named collections (M73). Memory only unless the app passes one.
   final CollectionsStore collections;

@@ -777,7 +777,8 @@ class WindowsNativeBridge {
   static void Function(String action)? onSearchPeer;
 
   /// M70: a key the runner hook took while Search is open — one lowercase
-  /// letter / digit / space, or `back` for Backspace.
+  /// letter (any script since M80) / digit / space, or `back` for
+  /// Backspace.
   static void Function(String key)? onSearchChar;
 
   static int _searchPeerSeq = 0;
@@ -787,9 +788,12 @@ class WindowsNativeBridge {
   /// (Name [status]) plus `search-result-activate` / `-next` / `-previous`
   /// / `-detail` and `search-back`. A non-empty [status] also routes the
   /// runner hook's letters, digits, space, Backspace and Enter to Search.
+  /// [recentVisible] (M80) shows `search-recent-run` / `-remove` / `-next`
+  /// / `-previous` while the recent-query list is up.
   static Future<void> setSearchPeers({
     required bool openVisible,
     required String status,
+    bool recentVisible = false,
   }) async {
     if (!Platform.isWindows) {
       return;
@@ -800,6 +804,7 @@ class WindowsNativeBridge {
       await _channel.invokeMethod<void>('setSearchPeers', <String, Object?>{
         'openVisible': openVisible,
         'status': status,
+        'recentVisible': recentVisible,
         'seq': seq,
       });
     } on MissingPluginException {

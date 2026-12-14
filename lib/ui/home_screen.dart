@@ -335,6 +335,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.art.addListener(_onArt);
     _library.recents.addListener(_onRecents);
     _library.collections.addListener(_onCollections);
+    _library.searchHistory.addListener(_onSearchHistory);
     _detailInfo.addListener(_onDetailInfo);
     _window.addListener(_onWindowMode);
     widget.music?.addListener(_onLibrary);
@@ -701,6 +702,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.art.removeListener(_onArt);
     _library.recents.removeListener(_onRecents);
     _library.collections.removeListener(_onCollections);
+    _library.searchHistory.removeListener(_onSearchHistory);
     _borderColors
       ..removeListener(_onBorderColor)
       ..dispose();
@@ -2409,6 +2411,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// M80: a recent search was recorded, removed or cleared.
+  void _onSearchHistory() {
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
+    _search?.setRecent(_library.searchHistory.entries);
+  }
+
   void _onRecents() {
     if (mounted) {
       setState(() {});
@@ -3236,6 +3247,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final session = SearchSession(
       buildIndex: () => buildSearchIndex(_library.librarySections(mode)),
       keyboardVisible: keyboard || _gamepad.isConnected,
+      recent: _library.searchHistory.entries,
     )..addListener(_onSearch);
     setState(() => _search = session);
     _syncNativeFocusedLaunch();
@@ -3265,6 +3277,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     session.removeListener(_onSearch);
+    _deadKeys.reset();
     setState(() => _search = null);
     WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());
     final focused = _focusedId;
@@ -3294,8 +3307,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return true;
     }
     final keyboard = HardwareKeyboard.instance;
-    if (!keyboard.isControlPressed &&
-        !keyboard.isAltPressed &&
+    // M80: AltGr (Ctrl + Alt on Windows) types letters on many layouts.
+    final altGr = keyboard.isControlPressed && keyboard.isAltPressed;
+    if ((altGr || (!keyboard.isControlPressed && !keyboard.isAltPressed)) &&
         !keyboard.isMetaPressed &&
         isSearchTypeable(event.character)) {
       search.type(event.character!);
@@ -3304,8 +3318,15 @@ class _HomeScreenState extends State<HomeScreen> {
     return false;
   }
 
+  /// M80: runner dead keys (`dead:^`) waiting for their letter.
+  final _deadKeys = DeadKeyComposer();
+
   /// Runner hook letter / digit / space / Backspace while Search is open.
-  void _searchCharFromNative(String key) {
+  void _searchCharFromNative(String raw) {
+    final key = _deadKeys.feed(raw);
+    if (key == null) {
+      return;
+    }
     if (mounted && _naming != null && _failure == null) {
       _namingCharFromNative(key);
       return;
@@ -3353,10 +3374,58 @@ class _HomeScreenState extends State<HomeScreen> {
       search.pressKey();
       return;
     }
+    _searchActivateFocused();
+  }
+
+  /// A with the keyboard hidden (or `search-result-activate`): re-run the
+  /// focused recent query, or open the focused result.
+  void _searchActivateFocused() {
+    final search = _search!;
+    if (search.recentMode) {
+      _runRecentSearch();
+      return;
+    }
     search.flush();
     final hit = search.focusedHit;
     if (hit != null) {
       _activateSearchHit(hit);
+    }
+  }
+
+  /// M80: A on a recent row types that query; the results show at once.
+  void _runRecentSearch() {
+    final search = _search!;
+    if (search.runRecent() != null) {
+      // A late copy of this A must not also launch the first result.
+      _searchConfirmedAt = HomeScreen.confirmationClock();
+      _click(UiClick.select);
+      ScanTrace.write('search_recent_run');
+    }
+  }
+
+  /// M80: X (or the row's remove button) on a recent row.
+  void _removeRecentSearch([int? index]) {
+    final search = _search!;
+    if (!search.recentMode) {
+      return;
+    }
+    if (index != null) {
+      search.focusRecent(index);
+    }
+    final query = search.focusedRecent;
+    if (query == null) {
+      return;
+    }
+    _click(UiClick.back);
+    ScanTrace.write('search_recent_remove');
+    _library.searchHistory.remove(query);
+  }
+
+  /// M80: the query that led to a launch, folder or detail page.
+  void _recordSearch() {
+    final query = _search?.query ?? '';
+    if (query.trim().isNotEmpty) {
+      _library.searchHistory.record(query);
     }
   }
 
@@ -3377,6 +3446,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final id = search.focusedHit?.app?.id;
     final app = id == null ? null : _library.byId(id);
     if (app != null) {
+      _recordSearch();
       _openGameDetail(app);
     }
   }
@@ -3386,6 +3456,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _activateSearchHit(SearchHit hit) {
     _searchConfirmedAt = HomeScreen.confirmationClock();
     if (hit.isFolder) {
+      _recordSearch();
       _click(UiClick.select);
       // Library folder selection replaces _focusedId. Retain this Search
       // origin until Home is explicitly revisited, without changing ordinary
@@ -3409,6 +3480,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (app == null) {
       return;
     }
+    _recordSearch();
     _click(UiClick.select);
     _closeSearch();
     unawaited(_launch(app));
@@ -3431,10 +3503,20 @@ class _HomeScreenState extends State<HomeScreen> {
     final search = _search!;
     switch (action) {
       case 'activate':
-        search.flush();
-        final hit = search.focusedHit;
-        if (hit != null) {
-          _activateSearchHit(hit);
+        _searchActivateFocused();
+      case 'recent-run':
+        if (search.recentMode) {
+          _runRecentSearch();
+        }
+      case 'recent-remove':
+        _removeRecentSearch();
+      case 'recent-next':
+        if (search.recentMode) {
+          _moveSearchResult(1);
+        }
+      case 'recent-previous':
+        if (search.recentMode) {
+          _moveSearchResult(-1);
         }
       case 'next':
         _moveSearchResult(1);
@@ -3447,17 +3529,21 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  static const _noSearchPeers = (open: false, status: '');
+  static const _noSearchPeers = (open: false, status: '', recent: false);
 
   /// Starts hidden; the first build shows `search-open`.
-  ({bool open, String status}) _sentSearchPeers = _noSearchPeers;
+  ({bool open, String status, bool recent}) _sentSearchPeers = _noSearchPeers;
 
   /// `search-open` while nothing is open; `search-state` (+ activate /
   /// next / previous / detail / back) while Search is open and on top.
   void _syncSearchPeers() {
     final search = _search;
     final status = search == null || _detailGameId != null ? '' : search.status;
-    final next = (open: search == null && !_overlayOpen, status: status);
+    final next = (
+      open: search == null && !_overlayOpen,
+      status: status,
+      recent: status.isNotEmpty && search!.recentMode,
+    );
     HomeScreen.searchPeerStatus = status;
     if (!Platform.isWindows || next == _sentSearchPeers) {
       return;
@@ -3467,6 +3553,7 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.setSearchPeers(
         openVisible: next.open,
         status: next.status,
+        recentVisible: next.recent,
       ),
     );
   }
@@ -5871,9 +5958,15 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_searchTakesInput) {
+      final search = _search!;
+      if (search.recentMode && !search.keyboardVisible) {
+        // M80: X on a recent row removes it.
+        _removeRecentSearch();
+        return;
+      }
       // X in Search deletes a character.
       _click(UiClick.back);
-      _search!.backspace();
+      search.backspace();
       return;
     }
     if (_overlayOpen || _tab != HomeTab.allApps || _insideFolder) {
@@ -7494,6 +7587,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Recents IO uses the same gate: never during a scan or on empty.
     _library.recents.active = artActive;
     _library.collections.active = artActive;
+    _library.searchHistory.active = artActive;
     final focused = _focusedRecord;
     final focusedArt = focused == null ? null : _library.artFor(focused);
     final File? artFile = focused == null
@@ -7744,6 +7838,11 @@ class _HomeScreenState extends State<HomeScreen> {
                           _closeSearch();
                         },
                         onActivate: _activateSearchHit,
+                        onRunRecent: (index) {
+                          search.focusRecent(index);
+                          _runRecentSearch();
+                        },
+                        onRemoveRecent: _removeRecentSearch,
                       ),
                     if (_notificationsOpen)
                       NotificationsPanel(
@@ -7820,6 +7919,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         onShowJumpBack: (enabled) {
                           unawaited(_library.setShowJumpBack(enabled));
                         },
+                        searchHistoryCount:
+                            _library.searchHistory.entries.length,
+                        onClearSearchHistory: _library.searchHistory.clear,
                         fullscreenOnLaunch:
                             _library.state.window.fullscreenOnLaunch,
                         onFullscreenOnLaunch: (enabled) {

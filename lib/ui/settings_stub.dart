@@ -74,6 +74,8 @@ class SettingsStub extends StatelessWidget {
     this.onClearRecents,
     this.showJumpBack = true,
     this.onShowJumpBack,
+    this.searchHistoryCount = 0,
+    this.onClearSearchHistory,
     this.focusScope,
   });
 
@@ -136,6 +138,12 @@ class SettingsStub extends StatelessWidget {
   final bool showJumpBack;
   final ValueChanged<bool>? onShowJumpBack;
 
+  /// M80 recent Global Search queries; [onClearSearchHistory] forgets them.
+  /// The button only shows while there are some, so the rows below keep
+  /// their place (and D-pad order) when there are none.
+  final int searchHistoryCount;
+  final VoidCallback? onClearSearchHistory;
+
   /// Owner's scope node, so HomeScreen can move focus through the rows.
   final FocusScopeNode? focusScope;
 
@@ -183,6 +191,20 @@ class SettingsStub extends StatelessWidget {
         hint: 'Last played games above the Home grid',
         value: showJumpBack,
         onChanged: onShowJumpBack!,
+      ),
+    ],
+    if (onClearSearchHistory != null && searchHistoryCount > 0) ...[
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton(
+          key: const Key('settings-clear-search-history'),
+          onPressed: onClearSearchHistory,
+          child: Text(
+            'Clear recent searches ($searchHistoryCount)',
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+          ),
+        ),
       ),
     ],
     const SizedBox(height: 16),

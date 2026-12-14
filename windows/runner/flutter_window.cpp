@@ -198,7 +198,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
   if (message == WM_HOMEDECK_SEARCH_CHAR) {
-    win32_.HandleSearchChar(wparam);
+    win32_.HandleSearchChar(wparam, lparam != 0);
     return 0;
   }
   if (message == WM_HOMEDECK_GAME_EXIT) {
@@ -226,14 +226,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // as the hook, instead of the bare-key actions below.
   if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) &&
       win32_.TextEntryOpen()) {
-    const bool mods = (GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
-                      (GetKeyState(VK_MENU) & 0x8000) != 0 ||
-                      (GetKeyState(VK_LWIN) & 0x8000) != 0 ||
-                      (GetKeyState(VK_RWIN) & 0x8000) != 0;
-    const wchar_t ch =
-        HomedeckWin32::SearchCharForKey(static_cast<DWORD>(wparam));
-    if (!mods && ch != 0) {
-      win32_.HandleSearchChar(ch);
+    const auto key = HomedeckWin32::TranslateSearchKey(
+        static_cast<DWORD>(wparam),
+        static_cast<DWORD>((lparam >> 16) & 0xFF));
+    if (key.kind != HomedeckWin32::SearchKey::Kind::kNone) {
+      win32_.HandleSearchChar(
+          static_cast<WPARAM>(key.ch),
+          key.kind == HomedeckWin32::SearchKey::Kind::kDead);
       return 0;
     }
   }

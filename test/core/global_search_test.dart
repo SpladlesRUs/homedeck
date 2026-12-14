@@ -122,18 +122,23 @@ void main() {
     session.flush();
     expect(
       session.status,
-      'query=moon results=2 focused=Moon Kart keyboard=on key=q',
+      'query=moon results=2 focused=Moon Kart keyboard=on key=q '
+      'recent=0 mode=results',
     );
     session
       ..hideKeyboard()
       ..moveResult(1);
     expect(
       session.status,
-      'query=moon results=2 focused=Moon Kart Turbo keyboard=off',
+      'query=moon results=2 focused=Moon Kart Turbo keyboard=off '
+      'recent=0 mode=results',
     );
     session.type('zzz');
     session.flush();
-    expect(session.status, 'query=moonzzz results=0 focused= keyboard=off');
+    expect(
+      session.status,
+      'query=moonzzz results=0 focused= keyboard=off recent=0 mode=results',
+    );
   });
 
   test('keyboard cursor: rows clamp the column, edges stop', () {
@@ -151,7 +156,11 @@ void main() {
     expect(session.focusedKey, 'm');
     session.moveKey(TraversalDirection.down);
     expect(session.focusedKey, SearchKeys.done);
+    // M80: the accent row is last.
+    session.moveKey(TraversalDirection.down);
+    expect(session.focusedKey, 'ë');
     expect(session.moveKey(TraversalDirection.down), isFalse);
+    session.moveKey(TraversalDirection.up);
     session.moveKey(TraversalDirection.up);
     expect(session.focusedKey, 'v');
   });
@@ -192,7 +201,11 @@ void main() {
     expect(session.focusedHit?.title, 'Sun Kart');
   });
 
-  test('isSearchTypeable takes letters, digits and space only', () {
+  test('isSearchTypeable takes letters (any script), digits and space', () {
+    expect(isSearchTypeable('é'), isTrue);
+    expect(isSearchTypeable('Ñ'), isTrue);
+    expect(isSearchTypeable('ß'), isTrue);
+    expect(isSearchTypeable('ж'), isTrue);
     expect(isSearchTypeable('a'), isTrue);
     expect(isSearchTypeable('Z'), isTrue);
     expect(isSearchTypeable('7'), isTrue);
@@ -200,5 +213,37 @@ void main() {
     expect(isSearchTypeable('-'), isFalse);
     expect(isSearchTypeable('ab'), isFalse);
     expect(isSearchTypeable(null), isFalse);
+  });
+
+  test('M80 dead keys compose with the next letter', () {
+    expect(composeDeadKey('^', 'e'), 'ê');
+    expect(composeDeadKey('^', 'E'), 'Ê');
+    expect(composeDeadKey('¨', 'u'), 'ü');
+    expect(composeDeadKey('"', 'o'), 'ö');
+    expect(composeDeadKey('´', 'a'), 'á');
+    expect(composeDeadKey("'", 'e'), 'é');
+    expect(composeDeadKey('`', 'e'), 'è');
+    expect(composeDeadKey('~', 'n'), 'ñ');
+    expect(composeDeadKey('¸', 'c'), 'ç');
+    expect(composeDeadKey('ˇ', 's'), 'š');
+    expect(composeDeadKey('^', 'x'), 'x');
+    expect(composeDeadKey('?', 'e'), 'e');
+
+    final composer = DeadKeyComposer();
+    expect(composer.feed('dead:^'), isNull);
+    expect(composer.pending, '^');
+    expect(composer.feed('e'), 'ê');
+    expect(composer.pending, isNull);
+    expect(composer.feed('e'), 'e');
+    expect(composer.feed('dead:¨'), isNull);
+    expect(composer.feed('back'), isNull);
+    expect(composer.feed('back'), 'back');
+    expect(composer.feed('u'), 'u');
+    expect(composer.feed('dead:`'), isNull);
+    expect(composer.feed('dead:^'), isNull);
+    expect(composer.feed('a'), 'â');
+    composer.feed('dead:~');
+    composer.reset();
+    expect(composer.feed('n'), 'n');
   });
 }

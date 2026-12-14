@@ -1291,7 +1291,19 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
               }
             }
           }
-          SetSearchPeers(seq, open_visible, Utf8ToWide(status));
+          bool recent_visible = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto recent_it =
+                args->find(flutter::EncodableValue("recentVisible"));
+            if (recent_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&recent_it->second)) {
+                recent_visible = *flag;
+              }
+            }
+          }
+          SetSearchPeers(seq, open_visible, Utf8ToWide(status),
+                         recent_visible);
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -1763,16 +1775,13 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
       // Backspace type into it instead of the bare-key actions below
       // (s scans Steam, a opens Add, Backspace removes, …). Consumed so
       // Flutter does not see a second copy.
-      if (instance_->TextEntryOpen() && !ModifierHeld()) {
-        const wchar_t ch = SearchCharForKey(info->vkCode);
-        HWND hwnd = instance_->window_ != nullptr
-                        ? instance_->window_->GetHandle()
-                        : nullptr;
-        if (ch != 0 && hwnd != nullptr) {
-          PostMessageW(hwnd, WM_HOMEDECK_SEARCH_CHAR,
-                       static_cast<WPARAM>(ch), 0);
-          return 1;
-        }
+      // M80: any letter / digit of the active layout (OEM keys such as
+      // Spanish ñ, Shift / Caps Lock / AltGr, dead keys) via
+      // TranslateSearchKey; plain Ctrl / Alt chords fall through.
+      if (instance_->TextEntryOpen() &&
+          instance_->PostSearchKey(
+              TranslateSearchKey(info->vkCode, info->scanCode))) {
+        return 1;
       }
       // Ally M9: Menu/Details Remove is not UIA-reachable. Bare Delete /
       // Backspace → unpin (Home) or Library remove confirm (same as
@@ -3077,7 +3086,8 @@ void HomedeckWin32::NotifyGameDetailPeer(const char* action) {
 }
 
 void HomedeckWin32::SetSearchPeers(int64_t seq, bool open_visible,
-                                   const std::wstring& status) {
+                                   const std::wstring& status,
+                                   bool recent_visible) {
   if (seq <= search_seq_) {
     return;
   }
@@ -3101,6 +3111,15 @@ void HomedeckWin32::SetSearchPeers(int64_t seq, bool open_visible,
                                  [this]() { NotifySearchPeer("detail"); });
   search_back_peer_.SetVisible(parent, open,
                                [this]() { NotifySearchPeer("back"); });
+  const bool recent = open && recent_visible;
+  search_recent_run_peer_.SetVisible(
+      parent, recent, [this]() { NotifySearchPeer("recent-run"); });
+  search_recent_remove_peer_.SetVisible(
+      parent, recent, [this]() { NotifySearchPeer("recent-remove"); });
+  search_recent_next_peer_.SetVisible(
+      parent, recent, [this]() { NotifySearchPeer("recent-next"); });
+  search_recent_previous_peer_.SetVisible(
+      parent, recent, [this]() { NotifySearchPeer("recent-previous"); });
 }
 
 void HomedeckWin32::NotifySearchPeer(const char* action) {
@@ -3200,32 +3219,127 @@ void HomedeckWin32::NotifyCollectionsPeer(const char* action) {
   }
 }
 
-wchar_t HomedeckWin32::SearchCharForKey(DWORD vk) {
-  if (vk >= 'A' && vk <= 'Z') {
-    return static_cast<wchar_t>(L'a' + (vk - 'A'));
-  }
-  if (vk >= '0' && vk <= '9') {
-    return static_cast<wchar_t>(vk);
-  }
-  if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) {
-    return static_cast<wchar_t>(L'0' + (vk - VK_NUMPAD0));
-  }
-  if (vk == VK_SPACE) {
-    return L' ';
-  }
+HomedeckWin32::SearchKey HomedeckWin32::ClassifySearchKey(
+    DWORD vk, int rc, const wchar_t* buf) {
+  SearchKey key;
   if (vk == VK_BACK) {
-    return static_cast<wchar_t>(VK_BACK);
+    key.kind = SearchKey::Kind::kBack;
+    key.ch = static_cast<wchar_t>(VK_BACK);
+    return key;
   }
-  return 0;
+  if (rc < 0) {
+    // Dead key: |buf| holds its spacing form (`^`, `¨`, `´`, `~`, …).
+    if (buf[0] >= 0x20 && buf[0] != 0x7F) {
+      key.kind = SearchKey::Kind::kDead;
+      key.ch = buf[0];
+    }
+    return key;
+  }
+  if (rc != 1) {
+    return key;  // Nothing, or a multi-character ligature.
+  }
+  const wchar_t ch = buf[0];
+  if (ch == L' ') {
+    key.kind = SearchKey::Kind::kChar;
+    key.ch = ch;
+    return key;
+  }
+  // Never insert control characters, surrogates or symbols.
+  if (ch < 0x20 || (ch >= 0x7F && ch < 0xA0) ||
+      (ch >= 0xD800 && ch <= 0xDFFF) || !IsCharAlphaNumericW(ch)) {
+    return key;
+  }
+  key.kind = SearchKey::Kind::kChar;
+  key.ch = ch;
+  return key;
 }
 
-void HomedeckWin32::HandleSearchChar(WPARAM ch) {
+HomedeckWin32::SearchKey HomedeckWin32::TranslateSearchKey(DWORD vk,
+                                                           DWORD scan) {
+  if (vk == VK_BACK) {
+    return ClassifySearchKey(vk, 0, L"");
+  }
+  if (vk == VK_PACKET) {
+    // SendInput KEYEVENTF_UNICODE (on-screen keyboards, IMEs, harness): the
+    // scan code is the UTF-16 unit itself.
+    const wchar_t packet[2] = {static_cast<wchar_t>(scan & 0xFFFF), 0};
+    return ClassifySearchKey(vk, 1, packet);
+  }
+  const auto down = [](int key) {
+    return (GetAsyncKeyState(key) & 0x8000) != 0;
+  };
+  if (down(VK_LWIN) || down(VK_RWIN)) {
+    return SearchKey{};
+  }
+  // AltGr is Right Alt (Windows also reports a fake Left Ctrl with it).
+  // Any other Ctrl / Alt chord is a shortcut, not typing.
+  const bool alt_gr = down(VK_RMENU);
+  if (!alt_gr && (down(VK_CONTROL) || down(VK_MENU))) {
+    return SearchKey{};
+  }
+  BYTE state[256] = {};
+  if (down(VK_SHIFT)) {
+    state[VK_SHIFT] = 0x80;
+    state[down(VK_RSHIFT) ? VK_RSHIFT : VK_LSHIFT] = 0x80;
+  }
+  if ((GetKeyState(VK_CAPITAL) & 0x0001) != 0) {
+    state[VK_CAPITAL] = 0x01;
+  }
+  if ((GetKeyState(VK_NUMLOCK) & 0x0001) != 0) {
+    state[VK_NUMLOCK] = 0x01;
+  }
+  if (alt_gr) {
+    state[VK_CONTROL] = state[VK_LCONTROL] = 0x80;
+    state[VK_MENU] = state[VK_RMENU] = 0x80;
+  }
+  HWND foreground = GetForegroundWindow();
+  const DWORD thread =
+      foreground != nullptr ? GetWindowThreadProcessId(foreground, nullptr)
+                            : 0;
+  HKL layout = GetKeyboardLayout(thread);
+  if (scan == 0) {
+    scan = MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, layout);
+  }
+  wchar_t buf[8] = {};
+  // Bit 2: do not change the keyboard state (no dead-key buffer side
+  // effects for the window that gets the key; Windows 10 1607+).
+  const int rc = ToUnicodeEx(vk, scan, state, buf,
+                             static_cast<int>(sizeof(buf) / sizeof(buf[0])),
+                             0x4, layout);
+  return ClassifySearchKey(vk, rc, buf);
+}
+
+bool HomedeckWin32::PostSearchKey(const SearchKey& key) {
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (key.kind == SearchKey::Kind::kNone || hwnd == nullptr) {
+    return false;
+  }
+  PostMessageW(hwnd, WM_HOMEDECK_SEARCH_CHAR, static_cast<WPARAM>(key.ch),
+               key.kind == SearchKey::Kind::kDead ? 1 : 0);
+  return true;
+}
+
+void HomedeckWin32::HandleSearchChar(WPARAM ch, bool dead) {
   if (picking_file_ || channel_ == nullptr || ch == 0) {
     return;
   }
-  const std::string key =
-      ch == VK_BACK ? std::string("back")
-                    : std::string(1, static_cast<char>(ch & 0x7F));
+  std::string key;
+  if (ch == VK_BACK && !dead) {
+    key = "back";
+  } else {
+    // M80: any BMP letter, UTF-8 encoded (é, ñ, …).
+    const wchar_t wide[2] = {static_cast<wchar_t>(ch & 0xFFFF), 0};
+    char utf8[8] = {};
+    const int written = WideCharToMultiByte(CP_UTF8, 0, wide, 1, utf8,
+                                            sizeof(utf8), nullptr, nullptr);
+    if (written <= 0) {
+      return;
+    }
+    key.assign(utf8, static_cast<size_t>(written));
+    if (dead) {
+      key = "dead:" + key;
+    }
+  }
   channel_->InvokeMethod("searchChar",
                          std::make_unique<flutter::EncodableValue>(key));
 }
