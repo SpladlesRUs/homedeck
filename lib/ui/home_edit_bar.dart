@@ -37,7 +37,7 @@ class HomeEditBar extends StatelessWidget {
   static const _labels = <String, (String, IconData)>{
     'done': ('Done', Icons.check_rounded),
     'remove': ('Remove (X)', Icons.remove_circle_outline_rounded),
-    'media': ('Media (Y)', Icons.image_outlined),
+    'media': ('Media', Icons.image_outlined),
     'add-page': ('Add page', Icons.add_box_outlined),
     'remove-page': ('Remove page', Icons.indeterminate_check_box_outlined),
     'layout': ('Layout', Icons.view_quilt_outlined),
@@ -51,7 +51,7 @@ class HomeEditBar extends StatelessWidget {
         ? 'Moving  ·  D-pad / LB RB to move  ·  A: drop  ·  B: cancel'
         : standard
         ? 'Editing Home — A: pick up / B: done'
-        : 'Editing Home — X: remove / Y: media / B: done';
+        : 'Editing Home — X: remove / B: done';
     return Padding(
       key: const Key('home-edit-bar'),
       padding: EdgeInsets.fromLTRB(16 * scale, 2 * scale, 16 * scale, 4 * scale),

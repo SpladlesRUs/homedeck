@@ -14,7 +14,8 @@
 #   4. Back to Charlie (slot 1); {DELETE} takes it off Home (still in
 #      library.json apps). `home-edit-add-page` / `home-edit-remove-page` /
 #      `home-edit-add-page` Invokes leave three pages. `home-edit-media`
-#      opens Manage Media for Bravo ({ESC} back to edit mode). {ENTER} on
+#      opens Manage Media for Bravo ({ESC} back to edit mode); bare `y`
+#      opens neither Search nor Media. {ENTER} on
 #      Bravo picks it up and {ESC} cancels. {ESC} leaves edit mode.
 #   5. Zero fixture launches and zero runner `launch_dispatch` lines while in
 #      edit mode.
@@ -328,6 +329,11 @@ try {
   Focus-HomeDeck
   Key '{ESC}'
   [void](Wait-State 'home_edit_media_closed' { (UiaName 'media-state') -eq '' -and (EditOn) } 10)
+  # Bare `y` (Search) is blocked in edit mode: neither Search nor Media opens.
+  Key 'y'
+  Start-Sleep -Milliseconds 800
+  Check 'home_edit_y_blocked' ((UiaName 'media-state') -eq '' -and (UiaName 'search-state') -eq '' -and (EditOn)) ("media-state='{0}' search-state='{1}'" -f (UiaName 'media-state'), (UiaName 'search-state'))
+  Check 'home_edit_page_peers_standard' ($null -ne (Find-Uia 'home-edit-add-page')) 'page peers shown in Standard edit mode'
 
   # Enter on Bravo picks it up (never launches), Esc cancels, Esc leaves.
   Start-Sleep -Milliseconds 500

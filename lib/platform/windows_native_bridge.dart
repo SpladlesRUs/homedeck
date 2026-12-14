@@ -673,6 +673,7 @@ class WindowsNativeBridge {
     required String status,
     required bool buttonVisible,
     required bool editing,
+    bool pages = false,
   }) async {
     if (!Platform.isWindows) {
       return;
@@ -684,6 +685,7 @@ class WindowsNativeBridge {
         'status': status,
         'buttonVisible': buttonVisible,
         'editing': editing,
+        'pages': pages,
         'seq': seq,
       });
     } on MissingPluginException {

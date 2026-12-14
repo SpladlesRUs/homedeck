@@ -21,8 +21,8 @@ LB / RB) are optional extras; widget tests cover them.
 | `home-edit-button` | Button | 131 | Toggles edit mode (hidden while an overlay is up) |
 | `home-edit-done` | Button | 132 | Leaves edit mode (edit mode only) |
 | `home-edit-remove` | Button | 133 | Removes the focused tile from Home |
-| `home-edit-add-page` | Button | 134 | Appends an empty page and shows it (Standard) |
-| `home-edit-remove-page` | Button | 135 | Removes the page on screen if empty (Standard) |
+| `home-edit-add-page` | Button | 134 | Appends an empty page and shows it (Standard only; absent in Carousel / XMB) |
+| `home-edit-remove-page` | Button | 135 | Removes the page on screen if empty (Standard only; absent in Carousel / XMB) |
 | `home-edit-media` | Button | 136 | Manage Media for the focused game (M77 panel) |
 | `home-edit-layout` | Button | 137 | Appearance > Layout (M75) |
 
@@ -61,9 +61,10 @@ Count launches with the runner trace (`launch_dispatch ` lines in
 7. **Pages.** `home-edit-add-page`: `pages` +1, the new empty page shows.
    `home-edit-remove-page` there: `pages` −1. On page 1 and on a page with a
    tile, Remove page refuses with a message and changes nothing.
-8. **Media.** Focus a game, `home-edit-media` (and `y`): the M77 panel opens
-   for that game (`media-state` names it); `{ESC}` returns to edit mode on
-   the same tile.
+8. **Media.** Focus a game, `home-edit-media` (or the bar's Media row): the
+   M77 panel opens for that game (`media-state` names it); `{ESC}` returns
+   to edit mode on the same tile. Bare `y`, Invoke `search-open` and the
+   dock search button in edit mode open neither Search nor Media.
 9. **Layout.** `home-edit-layout` opens Appearance > Layout; pick Carousel,
    then Standard; edit mode is still on.
 10. **Nothing launches.** Throughout gates 2–9, and with an extra
@@ -77,9 +78,14 @@ Count launches with the runner trace (`launch_dispatch ` lines in
 12. **Tile menu Move.** Start / `+` on a tile → Move: `edit=on
     picked=<id>`; `{RIGHT}{ENTER}` drops it and leaves edit mode (old Move
     flow). Tile menu Remove from Home and New Home page still work.
-13. **Carousel / XMB.** In each layout the pencil shows and is reachable
+13. **Jump back in hidden while editing.** With Recents seeded, enter edit
+    mode in Standard and in Carousel: the strip is gone from the screen
+    (screenshot at ≥2 s) and `jump-back-state` is absent; Done brings both
+    back.
+14. **Carousel / XMB.** In each layout the pencil shows and is reachable
     (Carousel: Up from the row or from the strip; XMB: Up from the top of
-    the list). Edit mode offers Done / Remove / Media / Layout only; A does
+    the list). Edit mode offers Done / Remove / Media / Layout only, and
+    `home-edit-add-page` / `-remove-page` are not in the UIA tree; A does
     nothing; `{DELETE}` removes a pinned game; nothing launches.
 
 ## Regression gates (must still pass)

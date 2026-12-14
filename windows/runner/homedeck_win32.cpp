@@ -1458,6 +1458,7 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           int64_t seq = 0;
           bool button_visible = false;
           bool editing = false;
+          bool pages = false;
           if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
             auto it = args->find(flutter::EncodableValue("status"));
             if (it != args->end()) if (const auto* v = std::get_if<std::string>(&it->second)) status = *v;
@@ -1470,8 +1471,10 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
             if (it != args->end()) if (const auto* v = std::get_if<bool>(&it->second)) button_visible = *v;
             it = args->find(flutter::EncodableValue("editing"));
             if (it != args->end()) if (const auto* v = std::get_if<bool>(&it->second)) editing = *v;
+            it = args->find(flutter::EncodableValue("pages"));
+            if (it != args->end()) if (const auto* v = std::get_if<bool>(&it->second)) pages = *v;
           }
-          SetHomeEditPeers(seq, Utf8ToWide(status), button_visible, editing);
+          SetHomeEditPeers(seq, Utf8ToWide(status), button_visible, editing, pages);
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -2858,7 +2861,8 @@ void HomedeckWin32::NotifyMediaPeer(const char* action) {
 }
 
 void HomedeckWin32::SetHomeEditPeers(int64_t seq, const std::wstring& status,
-                                    bool button_visible, bool editing) {
+                                    bool button_visible, bool editing,
+                                    bool pages) {
   if (seq <= home_edit_seq_) return;
   home_edit_seq_ = seq;
   home_edit_open_ = editing;
@@ -2889,9 +2893,10 @@ void HomedeckWin32::SetHomeEditPeers(int64_t seq, const std::wstring& status,
   if (seq != home_edit_seq_) return;
   home_edit_remove_peer_.SetVisible(parent, bar, [this]() { NotifyHomeEditPeer("remove"); });
   if (seq != home_edit_seq_) return;
-  home_edit_add_page_peer_.SetVisible(parent, bar, [this]() { NotifyHomeEditPeer("add-page"); });
+  // Page peers only where the bar offers pages (Standard, M79 Ally FAIL).
+  home_edit_add_page_peer_.SetVisible(parent, bar && pages, [this]() { NotifyHomeEditPeer("add-page"); });
   if (seq != home_edit_seq_) return;
-  home_edit_remove_page_peer_.SetVisible(parent, bar, [this]() { NotifyHomeEditPeer("remove-page"); });
+  home_edit_remove_page_peer_.SetVisible(parent, bar && pages, [this]() { NotifyHomeEditPeer("remove-page"); });
   if (seq != home_edit_seq_) return;
   home_edit_media_peer_.SetVisible(parent, bar, [this]() { NotifyHomeEditPeer("media"); });
   if (seq != home_edit_seq_) return;

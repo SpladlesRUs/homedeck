@@ -609,7 +609,7 @@ class HomedeckWin32 {
   // Enter one consumed confirm (edit mode can never launch). Invoke posts
   // `homeEditPeer` "<action>" to Dart. Stale |seq| is ignored.
   void SetHomeEditPeers(int64_t seq, const std::wstring& status,
-                        bool button_visible, bool editing);
+                        bool button_visible, bool editing, bool pages);
   void NotifyHomeEditPeer(const char* action);
   void SetCollectionPeers(int64_t seq, const std::wstring& status, bool add,
                           bool create, bool overlay, bool manage, bool remove,

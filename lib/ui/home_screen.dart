@@ -111,6 +111,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `home-edit-state` Name computed (empty = hidden); read by tests.
   static String homeEditPeerStatus = '';
+
+  /// Whether the `home-edit-add-page` / `-remove-page` peers are shown.
+  static bool homeEditPagePeersVisible = false;
   static String mediaPeerStatus = '';
   static OffThreadRunner mediaRunner = runInIsolate;
   static List<String>? mediaFolders;
@@ -3197,8 +3200,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// open types a space on the keyboard, or brings the keyboard back.
   void _openSearch({bool keyboard = false}) {
     if (_homeEditing && _tab == HomeTab.home && !_overlayOpen) {
-      // M79: Y opens Manage Media for the focused game in edit mode.
-      _editOpenMedia();
+      // M79: Search (Y, the dock button, `search-open`) is blocked in edit
+      // mode like Start, `-` and Recents. Media has its own bar row.
+      ScanTrace.write('home_edit search_blocked');
       return;
     }
     if (_naming case final naming? when _failure == null) {
@@ -3676,7 +3680,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget? _jumpBackStrip(HomeDeckMetrics metrics) {
     final apps = _jumpBackApps;
-    if (apps.isEmpty) {
+    // M79: hidden while editing (Standard and Carousel), matching
+    // `jump-back-state`, so no card can be seen, focused or tapped.
+    if (apps.isEmpty || _homeEditing) {
       return null;
     }
     final focused = _jumpBackRecord;
@@ -6953,10 +6959,12 @@ class _HomeScreenState extends State<HomeScreen> {
         'layout=$_homeLayout home=${pins.join('|')}';
   }
 
-  ({String status, bool button, bool editing}) _sentHomeEditPeers = (
+  ({String status, bool button, bool editing, bool pages})
+  _sentHomeEditPeers = (
     status: '',
     button: false,
     editing: false,
+    pages: false,
   );
 
   void _syncHomeEditPeers() {
@@ -6968,7 +6976,10 @@ class _HomeScreenState extends State<HomeScreen> {
       status: status,
       button: status.isNotEmpty && !_overlayOpen,
       editing: _homeEditing && status.isNotEmpty,
+      // Add / remove page peers only where the bar offers them (Standard).
+      pages: _homeEditing && status.isNotEmpty && _homeLayout == 'standard',
     );
+    HomeScreen.homeEditPagePeersVisible = next.pages;
     HomeScreen.homeEditPeerStatus = status;
     if (!Platform.isWindows || next == _sentHomeEditPeers) {
       return;
@@ -6980,6 +6991,7 @@ class _HomeScreenState extends State<HomeScreen> {
         status: next.status,
         buttonVisible: next.button,
         editing: next.editing,
+        pages: next.pages,
       ),
     );
   }

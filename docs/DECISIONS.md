@@ -3703,7 +3703,7 @@ key. The pencil makes it discoverable.
   so a crash mid-move keeps the last position; cancel writes the snapshot
   back. Home stays a sparse desktop: carrying swaps, it never compacts.
 - **Edit bar** (Up from the top row in edit mode; mouse / touch; UIA):
-  Done, Remove (X), Media (Y), Add page, Remove page, Layout. Remove (X,
+  Done, Remove (X), Media, Add page, Remove page, Layout. Remove (X,
   Delete, bar, `home-edit-remove`) unpins the focused tile — the game stays
   in the Library — and leaves focus on the empty slot. Media opens the M77
   Manage Media panel for the focused game; B returns to edit mode. Layout
@@ -3728,7 +3728,7 @@ key. The pencil makes it discoverable.
   while editing (traced `home_edit launch_blocked`), taps pick up / drop
   instead of launching, XMB items do nothing, and the Start tile menu, `-`
   detail page (it has Play), Recents drawer and Search are not opened from
-  edit mode (Y means Media there). The pencil's own Enter reaches Dart twice
+  edit mode (Search is blocked; Media is a bar row). The pencil's own Enter reaches Dart twice
   (hook + Flutter); a 450 ms guard after a toggle drops the echo.
 - **Tile menu Move and `M` now enter edit mode with that tile picked up.**
   One move implementation instead of two. Because the user came for a
@@ -3745,6 +3745,16 @@ key. The pencil makes it discoverable.
   stays a Standard action (switch Layout from the bar, reorder, switch back).
   A does nothing in those layouts while editing; X removes the focused game
   from Home if it is pinned (XMB Library / Recents items are not pins).
+- **Ally re-smoke fixes (@ 0dcf113).** (1) The Jump back in strip is
+  *hidden* while editing in Standard and Carousel (not dimmed): it was still
+  drawn although `jump-back-state` was gone, and a click on a card only hit
+  the launch guard. Visuals and peers now agree (both gone; Up from the top
+  row goes to the edit bar) and it returns on Done. (2) The
+  `home-edit-add-page` / `-remove-page` peers show only where the bar offers
+  pages (Standard); `setHomeEditPeers` carries a `pages` flag. (3) Search is
+  blocked in edit mode (Y, the dock button, bare `y`, `search-open`), like
+  Start, `-` and Recents. It no longer opens Manage Media: Media is the bar
+  row / `home-edit-media` only, and the bar label lost "(Y)".
 - **Resume (M74).** A suspend / resume while editing or with the pencil /
   bar focused keeps that focus (`heal=ok`) instead of re-focusing a tile.
 - **Not a wiggle.** Tiles get an outline rather than a repeating animation:

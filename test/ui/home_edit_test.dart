@@ -10,6 +10,7 @@ import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/ui/home_screen.dart';
+import 'package:homedeck/ui/jump_back_strip.dart';
 import 'package:homedeck/ui/tile_menu.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -217,6 +218,7 @@ void main() {
     final harness = await _home(tester);
     await _enterEditOnTile1(tester, harness);
     expect(_state, contains('pages=2'));
+    expect(HomeScreen.homeEditPagePeersVisible, isTrue);
     await tester.tap(find.byKey(const Key('home-edit-add-page')));
     await tester.pump();
     await tester.pump();
@@ -261,8 +263,10 @@ void main() {
     expect(harness.adapter.launchCount, 0);
   });
 
-  testWidgets('M79: Y and the bar Media open Manage Media for the focused '
-      'game; B returns to edit mode', (tester) async {
+  testWidgets('M79: Y / Search is blocked in edit mode (opens neither Search '
+      'nor Media); the bar Media opens Manage Media; B returns to edit mode', (
+    tester,
+  ) async {
     final temp = Directory.systemTemp.createTempSync('home-edit-media-');
     final root = p.join(temp.path, 'art');
     HomeScreen.mediaRunner = runInIsolate;
@@ -282,24 +286,78 @@ void main() {
     final harness = await _home(tester, art: cache);
     await _enterEditOnTile1(tester, harness);
     await _press(tester, harness, GamepadButton.y);
+    expect(find.byKey(const Key('game-media-panel')), findsNothing);
+    expect(find.byKey(const Key('global-search')), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyY);
+    await tester.pump();
+    expect(find.byKey(const Key('game-media-panel')), findsNothing);
+    expect(find.byKey(const Key('global-search')), findsNothing);
+    expect(_state, startsWith('edit=on '));
+    expect(find.text('Media (Y)'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('home-edit-media')));
+    await tester.pump();
+    await tester.pump();
     expect(find.byKey(const Key('game-media-panel')), findsOneWidget);
     expect(HomeScreen.mediaPeerStatus, contains('app-1'));
-    expect(find.byKey(const Key('search-sheet')), findsNothing);
     await _settle(tester);
     await _press(tester, harness, GamepadButton.b);
     await tester.pump();
     expect(find.byKey(const Key('game-media-panel')), findsNothing);
     expect(_state, startsWith('edit=on '));
 
-    await tester.tap(find.byKey(const Key('home-edit-media')));
-    await tester.pump();
-    await tester.pump();
-    expect(find.byKey(const Key('game-media-panel')), findsOneWidget);
-    await _settle(tester);
+    // Outside edit mode Y opens Search as before.
     await _press(tester, harness, GamepadButton.b);
-    await tester.pump();
+    expect(_state, startsWith('edit=off '));
+    await _press(tester, harness, GamepadButton.y);
+    expect(find.byKey(const Key('global-search')), findsOneWidget);
     expect(harness.adapter.launchCount, 0);
   });
+
+  for (final layout in ['standard', 'carousel']) {
+    testWidgets('M79: the Jump back in strip is hidden while editing '
+        '($layout) and back after', (tester) async {
+      final harness = await _home(tester);
+      // Two launches seed Recents (the strip), then switch layout.
+      for (final id in ['app-1', 'app-2']) {
+        await tester.tap(find.byKey(ValueKey('tile-$id')));
+        await tester.pump();
+        await tester.pump();
+        await _settle(tester, 260);
+      }
+      await tester.runAsync(
+        () => harness.controller.updateAppearance(
+          (s) => s.copyWith(layoutSelection: layout),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(JumpBackStrip), findsOneWidget);
+      expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 '));
+      final launches = harness.adapter.launchCount;
+
+      await tester.tap(find.byKey(const Key('home-edit-button')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      expect(_state, startsWith('edit=on '));
+      expect(find.byType(JumpBackStrip), findsNothing);
+      expect(HomeScreen.jumpBackPeerStatus, isEmpty);
+      // Up from the row / top row goes to the edit bar, never a card.
+      if (layout == 'standard') {
+        await _press(tester, harness, GamepadButton.dpadRight);
+      }
+      await _press(tester, harness, GamepadButton.dpadUp);
+      expect(_state, contains('focus=bar:done'));
+      expect(harness.adapter.launchCount, launches);
+
+      await tester.tap(find.byKey(const Key('home-edit-done')));
+      await tester.pump();
+      await tester.pump();
+      expect(_state, startsWith('edit=off '));
+      expect(find.byType(JumpBackStrip), findsOneWidget);
+      expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 '));
+    });
+  }
 
   testWidgets('M79: nothing launches in edit mode (A, Enter, taps, detail, '
       'menu); after Done A launches once', (tester) async {
@@ -372,6 +430,9 @@ void main() {
     expect(find.byKey(const Key('home-edit-remove')), findsOneWidget);
     expect(find.byKey(const Key('home-edit-layout')), findsOneWidget);
     expect(find.byKey(const Key('home-edit-add-page')), findsNothing);
+    expect(find.byKey(const Key('home-edit-remove-page')), findsNothing);
+    // Native page peers follow the bar (Ally FAIL @ 0dcf113).
+    expect(HomeScreen.homeEditPagePeersVisible, isFalse);
     await _confirm(tester, harness); // A never picks up or launches here
     expect(_state, contains('picked=none'));
     await _press(tester, harness, GamepadButton.x);
@@ -379,6 +440,31 @@ void main() {
     expect(pins, 2);
     await _press(tester, harness, GamepadButton.b);
     expect(_state, startsWith('edit=off '));
+    expect(harness.adapter.launchCount, 0);
+  });
+
+  testWidgets('M79: XMB edit mode hides the page buttons and page peers', (
+    tester,
+  ) async {
+    final harness = await _home(tester);
+    await tester.runAsync(
+      () => harness.controller.updateAppearance(
+        (s) => s.copyWith(layoutSelection: 'xmb'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('home-edit-button')));
+    await tester.pump();
+    await tester.pump();
+    expect(_state, startsWith('edit=on '));
+    expect(_state, contains('layout=xmb'));
+    expect(find.byKey(const Key('home-edit-add-page')), findsNothing);
+    expect(find.byKey(const Key('home-edit-remove-page')), findsNothing);
+    expect(HomeScreen.homeEditPagePeersVisible, isFalse);
+    await _press(tester, harness, GamepadButton.y);
+    expect(find.byKey(const Key('global-search')), findsNothing);
+    expect(find.byKey(const Key('game-media-panel')), findsNothing);
     expect(harness.adapter.launchCount, 0);
   });
 }

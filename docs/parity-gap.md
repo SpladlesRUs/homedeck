@@ -227,7 +227,7 @@ Home is now edited from a pencil on the Home top bar (owner request). Up
 from the top row (or the Jump back in strip) moves onto it, Left / Right
 reach the bell, A turns edit mode on: tiles get an outline, A picks one up,
 the D-pad and LB / RB carry it within and across pages, A drops and B puts
-it back. An edit bar (and X / Y) removes the focused tile from Home, opens
+it back. An edit bar (and X) removes the focused tile from Home, opens
 Manage Media for it, adds a page or removes an empty one (added pages now
 persist), and changes the layout. B, Done or the pencil leave. Edit mode
 never launches: the runner consumes Enter while it is on. Tile menu Move
