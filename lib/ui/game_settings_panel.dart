@@ -5,6 +5,11 @@ import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/on_screen_keyboard.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// M82 Ally: Steam shows its own "launch with arguments" confirmation,
+/// which the controller and Enter cannot answer. HomeDeck never clicks it.
+const steamLaunchOptionsHint =
+    'Steam asks to confirm launch options; use the touchscreen or mouse.';
+
 /// Label of a Game settings row.
 String gameSettingsRowLabel(GameSettingsRow row, GameLaunchKind kind) =>
     switch (row) {
@@ -150,6 +155,18 @@ class GameSettingsPanel extends StatelessWidget {
                     )
                 else
                   _keyboard(entry, kind),
+                if (entry == null && kind == GameLaunchKind.steam) ...[
+                  SizedBox(height: 4 * scale),
+                  Text(
+                    steamLaunchOptionsHint,
+                    key: const Key('game-settings-steam-hint'),
+                    style: TextStyle(
+                      color: HomeDeckColors.muted,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13 * scale,
+                    ),
+                  ),
+                ],
                 if (session.message.isNotEmpty) ...[
                   SizedBox(height: 8 * scale),
                   Text(

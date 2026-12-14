@@ -297,8 +297,9 @@ class GameTextEntry {
   late int _keyRow;
   late int _keyCol;
 
-  /// Names type letters only; args and folders also get symbols.
-  bool get symbols => field != GameTextField.name;
+  /// Every field takes symbols (M82 Ally: names like "Half-Life: Alyx" or
+  /// "Ratchet = Clank" need `-`, `:`, `=`).
+  bool get symbols => true;
 
   List<List<String>> get rows =>
       symbols ? [...SearchKeys.rows, gameSettingsSymbolRow] : SearchKeys.rows;

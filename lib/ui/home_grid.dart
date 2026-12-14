@@ -118,6 +118,7 @@ class HomeGrid extends StatelessWidget {
           hovered: hoveredId == app.id,
           moveMode: moveMode,
           picked: pickedId == app.id,
+          hidden: controller.isHidden(app.id),
           autofocus: false,
           focusNode: focusNodeFor(app.id),
           onActivate: () => onLaunch(app),

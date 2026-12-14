@@ -112,6 +112,31 @@ to it, and a working folder `%TEMP%\m82\cwd`.
     max=0 name="<store name>"`, the next Enter launches with no arguments
     from the shortcut's own folder.
 
+## Re-smoke after the 369d55d fixes
+
+- **G10 again.** On the "M82 Argv" Start Menu game (shortcut "Start in"
+  `%TEMP%\m82\cwd`): Reset, `{ENTER}`: `argv.txt` gets `cwd=…\m82\cwd`
+  (the shortcut's folder), never HomeDeck's folder. Delete the "Start in"
+  folder and launch again: it starts in the `.exe`'s folder (no error
+  toast). A Game settings working folder that is missing still shows the
+  toast. Also check a hand-picked `.exe` (Add) starts in its own folder.
+  Note: games scanned before this build have no `startIn`; rescan (remove
+  and re-add, or a fresh profile) to pick it up.
+- **Typing scope.** Name field: type `Half-Life: Alyx` with the physical
+  keys (and `=`, `\`): all characters land. Panel open, no field: bare
+  `=`, `-`, `s`, `p`, `a`, Delete do nothing behind it (trace
+  `game_settings_key_blocked vk=…`), Start does not open the tile menu.
+  Open the panel and press `{ENTER}` after 200ms, 350ms and 600ms (three
+  runs): each acts once.
+- **Hidden pinned game.** Hide a game pinned mid-page: the later tiles move
+  back one slot (no blank). Show hidden games on: it is back in its slot,
+  dimmed with the hidden badge, and in Library / Search / Recents / Jump
+  back in. Off: gone again, page closed up. Hide two pinned games, unhide
+  them in the other order: both back where they were. In edit mode with
+  Show hidden games on, carry a tile over the hidden one (report).
+- **Steam hint.** A Steam game's panel shows "Steam asks to confirm launch
+  options; use the touchscreen or mouse".
+
 ## Regression gates (must still pass, all with the bypass)
 
 ### M60 four gates (empty-rescan populate), run twice

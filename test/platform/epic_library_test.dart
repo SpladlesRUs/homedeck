@@ -49,6 +49,7 @@ class _ListingProbeIo implements WindowsIo {
     required bool shortcut,
     String? workingDirectory,
     bool maximized = false,
+    String? startIn,
   }) {
     return _inner.startDetached(
       executable: executable,
@@ -56,6 +57,7 @@ class _ListingProbeIo implements WindowsIo {
       shortcut: shortcut,
       workingDirectory: workingDirectory,
       maximized: maximized,
+      startIn: startIn,
     );
   }
 }

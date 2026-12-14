@@ -363,6 +363,7 @@ class WindowsAdapter implements PlatformAdapter {
         shortcut: true,
         workingDirectory: target.workingDirectory,
         maximized: target.maximized,
+        startIn: target.startIn,
       );
       return const LaunchSuccess();
     } on LaunchInFlightException {

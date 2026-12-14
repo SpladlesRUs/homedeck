@@ -1515,6 +1515,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// re-asserts open across one frame + brief delay so Ally UIA does not soft
   /// miss the title under contested FG.
   Future<void> _openMenu() async {
+    if (_gameSettings != null) {
+      // M82: Start / `=` never opens the tile menu behind the panel.
+      return;
+    }
     if (_naming != null && _failure == null) {
       // Start on the name keyboard saves.
       _saveCollectionName();
@@ -4283,9 +4287,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final bothFromRunner = fromRunner && _lastConfirmFromRunner;
     if (_gameSettings case final settings?
         when _failure == null && _pendingRemoveId == null) {
-      // No copy of the press that opened the panel / keyboard may act.
-      if (now.difference(_gameSettingsConfirmedAt) <
-          const Duration(milliseconds: 450)) {
+      // No copy of the press that opened the panel / keyboard may act. The
+      // runner's Enter is consumed (one confirm per press), so after it a
+      // short guard is enough and a quick next press acts (M82 Ally: an
+      // Enter ~350ms after opening was dropped by the old 450ms guard).
+      // Flutter key copies (no runner) keep the long echo guard.
+      final guard = fromRunner
+          ? const Duration(milliseconds: 150)
+          : const Duration(milliseconds: 450);
+      if (now.difference(_gameSettingsConfirmedAt) < guard) {
         return;
       }
       if (settings.entry != null) {
@@ -6894,6 +6904,7 @@ class _HomeScreenState extends State<HomeScreen> {
         arguments: target.resolvedArguments,
         workingDirectory: target.workingDirectory,
         maximized: target.maximized,
+        startIn: target.startIn,
       ),
     );
   }
@@ -6922,6 +6933,7 @@ class _HomeScreenState extends State<HomeScreen> {
       arguments: target.resolvedArguments,
       workingDirectory: target.workingDirectory,
       maximized: target.maximized,
+      startIn: target.startIn,
     );
   }
 

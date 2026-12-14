@@ -112,8 +112,9 @@ class MemoryWindowsIo implements WindowsIo {
     required bool shortcut,
     String? workingDirectory,
     bool maximized = false,
+    String? startIn,
   }) async {
-    launchDirectories.add(workingDirectory);
+    launchDirectories.add(workingDirectory ?? startIn);
     launches.add((
       executable: executable,
       arguments: arguments,

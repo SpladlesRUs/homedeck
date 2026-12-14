@@ -36,6 +36,7 @@ class LaunchTarget {
     this.argsTemplate,
     this.workingDirectory,
     this.maximized = false,
+    this.startIn,
   });
 
   final AppPlatform platform;
@@ -62,6 +63,12 @@ class LaunchTarget {
   /// M82 "Start maximized" hint (ShellExecute `SW_SHOWMAXIMIZED`).
   final bool maximized;
 
+  /// The folder the game starts in when no working folder is set: a
+  /// scanned shortcut's "Start in" (M82 Ally fix). Unlike
+  /// [workingDirectory] it is not checked strictly: when it is missing the
+  /// runner falls back to the executable's folder, never HomeDeck's own.
+  final String? startIn;
+
   bool get isUri => kind == LaunchTargetKind.windowsUri;
 
   bool get isEmulated => kind == LaunchTargetKind.windowsEmulated;
@@ -86,6 +93,7 @@ class LaunchTarget {
     if (argsTemplate != null) 'argsTemplate': argsTemplate,
     if (workingDirectory != null) 'workingDirectory': workingDirectory,
     if (maximized) 'maximized': true,
+    if (startIn != null) 'startIn': startIn,
   };
 
   factory LaunchTarget.fromJson(Map<String, Object?> json) {
@@ -101,6 +109,7 @@ class LaunchTarget {
       argsTemplate: json['argsTemplate'] as String?,
       workingDirectory: json['workingDirectory'] as String?,
       maximized: json['maximized'] == true,
+      startIn: json['startIn'] as String?,
     );
   }
 
@@ -115,6 +124,7 @@ class LaunchTarget {
     bool clearArgsTemplate = false,
     String? workingDirectory,
     bool? maximized,
+    String? startIn,
   }) {
     return LaunchTarget(
       platform: platform ?? this.platform,
@@ -127,6 +137,7 @@ class LaunchTarget {
           : (argsTemplate ?? this.argsTemplate),
       workingDirectory: workingDirectory ?? this.workingDirectory,
       maximized: maximized ?? this.maximized,
+      startIn: startIn ?? this.startIn,
     );
   }
 
@@ -140,7 +151,8 @@ class LaunchTarget {
         other.romPath == romPath &&
         other.argsTemplate == argsTemplate &&
         other.workingDirectory == workingDirectory &&
-        other.maximized == maximized;
+        other.maximized == maximized &&
+        other.startIn == startIn;
   }
 
   @override
@@ -153,6 +165,7 @@ class LaunchTarget {
     argsTemplate,
     workingDirectory,
     maximized,
+    startIn,
   );
 }
 

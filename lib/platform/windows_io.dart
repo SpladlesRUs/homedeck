@@ -29,6 +29,7 @@ abstract class WindowsIo {
     required bool shortcut,
     String? workingDirectory,
     bool maximized = false,
+    String? startIn,
   });
 }
 
@@ -73,6 +74,7 @@ class DartWindowsIo implements WindowsIo {
     required bool shortcut,
     String? workingDirectory,
     bool maximized = false,
+    String? startIn,
   }) async {
     // 1) Runner MethodChannel ShellExecuteW — Ally 2417533 Dart FFI path
     // never spawned notepad after Enter.
@@ -82,6 +84,7 @@ class DartWindowsIo implements WindowsIo {
           arguments: arguments,
           workingDirectory: workingDirectory,
           maximized: maximized,
+          startIn: startIn,
         )) {
       return;
     }

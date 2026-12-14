@@ -353,4 +353,69 @@ void main() {
     await tester.pump();
     expect(_status, '');
   });
+
+  testWidgets('M82 Ally: the name takes - = : from the keyboard; with the '
+      'panel open (no field) = and Start never open the tile menu', (
+    tester,
+  ) async {
+    _setView(tester);
+    final harness = await _library(tester, 2);
+    await pumpHomeDeck(tester, harness);
+    await _openNativeFolder(tester);
+    await _openFromDetail(tester, harness);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.equal, character: '=');
+    await tester.pump();
+    await _press(tester, harness, GamepadButton.start);
+    expect(find.byKey(const Key('tile-menu')), findsNothing);
+    expect(_status, contains('ui=open'));
+
+    await _press(tester, harness, GamepadButton.a);
+    expect(_status, contains('field=name'));
+    for (final (key, ch) in [
+      (LogicalKeyboardKey.minus, '-'),
+      (LogicalKeyboardKey.equal, '='),
+      (LogicalKeyboardKey.semicolon, ':'),
+    ]) {
+      await tester.sendKeyEvent(key, character: ch);
+      await tester.pump();
+    }
+    expect(_status, contains('text="Game 01-=:"'));
+    await _tapKey(tester, 'done');
+    expect(harness.controller.byId('app-1')!.displayName, 'Game 01-=:');
+    expect(find.byKey(const Key('tile-menu')), findsNothing);
+  });
+
+  testWidgets('M82 Ally: a hidden pinned game leaves Home (tiles close up); '
+      'Show hidden games puts it back dimmed with a badge', (tester) async {
+    _setView(tester);
+    final harness = await _library(tester, 3);
+    await tester.runAsync(() async {
+      for (final id in ['app-1', 'app-2', 'app-3']) {
+        await harness.controller.pinToHome(id);
+      }
+      await harness.controller.setGameHidden('app-2', true);
+    });
+    await pumpHomeDeck(tester, harness);
+    expect(find.byKey(const ValueKey('tile-app-2')), findsNothing);
+    expect(find.byKey(const ValueKey('home-slot-2')), findsOneWidget);
+    expect(harness.controller.homeSlots(minLength: 0), ['app-1', 'app-3']);
+    expect(find.byKey(const ValueKey('tile-hidden-badge')), findsNothing);
+
+    await tester.runAsync(() => harness.controller.setShowHiddenGames(true));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tile-app-2')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('tile-app-2')),
+        matching: find.byKey(const ValueKey('tile-hidden-badge')),
+      ),
+      findsOneWidget,
+    );
+    expect(harness.controller.homeSlots(minLength: 0), [
+      'app-1',
+      'app-2',
+      'app-3',
+    ]);
+  });
 }

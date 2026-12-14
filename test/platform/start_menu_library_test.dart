@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/models/app_platform.dart';
+import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
@@ -129,6 +130,46 @@ void main() {
       final store = found.firstWhere((e) => e.displayName == 'Store App');
       expect(store.target.kind, LaunchTargetKind.windowsShortcut);
       expect(store.target.value, unresolved);
+    });
+
+    test('M82 Ally: a resolved .exe keeps the shortcut "Start in" folder, '
+        'which survives library.json and the adapter launch', () async {
+      final root = win.join(r'C:\StartMenu');
+      final lnk = win.join(root, 'M82 Argv.lnk');
+      const exe = r'C:\Fixture\bin\ArgvFixture.exe';
+      const startIn = r'C:\Fixture\work';
+      final io = MemoryWindowsIo(
+        existing: {lnk, exe},
+        directories: {root, startIn},
+        readyVolumes: {WindowsPaths.rootPrefix(exe)},
+        directoryEntries: {
+          root: ['M82 Argv.lnk'],
+        },
+      );
+      final scanner = StartMenuScanner(
+        io: io,
+        programRoots: () => [root],
+        resolveShortcut: (_) async => const ResolvedShortcut(
+          targetPath: exe,
+          arguments: ['-x'],
+          workingDirectory: startIn,
+        ),
+      );
+      final found = await scanner.discover();
+      final target = found.single.target;
+      expect(target.kind, LaunchTargetKind.windowsExecutable);
+      expect(target.startIn, startIn);
+      expect(target.workingDirectory, isNull);
+      expect(LaunchTarget.fromJson(target.toJson()), target);
+
+      final adapter = WindowsAdapter(
+        io: io,
+        filePicker: ({required label, required extensions}) async => null,
+      );
+      expect(await adapter.launch(target), isA<LaunchSuccess>());
+      expect(io.launches.single.executable, exe);
+      // Not HomeDeck's current directory: the shortcut's folder.
+      expect(io.launchDirectories.single, startIn);
     });
 
     test('emits windowsUri when shortcut resolves to a protocol URI', () async {

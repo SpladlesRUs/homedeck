@@ -4398,3 +4398,45 @@ the worker thread. A missing working folder ends in the error toast with no
 run. A rescan and a relaunch keep `gameOverrides` byte-for-byte; reset
 clears one game. Zero hung WM_NULL probes. The game detail smoke now steps
 five actions to reach Remove. Checklist: `docs/proof/m82-ally-checklist.md`.
+
+**Ally fixes @ 369d55d (M82).**
+
+- G10, the working folder after Reset. A Start Menu shortcut the scan
+  resolves to its `.exe` launched with `lpDirectory` null, so the game
+  inherited HomeDeck's own current directory instead of the shortcut's
+  "Start in". This was already so on `main` @ 2bd1ca3 (`RunShellExecute`
+  never set `lpDirectory`); M82's Reset only made it visible. Now the
+  runner's `resolveShortcut` also returns the shortcut's working directory
+  (`IShellLinkW::GetWorkingDirectory`, environment variables expanded), the
+  Start Menu scan stores it as `LaunchTarget.startIn` (persisted), and a
+  launch passes it as an optional folder (`workingDirectoryOptional`). The
+  launch worker uses, in order: the Game settings working folder (strict:
+  missing fails the launch, as before), the scanned "Start in" (lenient:
+  missing is skipped), then the `.exe`'s own folder. A `.lnk` launch keeps
+  `lpDirectory` null so the shell applies the shortcut's own folder; a URI
+  has none. Games scanned before this fix have no `startIn` and start in
+  their `.exe`'s folder until a fresh scan adds them again.
+- Typing scope. The name keyboard now takes symbols too (`-`, `=`, `\`,
+  `:`, …; "Half-Life: Alyx"), on screen and through the hook. With the
+  panel up and no field open, the runner hook swallows the bare action keys
+  (letters, digits, OEM symbols, Delete, Backspace, Space; trace
+  `game_settings_key_blocked`) so `=` / `-` / `s` / `p` / `a` cannot act on
+  the screen behind it, and Start / `=` never open the tile menu over the
+  panel in Dart either. Confirm guard after opening the panel or a field:
+  150ms for the runner's consumed Enter (one confirm per press, so only a
+  duplicate delivery can be that close), 450ms for a Flutter key copy. The
+  Ally saw an Enter about 350ms after opening dropped by the old 450ms
+  guard.
+- Hidden pinned games. Hiding a pinned game now takes it off Home and
+  closes the page up (`HomeLayout.collapsing`) instead of leaving a blank
+  slot; `GameOverrides.homeSlot` remembers its slot in the "full" Home
+  (every hidden game put back), so unhiding, Reset, or "Show hidden games"
+  inserts it back exactly where it was whatever order games were hidden
+  in. While "Show hidden games" is on, hidden pinned games are on Home too,
+  dimmed with a hidden badge (the badge also marks them in Library);
+  turning it off takes them off again. Pinning a hidden game while hidden
+  games are not shown only records the slot; unpinning forgets it.
+- Steam's own "launch with arguments" confirmation cannot be answered
+  with Enter or the controller (it needs a click). The panel shows "Steam
+  asks to confirm launch options; use the touchscreen or mouse" for Steam
+  games. HomeDeck does not click or drive Steam's UI.

@@ -163,8 +163,7 @@ class LibraryController extends ChangeNotifier {
   /// Hidden from Home, Library, Search, Recents and collections.
   bool isHidden(String id) => _state.gameOverrides[id]?.hidden ?? false;
 
-  bool _shownInLists(String id) =>
-      _state.showHiddenGames || !isHidden(id);
+  bool _shownInLists(String id) => _state.showHiddenGames || !isHidden(id);
 
   /// The game as the scan found it (no M82 settings), or null.
   AppRecord? rawById(String id) {
@@ -180,17 +179,23 @@ class LibraryController extends ChangeNotifier {
 
   AppPlatform get hostPlatform => _adapter.platform;
 
-  /// Home slots; a hidden game's slot reads empty (it comes back in place
-  /// when unhidden). "Show hidden games" is for Library and Search only.
+  /// Home slots. A hidden game is taken off Home when it is hidden (the
+  /// page closes up; its slot is kept in [GameOverrides.homeSlot]) and put
+  /// back while "Show hidden games" is on. Any hidden id still in the
+  /// layout without that setting reads empty.
   List<String?> homeSlots({required int minLength}) {
     final slots = _state.home.padded(minLength);
-    if (_state.gameOverrides.isEmpty) {
+    if (_state.gameOverrides.isEmpty || _state.showHiddenGames) {
       return slots;
     }
     return [for (final id in slots) id != null && isHidden(id) ? null : id];
   }
 
-  bool isOnHome(String id) => _state.home.contains(id);
+  /// Pinned to Home. A hidden game that was pinned still counts (it goes
+  /// back in its slot when unhidden).
+  bool isOnHome(String id) =>
+      _state.home.contains(id) ||
+      (_state.gameOverrides[id]?.homeSlot != null && isHidden(id));
 
   List<LibrarySection> librarySections(LibraryGroupMode mode) {
     final grouped = groupLibrary(visibleApps, mode: mode);
@@ -212,9 +217,7 @@ class LibraryController extends ChangeNotifier {
     if (!collections.loaded || all.isEmpty) {
       return const [];
     }
-    final byId = {
-      for (final app in visibleApps) app.id: app,
-    };
+    final byId = {for (final app in visibleApps) app.id: app};
     return [
       for (final collection in all)
         LibrarySection(
@@ -332,15 +335,14 @@ class LibraryController extends ChangeNotifier {
     );
     // Refuse "success" without a durable tile PNG (Ally false PASS with
     // apps=[] / only _homedeck_ready.png).
-    final tile = _icons.absoluteFile(record.iconRef) ??
+    final tile =
+        _icons.absoluteFile(record.iconRef) ??
         _icons.absoluteFile('icons/${record.id}.png');
     if (tile == null) {
       await _icons.writePng(record.id, placeholderPng);
       final again = _icons.absoluteFile('icons/${record.id}.png');
       if (again == null) {
-        throw StateError(
-          'addFromPicker produced no icons/${record.id}.png',
-        );
+        throw StateError('addFromPicker produced no icons/${record.id}.png');
       }
     }
     return record;
@@ -362,9 +364,9 @@ class LibraryController extends ChangeNotifier {
 
   /// Platform ROM-folder scan on Windows.
   Future<List<DiscoveredApp>> discoverRoms() => _adapter.discoverRoms(
-        romRoot: _state.romRoot,
-        emulator: resolveRomEmulator(),
-      );
+    romRoot: _state.romRoot,
+    emulator: resolveRomEmulator(),
+  );
 
   /// Platform Epic Games Launcher manifest scan on Windows.
   Future<List<DiscoveredApp>> discoverEpic() => _adapter.discoverEpic();
@@ -427,10 +429,7 @@ class LibraryController extends ChangeNotifier {
     final existing = <String>{};
     for (final app in rawApps) {
       for (final target in app.targets.values) {
-        final key = _importDedupeKey(
-          kind: app.kind,
-          target: target,
-        );
+        final key = _importDedupeKey(kind: app.kind, target: target);
         if (key.isNotEmpty) {
           existing.add(key);
         }
@@ -531,8 +530,9 @@ class LibraryController extends ChangeNotifier {
   /// event loop that Ally's SendMessage flood starves (~104s @ e66e193).
   int importEpicFixtureSync({bool pinToHome = false, String? epicRoot}) {
     final trace = ScanTrace.begin('epic_fixture_sync');
-    final found =
-        EpicLibraryScanner.discoverEpicFixtureSync(epicRoot: epicRoot);
+    final found = EpicLibraryScanner.discoverEpicFixtureSync(
+      epicRoot: epicRoot,
+    );
     trace.phase('discover');
     if (found.isEmpty) {
       trace.end(found: 0, added: 0);
@@ -758,11 +758,120 @@ class LibraryController extends ChangeNotifier {
     if (byId(id) == null) {
       return;
     }
-    await _commit((state) => state.copyWith(home: state.home.pinning(id, at: at)));
+    if (isHidden(id) && !_state.showHiddenGames) {
+      // M82: a hidden game stays off Home; remember where to put it back.
+      await _commit(
+        (state) => _withOverride(
+          state,
+          id,
+          (current) => current.copyWith(
+            homeSlot: _toFullSlot(state, id, at ?? state.home.slots.length),
+          ),
+        ),
+      );
+      return;
+    }
+    await _commit((state) {
+      var next = state.copyWith(home: state.home.pinning(id, at: at));
+      if (next.gameOverrides[id]?.hidden ?? false) {
+        next = _withOverride(
+          next,
+          id,
+          (current) => current.copyWith(homeSlot: next.home.indexOf(id)),
+        );
+      }
+      return next;
+    });
   }
 
   Future<void> unpinFromHome(String id) async {
-    await _commit((state) => state.copyWith(home: state.home.unpinning(id)));
+    await _commit((state) {
+      var next = state.copyWith(home: state.home.unpinning(id));
+      if (next.gameOverrides[id]?.homeSlot != null) {
+        next = _withOverride(
+          next,
+          id,
+          (current) => current.copyWith(clearHomeSlot: true),
+        );
+      }
+      return next;
+    });
+  }
+
+  /// [state] with [id]'s overrides replaced by [update] (dropped when
+  /// empty).
+  static HomeDeckState _withOverride(
+    HomeDeckState state,
+    String id,
+    GameOverrides Function(GameOverrides current) update,
+  ) {
+    final current = state.gameOverrides[id] ?? GameOverrides.none;
+    final next = update(current);
+    final map = Map<String, GameOverrides>.of(state.gameOverrides);
+    if (next.isEmpty) {
+      map.remove(id);
+    } else {
+      map[id] = next;
+    }
+    return state.copyWith(
+      gameOverrides: Map<String, GameOverrides>.unmodifiable(map),
+    );
+  }
+
+  /// Remembered slots of the other hidden games that are off Home,
+  /// ascending. [GameOverrides.homeSlot] is an index in the "full" Home,
+  /// the layout with every hidden game put back, so hiding / unhiding games
+  /// in any order restores each exactly.
+  static List<int> _collapsedSlots(HomeDeckState state, String except) => [
+    for (final entry in state.gameOverrides.entries)
+      if (entry.key != except &&
+          entry.value.hidden &&
+          entry.value.homeSlot != null &&
+          !state.home.contains(entry.key))
+        entry.value.homeSlot!,
+  ]..sort();
+
+  /// Current-layout [index] → full-layout slot.
+  static int _toFullSlot(HomeDeckState state, String id, int index) {
+    var full = index;
+    for (final slot in _collapsedSlots(state, id)) {
+      if (slot <= full) {
+        full++;
+      }
+    }
+    return full;
+  }
+
+  /// Full-layout [slot] → current-layout index.
+  static int _toCurrentSlot(HomeDeckState state, String id, int slot) =>
+      slot - _collapsedSlots(state, id).where((s) => s < slot).length;
+
+  /// M82: takes hidden [id] off Home (the page closes up) and remembers
+  /// its slot in [GameOverrides.homeSlot].
+  static HomeDeckState _collapseHidden(HomeDeckState state, String id) {
+    final index = state.home.indexOf(id);
+    if (index == null) {
+      return state;
+    }
+    final full = _toFullSlot(state, id, index);
+    final next = state.copyWith(home: state.home.collapsing(id));
+    return _withOverride(
+      next,
+      id,
+      (current) => current.copyWith(homeSlot: full),
+    );
+  }
+
+  /// M82: puts [id] back on Home at its remembered slot (shifting later
+  /// tiles forward, the inverse of [_collapseHidden]).
+  static HomeDeckState _restoreHidden(HomeDeckState state, String id) {
+    final slot = state.gameOverrides[id]?.homeSlot;
+    if (slot == null || state.home.contains(id)) {
+      return state;
+    }
+    return state.copyWith(
+      home: state.home.inserting(id, _toCurrentSlot(state, id, slot)),
+    );
   }
 
   Future<void> remove(String id) async {
@@ -965,7 +1074,8 @@ class LibraryController extends ChangeNotifier {
       return state.copyWith(
         home: HomeLayout(
           slots: List<String?>.unmodifiable([
-            for (final id in slots) id != null && known.contains(id) ? id : null,
+            for (final id in slots)
+              id != null && known.contains(id) ? id : null,
           ]),
           extraPages: state.home.extraPages,
         ),
@@ -1077,7 +1187,10 @@ class LibraryController extends ChangeNotifier {
 
   /// When the last game leaves a platform folder, keep its title in the
   /// matching order list so Hide empty platforms off can restore it.
-  HomeDeckState _retainEmptyFolderTitles(HomeDeckState state, AppRecord removed) {
+  HomeDeckState _retainEmptyFolderTitles(
+    HomeDeckState state,
+    AppRecord removed,
+  ) {
     final consoleTitle = SourceInference.groupTitle(
       kind: removed.kind,
       mode: LibraryGroupMode.console,
@@ -1238,8 +1351,9 @@ class LibraryController extends ChangeNotifier {
         await _preferences.flushOffThread(_offThread);
         // Ally b630dc3: ready marker on disk but no per-tile PNG after add.
         for (final app in _state.apps) {
-          final existing =
-              _icons.absoluteFile(app.iconRef ?? 'icons/${app.id}.png');
+          final existing = _icons.absoluteFile(
+            app.iconRef ?? 'icons/${app.id}.png',
+          );
           if (existing == null) {
             try {
               await _icons.writePng(app.id, placeholderPng);
@@ -1356,8 +1470,40 @@ class LibraryController extends ChangeNotifier {
     );
   }
 
-  Future<void> setGameHidden(String id, bool hidden) =>
-      _updateOverrides(id, (current) => current.copyWith(hidden: hidden));
+  /// Hide / unhide [id]. Hiding takes a pinned game off Home so the page
+  /// closes up (unless "Show hidden games" is on); unhiding puts it back in
+  /// its slot.
+  Future<void> setGameHidden(String id, bool hidden) async {
+    if (rawById(id) == null) {
+      return;
+    }
+    await _commit((state) {
+      if (hidden) {
+        var next = _withOverride(
+          state,
+          id,
+          (current) => current.copyWith(hidden: true),
+        );
+        if (next.showHiddenGames) {
+          final index = next.home.indexOf(id);
+          return index == null
+              ? next
+              : _withOverride(
+                  next,
+                  id,
+                  (current) => current.copyWith(homeSlot: index),
+                );
+        }
+        return _collapseHidden(next, id);
+      }
+      final next = _restoreHidden(state, id);
+      return _withOverride(
+        next,
+        id,
+        (current) => current.copyWith(hidden: false, clearHomeSlot: true),
+      );
+    });
+  }
 
   /// Library folder (`store:<wire>` / `console:<wire>`); the scanned
   /// folder (or null) resets it.
@@ -1398,7 +1544,8 @@ class LibraryController extends ChangeNotifier {
     if (trimmed.isNotEmpty &&
         raw != null &&
         gameLaunchKind(raw) == GameLaunchKind.shortcut) {
-      final lnk = raw.targets[AppPlatform.windows]?.value ??
+      final lnk =
+          raw.targets[AppPlatform.windows]?.value ??
           raw.targets.values.first.value;
       final resolved = await _adapter.resolveShortcut(lnk);
       target = resolved?.target;
@@ -1421,13 +1568,51 @@ class LibraryController extends ChangeNotifier {
   Future<void> setGameMaximized(String id, bool maximized) =>
       _updateOverrides(id, (current) => current.copyWith(maximized: maximized));
 
-  /// Drop every per-game setting for [id].
-  Future<void> resetGameSettings(String id) =>
-      _updateOverrides(id, (_) => GameOverrides.none);
+  /// Drop every per-game setting for [id] (a hidden pinned game goes back
+  /// on Home first).
+  Future<void> resetGameSettings(String id) async {
+    if (rawById(id) == null) {
+      return;
+    }
+    await _commit((state) {
+      final next = _restoreHidden(state, id);
+      return _withOverride(next, id, (_) => GameOverrides.none);
+    });
+  }
 
-  /// Settings → "Show hidden games".
+  /// Settings → "Show hidden games". On: pinned hidden games go back on
+  /// Home (dimmed, with a hidden badge) in their slots. Off: they come off
+  /// Home again and their current slot is remembered.
   Future<void> setShowHiddenGames(bool value) async {
-    await _commit((state) => state.copyWith(showHiddenGames: value));
+    await _commit((state) {
+      var next = state.copyWith(showHiddenGames: value);
+      final pinned = [
+        for (final entry in next.gameOverrides.entries)
+          if (entry.value.hidden && entry.value.homeSlot != null) entry.key,
+      ];
+      if (value) {
+        // Lowest slot first, so each goes back where it was.
+        pinned.sort(
+          (a, b) => next.gameOverrides[a]!.homeSlot!.compareTo(
+            next.gameOverrides[b]!.homeSlot!,
+          ),
+        );
+        for (final id in pinned) {
+          next = _restoreHidden(next, id);
+        }
+      } else {
+        // Highest slot first, so the remembered slots stay exact.
+        pinned.sort(
+          (a, b) => (next.home.indexOf(b) ?? -1).compareTo(
+            next.home.indexOf(a) ?? -1,
+          ),
+        );
+        for (final id in pinned) {
+          next = _collapseHidden(next, id);
+        }
+      }
+      return next;
+    });
   }
 
   Future<HomeDeckState> _buildDemoState() async {

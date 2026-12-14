@@ -349,12 +349,23 @@ public static class ArgvFixture {
   Open-Settings 'rename' 'Alpha Fixture'
   [void](Wait-State 'rename_state_initial' 'hidden=0 max=0 folder=store:other kind=shortcut field=none')
   Shot 'panel'
+  # Ally @ 369d55d: bare `=` behind the open panel opened the tile menu.
+  $blockedBefore = TraceCount 'game_settings_key_blocked'
+  Focus-HomeDeck
+  Key '='
+  Key '-'
+  Start-Sleep -Milliseconds 400
+  Check 'panel_blocks_bare_keys' (($null -eq (Find-Uia 'tile-menu-state')) -and (UiaName 'game-settings-state').Contains('ui=open row=name') -and ((TraceCount 'game_settings_key_blocked') -ge $blockedBefore + 2)) ("tile-menu-state='{0}' blocked +{1}" -f (UiaName 'tile-menu-state'), ((TraceCount 'game_settings_key_blocked') - $blockedBefore))
   Check 'rename_invoked' (Invoke-Id 'game-settings-rename') 'InvokePattern'
   [void](Wait-State 'rename_keyboard' 'ui=keyboard row=name')
   [void](Wait-State 'rename_text' 'field=name text="Alpha Fixture"')
   Focus-HomeDeck
   $before = AppCount
   foreach ($i in 1..7) { Key '{BACKSPACE}' }
+  # Ally @ 369d55d: the name field dropped `-` `=` `\` `:`.
+  TypeText '-=\:'
+  [void](Wait-State 'rename_symbols' 'text="Alpha -=\\:"')
+  foreach ($i in 1..4) { Key '{BACKSPACE}' }
   TypeText 'Prime'
   [void](Wait-State 'rename_typed' 'text="Alpha Prime"')
   Check 'rename_typing_no_scan' ((AppCount) -eq $before) ("apps={0} (was {1})" -f (AppCount), $before)
@@ -495,6 +506,21 @@ public static class ArgvFixture {
   Check 'reset_json' (WaitFor { $null -eq (Overrides $gamma) } 10) (OverridesJson)
   Check 'reset_others_kept' ($null -ne (Overrides $alpha) -and $null -ne (Overrides $bravo)) (OverridesJson)
   Close-Settings 'reset'
+
+  # 9 (Ally G10 @ 369d55d): with no settings the game starts in the
+  # shortcut's "Start in" folder ($bin), never HomeDeck's own folder.
+  [void](Wait-Folder 'g10_on_gamma' 'focused Gamma Fixture')
+  $runsBefore = @(ArgvRuns).Count
+  Start-Sleep -Milliseconds 700
+  Focus-HomeDeck
+  Quiet-Launch
+  Key '{ENTER}'
+  Check 'g10_fixture_ran' (WaitFor { @(ArgvRuns).Count -ge $runsBefore + 1 } 15) ("argv runs={0}" -f @(ArgvRuns).Count)
+  Start-Sleep -Milliseconds 1500
+  $runs = @(ArgvRuns)
+  $last = if ($runs.Count) { $runs[$runs.Count - 1].Trim().TrimEnd('\') } else { '' }
+  $expected = 'args= cwd=' + $bin
+  Check 'g10_start_in_folder' ($runs.Count -eq $runsBefore + 1 -and $last.ToLowerInvariant() -eq $expected.ToLowerInvariant()) ("got '{0}' expected '{1}'" -f $last, $expected)
 
   Check 'settings_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {

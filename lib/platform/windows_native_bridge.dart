@@ -1261,6 +1261,7 @@ class WindowsNativeBridge {
     List<String> arguments = const [],
     String? workingDirectory,
     bool maximized = false,
+    String? startIn,
   }) async {
     if (!Platform.isWindows) {
       return false;
@@ -1272,7 +1273,11 @@ class WindowsNativeBridge {
           'path': path,
           'arguments': arguments,
           // M82 per-game working folder / maximized hint.
-          'workingDirectory': ?workingDirectory,
+          // A scanned "Start in" goes as an optional folder: missing, the
+          // runner uses the .exe's folder instead of failing.
+          'workingDirectory': ?(workingDirectory ?? startIn),
+          if (workingDirectory == null && startIn != null)
+            'workingDirectoryOptional': true,
           if (maximized) 'maximized': true,
         },
       );
@@ -1293,6 +1298,7 @@ class WindowsNativeBridge {
     List<String> arguments = const [],
     String? workingDirectory,
     bool maximized = false,
+    String? startIn,
   }) async {
     if (!Platform.isWindows) {
       return;
@@ -1302,7 +1308,8 @@ class WindowsNativeBridge {
       await _channel.invokeMethod<void>('setFocusedLaunch', <String, Object?>{
         'path': path ?? '',
         'arguments': arguments,
-        'workingDirectory': workingDirectory ?? '',
+        'workingDirectory': workingDirectory ?? startIn ?? '',
+        'workingDirectoryOptional': workingDirectory == null && startIn != null,
         'maximized': maximized,
       });
     } on MissingPluginException {

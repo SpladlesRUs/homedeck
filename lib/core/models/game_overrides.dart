@@ -14,6 +14,7 @@ class GameOverrides {
     this.maximized = false,
     this.shortcutTarget,
     this.shortcutArgs,
+    this.homeSlot,
   });
 
   static const none = GameOverrides();
@@ -47,13 +48,19 @@ class GameOverrides {
   final String? shortcutTarget;
   final String? shortcutArgs;
 
+  /// Home slot a hidden game held (M82 Ally fix): hiding takes the tile off
+  /// Home so the page closes up; unhiding (or "Show hidden games") puts it
+  /// back here, or in the first free slot when that one is taken.
+  final int? homeSlot;
+
   bool get isEmpty =>
       name == null &&
       !hidden &&
       folder == null &&
       args == null &&
       workingDirectory == null &&
-      !maximized;
+      !maximized &&
+      homeSlot == null;
 
   bool get hasLaunchOptions =>
       args != null || workingDirectory != null || maximized;
@@ -72,6 +79,8 @@ class GameOverrides {
     String? shortcutTarget,
     String? shortcutArgs,
     bool clearShortcut = false,
+    int? homeSlot,
+    bool clearHomeSlot = false,
   }) {
     return GameOverrides(
       name: clearName ? null : (name ?? this.name),
@@ -86,6 +95,7 @@ class GameOverrides {
           ? null
           : (shortcutTarget ?? this.shortcutTarget),
       shortcutArgs: clearShortcut ? null : (shortcutArgs ?? this.shortcutArgs),
+      homeSlot: clearHomeSlot ? null : (homeSlot ?? this.homeSlot),
     );
   }
 
@@ -98,6 +108,7 @@ class GameOverrides {
     if (maximized) 'maximized': true,
     if (shortcutTarget != null) 'shortcutTarget': shortcutTarget,
     if (shortcutArgs != null) 'shortcutArgs': shortcutArgs,
+    if (homeSlot != null) 'homeSlot': homeSlot,
   };
 
   factory GameOverrides.fromJson(Map<String, Object?> json) {
@@ -117,6 +128,9 @@ class GameOverrides {
       shortcutArgs: json['shortcutArgs'] is String
           ? json['shortcutArgs'] as String
           : null,
+      homeSlot: json['homeSlot'] is int && (json['homeSlot'] as int) >= 0
+          ? json['homeSlot'] as int
+          : null,
     );
   }
 
@@ -130,7 +144,8 @@ class GameOverrides {
       other.workingDirectory == workingDirectory &&
       other.maximized == maximized &&
       other.shortcutTarget == shortcutTarget &&
-      other.shortcutArgs == shortcutArgs;
+      other.shortcutArgs == shortcutArgs &&
+      other.homeSlot == homeSlot;
 
   @override
   int get hashCode => Object.hash(
@@ -142,5 +157,6 @@ class GameOverrides {
     maximized,
     shortcutTarget,
     shortcutArgs,
+    homeSlot,
   );
 }

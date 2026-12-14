@@ -192,10 +192,14 @@ void main() {
   });
 
   group('text entry', () {
-    test('names take letters; args take symbols', () {
-      final name = GameTextEntry(field: GameTextField.name);
-      name.type('-');
-      expect(name.text, '');
+    test('names and args take symbols (M82 Ally: Half-Life: Alyx)', () {
+      final name = GameTextEntry(field: GameTextField.name, text: 'Half');
+      for (final ch in ['-', 'L', '=', r'\', ':']) {
+        name.type(ch);
+      }
+      expect(name.text, r'Half-L=\:');
+      expect(name.rows.last, gameSettingsSymbolRow);
+      expect(name.moveKey(TraversalDirection.down), isTrue);
       expect(name.moveKey(TraversalDirection.down), isTrue);
       expect(name.moveKey(TraversalDirection.down), isFalse);
       final args = GameTextEntry(field: GameTextField.args, text: '-a');
@@ -254,8 +258,10 @@ void main() {
         for (final s in c.librarySections(LibraryGroupMode.store))
           for (final a in s.apps) a.id,
       ], contains('app-1'));
-      expect(c.homeSlots(minLength: 4), isNot(contains('app-1')));
+      // Show hidden games puts it back on Home too.
+      expect(c.homeSlots(minLength: 4), contains('app-1'));
       await c.setShowHiddenGames(false);
+      expect(c.homeSlots(minLength: 4), isNot(contains('app-1')));
 
       // Reload from disk.
       await c.load();
@@ -268,6 +274,76 @@ void main() {
       expect(c.homeSlots(minLength: 4), contains('app-1'));
       await c.remove('app-2');
       expect(c.state.gameOverrides.containsKey('app-2'), isFalse);
+    });
+
+    test('hiding a pinned game closes Home up; unhide, Show hidden games '
+        'and reset put it back in its slot', () async {
+      final harness = await createHarness();
+      final c = harness.controller;
+      for (final name in ['A', 'B', 'C', 'D']) {
+        await c.addRecord(
+          displayName: name,
+          target: windowsTarget('C:\\$name.exe'),
+          pinToHome: true,
+        );
+      }
+      List<String?> home() => c.homeSlots(minLength: 0);
+      expect(home(), ['app-1', 'app-2', 'app-3', 'app-4']);
+
+      await c.setGameHidden('app-2', true);
+      expect(home(), ['app-1', 'app-3', 'app-4']);
+      expect(c.isOnHome('app-2'), isTrue);
+      expect(c.overridesFor('app-2').homeSlot, 1);
+
+      await c.setGameHidden('app-3', true);
+      expect(home(), ['app-1', 'app-4']);
+      await c.setShowHiddenGames(true);
+      expect(home(), ['app-1', 'app-2', 'app-3', 'app-4']);
+      await c.setShowHiddenGames(false);
+      expect(home(), ['app-1', 'app-4']);
+      expect(c.overridesFor('app-2').homeSlot, 1);
+      expect(c.overridesFor('app-3').homeSlot, 2);
+
+      await c.setGameHidden('app-3', false);
+      expect(home(), ['app-1', 'app-3', 'app-4']);
+      await c.resetGameSettings('app-2');
+      expect(home(), ['app-1', 'app-2', 'app-3', 'app-4']);
+      expect(c.state.gameOverrides, isEmpty);
+
+      // Unpinning a hidden game forgets its slot; pinning one remembers.
+      await c.setGameHidden('app-4', true);
+      await c.unpinFromHome('app-4');
+      expect(c.isOnHome('app-4'), isFalse);
+      await c.pinToHome('app-4');
+      expect(c.isOnHome('app-4'), isTrue);
+      expect(home(), ['app-1', 'app-2', 'app-3']);
+      await c.setGameHidden('app-4', false);
+      expect(home(), ['app-1', 'app-2', 'app-3', 'app-4']);
+    });
+
+    test('reset keeps a scanned shortcut "Start in" (M82 Ally G10)', () async {
+      final harness = await createHarness();
+      final c = harness.controller;
+      await c.addRecord(
+        displayName: 'M82 Argv',
+        target: const LaunchTarget(
+          platform: AppPlatform.windows,
+          kind: LaunchTargetKind.windowsExecutable,
+          value: r'C:\Fixture\bin\ArgvFixture.exe',
+          startIn: r'C:\Fixture\work',
+        ),
+      );
+      await c.setGameWorkingDirectory('app-1', r'C:\Elsewhere');
+      expect(
+        c.byId('app-1')!.targets[AppPlatform.windows]!.workingDirectory,
+        r'C:\Elsewhere',
+      );
+      await c.resetGameSettings('app-1');
+      final target = c.byId('app-1')!.targets[AppPlatform.windows]!;
+      expect(target.workingDirectory, isNull);
+      expect(target.startIn, r'C:\Fixture\work');
+      await c.launch('app-1');
+      expect(harness.adapter.launched.single.startIn, r'C:\Fixture\work');
     });
 
     test('a rescan keeps every setting and does not re-import', () async {

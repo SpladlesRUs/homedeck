@@ -342,11 +342,14 @@ class HomedeckWin32 {
   // dispatch (a second delivery of one press): one confirm, one launch.
   // |source| labels the drop trace.
   // M82: |cwd| (non-empty) is ShellExecute's lpDirectory and |maximized|
-  // starts the game with SW_SHOWMAXIMIZED (per-game Game settings).
+  // starts the game with SW_SHOWMAXIMIZED (per-game Game settings). A
+  // missing |cwd| fails the launch unless |cwd_optional| (a scanned
+  // shortcut's "Start in"). With no usable |cwd| an .exe starts in its own
+  // folder, never HomeDeck's current directory.
   bool Launch(const std::wstring& path, const std::wstring& args,
               std::function<void(bool ok)> done, const char* source,
               const std::wstring& cwd = std::wstring(),
-              bool maximized = false);
+              bool maximized = false, bool cwd_optional = false);
 
   // In flight or a same-path duplicate: traces the drop and returns true.
   bool DropLaunch(const std::wstring& path, const char* source);
@@ -355,7 +358,7 @@ class HomedeckWin32 {
   // worker, then Recents notify and fullscreen on launch.
   void LaunchMirrored(const std::wstring& path, const std::wstring& args,
                       const std::wstring& cwd = std::wstring(),
-                      bool maximized = false);
+                      bool maximized = false, bool cwd_optional = false);
 
   // True while a dispatched launch has not reported back.
   bool LaunchInFlight() const;
@@ -371,7 +374,7 @@ class HomedeckWin32 {
   // Remember the focused tile launch target for the keyboard hook.
   void SetFocusedLaunch(const std::wstring& path, const std::wstring& args,
                         const std::wstring& cwd = std::wstring(),
-                        bool maximized = false);
+                        bool maximized = false, bool cwd_optional = false);
 
   // Mirror Dart WindowPrefs.fullscreenOnLaunch (default true).
   void SetFullscreenOnLaunch(bool enabled);
@@ -800,6 +803,9 @@ class HomedeckWin32 {
   void BringHomeDeckToForeground();
   // MSVC is case-sensitive: definition + hook calls must match this name.
   static bool ModifierHeld();
+  // M82: letter / digit / OEM symbol / Delete / Backspace / Space (keys
+  // with bare-key actions), blocked while the Game settings panel is up.
+  static bool IsBareActionKey(DWORD vk);
   // File-scope lowercase alias in .cpp — workers keep typing modifierHeld.
   friend bool modifierHeld();
 
@@ -817,11 +823,13 @@ class HomedeckWin32 {
   // M82 per-game working folder / maximized hint of the focused tile.
   std::wstring focused_cwd_;
   bool focused_maximized_ = false;
+  bool focused_cwd_optional_ = false;
   // Mirror snapshot the hook posted with WM_HOMEDECK_LAUNCH_FOCUSED.
   std::wstring posted_launch_path_;
   std::wstring posted_launch_args_;
   std::wstring posted_launch_cwd_;
   bool posted_launch_maximized_ = false;
+  bool posted_launch_cwd_optional_ = false;
   // Launch() dispatch: a second launch of the same path within
   // kLaunchDedupMs is dropped (one confirm, one ShellExecute).
   ULONGLONG last_launch_tick_ = 0;
