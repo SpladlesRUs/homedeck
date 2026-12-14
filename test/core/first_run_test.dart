@@ -9,7 +9,10 @@ import 'package:path/path.dart' as p;
 void main() {
   group('skipFirstRunRequested', () {
     test('flag or env bypasses setup', () {
-      expect(skipFirstRunRequested(const ['--skip-first-run'], const {}), isTrue);
+      expect(
+        skipFirstRunRequested(const ['--skip-first-run'], const {}),
+        isTrue,
+      );
       expect(
         skipFirstRunRequested(const [], const {'HOMEDECK_SKIP_FIRST_RUN': '1'}),
         isTrue,
@@ -58,7 +61,10 @@ void main() {
     });
 
     test('bypass never shows and never writes the flag', () async {
-      expect(await store.shouldShow(skip: true, libraryHasApps: false), isFalse);
+      expect(
+        await store.shouldShow(skip: true, libraryHasApps: false),
+        isFalse,
+      );
       expect(File(store.path).existsSync(), isFalse);
     });
 
@@ -88,10 +94,9 @@ void main() {
 
   test('detectSetupStoresSync reports every store', () {
     final detected = detectSetupStoresSync();
-    expect(
-      detected.keys.toSet(),
-      {for (final store in SetupStore.values) store.name},
-    );
+    expect(detected.keys.toSet(), {
+      for (final store in SetupStore.values) store.name,
+    });
   });
 
   group('SharedGamepad', () {
@@ -115,6 +120,52 @@ void main() {
       home.stop();
       source.emit(GamepadButton.b);
       expect(homePresses, [GamepadButton.a]);
+    });
+  });
+
+  group('M81 ROM folder helpers', () {
+    late Directory temp;
+    setUp(() => temp = Directory.systemTemp.createTempSync('hd_rom_'));
+    tearDown(() => temp.deleteSync(recursive: true));
+
+    test('counts ROM files recursively by extension', () {
+      File(p.join(temp.path, 'a.gba')).writeAsStringSync('x');
+      File(p.join(temp.path, 'readme.txt')).writeAsStringSync('x');
+      Directory(p.join(temp.path, 'PS2')).createSync();
+      File(p.join(temp.path, 'PS2', 'b.ISO')).writeAsStringSync('x');
+      File(p.join(temp.path, 'PS2', 'c.chd')).writeAsStringSync('x');
+      expect(countRomFilesSync(temp.path), 3);
+      expect(countRomFilesSync(p.join(temp.path, 'missing')), 0);
+    });
+
+    test('lists visible subfolders sorted, unreadable as empty', () {
+      for (final name in ['beta', 'Alpha', '.hidden', r'$Recycle']) {
+        Directory(p.join(temp.path, name)).createSync();
+      }
+      File(p.join(temp.path, 'file.gba')).writeAsStringSync('x');
+      expect(listSetupSubfoldersSync(temp.path).map(p.basename).toList(), [
+        'Alpha',
+        'beta',
+      ]);
+      expect(listSetupSubfoldersSync(p.join(temp.path, 'missing')), isEmpty);
+    });
+
+    test('parent folder stops at a drive or filesystem root', () {
+      expect(setupParentFolder(r'D:\Games\Roms'), r'D:\Games');
+      expect(setupParentFolder(r'D:\Games'), r'D:\');
+      expect(setupParentFolder(r'D:\'), isNull);
+      if (!Platform.isWindows) {
+        expect(setupParentFolder('/home/x'), '/home');
+        expect(setupParentFolder('/'), isNull);
+      }
+    });
+
+    test('starting places include existing folders only', () {
+      final roots = setupFolderRootsSync();
+      expect(roots, isNotEmpty);
+      for (final root in roots) {
+        expect(Directory(root).existsSync(), isTrue, reason: root);
+      }
     });
   });
 }

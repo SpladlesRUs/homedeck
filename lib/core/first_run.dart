@@ -10,6 +10,7 @@ import 'package:homedeck/platform/start_menu_library.dart';
 import 'package:homedeck/platform/steam_library.dart';
 import 'package:homedeck/platform/ubisoft_library.dart';
 import 'package:homedeck/platform/xbox_library.dart';
+import 'package:path/path.dart' as p;
 
 /// Command-line flag that skips first-run setup for this launch (harnesses
 /// that start from a deleted AppData and expect the empty Library).
@@ -149,4 +150,130 @@ Map<String, bool> detectSetupStoresSync({String? romRoot}) {
     ),
     SetupStore.startMenu.name: any(StartMenuScanner.defaultProgramRoots()),
   };
+}
+
+/// Extra folders the setup ROM browser lists first (`;`-separated). Lets a
+/// harness reach a fixture ROM folder without walking from a drive root.
+const String kRomBrowseRootsEnv = 'HOMEDECK_ROM_BROWSE_ROOTS';
+
+/// Most subfolders one browser listing shows.
+const int kSetupFolderListLimit = 400;
+
+/// ROM count stops here; a count at the limit shows as "N+".
+const int kSetupRomCountLimit = 20000;
+
+/// Starting places of the setup ROM folder browser: [kRomBrowseRootsEnv]
+/// entries, then (Windows) every drive C:–Z: that exists, then the user's
+/// home, Documents and Downloads. Missing folders are left out. Sync and
+/// sendable (run through an `OffThreadRunner`).
+List<String> setupFolderRootsSync() {
+  final env = Platform.environment;
+  final candidates = <String>[
+    ...?env[kRomBrowseRootsEnv]
+        ?.split(';')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty),
+  ];
+  final home = env['USERPROFILE'] ?? env['HOME'];
+  if (Platform.isWindows) {
+    for (var c = 'C'.codeUnitAt(0); c <= 'Z'.codeUnitAt(0); c++) {
+      candidates.add('${String.fromCharCode(c)}:\\');
+    }
+  } else {
+    candidates.add('/');
+  }
+  if (home != null && home.isNotEmpty) {
+    final sep = Platform.pathSeparator;
+    candidates
+      ..add(home)
+      ..add('$home${sep}Documents')
+      ..add('$home${sep}Downloads');
+  }
+  final seen = <String>{};
+  final roots = <String>[];
+  for (final path in candidates) {
+    final key = Platform.isWindows ? path.toLowerCase() : path;
+    if (!seen.add(key)) {
+      continue;
+    }
+    try {
+      if (Directory(path).existsSync()) {
+        roots.add(path);
+      }
+    } on FileSystemException {
+      // Unreadable: left out.
+    }
+  }
+  return roots;
+}
+
+/// The visible subfolders of [path], sorted case-insensitively. Hidden and
+/// system-looking names (`.x`, `$x`) are skipped; an unreadable folder lists
+/// as empty. Sync and sendable.
+List<String> listSetupSubfoldersSync(String path) {
+  final found = <String>[];
+  try {
+    for (final entity in Directory(path).listSync(followLinks: false)) {
+      if (entity is! Directory) {
+        continue;
+      }
+      final name = p.basename(entity.path);
+      if (name.isEmpty || name.startsWith('.') || name.startsWith(r'$')) {
+        continue;
+      }
+      found.add(entity.path);
+      if (found.length >= kSetupFolderListLimit) {
+        break;
+      }
+    }
+  } on FileSystemException {
+    return const [];
+  }
+  found.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return found;
+}
+
+/// How many files under [root] (recursively) have a ROM extension
+/// ([kRomExtensions]), stopping at [kSetupRomCountLimit]. Sync and sendable.
+int countRomFilesSync(String root) {
+  var count = 0;
+  final pending = <Directory>[Directory(root)];
+  while (pending.isNotEmpty && count < kSetupRomCountLimit) {
+    final dir = pending.removeLast();
+    List<FileSystemEntity> children;
+    try {
+      children = dir.listSync(followLinks: false);
+    } on FileSystemException {
+      continue;
+    }
+    for (final entity in children) {
+      if (entity is Directory) {
+        pending.add(entity);
+      } else if (entity is File) {
+        final name = entity.path.toLowerCase();
+        final dot = name.lastIndexOf('.');
+        if (dot >= 0 && kRomExtensions.contains(name.substring(dot + 1))) {
+          count++;
+          if (count >= kSetupRomCountLimit) {
+            break;
+          }
+        }
+      }
+    }
+  }
+  return count;
+}
+
+/// Parent of [path], or null at a drive / filesystem root.
+String? setupParentFolder(String path) {
+  final windows =
+      Platform.isWindows ||
+      path.contains(r'\') ||
+      RegExp(r'^[A-Za-z]:').hasMatch(path);
+  final context = windows ? p.windows : p.posix;
+  final parent = context.dirname(path);
+  if (parent == path || parent.isEmpty || parent == '.') {
+    return null;
+  }
+  return parent;
 }

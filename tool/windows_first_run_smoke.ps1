@@ -1,18 +1,28 @@
-# CI smoke for M69 "first-run setup".
+# CI smoke for M69 "first-run setup" (M81: look & layout and ROM folder
+# steps).
 # Drives the release build through UIA (same as the Ally harness) and the
 # runner's bare-key hook (SendKeys Enter / arrows / Esc):
 #   1. Fresh profile, no bypass, fixture stores (Epic + Steam with art, an
 #      empty Start Menu root): setup opens on `step=welcome` instead of Home;
 #      no Home / Settings / empty-rescan peers are up.
-#   2. setup-next → stores (detected ones ticked); Esc goes back a step;
-#      Enter toggles the focused store off and on; setup-next scans and moves
-#      on to pins on its own; Enter / {RIGHT} / Enter picks 2 games; the
-#      autostart step is left off (no Run value); setup-next finishes.
-#   3. Home: library.json has exactly the 2 pins, and {RIGHT} from Now
-#      Playing lands on the first pin (game-art-state game=<name>).
+#   2. setup-next → look (M81): setup-theme-next picks Sunset,
+#      setup-layout-next picks Carousel; Esc / setup-next keep them unsaved;
+#      setup-next saves them (library.json appearance.preset, layoutSelection).
+#      → stores (detected ones ticked); Esc goes back a step; Enter toggles
+#      the focused store off and on; setup-next → ROM folder (M81):
+#      setup-rom-yes opens the browser (HOMEDECK_ROM_BROWSE_ROOTS lists the
+#      fixture root first), setup-rom-open / -down / -open reach Roms,
+#      setup-rom-use picks it and the step shows roms=3. setup-next saves the
+#      ROM folder, scans (ROMs included) and moves on to pins on its own;
+#      Enter / {RIGHT} / Enter picks 2 games; the autostart step is left off
+#      (no Run value); setup-next finishes.
+#   3. Home: library.json has exactly the 2 pins, the theme, Carousel, the
+#      ROM folder and 3 emulated ROM tiles; home-layout-state reads
+#      layout=carousel and reaches the first pin.
 #   4. Relaunch: setup does not reappear.
-#   5. Settings → settings-run-setup re-opens setup; setup-skip finishes it
-#      with the pins kept; a relaunch stays on Home.
+#   5. Settings → settings-run-setup re-opens setup; the look step shows the
+#      saved theme and layout; setup-skip finishes it with the pins kept; a
+#      relaunch stays on Home.
 # Every other smoke runs with HOMEDECK_SKIP_FIRST_RUN=1 (CI job env); this
 # one clears it for its own launches.
 param(
@@ -166,6 +176,19 @@ function Wait-State([string]$label, [string]$pattern, [int]$timeoutSec = 15) {
   if (-not $ok) { Dump-Diag $label }
   return $ok
 }
+function Browse() { return UiaName 'setup-rom-browse' }
+function Wait-Browse([string]$label, [string]$pattern, [int]$timeoutSec = 15) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $ok = WaitFor { (Browse) -match $pattern } $timeoutSec
+  Check $label $ok ("after {0:N0}ms browse='{1}' expected~'{2}'" -f $sw.ElapsedMilliseconds, (Browse), $pattern)
+  if (-not $ok) { Dump-Diag $label }
+  return $ok
+}
+function EmulatedCount() {
+  $j = LibJson
+  if ($null -eq $j) { return 0 }
+  return @($j.apps | Where-Object { $_.kind -eq 'emulated' }).Count
+}
 function StoresCount() {
   if ((State) -match 'stores=(\d+)') { return [int]$Matches[1] }
   return -1
@@ -222,33 +245,62 @@ try {
   }
   $startMenu = Join-Path $fixtureRoot 'StartMenu'
   New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
+  # M81: a ROM folder with 3 ROMs in two subfolders (and a non-ROM file).
+  $romDir = Join-Path $fixtureRoot 'Roms'
+  New-Item -ItemType Directory -Force -Path (Join-Path $romDir 'GBA'), (Join-Path $romDir 'PS2') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $romDir 'GBA\Smoke Quest 1.gba'), 'rom')
+  [IO.File]::WriteAllText((Join-Path $romDir 'GBA\Smoke Quest 2.gba'), 'rom')
+  [IO.File]::WriteAllText((Join-Path $romDir 'PS2\Smoke Disc.iso'), 'rom')
+  [IO.File]::WriteAllText((Join-Path $romDir 'readme.txt'), 'not a rom')
+  $roms = 3
+  $env:HOMEDECK_ROM_BROWSE_ROOTS = $fixtureRoot
+  Remove-Item Env:HOMEDECK_ROM_ROOT -ErrorAction SilentlyContinue
   $env:HOMEDECK_EPIC_ROOT = Split-Path $epic
   $env:HOMEDECK_STEAM_ROOT = $steam
   $env:HOMEDECK_START_MENU_ROOT = $startMenu
-  $games = 5
+  $games = 5 + $roms
 
   # 1: fresh profile, no bypass → setup instead of Home.
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
   Start-HomeDeck
   $state = Wait-Uia 'setup-state' 30
   Check 'setup_shown_on_fresh_profile' ($null -ne $state) ("state='{0}'" -f (State))
-  [void](Wait-State 'setup_welcome' '^step=welcome stores=\d+ pins=0$')
+  [void](Wait-State 'setup_welcome' '^step=welcome stores=\d+ pins=0 theme=homedeck layout=standard roms=0 rom=none$')
   Check 'setup_no_home_peers' (($null -eq (Find-Uia 'library-open')) -and ($null -eq (Find-Uia 'settings-open'))) 'library-open / settings-open hidden'
   Check 'setup_no_empty_rescan_peer' ($null -eq (Find-Uia 'library-empty-rescan')) 'library-empty-rescan hidden'
   Check 'setup_welcome_has_no_back' ($null -eq (Find-Uia 'setup-back')) 'no Back on the first step'
   Check 'setup_welcome_has_skip' ($null -ne (Find-Uia 'setup-skip')) 'setup-skip shown'
   Shot 'welcome'
 
-  # 2: stores (B back once), toggle, scan, pins, autostart, finish.
+  # 2a (M81): look & layout. Defaults shown; pick Sunset and Carousel.
   Check 'setup_next_welcome' (Invoke-Id 'setup-next') 'InvokePattern'
+  [void](Wait-State 'setup_look' '^step=look .* theme=homedeck layout=standard ')
+  Check 'setup_look_peers' (($null -ne (Wait-Uia 'setup-theme-next' 10)) -and ($null -ne (Find-Uia 'setup-layout-next'))) 'setup-theme-next / setup-layout-next shown'
+  Check 'setup_look_no_rom_peers' ($null -eq (Find-Uia 'setup-rom-yes')) 'setup-rom-yes hidden'
+  Check 'setup_theme_next' (Invoke-Id 'setup-theme-next') 'InvokePattern'
+  [void](Wait-State 'setup_theme_sunset' ' theme=sunset layout=standard ')
+  Check 'setup_layout_next' (Invoke-Id 'setup-layout-next') 'InvokePattern'
+  [void](Wait-State 'setup_layout_carousel' ' theme=sunset layout=carousel ')
+  Shot 'look'
+  $j = LibJson
+  Check 'setup_look_not_saved_yet' (($null -eq $j) -or ($j.layoutSelection -ne 'carousel')) ("layoutSelection='{0}'" -f $(if ($j) { $j.layoutSelection } else { '' }))
+  Focus-HomeDeck
+  Key '{ESC}'
+  [void](Wait-State 'setup_look_b_goes_back' '^step=welcome .* theme=sunset layout=carousel ')
+  Check 'setup_next_to_look_again' (Invoke-Id 'setup-next') 'InvokePattern'
+  [void](Wait-State 'setup_look_kept' '^step=look .* theme=sunset layout=carousel ')
+
+  # 2b: stores (B back once), toggle.
+  Check 'setup_next_look' (Invoke-Id 'setup-next') 'InvokePattern'
   [void](Wait-State 'setup_stores' '^step=stores ')
+  Check 'setup_look_saved' (WaitFor { $j = LibJson; ($null -ne $j) -and ($j.layoutSelection -eq 'carousel') -and ($j.appearance.preset -eq 'sunset') } 10) ("layoutSelection='{0}' preset='{1}'" -f (LibJson).layoutSelection, (LibJson).appearance.preset)
   [void](WaitFor { (StoresCount) -ge 3 } 10)
   $detected = StoresCount
   Check 'setup_fixture_stores_ticked' ($detected -ge 3) ("stores={0} (Epic, Steam, Start Menu expected)" -f $detected)
   Check 'setup_stores_has_back' ($null -ne (Find-Uia 'setup-back')) 'setup-back shown'
   Focus-HomeDeck
   Key '{ESC}'
-  [void](Wait-State 'setup_b_goes_back' '^step=welcome ')
+  [void](Wait-State 'setup_b_goes_back' '^step=look ')
   Check 'setup_next_again' (Invoke-Id 'setup-next') 'InvokePattern'
   [void](Wait-State 'setup_stores_again' ("^step=stores stores={0} " -f $detected))
   Shot 'stores'
@@ -258,23 +310,50 @@ try {
   Key '{ENTER}'
   [void](Wait-State 'setup_store_toggled_on' ("stores={0} " -f $detected))
 
+  # 2c (M81): ROM folder. Skipped by default; browse to the fixture Roms.
+  Check 'setup_next_stores' (Invoke-Id 'setup-next') 'InvokePattern'
+  [void](Wait-State 'setup_rom' ("^step=rom stores={0} .* roms=0 rom=none$" -f $detected))
+  Check 'setup_rom_peers' (($null -ne (Wait-Uia 'setup-rom-yes' 10)) -and ($null -ne (Find-Uia 'setup-rom-no'))) 'setup-rom-yes / setup-rom-no shown'
+  Shot 'rom'
+  Check 'setup_rom_yes' (Invoke-Id 'setup-rom-yes') 'InvokePattern'
+  [void](Wait-Browse 'setup_rom_browser_roots' '^busy=0 items=\d+ path=roots focus=.*homedeck-smoke-first-run$')
+  Check 'setup_rom_open_fixture' (Invoke-Id 'setup-rom-open') 'InvokePattern'
+  [void](Wait-Browse 'setup_rom_browser_fixture' '^busy=0 items=\d+ path=.*homedeck-smoke-first-run focus=')
+  $onRoms = $false
+  foreach ($i in 1..8) {
+    if ((Browse) -match 'focus=.*\\Roms$') { $onRoms = $true; break }
+    [void](Invoke-Id 'setup-rom-down')
+    Start-Sleep -Milliseconds 300
+    Probe
+  }
+  Check 'setup_rom_focus_roms' $onRoms ("browse='{0}'" -f (Browse))
+  Check 'setup_rom_open_roms' (Invoke-Id 'setup-rom-open') 'InvokePattern'
+  [void](Wait-Browse 'setup_rom_browser_roms' '^busy=0 items=2 path=.*\\Roms focus=')
+  Shot 'rom_browser'
+  Check 'setup_rom_use' (Invoke-Id 'setup-rom-use') 'InvokePattern'
+  [void](Wait-State 'setup_rom_chosen' ("^step=rom stores={0} .* roms={1} rom=.*\\Roms$" -f ($detected + 1), $roms))
+  Check 'setup_rom_browser_closed' (WaitFor { $null -eq (Find-Uia 'setup-rom-browse') } 10) 'setup-rom-browse hidden'
+  Shot 'rom_chosen'
+
   $sw = [Diagnostics.Stopwatch]::StartNew()
   Check 'setup_next_scan' (Invoke-Id 'setup-next') 'InvokePattern'
   [void](Wait-State 'setup_scan_reaches_pins' '^step=pins ' 90)
   Check 'setup_scan_imported' ((AppCount) -ge $games) ("apps={0} after {1:N0}ms" -f (AppCount), $sw.ElapsedMilliseconds)
+  Check 'setup_rom_folder_saved' ([string](LibJson).romRoot -like '*\Roms') ("romRoot='{0}'" -f (LibJson).romRoot)
+  Check 'setup_rom_games_imported' ((EmulatedCount) -eq $roms) ("emulated apps={0} expected {1}" -f (EmulatedCount), $roms)
   Check 'setup_scan_no_pins_yet' (@(HomePinIds).Count -eq 0) ("home pins={0}" -f @(HomePinIds).Count)
   Start-Sleep -Seconds 2
   Shot 'pins'
   Focus-HomeDeck
   Key '{ENTER}'
-  [void](Wait-State 'setup_pin_one' ' pins=1$')
+  [void](Wait-State 'setup_pin_one' ' pins=1 ')
   Key '{RIGHT}'
   Key '{ENTER}'
-  [void](Wait-State 'setup_pin_two' ' pins=2$')
+  [void](Wait-State 'setup_pin_two' ' pins=2 ')
   Shot 'pins_picked'
 
   Check 'setup_next_pins' (Invoke-Id 'setup-next') 'InvokePattern'
-  [void](Wait-State 'setup_autostart' '^step=autostart .* pins=2$')
+  [void](Wait-State 'setup_autostart' '^step=autostart stores=\d+ pins=2 ')
   Check 'setup_autostart_default_off' ($null -eq (RunValue)) ("Run value='{0}'" -f (RunValue))
   Shot 'autostart'
   Check 'setup_finish' (Invoke-Id 'setup-next') 'InvokePattern'
@@ -287,15 +366,21 @@ try {
   $pins = @(HomePinIds)
   Check 'home_has_two_pins' ($pins.Count -eq 2) ("home pins={0}" -f $pins.Count)
   Check 'autostart_left_off' ($null -eq (RunValue)) ("Run value='{0}'" -f (RunValue))
+  $j = LibJson
+  Check 'home_prefs_theme' (($j.appearance.preset -eq 'sunset') -and ($j.layoutSelection -eq 'carousel')) ("preset='{0}' layout='{1}'" -f $j.appearance.preset, $j.layoutSelection)
+  Check 'home_prefs_rom_folder' ([string]$j.romRoot -like '*\Roms') ("romRoot='{0}'" -f $j.romRoot)
+  Check 'home_rom_games' ((EmulatedCount) -eq $roms) ("emulated apps={0}" -f (EmulatedCount))
+  Check 'home_layout_carousel' (WaitFor { (UiaName 'home-layout-state') -match '^layout=carousel ' } 15) ("home-layout-state='{0}'" -f (UiaName 'home-layout-state'))
   if ($pins.Count -ge 1) {
     $first = AppName $pins[0]
     Focus-HomeDeck
-    $onPin = $false
+    $onPin = (UiaName 'home-layout-state').EndsWith("game=$first")
     foreach ($i in 1..3) {
+      if ($onPin) { break }
       Key '{RIGHT}'
-      if (WaitFor { (UiaName 'game-art-state').Contains("game=$first") } 3) { $onPin = $true; break }
+      if (WaitFor { (UiaName 'home-layout-state').EndsWith("game=$first") } 3) { $onPin = $true }
     }
-    Check 'home_shows_first_pin' $onPin ("game-art-state='{0}' expected game={1}" -f (UiaName 'game-art-state'), $first)
+    Check 'home_shows_first_pin' $onPin ("home-layout-state='{0}' expected game={1}" -f (UiaName 'home-layout-state'), $first)
   }
   Start-Sleep -Milliseconds 800
   Shot 'home'
@@ -319,7 +404,7 @@ try {
   Check 'rerun_settings_peers_hidden' (WaitFor { ($null -eq (Find-Uia 'settings-run-setup')) -and ($null -eq (Find-Uia 'settings-autostart')) -and ($null -eq (Find-Uia 'settings-open')) } 10) 'Settings peers hidden during setup'
   Shot 'rerun_welcome'
   Check 'rerun_next' (Invoke-Id 'setup-next') 'InvokePattern'
-  [void](Wait-State 'rerun_stores' '^step=stores ')
+  [void](Wait-State 'rerun_look_shows_saved' '^step=look .* theme=sunset layout=carousel roms=\d+ rom=.*\\Roms$')
   Check 'rerun_back_peer' (Invoke-Id 'setup-back') 'InvokePattern'
   [void](Wait-State 'rerun_back_to_welcome' '^step=welcome ')
   Check 'rerun_skip' (Invoke-Id 'setup-skip') 'InvokePattern'
@@ -346,6 +431,7 @@ try {
   Remove-Item Env:HOMEDECK_EPIC_ROOT -ErrorAction SilentlyContinue
   Remove-Item Env:HOMEDECK_STEAM_ROOT -ErrorAction SilentlyContinue
   Remove-Item Env:HOMEDECK_START_MENU_ROOT -ErrorAction SilentlyContinue
+  Remove-Item Env:HOMEDECK_ROM_BROWSE_ROOTS -ErrorAction SilentlyContinue
   if ($null -ne $savedSkip) { $env:HOMEDECK_SKIP_FIRST_RUN = $savedSkip } else { Remove-Item Env:HOMEDECK_SKIP_FIRST_RUN -ErrorAction SilentlyContinue }
   Remove-ItemProperty -Path $runKey -Name 'HomeDeck' -ErrorAction SilentlyContinue
   if ($null -ne $savedRun) { Set-ItemProperty -Path $runKey -Name 'HomeDeck' -Value $savedRun }

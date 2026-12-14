@@ -1,9 +1,12 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/app.dart';
+import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/first_run.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/models/app_platform.dart';
+import 'package:homedeck/core/models/tile_kind.dart';
+import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
 import 'package:homedeck/ui/first_run_setup.dart';
@@ -88,6 +91,26 @@ Future<void> _settleUntil(WidgetTester tester, bool Function() done) async {
   }
 }
 
+/// The `setup-state` Name with today's defaults after `pins=`.
+String _st(
+  String step,
+  int stores,
+  int pins, {
+  String theme = 'homedeck',
+  String layout = 'standard',
+  String rom = 'roms=0 rom=none',
+}) => 'step=$step stores=$stores pins=$pins theme=$theme layout=$layout $rom';
+
+/// Next (Start) on a step whose Next writes a preference first.
+Future<void> _nextTo(WidgetTester tester, Harness harness, String step) async {
+  harness.gamepad.emit(GamepadButton.start);
+  await tester.pump();
+  await _settleUntil(
+    tester,
+    () => FirstRunSetup.peerStatus.startsWith('step=$step '),
+  );
+}
+
 Future<void> _key(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.sendKeyEvent(key);
   await tester.pump();
@@ -107,40 +130,52 @@ void main() {
 
     expect(find.byKey(const Key('first-run-setup')), findsOneWidget);
     expect(find.byType(HomeScreen), findsNothing);
-    expect(FirstRunSetup.peerStatus, 'step=welcome stores=0 pins=0');
+    expect(FirstRunSetup.peerStatus, _st('welcome', 0, 0));
 
-    // Welcome focuses "Get started".
+    // Welcome focuses "Get started"; look & layout starts on Next, so A
+    // keeps the defaults.
     await _key(tester, LogicalKeyboardKey.enter);
+    expect(FirstRunSetup.peerStatus, _st('look', 0, 0));
+    await _key(tester, LogicalKeyboardKey.enter);
+    await _settleUntil(
+      tester,
+      () => FirstRunSetup.peerStatus.startsWith('step=stores'),
+    );
     expect(FirstRunSetup.peerStatus, startsWith('step=stores'));
+    expect(harness.controller.state.appearance.preset, 'homedeck');
+    expect(harness.controller.state.layoutSelection, 'standard');
 
     // Nothing is detected off Windows: tick Epic (row 0) and Steam (row 1).
     await _key(tester, LogicalKeyboardKey.enter);
-    expect(FirstRunSetup.peerStatus, 'step=stores stores=1 pins=0');
+    expect(FirstRunSetup.peerStatus, _st('stores', 1, 0));
     await _key(tester, LogicalKeyboardKey.arrowDown);
     await _key(tester, LogicalKeyboardKey.enter);
-    expect(FirstRunSetup.peerStatus, 'step=stores stores=2 pins=0');
+    expect(FirstRunSetup.peerStatus, _st('stores', 2, 0));
     // And untick / retick Steam.
     await _key(tester, LogicalKeyboardKey.enter);
-    expect(FirstRunSetup.peerStatus, 'step=stores stores=1 pins=0');
+    expect(FirstRunSetup.peerStatus, _st('stores', 1, 0));
     await _key(tester, LogicalKeyboardKey.enter);
-    expect(FirstRunSetup.peerStatus, 'step=stores stores=2 pins=0');
+    expect(FirstRunSetup.peerStatus, _st('stores', 2, 0));
 
     // B goes back a step and keeps the choices.
     await _key(tester, LogicalKeyboardKey.escape);
-    expect(FirstRunSetup.peerStatus, 'step=welcome stores=2 pins=0');
-    harness.gamepad.emit(GamepadButton.start);
-    await tester.pump();
-    expect(FirstRunSetup.peerStatus, 'step=stores stores=2 pins=0');
+    expect(FirstRunSetup.peerStatus, _st('look', 2, 0));
+    await _nextTo(tester, harness, 'stores');
+    expect(FirstRunSetup.peerStatus, _st('stores', 2, 0));
 
-    // Start = Next → scan, which moves on to pins when done.
+    // Next → ROM folder (skipped by default) → scan, which moves on to
+    // pins when done.
     harness.gamepad.emit(GamepadButton.start);
     await tester.pump();
-    expect(FirstRunSetup.peerStatus, startsWith('step=scan'));
+    expect(FirstRunSetup.peerStatus, _st('rom', 2, 0));
+    expect(find.text('Scan'), findsOneWidget);
+    harness.gamepad.emit(GamepadButton.start);
     await _settleUntil(
       tester,
       () => FirstRunSetup.peerStatus.startsWith('step=pins'),
     );
-    expect(FirstRunSetup.peerStatus, 'step=pins stores=2 pins=0');
+    expect(FirstRunSetup.peerStatus, _st('pins', 2, 0));
+    expect(harness.controller.state.romRoot, isNull);
     expect(harness.controller.apps, hasLength(4));
     expect(harness.controller.home.slots.whereType<String>(), isEmpty);
 
@@ -151,7 +186,7 @@ void main() {
     await tester.pump();
     harness.gamepad.emit(GamepadButton.a);
     await tester.pump();
-    expect(FirstRunSetup.peerStatus, 'step=pins stores=2 pins=2');
+    expect(FirstRunSetup.peerStatus, _st('pins', 2, 2));
     final picked = [
       harness.controller.apps[0].id,
       harness.controller.apps[1].id,
@@ -160,7 +195,7 @@ void main() {
     // Autostart stays off; Finish.
     harness.gamepad.emit(GamepadButton.start);
     await tester.pump();
-    expect(FirstRunSetup.peerStatus, 'step=autostart stores=2 pins=2');
+    expect(FirstRunSetup.peerStatus, _st('autostart', 2, 2));
     expect(find.text('Off'), findsOneWidget);
     harness.gamepad.emit(GamepadButton.start);
     await _settleUntil(
@@ -193,7 +228,7 @@ void main() {
       () => find.byKey(const Key('first-run-setup')).evaluate().isNotEmpty,
     );
     expect(find.byKey(const Key('first-run-setup')), findsOneWidget);
-    expect(FirstRunSetup.peerStatus, 'step=welcome stores=0 pins=0');
+    expect(FirstRunSetup.peerStatus, _st('welcome', 0, 0));
     expect(await tester.runAsync(store.readCompleted), isFalse);
 
     await tester.tap(find.byKey(const Key('setup-skip')));
@@ -235,7 +270,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    expect(FirstRunSetup.peerStatus, 'step=welcome stores=2 pins=0');
+    expect(FirstRunSetup.peerStatus, _st('welcome', 2, 0));
 
     // Skip is reachable with the D-pad: left of "Get started".
     harness.gamepad.emit(GamepadButton.dpadLeft);
@@ -271,17 +306,19 @@ void main() {
 
     harness.gamepad.emit(GamepadButton.start);
     await tester.pump();
+    await _nextTo(tester, harness, 'stores');
     harness.gamepad.emit(GamepadButton.start);
     await tester.pump();
-    expect(FirstRunSetup.peerStatus, 'step=pins stores=0 pins=0');
+    expect(find.text('Next'), findsOneWidget);
+    await _nextTo(tester, harness, 'pins');
+    expect(FirstRunSetup.peerStatus, _st('pins', 0, 0));
     expect(find.textContaining('No games found yet'), findsOneWidget);
 
-    harness.gamepad.emit(GamepadButton.b);
-    await tester.pump();
-    expect(FirstRunSetup.peerStatus, startsWith('step=stores'));
-    harness.gamepad.emit(GamepadButton.b);
-    await tester.pump();
-    expect(FirstRunSetup.peerStatus, startsWith('step=welcome'));
+    for (final step in ['rom', 'stores', 'look', 'welcome']) {
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+      expect(FirstRunSetup.peerStatus, startsWith('step=$step '));
+    }
     // B on the first step stays put.
     harness.gamepad.emit(GamepadButton.b);
     await tester.pump();
@@ -307,5 +344,324 @@ void main() {
     await _pumpApp(tester, harness, store, showFirstRun: false);
     expect(find.byKey(const Key('first-run-setup')), findsNothing);
     expect(find.byType(HomeScreen), findsOneWidget);
+  });
+
+  testWidgets('look & layout: defaults, live preview, back/next, saved', (
+    tester,
+  ) async {
+    final harness = await createHarnessForWidgets(
+      tester,
+      adapter: _storesAdapter(),
+    );
+    final store = await _store(tester, harness);
+    await _pumpApp(tester, harness, store);
+
+    harness.gamepad.emit(GamepadButton.start);
+    await tester.pump();
+    expect(FirstRunSetup.peerStatus, _st('look', 0, 0));
+    expect(find.byKey(const Key('setup-layout-preview-standard')), findsOne);
+    final before = tester
+        .widget<Scaffold>(find.byKey(const Key('first-run-setup')))
+        .backgroundColor;
+
+    // Up reaches the theme row; right / left step it and the screen
+    // previews it at once (nothing saved yet).
+    harness.gamepad.emit(GamepadButton.dpadUp);
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.dpadRight);
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.dpadRight);
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.dpadLeft);
+    await tester.pump();
+    expect(FirstRunSetup.peerStatus, _st('look', 0, 0, theme: 'sunset'));
+    expect(find.text('Sunset'), findsOneWidget);
+    final sunset = kThemePresets.firstWhere((p) => p.id == 'sunset');
+    final previewed = tester
+        .widget<Scaffold>(find.byKey(const Key('first-run-setup')))
+        .backgroundColor;
+    expect(previewed, Color(sunset.background));
+    expect(previewed, isNot(before));
+    expect(harness.controller.state.appearance.preset, 'homedeck');
+
+    // Down to layout; A steps it too.
+    harness.gamepad.emit(GamepadButton.dpadDown);
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.a);
+    await tester.pump();
+    expect(
+      FirstRunSetup.peerStatus,
+      _st('look', 0, 0, theme: 'sunset', layout: 'carousel'),
+    );
+    expect(find.byKey(const Key('setup-layout-preview-carousel')), findsOne);
+    expect(harness.controller.state.layoutSelection, 'standard');
+
+    // B and Next again keep the pending picks.
+    harness.gamepad.emit(GamepadButton.b);
+    await tester.pump();
+    expect(FirstRunSetup.peerStatus, startsWith('step=welcome '));
+    harness.gamepad.emit(GamepadButton.start);
+    await tester.pump();
+    expect(
+      FirstRunSetup.peerStatus,
+      _st('look', 0, 0, theme: 'sunset', layout: 'carousel'),
+    );
+
+    // Next saves them, the same values Appearance edits.
+    await _nextTo(tester, harness, 'stores');
+    final state = harness.controller.state;
+    expect(state.appearance.preset, 'sunset');
+    expect(state.appearance.accent, sunset.accent);
+    expect(state.appearance.background, sunset.background);
+    expect(state.appearance.text, sunset.text);
+    expect(state.layoutSelection, 'carousel');
+    final saved = await tester.runAsync(
+      () => PreferencesRepository(harness.paths).load(),
+    );
+    expect(saved!.appearance.preset, 'sunset');
+    expect(saved.layoutSelection, 'carousel');
+
+    // Skip from here keeps them; Home opens in Carousel.
+    await tester.tap(find.byKey(const Key('setup-skip')));
+    await _settleUntil(
+      tester,
+      () => find.byType(HomeScreen).evaluate().isNotEmpty,
+    );
+    await tester.pump();
+    expect(HomeScreen.homeLayoutPeerStatus, startsWith('layout=carousel'));
+    expect(HomeScreen.appearancePeerStatus, contains('preset=sunset'));
+    expect(harness.controller.state.appearance.preset, 'sunset');
+
+    // Run setup again shows the saved picks on the look step.
+    harness.gamepad.emit(GamepadButton.start);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('menu-settings')));
+    await tester.pump();
+    final runSetup = find.byKey(const Key('settings-run-setup'));
+    await tester.ensureVisible(runSetup);
+    await tester.pump();
+    await tester.tap(runSetup);
+    await _settleUntil(
+      tester,
+      () => find.byKey(const Key('first-run-setup')).evaluate().isNotEmpty,
+    );
+    harness.gamepad.emit(GamepadButton.start);
+    await tester.pump();
+    expect(
+      FirstRunSetup.peerStatus,
+      startsWith('step=look stores=0 pins=0 theme=sunset layout=carousel '),
+    );
+  });
+
+  testWidgets('look & layout: Skip before Next leaves the theme alone', (
+    tester,
+  ) async {
+    final harness = await createHarnessForWidgets(tester);
+    final store = await _store(tester, harness);
+    var done = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FirstRunSetup(
+          controller: harness.controller,
+          store: store,
+          gamepad: harness.gamepad,
+          detectStores: () async => const {},
+          onDone: () => done++,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.start);
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.dpadUp);
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.dpadRight);
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.dpadDown);
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.dpadRight);
+    await tester.pump();
+    expect(
+      FirstRunSetup.peerStatus,
+      _st('look', 0, 0, theme: 'sunset', layout: 'carousel'),
+    );
+    await tester.tap(find.byKey(const Key('setup-skip')));
+    await _settleUntil(tester, () => done > 0);
+    expect(done, 1);
+    expect(harness.controller.state.appearance.preset, 'homedeck');
+    expect(harness.controller.state.layoutSelection, 'standard');
+  });
+
+  group('ROM folder step', () {
+    const root = r'D:\Fixtures';
+    const roms = r'D:\Fixtures\Roms';
+    const other = r'D:\Fixtures\Other';
+    late List<String> listed;
+    late List<String> dialog;
+
+    Future<Harness> pumpRom(WidgetTester tester, {String? romRoot}) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      listed = [];
+      dialog = [];
+      final harness = await createHarnessForWidgets(
+        tester,
+        adapter: FakePlatformAdapter(
+          discoverRomsResult: [
+            DiscoveredApp(
+              displayName: 'Rom Quest',
+              kind: TileKind.emulated,
+              target: const LaunchTarget(
+                platform: AppPlatform.windows,
+                kind: LaunchTargetKind.windowsEmulated,
+                value: '',
+                romPath: r'D:\Fixtures\Roms\Rom Quest.gba',
+                argsTemplate: '{rom}',
+              ),
+            ),
+          ],
+        ),
+      );
+      if (romRoot != null) {
+        await tester.runAsync(() => harness.controller.setRomRoot(romRoot));
+      }
+      final store = await _store(tester, harness);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FirstRunSetup(
+            controller: harness.controller,
+            store: store,
+            gamepad: harness.gamepad,
+            detectStores: () async => const {},
+            folderRoots: () async => const [root, r'C:\'],
+            listFolders: (path) async {
+              listed.add(path);
+              return switch (path) {
+                root => const [roms, other],
+                _ => const <String>[],
+              };
+            },
+            countRoms: (path) async => path == roms ? 3 : 0,
+            pickFolder: () async => dialog.isEmpty ? null : dialog.first,
+            onDone: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      // Welcome → look → stores → ROM folder.
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      await _nextTo(tester, harness, 'stores');
+      harness.gamepad.emit(GamepadButton.start);
+      await tester.pump();
+      return harness;
+    }
+
+    Future<void> press(WidgetTester tester, Harness h, GamepadButton b) async {
+      h.gamepad.emit(b);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('defaults to skip; Next goes straight on', (tester) async {
+      final harness = await pumpRom(tester);
+      expect(FirstRunSetup.peerStatus, _st('rom', 0, 0));
+      expect(find.textContaining('ROMs are skipped'), findsOneWidget);
+      expect(FirstRunSetup.browseStatus, isEmpty);
+      await _nextTo(tester, harness, 'pins');
+      expect(harness.controller.state.romRoot, isNull);
+      expect(harness.controller.apps, isEmpty);
+    });
+
+    testWidgets('browse with the D-pad, count, scan includes the folder', (
+      tester,
+    ) async {
+      final harness = await pumpRom(tester);
+      // Up → "No", Down → "Yes", A opens the browser at the drives.
+      await press(tester, harness, GamepadButton.dpadUp);
+      await press(tester, harness, GamepadButton.dpadDown);
+      await press(tester, harness, GamepadButton.a);
+      expect(
+        FirstRunSetup.browseStatus,
+        'busy=0 items=2 path=roots focus=$root',
+      );
+      // A opens the fixture root: focus lands on its first subfolder.
+      await press(tester, harness, GamepadButton.a);
+      expect(
+        FirstRunSetup.browseStatus,
+        'busy=0 items=2 path=$root focus=$roms',
+      );
+      // B goes up to the drives, A back in.
+      await press(tester, harness, GamepadButton.b);
+      expect(
+        FirstRunSetup.browseStatus,
+        startsWith('busy=0 items=2 path=roots'),
+      );
+      expect(FirstRunSetup.peerStatus, startsWith('step=rom '));
+      await press(tester, harness, GamepadButton.a);
+      // Open Roms (empty), whose first row is "Use this folder".
+      await press(tester, harness, GamepadButton.a);
+      expect(FirstRunSetup.browseStatus, 'busy=0 items=0 path=$roms focus=use');
+      await press(tester, harness, GamepadButton.a);
+      expect(FirstRunSetup.browseStatus, isEmpty);
+      expect(
+        FirstRunSetup.peerStatus,
+        _st('rom', 1, 0, rom: 'roms=3 rom=$roms'),
+      );
+      expect(find.textContaining('3 ROM files found'), findsOneWidget);
+      expect(find.text('Scan'), findsOneWidget);
+      expect(listed, [root, root, roms]);
+
+      // Next saves it and the scan imports the ROMs.
+      await _nextTo(tester, harness, 'pins');
+      expect(harness.controller.state.romRoot, roms);
+      expect(
+        harness.controller.apps.map((a) => a.displayName),
+        contains('Rom Quest'),
+      );
+    });
+
+    testWidgets('No unticks ROMs; the Windows dialog row picks a folder', (
+      tester,
+    ) async {
+      final harness = await pumpRom(tester);
+      dialog.add(roms);
+      await press(tester, harness, GamepadButton.dpadUp);
+      await press(tester, harness, GamepadButton.dpadDown);
+      await press(tester, harness, GamepadButton.dpadDown);
+      await press(tester, harness, GamepadButton.a);
+      await tester.pump();
+      expect(
+        FirstRunSetup.peerStatus,
+        _st('rom', 1, 0, rom: 'roms=3 rom=$roms'),
+      );
+      // "No" turns ROMs back off for this scan.
+      await press(tester, harness, GamepadButton.dpadUp);
+      await press(tester, harness, GamepadButton.a);
+      expect(FirstRunSetup.peerStatus, _st('rom', 0, 0));
+      await _nextTo(tester, harness, 'pins');
+      expect(harness.controller.state.romRoot, isNull);
+    });
+
+    testWidgets('Run setup again starts from the saved ROM folder', (
+      tester,
+    ) async {
+      final harness = await pumpRom(tester, romRoot: roms);
+      await tester.pump();
+      expect(
+        FirstRunSetup.peerStatus,
+        _st('rom', 0, 0, rom: 'roms=3 rom=$roms'),
+      );
+      expect(find.textContaining('Yes: $roms'), findsOneWidget);
+      // B back to stores and Next again keep it.
+      await press(tester, harness, GamepadButton.b);
+      expect(FirstRunSetup.peerStatus, startsWith('step=stores '));
+      await press(tester, harness, GamepadButton.start);
+      expect(FirstRunSetup.peerStatus, endsWith('roms=3 rom=$roms'));
+    });
   });
 }

@@ -4094,3 +4094,72 @@ zero `launch_dispatch` lines in edit mode; a relaunch keeps
 launches Bravo exactly once. Zero hung WM_NULL probes. Checklist:
 `docs/proof/m79-ally-checklist.md`. The empty-rescan, force-wake and launch
 paths are unchanged.
+
+### M81-core First-run setup: look & layout and ROM folder steps
+
+The parity-gap first-run row still said "No theme or ROM-folder step yet".
+M81 adds both, so setup is welcome → look → stores → ROM folder → scan →
+pins → start at sign-in → Home.
+
+- Look & layout. Two rows: Theme (the five M71 presets; a saved custom
+  theme shows as "Custom (current)" until a preset is picked) and Home
+  layout (M75 Standard / Carousel / XMB). Left / Right step the focused row,
+  A steps it forward. The preview is local: the setup screen itself repaints
+  in the pending theme (backdrop, accent focus rings, readable text via
+  `readableOn`), and a sketch shows the layout. Nothing is written until
+  Next on this step, which applies the preset with `applyThemePreset`
+  through `LibraryController.updateAppearance` and the layout with
+  `setLayoutSelection`, the same edits Appearance makes, so Appearance and
+  Home show the same values afterwards. Skip before that Next leaves the
+  theme alone; Skip after it keeps it (like games a scan already imported).
+- ROM folder. "Do you keep emulator ROMs in a folder?" Rows: No (default),
+  Yes (opens the browser; with a saved folder it reads "Yes: <path>" and
+  starts there), and on Windows "Choose with the Windows folder dialog…"
+  (`getDirectoryPath`). The browser is a single D-pad list: the starting
+  places (`HOMEDECK_ROM_BROWSE_ROOTS` entries, then drives C:–Z: that exist,
+  then home, Documents, Downloads), and inside a folder "Use this folder",
+  "Up" and the subfolders (hidden / `$` names skipped, 400 at most). A opens,
+  B goes up (from a starting place or drive root back to the list, from the
+  list out of the browser). The M77 Manage Media browser was not reused: it
+  is an image grid tied to an art session and bumper-switched recent
+  folders, not a folder picker. Listing and the ROM count
+  (`countRomFilesSync`, the `kRomExtensions` list, capped at 20000) run off
+  the UI isolate. Picking a folder ticks the "ROM folder" store for the
+  scan; No unticks it but does not clear a folder saved earlier (that stays
+  a Settings action). Next saves the folder with `setRomRoot`, the same
+  value Settings shows, before the scan runs. `HOMEDECK_ROM_ROOT` still
+  overrides the saved folder for scans, as before.
+- Both new steps open with Next focused (Up reaches the rows), so A through
+  setup and Start through setup both keep today's defaults (HomeDeck theme,
+  Standard, no ROM folder). Next on these steps waits for its write before
+  moving on, and input is ignored meanwhile, so a double press cannot skip
+  a step. The stores step's Next label is now "Next"; "Scan" moved to the
+  ROM step.
+- Run setup again starts from the saved theme, layout and ROM folder (and
+  counts it).
+- `--skip-first-run` / `HOMEDECK_SKIP_FIRST_RUN=1` are unchanged: no setup,
+  no `setup.json`, nothing written. Home, the empty-rescan kick chain, the
+  force-wake drain and the launch path are untouched.
+- UIA. `setup-state` (x 20) Name is now `step=<welcome|look|stores|rom|
+  scan|pins|autostart> stores=<n> pins=<n> theme=<id> layout=<id>
+  roms=<n|?> rom=<path|none>` (`?` while counting; `rom` is last because
+  paths have spaces). New runner peers (x 150-158, 159 spare):
+  `setup-theme-next` (150) and `setup-layout-next` (151) on the look step;
+  `setup-rom-yes` (152) and `setup-rom-no` (153) on the ROM step;
+  while browsing, `setup-rom-browse` (Text, 154) Name `busy=<0|1>
+  items=<n> path=<roots|path> focus=<use|up|none|path>`, and
+  `setup-rom-down` (155, focus the next row), `-open` (156, open the
+  focused folder), `-up` (157) and `-use` (158, use the folder on screen).
+  Invoke posts `setupPeer` with `theme`, `layout`, `rom-yes`, `rom-no`,
+  `rom-down`, `rom-open`, `rom-up`, `rom-use`; Dart ignores each off its
+  step.
+
+CI extends `tool/windows_first_run_smoke.ps1`: on the fresh profile it
+picks Sunset and Carousel with the peers, checks Esc / Next keep them
+unsaved and Next saves them to `library.json`; on the ROM step it browses
+from `HOMEDECK_ROM_BROWSE_ROOTS` (the fixture root) to a fixture `Roms`
+folder with 3 ROMs, uses it (`roms=3`), and after the scan checks
+`romRoot`, 3 emulated apps, Carousel on Home (`home-layout-state`) and the
+first pin; Run setup again shows the saved theme and layout. Zero hung
+WM_NULL probes. Checklist: `docs/proof/m81-ally-checklist.md`.
+

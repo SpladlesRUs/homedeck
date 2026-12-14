@@ -1,12 +1,17 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
+import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/first_run.dart';
 import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/core/home_layouts.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/models/app_record.dart';
+import 'package:homedeck/core/models/appearance_prefs.dart';
 import 'package:homedeck/core/off_thread.dart';
+import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/settings_stub.dart';
@@ -14,7 +19,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// Steps of the first-run flow, in order. The name is the `step=` value of
 /// the `setup-state` UIA peer.
-enum SetupStep { welcome, stores, scan, pins, autostart }
+enum SetupStep { welcome, look, stores, rom, scan, pins, autostart }
 
 /// Most games the pins step adds (Home page 1 holds 5×3).
 const int kSetupMaxPins = 15;
@@ -22,8 +27,19 @@ const int kSetupMaxPins = 15;
 Map<String, bool> Function() _detectJob(String? romRoot) =>
     () => detectSetupStoresSync(romRoot: romRoot);
 
-/// M69 first-run setup: welcome → stores → scan → pins → start at sign-in,
-/// then Home. Fully controller-driven: D-pad moves, A selects, B goes back a
+List<String> Function() _rootsJob() => setupFolderRootsSync;
+
+List<String> Function() _listJob(String path) =>
+    () => listSetupSubfoldersSync(path);
+
+int Function() _countJob(String path) =>
+    () => countRomFilesSync(path);
+
+/// Rows of the ROM step before a folder browser is open.
+enum _RomRow { no, yes, dialog }
+
+/// M69 first-run setup: welcome → look & layout (M81) → stores → ROM folder
+/// (M81) → scan → pins → start at sign-in, then Home. Fully controller-driven: D-pad moves, A selects, B goes back a
 /// step, Start is Next. Skip finishes with defaults (no new pins, sign-in
 /// setting unchanged).
 ///
@@ -39,6 +55,10 @@ class FirstRunSetup extends StatefulWidget {
     this.gamepad,
     this.offThread = runInline,
     this.detectStores,
+    this.folderRoots,
+    this.listFolders,
+    this.countRoms,
+    this.pickFolder,
   });
 
   final LibraryController controller;
@@ -52,8 +72,19 @@ class FirstRunSetup extends StatefulWidget {
   /// Test seam for store detection (store name → detected).
   final Future<Map<String, bool>> Function()? detectStores;
 
+  /// Test seams for the ROM folder browser: its starting places, one
+  /// folder's subfolders, the ROM count under a folder, and the Windows
+  /// folder dialog. Null uses the real (off-thread) file system.
+  final Future<List<String>> Function()? folderRoots;
+  final Future<List<String>> Function(String path)? listFolders;
+  final Future<int> Function(String path)? countRoms;
+  final Future<String?> Function()? pickFolder;
+
   /// Last `setup-state` Name computed (empty = hidden); read by tests.
   static String peerStatus = '';
+
+  /// Last `setup-rom-browse` Name (empty = browser closed); read by tests.
+  static String browseStatus = '';
 
   @override
   State<FirstRunSetup> createState() => _FirstRunSetupState();
@@ -68,6 +99,26 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   final Set<SetupStore> _selected = {};
   final List<String> _pins = [];
   late bool _autostart = widget.controller.state.window.startAtSignIn;
+
+  // Look & layout: pending until Next on that step commits them.
+  late String _theme = widget.controller.state.appearance.preset;
+  late String _layout = widget.controller.state.layoutSelection;
+
+  // ROM folder: the chosen root (pending until Next on that step) and its
+  // ROM count. The browser lists the starting places when [_browsePath] is
+  // null.
+  late String? _romChoice = _initialRomRoot();
+  late bool _romWanted = _romChoice != null;
+  int? _romCount;
+  bool _romCounting = false;
+  int _romCountSeq = 0;
+  bool _browsing = false;
+  String? _browsePath;
+  List<String> _browseItems = const [];
+  List<String> _browseRoots = const [];
+  bool _browseBusy = false;
+  int _browseSeq = 0;
+  bool _advancing = false;
 
   bool _scanning = false;
   SetupStore? _scanStore;
@@ -88,6 +139,11 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   GamepadSource? _startedGamepad;
 
   LibraryController get _library => widget.controller;
+
+  String? _initialRomRoot() {
+    final root = widget.controller.state.romRoot?.trim();
+    return root == null || root.isEmpty ? null : root;
+  }
 
   @override
   void initState() {
@@ -118,6 +174,11 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
         unawaited(WindowsNativeBridge.setRemoveArmed(false));
       }
       _syncPeers();
+      // Run setup again with a saved ROM folder: count it for the ROM step.
+      final romChoice = _romChoice;
+      if (romChoice != null) {
+        unawaited(_countRoms(romChoice));
+      }
     });
   }
 
@@ -143,6 +204,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
     }
     _startedGamepad?.stop();
     FirstRunSetup.peerStatus = '';
+    FirstRunSetup.browseStatus = '';
     if (Platform.isWindows && _sentPeers != null) {
       unawaited(WindowsNativeBridge.setSetupPeers(status: ''));
     }
@@ -189,10 +251,56 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
 
   int get _contentCount => switch (_step) {
     SetupStep.welcome || SetupStep.scan => 0,
+    SetupStep.look => 2,
     SetupStep.stores => SetupStore.values.length,
+    SetupStep.rom => _browsing ? _browseRows.length : _romRows.length,
     SetupStep.pins => _games.length,
     SetupStep.autostart => 1,
   };
+
+  /// The ROM step's question rows; the Windows folder dialog is an extra
+  /// row on Windows (or when a test supplies [FirstRunSetup.pickFolder]).
+  List<_RomRow> get _romRows => [
+    _RomRow.no,
+    _RomRow.yes,
+    if (Platform.isWindows || widget.pickFolder != null) _RomRow.dialog,
+  ];
+
+  /// Browser rows: inside a folder, "Use this folder" and "Up" come first,
+  /// then the subfolders (paths). At the starting places, only those.
+  List<String> get _browseRows => [
+    if (_browsePath != null) ...[_kUseRow, _kUpRow],
+    ..._browseItems,
+  ];
+
+  static const _kUseRow = '<use>';
+  static const _kUpRow = '<up>';
+
+  String get _romStatus {
+    final choice = _romWanted ? _romChoice : null;
+    final count = _romCounting
+        ? '?'
+        : choice == null
+        ? '0'
+        : '${_romCount ?? 0}';
+    return 'roms=$count rom=${choice ?? 'none'}';
+  }
+
+  String get _browseStatus {
+    if (_step != SetupStep.rom || !_browsing) {
+      return '';
+    }
+    final rows = _browseRows;
+    final focus = _inFooter || rows.isEmpty
+        ? 'none'
+        : switch (rows[_content.clamp(0, rows.length - 1)]) {
+            _kUseRow => 'use',
+            _kUpRow => 'up',
+            final path => path,
+          };
+    return 'busy=${_browseBusy ? 1 : 0} items=${_browseItems.length} '
+        'path=${_browsePath ?? 'roots'} focus=$focus';
+  }
 
   int get _columns => _step == SetupStep.pins ? 5 : 1;
 
@@ -208,7 +316,8 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   }
 
   String get _status =>
-      'step=${_step.name} stores=${_selected.length} pins=${_pins.length}';
+      'step=${_step.name} stores=${_selected.length} pins=${_pins.length} '
+      'theme=$_theme layout=$_layout $_romStatus';
 
   void _syncPeers() {
     if (!mounted || _finishing) {
@@ -220,8 +329,12 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
       back: actions.contains(_FooterAction.back),
       skip: actions.contains(_FooterAction.skip),
       next: actions.contains(_FooterAction.next),
+      look: _step == SetupStep.look,
+      rom: _step == SetupStep.rom && !_browsing,
+      browse: _browseStatus,
     );
     FirstRunSetup.peerStatus = peers.status;
+    FirstRunSetup.browseStatus = peers.browse;
     if (!Platform.isWindows || peers == _sentPeers) {
       return;
     }
@@ -232,6 +345,9 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
         back: peers.back,
         skip: peers.skip,
         next: peers.next,
+        look: peers.look,
+        rom: peers.rom,
+        browse: peers.browse,
       ),
     );
   }
@@ -239,8 +355,12 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   void _goTo(SetupStep step) {
     _update(() {
       _step = step;
+      _browsing = false;
       _content = 0;
-      _inFooter = _contentCount == 0;
+      // Look & layout and ROM folder start on Next, so pressing A through
+      // setup keeps today's defaults; Up reaches their rows.
+      _inFooter =
+          _contentCount == 0 || step == SetupStep.look || step == SetupStep.rom;
       _footer = _FooterAction.next;
     });
     if (step == SetupStep.scan) {
@@ -250,15 +370,26 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
 
   // ---- actions -------------------------------------------------------------
 
+  bool get _blocked => _finishing || _scanning || _advancing;
+
   void _next() {
-    if (_finishing || _scanning) {
+    if (_blocked) {
       return;
     }
     switch (_step) {
       case SetupStep.welcome:
-        _goTo(SetupStep.stores);
+        _goTo(SetupStep.look);
+      case SetupStep.look:
+        unawaited(_advance(_commitLook, SetupStep.stores));
       case SetupStep.stores:
-        _goTo(_selected.isEmpty ? SetupStep.pins : SetupStep.scan);
+        _goTo(SetupStep.rom);
+      case SetupStep.rom:
+        unawaited(
+          _advance(
+            _commitRom,
+            _selected.isEmpty ? SetupStep.pins : SetupStep.scan,
+          ),
+        );
       case SetupStep.scan:
         break;
       case SetupStep.pins:
@@ -269,27 +400,235 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   }
 
   void _back() {
-    if (_finishing || _scanning) {
+    if (_blocked) {
       return;
     }
     switch (_step) {
       case SetupStep.welcome:
       case SetupStep.scan:
         break;
-      case SetupStep.stores:
+      case SetupStep.look:
         _goTo(SetupStep.welcome);
+      case SetupStep.stores:
+        _goTo(SetupStep.look);
+      case SetupStep.rom:
+        if (_browsing) {
+          _browseUp();
+        } else {
+          _goTo(SetupStep.stores);
+        }
       case SetupStep.pins:
-        _goTo(SetupStep.stores);
+        _goTo(SetupStep.rom);
       case SetupStep.autostart:
         _goTo(SetupStep.pins);
     }
   }
 
   void _skip() {
-    if (_finishing || _scanning) {
+    if (_blocked) {
       return;
     }
     unawaited(_finish(apply: false));
+  }
+
+  /// Runs [commit] (a preference write), then moves to [to]. Input waits
+  /// meanwhile so a second Next cannot skip a step.
+  Future<void> _advance(Future<void> Function() commit, SetupStep to) async {
+    _advancing = true;
+    try {
+      await commit();
+    } catch (_) {
+      // A failed write must not strand setup; Settings can fix it later.
+    } finally {
+      _advancing = false;
+    }
+    if (mounted) {
+      _goTo(to);
+    }
+  }
+
+  ThemePreset? get _themePreset =>
+      kThemePresets.where((preset) => preset.id == _theme).firstOrNull;
+
+  /// Look & layout Next: writes the theme preset and Home layout when they
+  /// differ from what is saved (the same edits Appearance makes).
+  Future<void> _commitLook() async {
+    final state = _library.state;
+    final preset = _themePreset;
+    if (preset != null && state.appearance.preset != preset.id) {
+      await _library.updateAppearance((s) => applyThemePreset(s, preset));
+    }
+    if (_library.state.layoutSelection != _layout) {
+      await _library.setLayoutSelection(_layout);
+    }
+  }
+
+  /// ROM step Next: saves the chosen folder (Settings shows it after).
+  /// "No" leaves a folder saved earlier alone; it only keeps ROMs out of
+  /// this scan.
+  Future<void> _commitRom() async {
+    final choice = _romChoice;
+    if (_romWanted &&
+        choice != null &&
+        _library.state.romRoot != WindowsPaths.normalize(choice)) {
+      await _library.setRomRoot(choice);
+    }
+  }
+
+  void _cycleTheme(int delta) {
+    final ids = [for (final preset in kThemePresets) preset.id];
+    _update(() => _theme = cycle(ids, _theme, delta));
+  }
+
+  void _cycleLayout(int delta) {
+    _update(() => _layout = cycle(kHomeLayouts, _layout, delta));
+  }
+
+  // ---- ROM folder ----------------------------------------------------------
+
+  void _romNo() {
+    _update(() {
+      _romWanted = false;
+      _browsing = false;
+      _selected.remove(SetupStore.roms);
+    });
+  }
+
+  void _romYes() {
+    final choice = _romChoice;
+    _update(() {
+      _browsing = true;
+      _content = 0;
+      _inFooter = false;
+    });
+    unawaited(_browse(choice == null ? null : setupParentFolder(choice)));
+  }
+
+  Future<void> _romDialog() async {
+    String? path;
+    try {
+      final pick = widget.pickFolder;
+      path = pick != null
+          ? await pick()
+          : await getDirectoryPath(confirmButtonText: 'Use ROM folder');
+    } catch (_) {
+      path = null;
+    }
+    if (!mounted || path == null || path.trim().isEmpty) {
+      return;
+    }
+    _chooseRom(path.trim());
+  }
+
+  void _chooseRom(String path) {
+    _update(() {
+      _romChoice = path;
+      _romWanted = true;
+      _browsing = false;
+      _selected.add(SetupStore.roms);
+      _content = _RomRow.yes.index;
+      _inFooter = false;
+    });
+    unawaited(_countRoms(path));
+  }
+
+  Future<void> _countRoms(String path) async {
+    final seq = ++_romCountSeq;
+    _update(() => _romCounting = true);
+    var count = 0;
+    try {
+      final custom = widget.countRoms;
+      count = custom != null
+          ? await custom(path)
+          : await widget.offThread(_countJob(path));
+    } catch (_) {
+      count = 0;
+    }
+    if (!mounted || seq != _romCountSeq) {
+      return;
+    }
+    _update(() {
+      _romCount = count;
+      _romCounting = false;
+    });
+  }
+
+  /// Lists [path] (null = the starting places) in the browser.
+  Future<void> _browse(String? path) async {
+    final seq = ++_browseSeq;
+    _update(() {
+      _browsePath = path;
+      _browseBusy = true;
+      _browseItems = const [];
+      _content = 0;
+      _inFooter = false;
+    });
+    List<String> items;
+    try {
+      if (path == null) {
+        final custom = widget.folderRoots;
+        items = custom != null
+            ? await custom()
+            : await widget.offThread(_rootsJob());
+      } else {
+        final custom = widget.listFolders;
+        items = custom != null
+            ? await custom(path)
+            : await widget.offThread(_listJob(path));
+      }
+    } catch (_) {
+      items = const [];
+    }
+    if (!mounted || seq != _browseSeq) {
+      return;
+    }
+    _update(() {
+      _browseItems = items;
+      if (path == null) {
+        _browseRoots = items;
+      }
+      _browseBusy = false;
+      // Inside a folder, land on its first subfolder (or "Use").
+      _content = path != null && items.isNotEmpty ? 2 : 0;
+    });
+  }
+
+  /// B / Up in the browser: the parent folder; from a starting place or a
+  /// drive root, the starting places; from those, close the browser.
+  void _browseUp() {
+    final path = _browsePath;
+    if (path == null) {
+      _update(() {
+        _browsing = false;
+        _content = _RomRow.yes.index;
+        _inFooter = false;
+      });
+      return;
+    }
+    final lower = path.toLowerCase();
+    final isRoot = _browseRoots.any((root) => root.toLowerCase() == lower);
+    unawaited(_browse(isRoot ? null : setupParentFolder(path)));
+  }
+
+  void _browseActivate() {
+    if (_browseBusy) {
+      return;
+    }
+    final rows = _browseRows;
+    if (_content >= rows.length) {
+      return;
+    }
+    switch (rows[_content]) {
+      case _kUseRow:
+        final path = _browsePath;
+        if (path != null) {
+          _chooseRom(path);
+        }
+      case _kUpRow:
+        _browseUp();
+      case final folder:
+        unawaited(_browse(folder));
+    }
   }
 
   Future<void> _finish({required bool apply}) async {
@@ -366,7 +705,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   }
 
   void _activate() {
-    if (_finishing || _scanning) {
+    if (_blocked) {
       return;
     }
     if (_inFooter || _contentCount == 0) {
@@ -381,6 +720,29 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
       return;
     }
     switch (_step) {
+      case SetupStep.look:
+        if (_content == 0) {
+          _cycleTheme(1);
+        } else {
+          _cycleLayout(1);
+        }
+      case SetupStep.rom:
+        if (_browsing) {
+          _browseActivate();
+          return;
+        }
+        final rows = _romRows;
+        if (_content >= rows.length) {
+          return;
+        }
+        switch (rows[_content]) {
+          case _RomRow.no:
+            _romNo();
+          case _RomRow.yes:
+            _romYes();
+          case _RomRow.dialog:
+            unawaited(_romDialog());
+        }
       case SetupStep.stores:
         final store = SetupStore.values[_content];
         _update(() {
@@ -412,10 +774,23 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   }
 
   void _move(TraversalDirection direction) {
-    if (_finishing || _scanning) {
+    if (_blocked) {
       return;
     }
     final count = _contentCount;
+    // Look & layout: left / right change the focused row's value.
+    if (_step == SetupStep.look &&
+        !_inFooter &&
+        (direction == TraversalDirection.left ||
+            direction == TraversalDirection.right)) {
+      final delta = direction == TraversalDirection.left ? -1 : 1;
+      if (_content == 0) {
+        _cycleTheme(delta);
+      } else {
+        _cycleLayout(delta);
+      }
+      return;
+    }
     final actions = _footerActions;
     final cols = _columns;
     _update(() {
@@ -619,13 +994,59 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
         _back();
       case 'skip':
         _skip();
+      // M81 harness peers; each applies only on its own step.
+      case 'theme' when _step == SetupStep.look && !_blocked:
+        _cycleTheme(1);
+      case 'layout' when _step == SetupStep.look && !_blocked:
+        _cycleLayout(1);
+      case 'rom-yes' when _step == SetupStep.rom && !_blocked:
+        _romYes();
+      case 'rom-no' when _step == SetupStep.rom && !_blocked:
+        _romNo();
+      case 'rom-down' when _browsing && !_blocked:
+        _move(TraversalDirection.down);
+      case 'rom-open' when _browsing && !_blocked:
+        final rows = _browseRows;
+        if (!_browseBusy &&
+            !_inFooter &&
+            _content < rows.length &&
+            rows[_content] != _kUseRow &&
+            rows[_content] != _kUpRow) {
+          _browseActivate();
+        }
+      case 'rom-up' when _browsing && !_blocked:
+        _browseUp();
+      case 'rom-use' when _browsing && !_blocked && !_browseBusy:
+        final path = _browsePath;
+        if (path != null) {
+          _chooseRom(path);
+        }
     }
   }
 
   // ---- build ---------------------------------------------------------------
 
+  /// The saved appearance with the pending theme preset over it: the look
+  /// step previews it on the whole setup screen before Next saves it.
+  AppearancePrefs get _previewPrefs {
+    final prefs = _library.state.appearance;
+    final preset = _themePreset;
+    if (preset == null || prefs.preset == preset.id) {
+      return prefs;
+    }
+    return prefs.copyWith(
+      preset: preset.id,
+      accent: preset.accent,
+      background: preset.background,
+      text: preset.text,
+    );
+  }
+
+  _Palette _pal = _Palette.of(const AppearancePrefs());
+
   @override
   Widget build(BuildContext context) {
+    _pal = _Palette.of(_previewPrefs);
     final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
     final scale = metrics.scale;
     // Art IO only on the pins step, after the scan has committed.
@@ -633,13 +1054,15 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
         _step == SetupStep.pins && !_scanning && _games.isNotEmpty;
     return Scaffold(
       key: const Key('first-run-setup'),
-      backgroundColor: HomeDeckColors.canvasDeep,
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
+      backgroundColor: _pal.background,
+      body: AnimatedContainer(
+        key: const Key('setup-backdrop'),
+        duration: const Duration(milliseconds: 200),
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [HomeDeckColors.deepIndigo, HomeDeckColors.canvasDeep],
+            colors: [_pal.backdropTop, _pal.background],
           ),
         ),
         child: SafeArea(
@@ -670,7 +1093,9 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
 
   static const _titles = {
     SetupStep.welcome: 'Welcome to HomeDeck',
+    SetupStep.look: 'Pick your look',
     SetupStep.stores: 'Where are your games?',
+    SetupStep.rom: 'Emulator ROMs',
     SetupStep.scan: 'Finding your games',
     SetupStep.pins: 'Pin games to Home',
     SetupStep.autostart: 'Make HomeDeck your home',
@@ -686,7 +1111,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
             _titles[_step]!,
             key: const Key('setup-title'),
             style: TextStyle(
-              color: HomeDeckColors.ink,
+              color: _pal.ink,
               fontWeight: FontWeight.w800,
               fontSize: 30 * scale,
             ),
@@ -699,9 +1124,9 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
             height: 10 * scale,
             decoration: BoxDecoration(
               color: step == _step
-                  ? HomeDeckColors.cyan
+                  ? _pal.accent
                   : step.index < _step.index
-                  ? HomeDeckColors.cyanDeep.withValues(alpha: 0.6)
+                  ? _pal.accentDeep.withValues(alpha: 0.6)
                   : HomeDeckColors.tileEmpty,
               borderRadius: BorderRadius.circular(5 * scale),
             ),
@@ -713,7 +1138,9 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   Widget _body(double scale) {
     return switch (_step) {
       SetupStep.welcome => _welcome(scale),
+      SetupStep.look => _lookStep(scale),
       SetupStep.stores => _stores(scale),
+      SetupStep.rom => _romStep(scale),
       SetupStep.scan => _scan(scale),
       SetupStep.pins => _pinsGrid(scale),
       SetupStep.autostart => _autostartStep(scale),
@@ -721,7 +1148,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   }
 
   TextStyle _bodyText(double scale) =>
-      TextStyle(color: HomeDeckColors.muted, fontSize: 18 * scale, height: 1.4);
+      TextStyle(color: _pal.muted, fontSize: 18 * scale, height: 1.4);
 
   Widget _welcome(double scale) {
     return Center(
@@ -741,6 +1168,331 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  // ---- look & layout -------------------------------------------------------
+
+  Widget _lookStep(double scale) {
+    final preset = _themePreset;
+    final themeLabel = preset?.label ?? 'Custom (current)';
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 5,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Left and right change the focused row; the screen shows it '
+                'at once. You can change both later from Home (+ menu, '
+                'Appearance).',
+                style: _bodyText(scale),
+              ),
+              SizedBox(height: 14 * scale),
+              _pickerRow(
+                index: 0,
+                rowKey: const Key('setup-theme'),
+                label: 'Theme',
+                value: themeLabel,
+                scale: scale,
+                swatches: [
+                  for (final p in kThemePresets)
+                    _Swatch(color: Color(p.accent), selected: p.id == _theme),
+                ],
+              ),
+              _pickerRow(
+                index: 1,
+                rowKey: const Key('setup-layout'),
+                label: 'Home layout',
+                value: kHomeLayoutLabels[_layout] ?? 'Standard',
+                scale: scale,
+              ),
+            ],
+          ),
+        ),
+        SizedBox(width: 24 * scale),
+        Expanded(
+          flex: 4,
+          child: _LayoutPreview(
+            key: Key('setup-layout-preview-$_layout'),
+            layout: _layout,
+            palette: _pal,
+            scale: scale,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _pickerRow({
+    required int index,
+    required Key rowKey,
+    required String label,
+    required String value,
+    required double scale,
+    List<Widget> swatches = const [],
+  }) {
+    final focused = !_inFooter && _content == index;
+    return _Focusable(
+      accent: _pal.accent,
+      key: focused ? _focusedItemKey : rowKey,
+      focused: focused,
+      scale: scale,
+      onTap: () {
+        _update(() {
+          _inFooter = false;
+          _content = index;
+        });
+        _activate();
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: _pal.ink,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 20 * scale,
+                  ),
+                ),
+              ),
+              Icon(Icons.chevron_left, color: _pal.muted, size: 28 * scale),
+              Text(
+                value,
+                key: Key('${(rowKey as ValueKey<String>).value}-value'),
+                style: TextStyle(
+                  color: _pal.accent,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 19 * scale,
+                ),
+              ),
+              Icon(Icons.chevron_right, color: _pal.muted, size: 28 * scale),
+            ],
+          ),
+          if (swatches.isNotEmpty) ...[
+            SizedBox(height: 8 * scale),
+            Row(
+              children: [
+                for (final swatch in swatches)
+                  Padding(
+                    padding: EdgeInsets.only(right: 10 * scale),
+                    child: SizedBox.square(
+                      dimension: 22 * scale,
+                      child: swatch,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ---- ROM folder ----------------------------------------------------------
+
+  Widget _romStep(double scale) {
+    if (_browsing) {
+      return _romBrowser(scale);
+    }
+    final choice = _romChoice;
+    final count = _romCount;
+    final summary = !_romWanted || choice == null
+        ? 'ROMs are skipped. HomeDeck still finds your PC games.'
+        : _romCounting
+        ? 'Counting ROM files in $choice…'
+        : '${_countLabel(count ?? 0)} found in $choice. The scan adds '
+              'them to Library.';
+    final rows = _romRows;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Do you keep emulator ROMs (ISO, NSP, GBA, …) in a folder? '
+          'Pick it and HomeDeck adds them to Library. You can change it '
+          'later in Settings.',
+          style: _bodyText(scale),
+        ),
+        SizedBox(height: 12 * scale),
+        for (var i = 0; i < rows.length; i++) _romRowWidget(rows[i], i, scale),
+        SizedBox(height: 14 * scale),
+        Text(
+          summary,
+          key: const Key('setup-rom-summary'),
+          style: TextStyle(
+            color: _romWanted && choice != null ? _pal.accent : _pal.muted,
+            fontWeight: FontWeight.w700,
+            fontSize: 17 * scale,
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _countLabel(int count) {
+    final plus = count >= kSetupRomCountLimit ? '+' : '';
+    return count == 1 ? '1 ROM file' : '$count$plus ROM files';
+  }
+
+  Widget _romRowWidget(_RomRow row, int index, double scale) {
+    final focused = !_inFooter && _content == index;
+    final choice = _romChoice;
+    final checked = switch (row) {
+      _RomRow.no => !_romWanted || choice == null,
+      _RomRow.yes => _romWanted && choice != null,
+      _RomRow.dialog => false,
+    };
+    final label = switch (row) {
+      _RomRow.no => 'No, skip ROMs',
+      _RomRow.yes =>
+        choice == null ? 'Yes, choose my ROM folder' : 'Yes: $choice',
+      _RomRow.dialog => 'Choose with the Windows folder dialog…',
+    };
+    return _Focusable(
+      accent: _pal.accent,
+      key: focused ? _focusedItemKey : Key('setup-rom-${row.name}'),
+      focused: focused,
+      scale: scale,
+      onTap: () {
+        _update(() {
+          _inFooter = false;
+          _content = index;
+        });
+        _activate();
+      },
+      child: Row(
+        children: [
+          Icon(
+            row == _RomRow.dialog
+                ? Icons.folder_open_rounded
+                : checked
+                ? Icons.radio_button_checked
+                : Icons.radio_button_off,
+            color: checked ? _pal.accent : _pal.muted,
+            size: 26 * scale,
+          ),
+          SizedBox(width: 14 * scale),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: _pal.ink,
+                fontWeight: FontWeight.w700,
+                fontSize: 19 * scale,
+              ),
+            ),
+          ),
+          if (row == _RomRow.yes)
+            Text(
+              choice == null ? 'Browse' : 'Change',
+              style: TextStyle(color: _pal.muted, fontSize: 15 * scale),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _romBrowser(double scale) {
+    final path = _browsePath;
+    final rows = _browseRows;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          path ?? 'Pick a drive or folder. A opens it, B goes up.',
+          key: const Key('setup-rom-path'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: path == null ? _pal.muted : _pal.ink,
+            fontWeight: FontWeight.w700,
+            fontSize: 18 * scale,
+          ),
+        ),
+        SizedBox(height: 10 * scale),
+        Expanded(
+          child: _browseBusy
+              ? Center(child: CircularProgressIndicator(color: _pal.accent))
+              : ListView(
+                  key: const Key('setup-rom-browser'),
+                  children: [
+                    for (var i = 0; i < rows.length; i++)
+                      _browseRow(rows[i], i, scale),
+                    if (_browseItems.isEmpty)
+                      Padding(
+                        padding: EdgeInsets.all(12 * scale),
+                        child: Text(
+                          path == null
+                              ? 'No drives found.'
+                              : 'No folders inside this one.',
+                          style: _bodyText(scale),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _browseRow(String row, int index, double scale) {
+    final focused = !_inFooter && _content == index;
+    final (icon, label) = switch (row) {
+      _kUseRow => (Icons.check_circle_rounded, 'Use this folder'),
+      _kUpRow => (
+        Icons.arrow_upward_rounded,
+        setupParentFolder(_browsePath!) == null ||
+                _browseRoots.contains(_browsePath)
+            ? 'Back to drives'
+            : 'Up',
+      ),
+      _ => (
+        Icons.folder_rounded,
+        _browsePath == null ? row : row.split(RegExp(r'[\\/]')).last,
+      ),
+    };
+    return _Focusable(
+      accent: _pal.accent,
+      key: focused ? _focusedItemKey : ValueKey('setup-rom-row-$index'),
+      focused: focused,
+      scale: scale,
+      onTap: () {
+        _update(() {
+          _inFooter = false;
+          _content = index;
+        });
+        _activate();
+      },
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            color: row == _kUseRow ? _pal.accent : _pal.muted,
+            size: 24 * scale,
+          ),
+          SizedBox(width: 12 * scale),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: _pal.ink,
+                fontWeight: FontWeight.w700,
+                fontSize: 18 * scale,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -774,6 +1526,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
     final on = _selected.contains(store);
     final found = _detected?[store.name] == true;
     return _Focusable(
+      accent: _pal.accent,
       key: focused ? _focusedItemKey : null,
       focused: focused,
       scale: scale,
@@ -788,7 +1541,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
         children: [
           Icon(
             on ? Icons.check_box_rounded : Icons.check_box_outline_blank,
-            color: on ? HomeDeckColors.cyan : HomeDeckColors.muted,
+            color: on ? _pal.accent : _pal.muted,
             size: 28 * scale,
           ),
           SizedBox(width: 14 * scale),
@@ -796,7 +1549,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
             child: Text(
               store.label,
               style: TextStyle(
-                color: HomeDeckColors.ink,
+                color: _pal.ink,
                 fontWeight: FontWeight.w700,
                 fontSize: 20 * scale,
               ),
@@ -809,7 +1562,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
                 ? 'Found'
                 : 'Not found',
             style: TextStyle(
-              color: found ? HomeDeckColors.cyan : HomeDeckColors.muted,
+              color: found ? _pal.accent : _pal.muted,
               fontSize: 15 * scale,
             ),
           ),
@@ -834,7 +1587,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
                         '(${_scanDone + 1} of $_scanTotal)',
               key: const Key('setup-scan-label'),
               style: TextStyle(
-                color: HomeDeckColors.ink,
+                color: _pal.ink,
                 fontWeight: FontWeight.w700,
                 fontSize: 22 * scale,
               ),
@@ -845,7 +1598,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
               child: LinearProgressIndicator(
                 value: progress,
                 minHeight: 10 * scale,
-                color: HomeDeckColors.cyan,
+                color: _pal.accent,
                 backgroundColor: HomeDeckColors.tileEmpty,
               ),
             ),
@@ -923,9 +1676,9 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
           borderRadius: BorderRadius.circular(14 * scale),
           border: Border.all(
             color: focused
-                ? HomeDeckColors.cyan
+                ? _pal.accent
                 : picked
-                ? HomeDeckColors.cyanDeep.withValues(alpha: 0.6)
+                ? _pal.accentDeep.withValues(alpha: 0.6)
                 : HomeDeckColors.tileEmptyEdge,
             width: (focused ? 4 : 2) * scale,
           ),
@@ -949,7 +1702,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
                       right: 8 * scale,
                       child: Icon(
                         onHome ? Icons.home_rounded : Icons.check_circle,
-                        color: HomeDeckColors.cyan,
+                        color: _pal.accent,
                         size: 30 * scale,
                       ),
                     ),
@@ -966,7 +1719,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: HomeDeckColors.ink,
+                  color: _pal.ink,
                   fontWeight: FontWeight.w700,
                   fontSize: 14 * scale,
                 ),
@@ -985,7 +1738,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
         child: Text(
           app.displayName.isEmpty ? '?' : app.displayName[0].toUpperCase(),
           style: TextStyle(
-            color: HomeDeckColors.muted,
+            color: _pal.muted,
             fontWeight: FontWeight.w800,
             fontSize: 40 * scale,
           ),
@@ -1016,6 +1769,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
         ),
         SizedBox(height: 18 * scale),
         _Focusable(
+          accent: _pal.accent,
           key: const Key('setup-autostart'),
           focused: focused,
           scale: scale,
@@ -1032,7 +1786,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
                 child: Text(
                   kSettingsAutostartLabel,
                   style: TextStyle(
-                    color: HomeDeckColors.ink,
+                    color: _pal.ink,
                     fontWeight: FontWeight.w700,
                     fontSize: 20 * scale,
                   ),
@@ -1041,9 +1795,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
               Text(
                 _autostart ? 'On' : 'Off',
                 style: TextStyle(
-                  color: _autostart
-                      ? HomeDeckColors.cyan
-                      : HomeDeckColors.muted,
+                  color: _autostart ? _pal.accent : _pal.muted,
                   fontWeight: FontWeight.w700,
                   fontSize: 18 * scale,
                 ),
@@ -1051,7 +1803,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
               SizedBox(width: 12 * scale),
               Icon(
                 _autostart ? Icons.toggle_on : Icons.toggle_off,
-                color: _autostart ? HomeDeckColors.cyan : HomeDeckColors.muted,
+                color: _autostart ? _pal.accent : _pal.muted,
                 size: 40 * scale,
               ),
             ],
@@ -1066,9 +1818,12 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
     _FooterAction.skip => 'Skip setup',
     _FooterAction.next => switch (_step) {
       SetupStep.welcome => 'Get started',
-      SetupStep.stores => _selected.isEmpty ? 'Next' : 'Scan',
+      SetupStep.rom => _selected.isEmpty ? 'Next' : 'Scan',
       SetupStep.autostart => 'Finish',
-      SetupStep.scan || SetupStep.pins => 'Next',
+      SetupStep.look ||
+      SetupStep.stores ||
+      SetupStep.scan ||
+      SetupStep.pins => 'Next',
     },
   };
 
@@ -1083,6 +1838,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
             Padding(
               padding: EdgeInsets.only(right: 12 * scale),
               child: _Focusable(
+                accent: _pal.accent,
                 key: Key('setup-${action.name}'),
                 focused: (_inFooter || _contentCount == 0) && _footer == action,
                 scale: scale,
@@ -1097,7 +1853,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
                 child: Text(
                   _footerLabel(action),
                   style: TextStyle(
-                    color: HomeDeckColors.ink,
+                    color: _pal.ink,
                     fontWeight: FontWeight.w800,
                     fontSize: 18 * scale,
                   ),
@@ -1115,7 +1871,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
       _scanning
           ? 'Scanning… this can take a moment on a big library.'
           : 'D-pad move  ·  A select  ·  B back  ·  Start next',
-      style: TextStyle(color: HomeDeckColors.muted, fontSize: 14 * scale),
+      style: TextStyle(color: _pal.muted, fontSize: 14 * scale),
     );
   }
 }
@@ -1127,9 +1883,11 @@ class _Focusable extends StatelessWidget {
     required this.scale,
     required this.onTap,
     required this.child,
+    required this.accent,
     this.primary = false,
   });
 
+  final Color accent;
   final bool focused;
   final double scale;
   final VoidCallback onTap;
@@ -1149,13 +1907,13 @@ class _Focusable extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: focused
-              ? HomeDeckColors.cyanDeep.withValues(alpha: 0.28)
+              ? accent.withValues(alpha: 0.24)
               : primary
               ? HomeDeckColors.glass
               : HomeDeckColors.pill,
           borderRadius: BorderRadius.circular(14 * scale),
           border: Border.all(
-            color: focused ? HomeDeckColors.cyan : HomeDeckColors.glassEdge,
+            color: focused ? accent : HomeDeckColors.glassEdge,
             width: (focused ? 3 : 1) * scale,
           ),
         ),
@@ -1171,12 +1929,18 @@ class _PeerState {
     required this.back,
     required this.skip,
     required this.next,
+    required this.look,
+    required this.rom,
+    required this.browse,
   });
 
   final String status;
   final bool back;
   final bool skip;
   final bool next;
+  final bool look;
+  final bool rom;
+  final String browse;
 
   @override
   bool operator ==(Object other) =>
@@ -1184,8 +1948,164 @@ class _PeerState {
       other.status == status &&
       other.back == back &&
       other.skip == skip &&
-      other.next == next;
+      other.next == next &&
+      other.look == look &&
+      other.rom == rom &&
+      other.browse == browse;
 
   @override
-  int get hashCode => Object.hash(status, back, skip, next);
+  int get hashCode => Object.hash(status, back, skip, next, look, rom, browse);
+}
+
+/// Setup colours from a theme: accent for focus and progress, the theme
+/// text (kept readable) for titles, and the background for the backdrop.
+class _Palette {
+  const _Palette({
+    required this.accent,
+    required this.accentDeep,
+    required this.ink,
+    required this.muted,
+    required this.background,
+    required this.backdropTop,
+  });
+
+  factory _Palette.of(AppearancePrefs prefs) {
+    final accent = Color(prefs.accent);
+    final background = Color(prefs.background);
+    final ink = readableOn(background, Color(prefs.text));
+    return _Palette(
+      accent: accent,
+      accentDeep: Color.lerp(accent, background, 0.35)!,
+      ink: ink,
+      muted: readableOn(background, Color.lerp(ink, background, 0.25)!),
+      background: background,
+      backdropTop: Color.alphaBlend(
+        accent.withValues(alpha: 0.16),
+        Color.alphaBlend(const Color(0x14FFFFFF), background),
+      ),
+    );
+  }
+
+  final Color accent;
+  final Color accentDeep;
+  final Color ink;
+  final Color muted;
+  final Color background;
+  final Color backdropTop;
+}
+
+class _Swatch extends StatelessWidget {
+  const _Swatch({required this.color, required this.selected});
+
+  final Color color;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: selected ? Colors.white : Colors.transparent,
+          width: 2,
+        ),
+      ),
+    );
+  }
+}
+
+/// A small sketch of Home in [layout] (Standard grid, Carousel row, XMB
+/// cross) in the previewed theme colours.
+class _LayoutPreview extends StatelessWidget {
+  const _LayoutPreview({
+    super.key,
+    required this.layout,
+    required this.palette,
+    required this.scale,
+  });
+
+  final String layout;
+  final _Palette palette;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final tile = palette.ink.withValues(alpha: 0.16);
+    Widget box({double? w, double? h, bool focus = false}) => Container(
+      width: w,
+      height: h,
+      decoration: BoxDecoration(
+        color: focus ? palette.accent.withValues(alpha: 0.35) : tile,
+        borderRadius: BorderRadius.circular(6 * scale),
+        border: focus
+            ? Border.all(color: palette.accent, width: 2.5 * scale)
+            : null,
+      ),
+    );
+    final Widget sketch = switch (layout) {
+      'carousel' => Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(child: box(h: 70 * scale)),
+          SizedBox(width: 8 * scale),
+          Expanded(flex: 2, child: box(h: 120 * scale, focus: true)),
+          SizedBox(width: 8 * scale),
+          Expanded(child: box(h: 70 * scale)),
+        ],
+      ),
+      'xmb' => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              for (var i = 0; i < 5; i++) ...[
+                box(w: 30 * scale, h: 30 * scale, focus: i == 1),
+                SizedBox(width: 10 * scale),
+              ],
+            ],
+          ),
+          SizedBox(height: 10 * scale),
+          for (var i = 0; i < 3; i++)
+            Padding(
+              padding: EdgeInsets.only(left: 40 * scale, bottom: 8 * scale),
+              child: box(w: 140 * scale, h: 20 * scale, focus: i == 0),
+            ),
+        ],
+      ),
+      _ => GridView.count(
+        crossAxisCount: 5,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 8 * scale,
+        crossAxisSpacing: 8 * scale,
+        childAspectRatio: 0.7,
+        children: [for (var i = 0; i < 10; i++) box(focus: i == 0)],
+      ),
+    };
+    return Container(
+      padding: EdgeInsets.all(16 * scale),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(const Color(0x22000000), palette.background),
+        borderRadius: BorderRadius.circular(16 * scale),
+        border: Border.all(color: palette.accent.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Preview',
+            style: TextStyle(
+              color: palette.muted,
+              fontWeight: FontWeight.w700,
+              fontSize: 14 * scale,
+            ),
+          ),
+          SizedBox(height: 12 * scale),
+          sketch,
+        ],
+      ),
+    );
+  }
 }
