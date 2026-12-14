@@ -4094,3 +4094,76 @@ zero `launch_dispatch` lines in edit mode; a relaunch keeps
 launches Bravo exactly once. Zero hung WM_NULL probes. Checklist:
 `docs/proof/m79-ally-checklist.md`. The empty-rescan, force-wake and launch
 paths are unchanged.
+
+### M80-core Global Search: fuzzy matching and recent searches
+
+Global search row of the parity gap: Search (M70) only found titles that
+started with or contained the query, forgot every query, and its on-screen
+keyboard had Latin letters and digits only.
+
+- Ranking (`lib/core/global_search.dart`). The index now keeps, per title,
+  its letters-and-digits key, the offsets where each word starts and the
+  initials. Case is ignored and common accented Latin letters are folded
+  (é → e, ñ → n, ß → ss, æ → ae, …) on both sides; other scripts are kept.
+  A hit's match kind, best first: exact, prefix, word start (a later word,
+  or every query word starts some title word in any order), initials
+  ("boi", "hl2"; two letters or more), contains, fuzzy. Each kind is a
+  strict tier, so an exact or prefix match is always above every fuzzy one;
+  inside a tier Library order is kept (the M70 order), and fuzzy hits sort
+  by typo count, then a match on the first title word, then shorter titles.
+- Fuzzy = the query, or each query word, within its typo budget of the
+  title at one of its word starts: an edit distance (insert, delete,
+  substitute, swap two neighbours) against the closest prefix there, so
+  "thronfall" matches Thronefall and "bindng isaac" The Binding of Isaac.
+  The budget is 0 up to 3 letters, 1 up to 8, then 2 — short words never
+  drift ("sun kart" does not list Moon Kart). The DP uses three reused
+  rows and stops a row as soon as it exceeds the budget. It runs on the UI
+  thread after the existing 120ms debounce: 1000 titles take well under
+  1ms per keystroke on a dev machine (the unit test fails at 50ms), so an
+  isolate hop would cost more than it saves.
+- Recent searches (`lib/core/search_history.dart`). The last 8 queries
+  that led to a launch, an opened folder or a detail page (`-`), newest
+  first; a repeat (any case / spacing / accents) moves to the top. Stored
+  in `<support>/search_history.json`, written atomically off the UI
+  isolate, with the same gate as Recents and collections: no disk IO while
+  the library is empty or a scan is busy, so the M60 empty rescan and the
+  scan / commit path never touch it. Changes made before the first read
+  are applied on top of the file.
+- `mode=recent`: while the query is empty and there is history, Search
+  lists the recent queries instead of the whole library. D-pad up / down
+  (keyboard hidden) or LB / RB (always) move, A / Enter re-runs the focused
+  query (results at once, nothing launches; the 450ms Search confirm guard
+  is stamped so a late copy of that Enter cannot also launch), X (keyboard
+  hidden) or the row's × removes it, `-` does nothing. With the keyboard
+  up, A still presses keys. Clearing the query returns to the list on its
+  first row. Settings → "Clear recent searches (n)" sits under Show Jump
+  back in and only appears while there is history, so the Settings D-pad
+  order and the Settings smokes are unchanged when it is empty.
+- Keyboard. `SearchKeys.rows` gains a sixth row of common accented letters
+  below Space / ⌫ / Clear / Done (so the action row stays one press below
+  the letters, and the M70 / M73 cursor paths are unchanged).
+  `SearchKeys.actionRow` names that row for the collection name entry,
+  which still starts on Done. Rows shrink to fit narrow sheets (the
+  collection name sheet). Physical typing accepts any letter or digit in
+  any script (and AltGr letters). The runner hook sends the layout's own
+  letter for a letter / digit key when it is a non-ASCII letter
+  (`MapVirtualKeyExW(MAPVK_VK_TO_CHAR)`, no dead-key side effects; Shift
+  keeps AZERTY digits), and `searchChar` is UTF-8 instead of 7-bit ASCII.
+  OEM keys (ñ on Spanish, ç on French) still pass to Flutter, which types
+  them.
+- UIA. `search-state` keeps its M70 slots and appends ` recent=<n>
+  mode=<recent|results>`; in `mode=recent`, `focused=` is the focused
+  recent query. New Buttons at x 140–143, shown only in `mode=recent`:
+  `search-recent-run`, `search-recent-remove`, `search-recent-next`,
+  `search-recent-previous`. `search-result-activate` re-runs the focused
+  recent query in that mode.
+
+CI: `tool/windows_search_smoke.ps1` adds a Thronefall fixture and a step 7:
+`y` opens on the recent list (turbo, native, sun kart, moon from steps
+2–6), "trubo" and "thronfall" typed through the hook put Moon Kart Turbo /
+Thronefall first, `{ENTER}` launches Thronefall once, reopening shows
+"thronfall" first, `search-recent-remove` drops it from the list and the
+file, `{DOWN}{ENTER}` re-runs "native" without launching, and the peers
+re-run "sun kart". The M70 checks read `search-state` without the new
+tail. Zero hung probes. Checklist: `docs/proof/m80-ally-checklist.md`.
+The M60 empty-rescan and launch paths are unchanged.

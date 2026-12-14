@@ -24,8 +24,8 @@ class CollectionNameEntry {
   final String? gameId;
 
   String _text;
-  int _keyRow = SearchKeys.rows.length - 1;
-  int _keyCol = SearchKeys.rows.last.indexOf(SearchKeys.done);
+  int _keyRow = SearchKeys.actionRow;
+  int _keyCol = SearchKeys.rows[SearchKeys.actionRow].indexOf(SearchKeys.done);
 
   String get text => _text;
   int get keyRow => _keyRow;

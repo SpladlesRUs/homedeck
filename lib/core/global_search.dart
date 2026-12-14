@@ -11,6 +11,8 @@ class SearchHit {
     required this.subtitle,
     required this.isFolder,
     this.key = '',
+    this.wordStarts = const [0],
+    this.initials = '',
     this.app,
   });
 
@@ -22,14 +24,99 @@ class SearchHit {
 
   /// [searchKeyOf] the title, filled in by [buildSearchIndex].
   final String key;
+
+  /// Offsets in [key] where a title word starts ("The Binding of Isaac":
+  /// 0, 3, 10, 12).
+  final List<int> wordStarts;
+
+  /// First letter of every title word ("tboi").
+  final String initials;
 }
 
 final _notLetterOrDigit = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 
-/// Lowercase letters and digits only: "half life" finds "Half-Life" and
-/// "assassins" finds "Assassin's Creed".
+/// Lowercase accented Latin letters → their plain letters (M80), so
+/// "pokemon" finds "Pokémon" and "café" finds "Cafe".
+const Map<int, String> _accentFold = {
+  0xe0: 'a', 0xe1: 'a', 0xe2: 'a', 0xe3: 'a', 0xe4: 'a', 0xe5: 'a', //
+  0x101: 'a', 0x103: 'a', 0x105: 'a', 0xe6: 'ae', //
+  0xe7: 'c', 0x107: 'c', 0x10d: 'c', 0x10f: 'd', 0x111: 'd', //
+  0xe8: 'e', 0xe9: 'e', 0xea: 'e', 0xeb: 'e', 0x113: 'e', 0x117: 'e', //
+  0x119: 'e', 0x11b: 'e', 0x11f: 'g', //
+  0xec: 'i', 0xed: 'i', 0xee: 'i', 0xef: 'i', 0x12b: 'i', 0x12f: 'i', //
+  0x131: 'i', 0x142: 'l', 0xf1: 'n', 0x144: 'n', 0x148: 'n', //
+  0xf2: 'o', 0xf3: 'o', 0xf4: 'o', 0xf5: 'o', 0xf6: 'o', 0xf8: 'o', //
+  0x14d: 'o', 0x151: 'o', 0x153: 'oe', 0x155: 'r', 0x159: 'r', //
+  0x15b: 's', 0x15f: 's', 0x161: 's', 0xdf: 'ss', 0x163: 't', 0x165: 't', //
+  0xf9: 'u', 0xfa: 'u', 0xfb: 'u', 0xfc: 'u', 0x16b: 'u', 0x16f: 'u', //
+  0x171: 'u', 0xfd: 'y', 0xff: 'y', 0x17a: 'z', 0x17c: 'z', 0x17e: 'z',
+};
+
+/// Lowercases [text] and folds accented Latin letters (see [_accentFold]).
+/// Other scripts are kept as they are.
+String foldForSearch(String text) {
+  final lower = text.toLowerCase();
+  var ascii = true;
+  for (var i = 0; i < lower.length; i++) {
+    if (lower.codeUnitAt(i) > 0x7f) {
+      ascii = false;
+      break;
+    }
+  }
+  if (ascii) {
+    return lower;
+  }
+  final out = StringBuffer();
+  for (final rune in lower.runes) {
+    final folded = _accentFold[rune];
+    if (folded != null) {
+      out.write(folded);
+    } else {
+      out.writeCharCode(rune);
+    }
+  }
+  return out.toString();
+}
+
+/// Lowercase letters and digits only, accents folded: "half life" finds
+/// "Half-Life", "assassins" finds "Assassin's Creed", "pokemon" finds
+/// "Pokémon".
 String searchKeyOf(String text) =>
-    text.toLowerCase().replaceAll(_notLetterOrDigit, '');
+    foldForSearch(text).replaceAll(_notLetterOrDigit, '');
+
+/// The words of [text] as [searchKeyOf] sees them.
+List<String> searchWordsOf(String text) => [
+  for (final word in foldForSearch(text).split(_notLetterOrDigit))
+    if (word.isNotEmpty) word,
+];
+
+SearchHit _hit({
+  required String id,
+  required String title,
+  required String subtitle,
+  required bool isFolder,
+  AppRecord? app,
+}) {
+  final words = searchWordsOf(title);
+  final starts = <int>[];
+  var offset = 0;
+  for (final word in words) {
+    starts.add(offset);
+    offset += word.length;
+  }
+  return SearchHit(
+    id: id,
+    title: title,
+    subtitle: subtitle,
+    isFolder: isFolder,
+    key: words.join(),
+    wordStarts: List<int>.unmodifiable(starts.isEmpty ? const [0] : starts),
+    initials: String.fromCharCodes([
+      for (final word in words) word.runes.first,
+    ]),
+    app: app,
+  );
+}
 
 /// Every folder (with its game count) followed by its games, in Library
 /// order. Built once per Search session, not per keystroke.
@@ -38,12 +125,11 @@ List<SearchHit> buildSearchIndex(List<LibrarySection> sections) {
   final seen = <String>{};
   for (final section in sections) {
     hits.add(
-      SearchHit(
+      _hit(
         id: folderFocusId(section.title),
         title: section.title,
         subtitle: 'Folder · ${section.apps.length}',
         isFolder: true,
-        key: searchKeyOf(section.title),
       ),
     );
     for (final app in section.apps) {
@@ -51,12 +137,11 @@ List<SearchHit> buildSearchIndex(List<LibrarySection> sections) {
         continue;
       }
       hits.add(
-        SearchHit(
+        _hit(
           id: app.id,
           title: app.displayName,
           subtitle: section.title,
           isFolder: false,
-          key: searchKeyOf(app.displayName),
           app: app,
         ),
       );
@@ -65,23 +150,257 @@ List<SearchHit> buildSearchIndex(List<LibrarySection> sections) {
   return hits;
 }
 
-/// Hits whose title contains [query] (see [searchKeyOf]); titles that start
-/// with it come first, otherwise Library order is kept.
-List<SearchHit> filterSearchIndex(List<SearchHit> index, String query) {
-  final needle = searchKeyOf(query);
-  if (needle.isEmpty) {
-    return List<SearchHit>.unmodifiable(index);
+/// How a hit matched a query (M80); lower ranks first. Every exact or
+/// prefix match beats every fuzzy one.
+enum SearchMatch {
+  /// The whole title ("moon kart" → Moon Kart).
+  exact,
+
+  /// The start of the title ("moon" → Moon Kart Turbo).
+  prefix,
+
+  /// The start of a later word, or every query word starts a title word
+  /// ("isaac", "bind isaac" → The Binding of Isaac).
+  wordStart,
+
+  /// The first letters of the title's words ("boi" → The Binding of
+  /// Isaac).
+  initials,
+
+  /// Anywhere in the title ("art" → Moon Kart).
+  contains,
+
+  /// Within a few typos of a word start ("armelo" → Armello, "bindng
+  /// isaac" → The Binding of Isaac).
+  fuzzy,
+}
+
+/// Typos allowed in a query word of [length] letters: none up to 3, one up
+/// to 8, then two.
+int searchTypoBudget(int length) => length < 4
+    ? 0
+    : length < 9
+    ? 1
+    : 2;
+
+/// A query prepared once per filter: its key and its words.
+class _Query {
+  _Query(String raw) : needle = searchKeyOf(raw), words = searchWordsOf(raw);
+
+  final String needle;
+  final List<String> words;
+}
+
+/// The best match of [query] against [hit] as `match * 1000 + cost`
+/// (lower is better), or null when it does not match at all.
+int? _rank(SearchHit hit, _Query query, _Scratch scratch) {
+  final key = hit.key;
+  final needle = query.needle;
+  if (key.isEmpty || needle.isEmpty) {
+    return null;
   }
-  final starts = <SearchHit>[];
-  final contains = <SearchHit>[];
-  for (final hit in index) {
-    if (hit.key.startsWith(needle)) {
-      starts.add(hit);
-    } else if (hit.key.contains(needle)) {
-      contains.add(hit);
+  if (key == needle) {
+    return SearchMatch.exact.index * 1000;
+  }
+  if (key.startsWith(needle)) {
+    return SearchMatch.prefix.index * 1000;
+  }
+  final words = query.words;
+  if (words.length <= 1) {
+    for (final start in hit.wordStarts) {
+      if (start > 0 && key.startsWith(needle, start)) {
+        return SearchMatch.wordStart.index * 1000;
+      }
+    }
+  } else if (words.every(
+    (word) => hit.wordStarts.any((start) => key.startsWith(word, start)),
+  )) {
+    return SearchMatch.wordStart.index * 1000;
+  }
+  if (needle.length >= 2 && hit.initials.contains(needle)) {
+    return SearchMatch.initials.index * 1000;
+  }
+  if (key.contains(needle)) {
+    return SearchMatch.contains.index * 1000;
+  }
+  // Fuzzy: the query as one word, or every query word, within its typo
+  // budget of some word start.
+  int? best;
+  final budget = searchTypoBudget(needle.length);
+  if (budget > 0) {
+    final cost = _bestStartDistance(needle, hit, budget, scratch);
+    if (cost != null) {
+      best = cost;
     }
   }
-  return List<SearchHit>.unmodifiable([...starts, ...contains]);
+  if (words.length > 1) {
+    var total = 0;
+    for (final word in words) {
+      final cost = _bestStartDistance(
+        word,
+        hit,
+        searchTypoBudget(word.length),
+        scratch,
+      );
+      if (cost == null) {
+        total = -1;
+        break;
+      }
+      total += cost;
+    }
+    if (total >= 0 && (best == null || total < best)) {
+      best = total;
+    }
+  }
+  if (best == null) {
+    return null;
+  }
+  // Fewer typos first, then a match on the first title word, then shorter
+  // titles.
+  return SearchMatch.fuzzy.index * 1000 + best * 50 + key.length.clamp(0, 49);
+}
+
+/// `2 * typos (+ 1 when not on the first title word)` for the closest of
+/// [word] to the title at one of its word starts, with at most [budget]
+/// typos, or null.
+int? _bestStartDistance(
+  String word,
+  SearchHit hit,
+  int budget,
+  _Scratch scratch,
+) {
+  int? best;
+  for (final start in hit.wordStarts) {
+    final later = start == 0 ? 0 : 1;
+    if (budget == 0) {
+      if (hit.key.startsWith(word, start)) {
+        return later;
+      }
+      continue;
+    }
+    final typos = _prefixDistance(word, hit.key, start, budget, scratch);
+    final cost = typos == null ? null : typos * 2 + later;
+    if (cost != null && (best == null || cost < best)) {
+      best = cost;
+      if (best == 0) {
+        break;
+      }
+    }
+  }
+  return best;
+}
+
+/// Reused DP rows so a keystroke does not allocate per title.
+class _Scratch {
+  List<int> a = List<int>.filled(64, 0);
+  List<int> b = List<int>.filled(64, 0);
+  List<int> c = List<int>.filled(64, 0);
+
+  void ensure(int length) {
+    if (a.length < length) {
+      a = List<int>.filled(length, 0);
+      b = List<int>.filled(length, 0);
+      c = List<int>.filled(length, 0);
+    }
+  }
+}
+
+/// Edit distance (insert, delete, substitute, swap two neighbours) between
+/// [pattern] and the closest prefix of `text.substring(start)`, or null
+/// when it is more than [budget].
+int? _prefixDistance(
+  String pattern,
+  String text,
+  int start,
+  int budget,
+  _Scratch scratch,
+) {
+  final m = pattern.length;
+  final n = (text.length - start).clamp(0, m + budget);
+  if (n < m - budget) {
+    return null;
+  }
+  scratch.ensure(n + 1);
+  // prev2 = row i-2, prev = row i-1, row = row i.
+  var prev2 = scratch.a;
+  var prev = scratch.b;
+  var row = scratch.c;
+  for (var j = 0; j <= n; j++) {
+    prev[j] = j;
+  }
+  for (var i = 1; i <= m; i++) {
+    row[0] = i;
+    var rowMin = i;
+    final pc = pattern.codeUnitAt(i - 1);
+    for (var j = 1; j <= n; j++) {
+      final tc = text.codeUnitAt(start + j - 1);
+      var value = prev[j - 1] + (pc == tc ? 0 : 1);
+      final delete = prev[j] + 1;
+      if (delete < value) {
+        value = delete;
+      }
+      final insert = row[j - 1] + 1;
+      if (insert < value) {
+        value = insert;
+      }
+      if (i > 1 &&
+          j > 1 &&
+          pc == text.codeUnitAt(start + j - 2) &&
+          pattern.codeUnitAt(i - 2) == tc) {
+        final swap = prev2[j - 2] + 1;
+        if (swap < value) {
+          value = swap;
+        }
+      }
+      row[j] = value;
+      if (value < rowMin) {
+        rowMin = value;
+      }
+    }
+    if (rowMin > budget) {
+      return null;
+    }
+    final spare = prev2;
+    prev2 = prev;
+    prev = row;
+    row = spare;
+  }
+  var best = prev[0];
+  for (var j = 1; j <= n; j++) {
+    if (prev[j] < best) {
+      best = prev[j];
+    }
+  }
+  return best <= budget ? best : null;
+}
+
+/// Hits that match [query] (see [SearchMatch]), best first: exact, prefix,
+/// word start, initials, contains, then fuzzy matches by typo count. Ties
+/// keep Library order. Cheap enough to run per keystroke on 1000+ titles.
+List<SearchHit> filterSearchIndex(List<SearchHit> index, String query) {
+  final prepared = _Query(query);
+  if (prepared.needle.isEmpty) {
+    return List<SearchHit>.unmodifiable(index);
+  }
+  final scratch = _Scratch();
+  final ranked = <(int, int, SearchHit)>[];
+  for (var i = 0; i < index.length; i++) {
+    final rank = _rank(index[i], prepared, scratch);
+    if (rank != null) {
+      ranked.add((rank, i, index[i]));
+    }
+  }
+  ranked.sort((x, y) {
+    final byRank = x.$1.compareTo(y.$1);
+    return byRank != 0 ? byRank : x.$2.compareTo(y.$2);
+  });
+  return List<SearchHit>.unmodifiable([for (final r in ranked) r.$3]);
+}
+
+/// How [hit] matches [query], or null (tests, diagnostics).
+SearchMatch? searchMatchOf(SearchHit hit, String query) {
+  final rank = _rank(hit, _Query(query), _Scratch());
+  return rank == null ? null : SearchMatch.values[rank ~/ 1000];
 }
 
 /// On-screen keyboard keys. Single characters type themselves.
@@ -97,7 +416,17 @@ abstract final class SearchKeys {
     ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
     ['z', 'x', 'c', 'v', 'b', 'n', 'm'],
     [space, backspace, clear, done],
+    // M80: common accented letters, below the action row so Space / ⌫ /
+    // Done stay one press below the letters.
+    ['é', 'è', 'ê', 'ë', 'à', 'á', 'â', 'ä', 'ö', 'ü', 'ñ', 'ç'],
   ];
+
+  /// Row of Space / ⌫ / Clear / Done.
+  static const actionRow = 4;
+
+  /// Space / ⌫ / Clear / Done (wide keys).
+  static bool isAction(String key) =>
+      key == space || key == backspace || key == clear || key == done;
 
   static String label(String key) => switch (key) {
     space => 'Space',
@@ -108,11 +437,12 @@ abstract final class SearchKeys {
   };
 }
 
-final _typeable = RegExp(r'^[a-z0-9 ]$');
+final _typeable = RegExp(r'^[\p{L}\p{N} ]$', unicode: true);
 
-/// True for characters Search accepts from a physical keyboard.
+/// True for characters Search accepts from a physical keyboard: one letter
+/// in any script (M80: é, ñ, ß, …), a digit or a space.
 bool isSearchTypeable(String? character) =>
-    character != null && _typeable.hasMatch(character.toLowerCase());
+    character != null && _typeable.hasMatch(character);
 
 /// One open Global Search: the query, the results (filtered off the
 /// keystroke after [debounce]), the focused result and the on-screen
@@ -126,9 +456,11 @@ class SearchSession extends ChangeNotifier {
     required List<SearchHit> Function() buildIndex,
     bool keyboardVisible = false,
     Duration? debounce,
+    List<String> recent = const [],
   }) : _buildIndex = buildIndex,
        _keyboardVisible = keyboardVisible,
-       _debounce = debounce ?? defaultDebounce {
+       _debounce = debounce ?? defaultDebounce,
+       _recent = List<String>.unmodifiable(recent) {
     _index = _buildIndex();
     _results = filterSearchIndex(_index, '');
   }
@@ -147,6 +479,8 @@ class SearchSession extends ChangeNotifier {
   int _keyCol = 0;
   Timer? _filterTimer;
   bool _disposed = false;
+  List<String> _recent;
+  int _recentIndex = 0;
 
   String get query => _query;
   List<SearchHit> get results => _results;
@@ -159,19 +493,73 @@ class SearchSession extends ChangeNotifier {
   /// True while [results] are still for an older query.
   bool get filterPending => _filterTimer != null;
 
-  SearchHit? get focusedHit => _results.isEmpty ? null : _results[_resultIndex];
+  /// The focused result; null while [recentMode] (A re-runs a recent
+  /// query there instead).
+  SearchHit? get focusedHit =>
+      recentMode || _results.isEmpty ? null : _results[_resultIndex];
+
+  /// Recent queries (M80), most recent first.
+  List<String> get recent => _recent;
+  int get recentIndex => _recentIndex;
+
+  /// The query is empty and there are recent queries: the sheet lists them
+  /// instead of the whole library.
+  bool get recentMode => _query.isEmpty && _recent.isNotEmpty;
+
+  String? get focusedRecent => recentMode ? _recent[_recentIndex] : null;
 
   /// UIA `search-state` Name, e.g.
-  /// `query=moon results=2 focused=Moon Kart keyboard=on key=m`.
+  /// `query=moon results=2 focused=Moon Kart keyboard=on key=m recent=1
+  /// mode=results`. In `mode=recent`, `focused` is the focused recent query.
   String get status {
     final buffer = StringBuffer()
       ..write('query=$_query results=${_results.length} ')
-      ..write('focused=${focusedHit?.title ?? ''} ')
+      ..write('focused=${focusedRecent ?? focusedHit?.title ?? ''} ')
       ..write('keyboard=${_keyboardVisible ? 'on' : 'off'}');
     if (_keyboardVisible) {
       buffer.write(' key=$focusedKey');
     }
+    buffer.write(
+      ' recent=${_recent.length} mode=${recentMode ? 'recent' : 'results'}',
+    );
     return buffer.toString();
+  }
+
+  /// The recent-query list changed (recorded, removed, cleared).
+  void setRecent(List<String> recent) {
+    if (_listEquals(recent, _recent)) {
+      return;
+    }
+    _recent = List<String>.unmodifiable(recent);
+    _recentIndex = _recent.isEmpty
+        ? 0
+        : _recentIndex.clamp(0, _recent.length - 1);
+    _notify();
+  }
+
+  /// Focuses recent row [index] (pointer tap).
+  void focusRecent(int index) {
+    if (!recentMode || index < 0 || index >= _recent.length) {
+      return;
+    }
+    if (index != _recentIndex) {
+      _recentIndex = index;
+      _notify();
+    }
+  }
+
+  /// A on a recent row: types that query and filters at once. Returns the
+  /// query, or null outside [recentMode].
+  String? runRecent() {
+    final query = focusedRecent;
+    if (query == null) {
+      return null;
+    }
+    _filterTimer?.cancel();
+    _filterTimer = null;
+    _query = query;
+    _refilter();
+    return query;
   }
 
   void type(String text) {
@@ -267,9 +655,19 @@ class SearchSession extends ChangeNotifier {
     _notify();
   }
 
-  /// Moves the focused result by [delta]; returns false at an end.
+  /// Moves the focused result (or recent row) by [delta]; returns false
+  /// at an end.
   bool moveResult(int delta) {
     flush();
+    if (recentMode) {
+      final next = (_recentIndex + delta).clamp(0, _recent.length - 1);
+      if (next == _recentIndex) {
+        return false;
+      }
+      _recentIndex = next;
+      _notify();
+      return true;
+    }
     if (_results.isEmpty) {
       return false;
     }
@@ -313,6 +711,10 @@ class SearchSession extends ChangeNotifier {
     if (next == _query) {
       return;
     }
+    if (next.isEmpty) {
+      // Back to the recent list: start on its first row.
+      _recentIndex = 0;
+    }
     _query = next;
     _filterTimer?.cancel();
     _filterTimer = Timer(_debounce, () {
@@ -349,4 +751,16 @@ class SearchSession extends ChangeNotifier {
     _filterTimer = null;
     super.dispose();
   }
+}
+
+bool _listEquals(List<String> a, List<String> b) {
+  if (a.length != b.length) {
+    return false;
+  }
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) {
+      return false;
+    }
+  }
+  return true;
 }

@@ -37,7 +37,14 @@ Future<Harness> _harness(WidgetTester tester) async {
 
 Finder get _sheet => find.byKey(const Key('global-search'));
 
-String get _state => HomeScreen.searchPeerStatus;
+/// `search-state` without the M80 ` recent=<n> mode=<m>` tail, so the M70
+/// checks below read the slots they always did.
+String get _state => HomeScreen.searchPeerStatus.replaceFirst(_m80Tail, '');
+
+final _m80Tail = RegExp(r' recent=\d+ mode=(recent|results)$');
+
+/// The whole `search-state` Name.
+String get _fullState => HomeScreen.searchPeerStatus;
 
 /// Past the debounce.
 Future<void> _filter(WidgetTester tester) =>
@@ -306,7 +313,8 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     await _filter(tester);
-    expect(_state, 'query=nativeq results=0 focused= keyboard=on key=q');
+    // M80: one typo away, so Native is still listed (fuzzy).
+    expect(_state, 'query=nativeq results=1 focused=Native keyboard=on key=q');
     expect(find.byKey(const Key('folder-interior')), findsNothing);
     expect(harness.adapter.launched, isEmpty);
 
@@ -480,5 +488,244 @@ void main() {
       ),
       hasIcon ? findsOneWidget : findsNothing,
     );
+  });
+
+  // ---- M80: recent searches, accent row ----
+
+  testWidgets('M80: a launch records the query; Search opens on it, A '
+      're-runs it once, X removes it', (tester) async {
+    final harness = await _harness(tester);
+    await tester.tap(find.byKey(const ValueKey('tile-app-2')));
+    await tester.pump();
+    // The tap itself launches Tile 2.
+    final before = harness.adapter.launched.length;
+    await _pad(tester, harness, GamepadButton.y);
+    // Empty history: the M70 list, mode=results.
+    expect(_fullState, endsWith('keyboard=on key=q recent=0 mode=results'));
+    expect(find.byKey(const Key('search-recent-list')), findsNothing);
+
+    // Runner hook keys (a physical space would also activate the focused
+    // tile on this test host; the Windows hook consumes it).
+    for (final ch in 'mon kart turbo'.split('')) {
+      WindowsNativeBridge.onSearchChar!(ch);
+    }
+    await _filter(tester);
+    await _pad(tester, harness, GamepadButton.b);
+    expect(_state, startsWith('query=mon kart turbo results=1 '));
+    expect(_state, contains('focused=Moon Kart Turbo'));
+    await _gap(tester, 300);
+    await _pad(tester, harness, GamepadButton.a);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(_sheet, findsNothing);
+    expect(harness.adapter.launched, hasLength(before + 1));
+    expect(
+      harness.adapter.launched.last.value,
+      endsWith('Moon Kart Turbo.exe'),
+    );
+    expect(harness.controller.searchHistory.entries, ['mon kart turbo']);
+    expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+
+    await _gap(tester, 500);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyY);
+    await tester.pump();
+    expect(_sheet, findsOneWidget);
+    // A controller is connected now, so the keyboard is up; B hides it.
+    expect(
+      _fullState,
+      endsWith('focused=mon kart turbo keyboard=on key=q recent=1 mode=recent'),
+    );
+    await _pad(tester, harness, GamepadButton.b);
+    expect(
+      _fullState,
+      endsWith('focused=mon kart turbo keyboard=off recent=1 mode=recent'),
+    );
+    expect(find.byKey(const Key('search-recent-heading')), findsOneWidget);
+    expect(find.byKey(const Key('search-recent-0')), findsOneWidget);
+    expect(find.text('mon kart turbo'), findsOneWidget);
+
+    // `-` does nothing on a recent row.
+    await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+    await tester.pump();
+    expect(find.byKey(const Key('game-detail-page')), findsNothing);
+
+    // A re-runs the query: results at once, nothing launches.
+    await _gap(tester, 300);
+    await _pad(tester, harness, GamepadButton.a);
+    await tester.pump();
+    expect(
+      _fullState,
+      'query=mon kart turbo results=1 focused=Moon Kart Turbo keyboard=off '
+      'recent=1 mode=results',
+    );
+    expect(harness.adapter.launched, hasLength(before + 1));
+    // A late copy of that A does not launch either.
+    await _gap(tester, 250);
+    await _pad(tester, harness, GamepadButton.a);
+    await tester.pump();
+    expect(harness.adapter.launched, hasLength(before + 1));
+    expect(_sheet, findsOneWidget);
+
+    // Clearing the query goes back to the recent list; X removes the row.
+    for (var i = 0; i < 'mon kart turbo'.length; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+    }
+    expect(_fullState, endsWith('recent=1 mode=recent'));
+    await _pad(tester, harness, GamepadButton.x);
+    expect(harness.controller.searchHistory.entries, isEmpty);
+    await _filter(tester);
+    expect(_fullState, startsWith('query= results=7 focused=Native '));
+    expect(_fullState, endsWith('keyboard=off recent=0 mode=results'));
+    expect(_sheet, findsOneWidget);
+
+    // B closes back on the same tile.
+    await _pad(tester, harness, GamepadButton.b);
+    expect(_sheet, findsNothing);
+    expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+  });
+
+  testWidgets('M80: recent rows move with LB/RB and the D-pad; peers run, '
+      'move and remove; the row button removes; folders and detail record', (
+    tester,
+  ) async {
+    final harness = await _harness(tester);
+    final history = harness.controller.searchHistory
+      ..record('kart')
+      ..record('sun')
+      ..record('moon');
+    final peer = WindowsNativeBridge.onSearchPeer!;
+
+    await _pad(tester, harness, GamepadButton.y);
+    expect(_fullState, endsWith('keyboard=on key=q recent=3 mode=recent'));
+    expect(_fullState, contains('focused=moon '));
+    await _pad(tester, harness, GamepadButton.rb);
+    expect(_fullState, contains('focused=sun '));
+    // A on the keyboard still types.
+    await _a(tester, harness);
+    expect(_state, startsWith('query=q '));
+    await _pad(tester, harness, GamepadButton.x);
+    expect(_fullState, contains('focused=moon '));
+    expect(_fullState, endsWith('mode=recent'));
+
+    await _pad(tester, harness, GamepadButton.b);
+    await _pad(tester, harness, GamepadButton.dpadDown);
+    await _pad(tester, harness, GamepadButton.dpadDown);
+    expect(_fullState, contains('focused=kart '));
+    await _pad(tester, harness, GamepadButton.dpadDown);
+    expect(_fullState, contains('focused=kart '));
+    peer('recent-previous');
+    await tester.pump();
+    expect(_fullState, contains('focused=sun '));
+    peer('recent-next');
+    await tester.pump();
+    expect(_fullState, contains('focused=kart '));
+
+    await tester.tap(find.byKey(const Key('search-recent-remove-1')));
+    await tester.pump();
+    expect(history.entries, ['moon', 'kart']);
+    peer('recent-remove');
+    await tester.pump();
+    expect(history.entries, hasLength(1));
+
+    peer('recent-run');
+    await tester.pump();
+    expect(_fullState, contains('mode=results'));
+    final query = history.entries.single;
+    expect(_state, startsWith('query=$query '));
+
+    // A folder from a fresh query is recorded too.
+    for (var i = 0; i < query.length; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+    }
+    await _typeKeys(tester, 'nativ');
+    await _filter(tester);
+    expect(_state, contains('focused=Native '));
+    await _gap(tester, 300);
+    peer('activate');
+    await tester.pump();
+    expect(_sheet, findsNothing);
+    expect(history.entries.first, 'nativ');
+    expect(harness.adapter.launched, isEmpty);
+  });
+
+  testWidgets('M80: the detail page (-) records the query', (tester) async {
+    final harness = await _harness(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyY);
+    await tester.pump();
+    await _typeKeys(tester, 'trubo');
+    await _filter(tester);
+    expect(_state, contains('focused=Moon Kart Turbo'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+    await tester.pump();
+    expect(find.byKey(const Key('game-detail-page')), findsOneWidget);
+    expect(harness.controller.searchHistory.entries, ['trubo']);
+  });
+
+  testWidgets('M80: the accent row types on the D-pad and by tap; physical '
+      'and runner keys type any letter', (tester) async {
+    final harness = await _harness(tester);
+    await _pad(tester, harness, GamepadButton.y);
+    expect(find.byKey(const Key('search-key-é')), findsOneWidget);
+    expect(find.byKey(const Key('search-key-ç')), findsOneWidget);
+    expect(find.text('Ñ'), findsOneWidget);
+
+    await _typeOnKeyboard(tester, harness, 'ç');
+    expect(_state, startsWith('query=ç '));
+    expect(_cursorKey(), 'ç');
+    // Up from the accent row lands on the action row.
+    await _pad(tester, harness, GamepadButton.dpadUp);
+    expect(_cursorKey(), SearchKeys.done);
+
+    await tester.tap(find.byKey(const Key('search-key-é')));
+    await tester.pump();
+    expect(_state, startsWith('query=çé '));
+
+    await tester.sendKeyEvent(
+      LogicalKeyboardKey.keyN,
+      physicalKey: PhysicalKeyboardKey.keyN,
+      character: 'ñ',
+    );
+    await tester.pump();
+    WindowsNativeBridge.onSearchChar!('Ü');
+    await tester.pump();
+    expect(_state, startsWith('query=çéñü '));
+    expect(harness.adapter.launched, isEmpty);
+  });
+
+  testWidgets('M80: accented queries find plain titles (folded)', (
+    tester,
+  ) async {
+    await _harness(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyY);
+    await tester.pump();
+    WindowsNativeBridge.onSearchChar!('m');
+    WindowsNativeBridge.onSearchChar!('ö');
+    WindowsNativeBridge.onSearchChar!('ö');
+    WindowsNativeBridge.onSearchChar!('n');
+    await _filter(tester);
+    expect(_state, startsWith('query=möön results=2 focused=Moon Kart '));
+  });
+
+  testWidgets('M80: Settings clears recent searches', (tester) async {
+    final harness = await _harness(tester);
+    harness.controller.searchHistory
+      ..record('moon')
+      ..record('sun');
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    final clear = find.byKey(const Key('settings-clear-search-history'));
+    expect(clear, findsOneWidget);
+    expect(find.text('Clear recent searches (2)'), findsOneWidget);
+    await tester.ensureVisible(clear);
+    await tester.pump();
+    await tester.tap(clear);
+    await tester.pump();
+    expect(harness.controller.searchHistory.entries, isEmpty);
+    expect(clear, findsNothing);
   });
 }

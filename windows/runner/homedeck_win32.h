@@ -584,8 +584,10 @@ class HomedeckWin32 {
   // `search-back`. Invoke posts `searchPeer` to Dart. While open, the hook
   // sends letters / digits / space / Backspace to Dart `searchChar` and
   // Enter posts one WM_HOMEDECK_CONFIRM. Stale |seq| is ignored.
+  // M80: |recent_visible| shows `search-recent-run` / `-remove` / `-next`
+  // / `-previous` (x slots 140-143) while the recent-query list is up.
   void SetSearchPeers(int64_t seq, bool open_visible,
-                      const std::wstring& status);
+                      const std::wstring& status, bool recent_visible);
 
   bool SearchOpen() const { return search_open_; }
 
@@ -619,8 +621,10 @@ class HomedeckWin32 {
   // Search or the collection name keyboard takes typed keys.
   bool TextEntryOpen() const { return search_open_ || collection_typing_; }
 
-  // Search key for |vk| (lowercase ASCII, or VK_BACK), 0 when |vk| does
-  // not type into Search.
+  // Search key for |vk| (a lowercase letter or digit, VK_BACK or space), 0
+  // when |vk| does not type into Search. M80: a letter or digit key whose
+  // unshifted character in the active layout is a non-ASCII letter (AZERTY
+  // é on the 2 key) types that letter.
   static wchar_t SearchCharForKey(DWORD vk);
 
   // UI-thread handler for WM_HOMEDECK_SEARCH_CHAR.
@@ -952,6 +956,20 @@ class HomedeckWin32 {
   SettingsUiaPeer search_back_peer_{SettingsUiaPeer::Kind::kButton,
                                     L"HomeDeckSearchBackUiaPeer",
                                     L"search-back", L"Back", 56};
+  SettingsUiaPeer search_recent_run_peer_{SettingsUiaPeer::Kind::kButton,
+                                         L"HomeDeckSearchRecentRunUiaPeer",
+                                         L"search-recent-run",
+                                         L"Search again", 140};
+  SettingsUiaPeer search_recent_remove_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckSearchRecentRemoveUiaPeer",
+      L"search-recent-remove", L"Remove recent search", 141};
+  SettingsUiaPeer search_recent_next_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckSearchRecentNextUiaPeer",
+                                          L"search-recent-next",
+                                          L"Next recent search", 142};
+  SettingsUiaPeer search_recent_previous_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckSearchRecentPreviousUiaPeer",
+      L"search-recent-previous", L"Previous recent search", 143};
   int64_t search_seq_ = 0;
   bool search_open_ = false;
   SettingsUiaPeer collections_state_peer_{SettingsUiaPeer::Kind::kText,

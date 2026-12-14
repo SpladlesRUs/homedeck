@@ -1278,7 +1278,19 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
               }
             }
           }
-          SetSearchPeers(seq, open_visible, Utf8ToWide(status));
+          bool recent_visible = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto recent_it =
+                args->find(flutter::EncodableValue("recentVisible"));
+            if (recent_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&recent_it->second)) {
+                recent_visible = *flag;
+              }
+            }
+          }
+          SetSearchPeers(seq, open_visible, Utf8ToWide(status),
+                         recent_visible);
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -3043,7 +3055,8 @@ void HomedeckWin32::NotifyGameDetailPeer(const char* action) {
 }
 
 void HomedeckWin32::SetSearchPeers(int64_t seq, bool open_visible,
-                                   const std::wstring& status) {
+                                   const std::wstring& status,
+                                   bool recent_visible) {
   if (seq <= search_seq_) {
     return;
   }
@@ -3067,6 +3080,15 @@ void HomedeckWin32::SetSearchPeers(int64_t seq, bool open_visible,
                                  [this]() { NotifySearchPeer("detail"); });
   search_back_peer_.SetVisible(parent, open,
                                [this]() { NotifySearchPeer("back"); });
+  const bool recent = open && recent_visible;
+  search_recent_run_peer_.SetVisible(
+      parent, recent, [this]() { NotifySearchPeer("recent-run"); });
+  search_recent_remove_peer_.SetVisible(
+      parent, recent, [this]() { NotifySearchPeer("recent-remove"); });
+  search_recent_next_peer_.SetVisible(
+      parent, recent, [this]() { NotifySearchPeer("recent-next"); });
+  search_recent_previous_peer_.SetVisible(
+      parent, recent, [this]() { NotifySearchPeer("recent-previous"); });
 }
 
 void HomedeckWin32::NotifySearchPeer(const char* action) {
@@ -3167,10 +3189,25 @@ void HomedeckWin32::NotifyCollectionsPeer(const char* action) {
 }
 
 wchar_t HomedeckWin32::SearchCharForKey(DWORD vk) {
-  if (vk >= 'A' && vk <= 'Z') {
-    return static_cast<wchar_t>(L'a' + (vk - 'A'));
-  }
-  if (vk >= '0' && vk <= '9') {
+  if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) {
+    // M80: the layout's own letter on this key when it is not ASCII (é on
+    // the AZERTY 2 key, ñ / ö / … on letter keys of other layouts). Shift
+    // keeps the digit (AZERTY types digits with Shift). MAPVK_VK_TO_CHAR
+    // has no dead-key side effects (unlike ToUnicode in a hook).
+    const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    const UINT mapped =
+        MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, GetKeyboardLayout(0));
+    const wchar_t layout_char = static_cast<wchar_t>(mapped & 0xFFFF);
+    const bool dead = (mapped & 0x80000000u) != 0;
+    if (!dead && layout_char > 0x7F && IsCharAlphaW(layout_char) &&
+        !(shift && vk >= '0' && vk <= '9')) {
+      wchar_t lower[1] = {layout_char};
+      CharLowerBuffW(lower, 1);
+      return lower[0];
+    }
+    if (vk >= 'A' && vk <= 'Z') {
+      return static_cast<wchar_t>(L'a' + (vk - 'A'));
+    }
     return static_cast<wchar_t>(vk);
   }
   if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) {
@@ -3189,9 +3226,20 @@ void HomedeckWin32::HandleSearchChar(WPARAM ch) {
   if (picking_file_ || channel_ == nullptr || ch == 0) {
     return;
   }
-  const std::string key =
-      ch == VK_BACK ? std::string("back")
-                    : std::string(1, static_cast<char>(ch & 0x7F));
+  std::string key;
+  if (ch == VK_BACK) {
+    key = "back";
+  } else {
+    // M80: any BMP letter, UTF-8 encoded (é, ñ, …).
+    const wchar_t wide[2] = {static_cast<wchar_t>(ch & 0xFFFF), 0};
+    char utf8[8] = {};
+    const int written = WideCharToMultiByte(CP_UTF8, 0, wide, 1, utf8,
+                                            sizeof(utf8), nullptr, nullptr);
+    if (written <= 0) {
+      return;
+    }
+    key.assign(utf8, static_cast<size_t>(written));
+  }
   channel_->InvokeMethod("searchChar",
                          std::make_unique<flutter::EncodableValue>(key));
 }

@@ -18,6 +18,8 @@ class GlobalSearchSheet extends StatefulWidget {
     required this.scale,
     required this.onClose,
     required this.onActivate,
+    this.onRunRecent,
+    this.onRemoveRecent,
   });
 
   final SearchSession session;
@@ -27,6 +29,12 @@ class GlobalSearchSheet extends StatefulWidget {
 
   /// Launch / open the hit (A, Enter, tap).
   final ValueChanged<SearchHit> onActivate;
+
+  /// M80: tap on recent row `index` (re-runs its query).
+  final ValueChanged<int>? onRunRecent;
+
+  /// M80: the remove button on recent row `index`.
+  final ValueChanged<int>? onRemoveRecent;
 
   @override
   State<GlobalSearchSheet> createState() => _GlobalSearchSheetState();
@@ -72,7 +80,10 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     if (!mounted || !_scroll.hasClients) {
       return;
     }
-    final top = _session.resultIndex * _rowExtent;
+    final index = _session.recentMode
+        ? _session.recentIndex
+        : _session.resultIndex;
+    final top = index * _rowExtent;
     final bottom = top + _rowExtent;
     final position = _scroll.position;
     double? target;
@@ -91,6 +102,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     final scale = widget.scale;
     final hits = _session.results;
     final keyboard = _session.keyboardVisible;
+    final recentMode = _session.recentMode;
     return Material(
       color: Colors.black.withValues(alpha: 0.45),
       child: Center(
@@ -116,8 +128,13 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                   SizedBox(height: 8 * scale),
                   Text(
                     keyboard
-                        ? 'A type   X delete   Y space   '
-                              'LB/RB results   B hide keyboard'
+                        ? recentMode
+                              ? 'A type   Y space   LB/RB recent searches   '
+                                    'B hide keyboard'
+                              : 'A type   X delete   Y space   '
+                                    'LB/RB results   B hide keyboard'
+                        : recentMode
+                        ? 'A search again   X remove   Y keyboard   B close'
                         : 'A open   − details   Y keyboard   '
                               'X delete   B close',
                     key: const Key('search-hints'),
@@ -127,8 +144,33 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                     ),
                   ),
                   SizedBox(height: 8 * scale),
+                  if (recentMode)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: 4 * scale),
+                      child: Text(
+                        'Recent searches',
+                        key: const Key('search-recent-heading'),
+                        style: TextStyle(
+                          color: HomeDeckColors.muted,
+                          fontSize: 13 * scale,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
                   Expanded(
-                    child: hits.isEmpty
+                    child: recentMode
+                        ? ListView.builder(
+                            key: const Key('search-recent-list'),
+                            controller: _scroll,
+                            itemExtent: _rowExtent,
+                            itemCount: _session.recent.length,
+                            itemBuilder: (context, index) => _recentRow(
+                              _session.recent[index],
+                              index,
+                              scale,
+                            ),
+                          )
+                        : hits.isEmpty
                         ? const Center(child: Text('No matches'))
                         : ListView.builder(
                             key: const Key('search-results'),
@@ -190,7 +232,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
             ),
           ),
           Text(
-            '${_session.results.length}',
+            _session.recentMode ? '' : '${_session.results.length}',
             key: const Key('search-count'),
             style: TextStyle(color: HomeDeckColors.muted, fontSize: 14 * scale),
           ),
@@ -273,6 +315,81 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                 style: TextStyle(
                   color: HomeDeckColors.muted,
                   fontSize: 12 * scale,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _recentRow(String query, int index, double scale) {
+    final focused = index == _session.recentIndex;
+    return Semantics(
+      selected: focused,
+      button: true,
+      label: 'Recent search $query',
+      child: GestureDetector(
+        key: Key('search-recent-$index'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => widget.onRunRecent?.call(index),
+        child: Container(
+          margin: EdgeInsets.symmetric(vertical: 3 * scale),
+          padding: EdgeInsets.symmetric(horizontal: 10 * scale),
+          decoration: BoxDecoration(
+            color: focused
+                ? HomeDeckColors.cyanDeep.withValues(alpha: 0.22)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12 * scale),
+            border: Border.all(
+              color: focused ? HomeDeckColors.cyan : Colors.transparent,
+              width: 2,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.history_rounded,
+                color: HomeDeckColors.muted,
+                size: 24 * scale,
+              ),
+              SizedBox(width: 14 * scale),
+              Expanded(
+                child: Text(
+                  query,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: HomeDeckColors.ink,
+                    fontSize: 16 * scale,
+                    fontWeight: focused ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (focused)
+                Padding(
+                  padding: EdgeInsets.only(right: 8 * scale),
+                  child: Text(
+                    'X remove',
+                    style: TextStyle(
+                      color: HomeDeckColors.muted,
+                      fontSize: 12 * scale,
+                    ),
+                  ),
+                ),
+              ExcludeFocus(
+                child: IconButton(
+                  key: Key('search-recent-remove-$index'),
+                  tooltip: 'Remove',
+                  iconSize: 20 * scale,
+                  onPressed: widget.onRemoveRecent == null
+                      ? null
+                      : () => widget.onRemoveRecent!(index),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: HomeDeckColors.muted,
+                  ),
                 ),
               ),
             ],
