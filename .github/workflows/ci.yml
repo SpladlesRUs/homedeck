@@ -213,6 +213,17 @@ jobs:
           name: smoke-collections
           path: smoke-collections
           if-no-files-found: ignore
+      - name: Game settings smoke (rename, hide / Show hidden games / unhide, move folder, args + working folder launch once on the worker thread with the fixture's argv / cwd checked, bad working folder is an error toast, rescan + relaunch keep everything, reset; 0 hung probes)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_game_settings_smoke.ps1
+      - name: Upload game settings screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-game-settings
+          path: smoke-game-settings
+          if-no-files-found: ignore
       - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell

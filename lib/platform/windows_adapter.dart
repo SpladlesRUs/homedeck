@@ -267,6 +267,24 @@ class WindowsAdapter implements PlatformAdapter {
         detail: 'This tile has no Windows launch target.',
       );
     }
+    // M82: a per-game working folder must exist (ShellExecute would fail
+    // with no useful message, and the Dart fallbacks would ignore it).
+    final cwd = target.workingDirectory?.trim() ?? '';
+    if (cwd.isNotEmpty) {
+      var exists = false;
+      try {
+        exists = await _io.directoryExists(cwd);
+      } on FileSystemException {
+        exists = false;
+      }
+      if (!exists) {
+        return LaunchFailure.missingFile(
+          targetValue: cwd,
+          detail:
+              'The working folder in Game settings was not found: $cwd',
+        );
+      }
+    }
     if (target.kind == LaunchTargetKind.windowsUri ||
         WindowsPaths.isLaunchUri(target.value)) {
       return _validateUri(target.value);
@@ -343,6 +361,8 @@ class WindowsAdapter implements PlatformAdapter {
         executable: target.value,
         arguments: target.resolvedArguments,
         shortcut: true,
+        workingDirectory: target.workingDirectory,
+        maximized: target.maximized,
       );
       return const LaunchSuccess();
     } on LaunchInFlightException {
@@ -355,6 +375,22 @@ class WindowsAdapter implements PlatformAdapter {
         detail: error.toString(),
       );
     }
+  }
+
+  @override
+  Future<({String target, String? arguments})?> resolveShortcut(
+    String path,
+  ) async {
+    final map = await WindowsNativeBridge.resolveShortcut(path);
+    final target = map?['target'];
+    if (target is! String || target.trim().isEmpty) {
+      return null;
+    }
+    final arguments = map?['arguments'];
+    return (
+      target: target.trim(),
+      arguments: arguments is String ? arguments : null,
+    );
   }
 
   @override

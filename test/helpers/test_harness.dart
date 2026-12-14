@@ -59,6 +59,7 @@ class MemoryWindowsIo implements WindowsIo {
   final Set<String> permissionDenied;
   final launches =
       <({String executable, List<String> arguments, bool shortcut})>[];
+  final launchDirectories = <String?>[];
 
   @override
   Future<bool> fileExists(String path) async =>
@@ -109,7 +110,10 @@ class MemoryWindowsIo implements WindowsIo {
     required String executable,
     required List<String> arguments,
     required bool shortcut,
+    String? workingDirectory,
+    bool maximized = false,
   }) async {
+    launchDirectories.add(workingDirectory);
     launches.add((
       executable: executable,
       arguments: arguments,

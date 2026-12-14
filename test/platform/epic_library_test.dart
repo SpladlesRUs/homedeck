@@ -47,11 +47,15 @@ class _ListingProbeIo implements WindowsIo {
     required String executable,
     required List<String> arguments,
     required bool shortcut,
+    String? workingDirectory,
+    bool maximized = false,
   }) {
     return _inner.startDetached(
       executable: executable,
       arguments: arguments,
       shortcut: shortcut,
+      workingDirectory: workingDirectory,
+      maximized: maximized,
     );
   }
 }
