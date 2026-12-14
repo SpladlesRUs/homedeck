@@ -465,6 +465,14 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'notificationsPeer') {
+        final value = call.arguments;
+        final handler = onNotificationsPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
       if (call.method == 'gameSettingsPeer') {
         final value = call.arguments;
         final handler = onGameSettingsPeer;
@@ -892,6 +900,48 @@ class WindowsNativeBridge {
         'status': status,
         'seq': seq,
       });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M83 Notifications peer Invoked: `open` / `activate` / `dismiss` /
+  /// `clear` / `close`.
+  static void Function(String action)? onNotificationsPeer;
+
+  static int _notificationsPeerSeq = 0;
+
+  /// M83 (x slots 170-175): `notifications-state` (Text, non-empty
+  /// [status], see `notificationsStatus`), `notifications-open` while [openVisible], and while
+  /// [panelOpen] `notifications-activate` (A on the focused row; Clear all
+  /// when that is focused), `notifications-clear` and `notifications-close`;
+  /// `notifications-dismiss` only while a notification row is focused
+  /// ([rowFocused]). While [panelOpen] the runner consumes Enter as one
+  /// confirm for Dart.
+  static Future<void> setNotificationsPeers({
+    required String status,
+    required bool openVisible,
+    required bool panelOpen,
+    required bool rowFocused,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_notificationsPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setNotificationsPeers',
+        <String, Object?>{
+          'status': status,
+          'openVisible': openVisible,
+          'panelOpen': panelOpen,
+          'rowFocused': rowFocused,
+          'seq': seq,
+        },
+      );
     } on MissingPluginException {
       // Tests / non-runner hosts.
     } on PlatformException {

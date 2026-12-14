@@ -12,6 +12,7 @@ import 'package:homedeck/core/game_art_cache.dart';
 import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/menu_music.dart';
+import 'package:homedeck/core/notifications.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/recents.dart';
@@ -56,6 +57,10 @@ Future<void> main(List<String> args) async {
     ),
     searchHistory: SearchHistoryStore(
       path: paths.searchHistoryFile,
+      offThread: runInIsolate,
+    ),
+    notifications: NotificationsStore(
+      path: paths.notificationsFile,
       offThread: runInIsolate,
     ),
   );

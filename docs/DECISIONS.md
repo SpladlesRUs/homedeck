@@ -4440,3 +4440,110 @@ five actions to reach Remove. Checklist: `docs/proof/m82-ally-checklist.md`.
   with Enter or the controller (it needs a click). The panel shows "Steam
   asks to confirm launch options; use the touchscreen or mouse" for Steam
   games. HomeDeck does not click or drive Steam's UI.
+
+### M83-core Local Notifications and the parity-gap refresh
+
+The bell opened an empty panel fed by Steam scan status lines only (kept in
+memory, lost on restart). M83 makes it list events HomeDeck itself saw, with
+no network: what iiSU's notification centre does for a local library.
+
+- Store. `NotificationsStore` (`lib/core/notifications.dart`), newest
+  first, at most 50, in `<support>/notifications.json` (version 1),
+  written atomically through the isolate runner. It follows the
+  `SearchHistoryStore` rules: no disk IO while `active` is false, and the
+  app keeps it false while any scan is busy and at cold empty rest (the
+  same scan gate as art, Recents, collections and search history), so no
+  notification IO starts on the M60 empty-rescan path or a scan commit.
+  Once loaded, or after a local event, it can write at empty rest so
+  removing the final game and scan errors are persisted too. Events posted
+  before the first read show at once and are merged on top of the file.
+  A corrupt file starts empty.
+- Kinds (`NotificationKind`, wire names in the file and the UIA state):
+  `games-added`, `game-removed`, `launch-failed`, `scan-error`,
+  `setup-error`, and `achievement` — a typed hook with an
+  `achievementUnlocked(gameId, name, count:)` poster and its row, icon and
+  A action, but no data source: Steam achievements are PR #85 (open,
+  pending the owner). When #85 lands its "unlocked since last check" calls
+  that poster.
+- Where events come from. All in `LibraryController`, so every caller is
+  covered without touching the screens:
+  - Scan batches. `importDiscovered` (every store scan, including Rescan
+    all, first-run setup, the M74 background rescan and the bare-key
+    scans) opens a batch; `_importFound` collects the ids it commits;
+    Rescan all, first-run setup and `backgroundRescan` wrap their whole
+    run in an outer `beginScanBatch` / `endScanBatch`. The outermost end
+    posts one "N new games added" (names: "A, B and 3 more") for the
+    games still in the library. No timer: nesting is explicit, so tests
+    and the Rescan all loop are deterministic. The M60 sync Epic fixture
+    import (`importEpicFixtureSync`) is deliberately untouched: it does
+    not post (its games then dedupe in the async Epic scan, which adds 0).
+  - Scan errors. A store whose discover throws posts "<Store> scan
+    failed" with the error text (trimmed to 200 characters) and rethrows
+    as before, so Rescan all still moves to the next store.
+  - Removal. `remove(id)` posts "Game removed" with the old name.
+  - Launch failures. `launch(id)` posts "Couldn't start <name>" with the
+    failure headline and detail on any `LaunchFailure`. The runner's
+    mirrored Enter asks Dart to validate on a failed ShellExecute
+    (`RequestDartLaunch`), which lands in `launch`, so native and Dart
+    launches are both covered. The same game failing again within a
+    minute replaces the newest entry instead of stacking.
+  - Setup errors. First-run `_advance` (the look / ROM steps' preference
+    writes) posts "Setup: <step> failed" instead of swallowing the error.
+- Never in the way. Posting only repaints the badge: the panel never opens
+  by itself, nothing requests focus, no toast. A game in front never sees
+  HomeDeck move (the widget test launches a game, posts two events and
+  checks the primary focus is the same node and the panel closed).
+- Panel. Slide-over as before, now with rows: an icon per kind, or the
+  first game's cover with a small kind badge; title, detail, relative time
+  ("Just now", "5 min ago", "3 h ago", "Yesterday", "Thu 09:05",
+  "11/02"); a dot and bold title on rows that were unread when it opened.
+  D-pad up / down walk the rows and then "Clear all" (stops at the ends);
+  A on a row goes to its place and closes the panel; X dismisses the
+  focused row; A on Clear all empties the list; B closes. Pointer: tap a
+  row, its ×, Clear all. Opening marks everything read (the badge clears
+  at once).
+- A goes to: games added → the Library tab, the folder holding most of
+  the new games, focused on the first of them (`_focusLibraryRecord`); a
+  removed game → the Library root; a launch failure or an achievement →
+  the game's detail page (Play / Game settings are one D-pad move away;
+  Achievements tab if the game is gone); scan / setup errors → Settings.
+- Badge. A red count (9+ above nine) on the bell in the top bar, on every
+  tab; the Semantics value reads "<n> unread".
+- Runner routing. While the panel is open `_overlayOpen` is true, so the
+  Enter mirror is cleared and the runner's Enter becomes `launchFocused`,
+  which now counts as a confirm for the panel (same as the Recents
+  drawer); the duplicate Flutter Enter is dropped by
+  `_isSecondConfirmOfPress`. Arrows reach `_onDirection` through the
+  hardware-key path while it is open.
+- UIA (x slots 170-175, 176-179 spare). `notifications-state` (Text, 170)
+  Name `open=<0|1> unread=<n> count=<n> focus=<id|clear|none>
+  kind=<wire|none> first=<wire|none>`, shown once the library has games
+  and the file has been read (never on the empty library, so the M60
+  dumps are unchanged). Buttons: `notifications-open` (171, panel closed
+  and no other overlay), `notifications-activate` (172, A on the focused
+  row), `notifications-dismiss` (173, a row focused), `notifications-clear`
+  (174), `notifications-close` (175). Invoke posts `notificationsPeer`.
+- Dropped: the old in-memory Steam status lines (`_rememberNotification`).
+  "Added N Steam games" is now the games-added entry; "No new Steam
+  games" was noise for a notification centre and stays in Settings.
+
+CI adds `tool/windows_notifications_smoke.ps1`: a Start Menu fixture
+populated through the M60 empty rescan shows `unread=1
+first=games-added`; `notifications-open` reads all; Enter opens the folder
+with a new game focused and launches nothing; a bare `p` scan that adds two
+more posts again; a shortcut whose exe was deleted fails on Enter
+(`launch_failure` traced, toast) and posts `launch-failed`;
+`notifications-dismiss` removes it; a kill + relaunch keeps two read
+entries; `notifications-clear` empties it and a relaunch stays empty; zero
+hung WM_NULL probes. Checklist: `docs/proof/m83-ally-checklist.md`.
+
+Parity gap. `docs/parity-gap.md` is rewritten against `main` @ `becbf6c`
+plus M83: the feature table now matches main (folders page since M64,
+Carousel / XMB, Collections, Jump back in, Manage Media, Home edit mode,
+fuzzy search, first-run look / ROM steps, per-game settings, sleep /
+resume, CI fixes), each row with its milestones; the M64 ranked list is
+kept as "Closed gaps" with where each closed; what remains is ranked:
+achievements (#85, pending owner), physical controller checks (deferred
+by the owner), small offline polish, and the online-only features
+(Friends, online notifications, online art scraper, exact Steam
+achievement times).

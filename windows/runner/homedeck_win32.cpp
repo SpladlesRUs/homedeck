@@ -1394,6 +1394,46 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setNotificationsPeers") {
+          std::string status;
+          bool open_visible = false;
+          bool panel_open = false;
+          bool row_focused = false;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            const auto flag = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return false;
+              }
+              const auto* value = std::get_if<bool>(&found->second);
+              return value != nullptr && *value;
+            };
+            open_visible = flag("openVisible");
+            panel_open = flag("panelOpen");
+            row_focused = flag("rowFocused");
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetNotificationsPeers(seq, Utf8ToWide(status), open_visible,
+                                panel_open, row_focused);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setGameDetailPeers") {
           std::string status;
           bool open_visible = false;
@@ -3250,6 +3290,43 @@ void HomedeckWin32::SetGameSettingsPeers(int64_t seq,
   settings_show_hidden_peer_.SetVisible(
       parent, show_hidden_visible,
       [this]() { NotifyGameSettingsPeer("show-hidden"); });
+}
+
+void HomedeckWin32::SetNotificationsPeers(int64_t seq,
+                                          const std::wstring& status,
+                                          bool open_visible, bool panel_open,
+                                          bool row_focused) {
+  if (seq <= notifications_seq_) {
+    return;
+  }
+  notifications_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool visible = !status.empty();
+  if (visible) {
+    notifications_state_peer_.SetName(status);
+  }
+  notifications_state_peer_.SetVisible(parent, visible, nullptr);
+  notifications_open_peer_.SetVisible(
+      parent, visible && open_visible && !panel_open,
+      [this]() { NotifyNotificationsPeer("open"); });
+  const bool open = visible && panel_open;
+  notifications_activate_peer_.SetVisible(
+      parent, open, [this]() { NotifyNotificationsPeer("activate"); });
+  notifications_dismiss_peer_.SetVisible(
+      parent, open && row_focused,
+      [this]() { NotifyNotificationsPeer("dismiss"); });
+  notifications_clear_peer_.SetVisible(
+      parent, open, [this]() { NotifyNotificationsPeer("clear"); });
+  notifications_close_peer_.SetVisible(
+      parent, open, [this]() { NotifyNotificationsPeer("close"); });
+}
+
+void HomedeckWin32::NotifyNotificationsPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "notificationsPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
 }
 
 void HomedeckWin32::NotifyGameSettingsPeer(const char* action) {
