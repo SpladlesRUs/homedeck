@@ -74,6 +74,17 @@ runs).
 12. Icons: `icons=` in the trace is expected to be 0 on the Ally (Steam
     keeps no achievement icons on disk there); the trophy glyph shows.
 
+## Re-smoke after the @ 3c0766c fixes
+
+13. Kingdom: Classic "Day XX" reads the same minute as the Steam client
+    (seconds now round). Armello's three dates read Steam's local cache
+    (Jul 27) and may differ from the Steam page after a re-sync: expected,
+    documented, not a FAIL.
+14. Launch a Steam game, return after under a minute: the trace shows
+    `achievements_return src=...` and `achievements_refresh why=resume`
+    on that first return. Repeat three times with short and long runs;
+    every return refreshes.
+
 ## Required regressions
 
 - Run M60 empty-rescan twice with fresh empty profiles and preserve-sawBusy:

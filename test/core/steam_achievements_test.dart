@@ -179,6 +179,19 @@ void main() {
         formatUnlockTime(DateTime(2026, 12, 9, 12, 0)),
         'Dec 9, 2026 @ 12:00pm',
       );
+      // Seconds round to the nearest minute, like the Steam client.
+      expect(
+        formatUnlockTime(DateTime(2026, 7, 30, 22, 22, 30)),
+        'Jul 30, 2026 @ 10:23pm',
+      );
+      expect(
+        formatUnlockTime(DateTime(2026, 7, 30, 22, 22, 29)),
+        'Jul 30, 2026 @ 10:22pm',
+      );
+      expect(
+        formatUnlockTime(DateTime(2026, 12, 31, 23, 59, 45)),
+        'Jan 1, 2027 @ 12:00am',
+      );
       // UTC input is shown in the machine's local time.
       final utc = DateTime.utc(2026, 7, 30, 19, 48);
       expect(formatUnlockTime(utc), formatUnlockTime(utc.toLocal()));

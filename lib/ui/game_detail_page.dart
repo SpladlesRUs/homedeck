@@ -104,8 +104,13 @@ String formatPlayTime(Duration value) {
 }
 
 /// Steam-style unlock time in local time: "Jul 30, 2026 @ 7:48pm".
+/// Seconds round to the nearest minute like the Steam client (Ally
+/// @ 3c0766c: Kingdom: Classic "Day XX" read 22:22 truncated where Steam
+/// shows 22:23; the two others, under 30 s, matched).
 String formatUnlockTime(DateTime value) {
-  final local = value.toLocal();
+  final local = DateTime.fromMillisecondsSinceEpoch(
+    (value.millisecondsSinceEpoch + 30000) ~/ 60000 * 60000,
+  );
   const months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',

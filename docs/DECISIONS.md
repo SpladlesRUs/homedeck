@@ -3883,3 +3883,22 @@ launches Bravo exactly once. Zero hung WM_NULL probes. Checklist:
 `docs/proof/m79-ally-checklist.md`. The empty-rescan, force-wake and launch
 paths are unchanged.
 >>>>>>> origin/main
+- Ally re-smoke @ 3c0766c:
+  - Unlock times come from Steam's local cache (the library cache's
+    `rtUnlocked`, else the stats file) and are shown as Steam stored them.
+    They can differ from the time on the Steam client / store achievements
+    page when Steam re-syncs achievements with its servers: on the Ally,
+    Armello's local `rtUnlocked` reads Jul 27 22:15-22:16 for three
+    achievements whose Steam page shows Jul 30 19:48 (trace
+    `times_json=8 time_diff=0`). HomeDeck does not guess a correction.
+  - Minutes round to the nearest minute like the Steam client (Kingdom:
+    Classic "Day XX" was one minute early when seconds were truncated; the
+    two achievements that already matched are unchanged by rounding when
+    their seconds are under 30).
+  - Refresh on return: every successful launch (tile, Recents, Jump back
+    in, detail Play, or the runner's native Enter) arms a re-read. The
+    first time HomeDeck regains focus after losing it (window focus or
+    lifecycle inactive → resumed), or a tracked game exits, it refreshes
+    at once with no throttle (`achievements_return src=<focus|lifecycle|
+    game_exit|session_end>` then `achievements_refresh why=resume`). Other
+    resumes without a launch keep the 20 s throttle.

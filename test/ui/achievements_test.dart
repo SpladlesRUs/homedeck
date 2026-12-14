@@ -463,4 +463,55 @@ void main() {
       'game=900001 unlocked=3 total=5 state=ready section=closed',
     );
   });
+
+  testWidgets('every return from a launched game re-reads achievements, '
+      'even a short run (focus and lifecycle paths)', (tester) async {
+    _setUp(tester);
+    var reads = 0;
+    Future<R> counting<R>(R Function() computation) async {
+      reads++;
+      return computation();
+    }
+
+    AchievementsLoader.defaultOffThread = counting;
+    final harness = await _steamLibrary(tester);
+    await pumpHomeDeck(tester, harness);
+    await _openTab(tester);
+    expect(reads, 1);
+    await tester.tap(find.byKey(const Key('tab-home')));
+    await _settle(tester);
+
+    Future<void> launchAlpha() async {
+      await tester.tap(find.byKey(const ValueKey('tile-app-1')));
+      await tester.pump();
+      await _afterConfirm(tester);
+      final before = harness.adapter.launched.length;
+      harness.gamepad.emit(GamepadButton.a);
+      await _settle(tester);
+      expect(harness.adapter.launched.length, before + 1);
+    }
+
+    // Short run: the game takes focus and gives it back within seconds.
+    await launchAlpha();
+    expect(reads, 1, reason: 'no read before HomeDeck is left');
+    harness.windowMode.emitFocus(true); // focus echo of the launch press
+    await _settle(tester);
+    expect(reads, 1, reason: 'focus before leaving is not a return');
+    harness.windowMode.emitFocus(false);
+    harness.windowMode.emitFocus(true);
+    await _settle(tester);
+    expect(reads, 2, reason: 'return after a launch always re-reads');
+    // A plain refocus soon after (no launch) does not re-read again.
+    harness.windowMode.emitFocus(false);
+    harness.windowMode.emitFocus(true);
+    await _settle(tester);
+    expect(reads, 2);
+
+    // Lifecycle path (inactive → resumed) after another launch.
+    await launchAlpha();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _settle(tester);
+    expect(reads, 3);
+  });
 }

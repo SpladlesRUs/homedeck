@@ -239,6 +239,11 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _detailFromAchievements = false;
   DateTime _achievementsReadAt = DateTime.fromMillisecondsSinceEpoch(0);
   AppLifecycleListener? _lifecycle;
+
+  /// A game was launched and its achievements have not been re-read since
+  /// HomeDeck came back ([_achievementsLeft]: HomeDeck lost focus after it).
+  bool _achievementsAwaitingReturn = false;
+  bool _achievementsLeft = false;
   bool _addOpen = false;
   bool _menuOpen = false;
 
@@ -358,7 +363,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _achievements.addListener(_onAchievements);
     // M78: Steam writes new unlocks while a game runs; Steam launches are
     // not waited on, so re-read when HomeDeck comes back to the front.
-    _lifecycle = AppLifecycleListener(onResume: _achievementsOnResume);
+    _lifecycle = AppLifecycleListener(
+      onResume: () => _achievementsReturned('lifecycle'),
+      onInactive: _achievementsLeftFront,
+      onHide: _achievementsLeftFront,
+    );
+    _window.addFocusListener(_onWindowFocusForAchievements);
     _window.addListener(_onWindowMode);
     widget.music?.addListener(_onLibrary);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
@@ -731,6 +741,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ..removeListener(_onDetailInfo)
       ..dispose();
     _lifecycle?.dispose();
+    _window.removeFocusListener(_onWindowFocusForAchievements);
     _achievements
       ..removeListener(_onAchievements)
       ..dispose();
@@ -802,12 +813,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     // Every launch ducks, not only when a blur follows.
     unawaited(widget.music?.duck(launch: true));
+    _achievementsLaunched();
   }
 
   /// Runner: the tracked process of the latest launch exited.
   void _gameSessionEndedFromNative() {
     _library.recents.endSession();
-    _refreshAchievements('session_end');
+    _achievementsReturned('session_end');
   }
 
   /// M67 `recents-open` (`open`) or Settings `settings-clear-recents`
@@ -3940,10 +3952,47 @@ class _HomeScreenState extends State<HomeScreen> {
     scheduleMicrotask(() => _refreshAchievements('rescan'));
   }
 
-  void _achievementsOnResume() {
-    if (DateTime.now().difference(_achievementsReadAt) >
-        const Duration(seconds: 20)) {
+  /// A game launched: the next return to HomeDeck re-reads achievements,
+  /// however short the run (Ally @ 3c0766c: a one-minute Kingdom run got
+  /// no refresh on return; the old 20 s throttle and resume-only signal
+  /// missed it).
+  void _achievementsLaunched() {
+    _achievementsAwaitingReturn = true;
+    _achievementsLeft = false;
+    ScanTrace.write('achievements_await_return');
+  }
+
+  void _achievementsLeftFront() {
+    if (_achievementsAwaitingReturn) {
+      _achievementsLeft = true;
+    }
+  }
+
+  void _onWindowFocusForAchievements(bool focused) {
+    if (focused) {
+      _achievementsReturned('focus');
+    } else {
+      _achievementsLeftFront();
+    }
+  }
+
+  /// HomeDeck is back in front ([src]: `focus`, `lifecycle`, `game_exit`,
+  /// `session_end`). After a launch, the first return that follows a focus
+  /// loss (or any tracked exit) always refreshes. Other resumes refresh at
+  /// most every 20 s.
+  void _achievementsReturned(String src) {
+    final exit = src == 'game_exit' || src == 'session_end';
+    if (_achievementsAwaitingReturn && (_achievementsLeft || exit)) {
+      _achievementsAwaitingReturn = false;
+      _achievementsLeft = false;
+      ScanTrace.write('achievements_return src=$src');
       _refreshAchievements('resume');
+      return;
+    }
+    if (exit ||
+        DateTime.now().difference(_achievementsReadAt) >
+            const Duration(seconds: 20)) {
+      _refreshAchievements(exit ? src : 'resume');
     }
   }
 
@@ -4360,7 +4409,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await _library.setWindowPrefs(_chromeWindowPrefs());
     if (mounted) {
       setState(() {});
-      _refreshAchievements('game_exit');
+      _achievementsReturned('game_exit');
     }
   }
 
@@ -5286,6 +5335,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     onLaunched?.call();
     if (outcome is LaunchSuccess) {
+      _achievementsLaunched();
       await widget.music?.duck(launch: true);
       await _enterFullscreenOnLaunchIfEnabled();
       return;
