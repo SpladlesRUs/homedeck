@@ -4116,8 +4116,12 @@ pins → start at sign-in → Home.
   Yes (opens the browser; with a saved folder it reads "Yes: <path>" and
   starts there), and on Windows "Choose with the Windows folder dialog…"
   (`getDirectoryPath`). The browser is a single D-pad list: the starting
-  places (`HOMEDECK_ROM_BROWSE_ROOTS` entries, then drives C:–Z: that exist,
-  then home, Documents, Downloads), and inside a folder "Use this folder",
+  places (`HOMEDECK_ROM_BROWSE_ROOTS` entries, then the drives from
+  `GetLogicalDrives` minus CD / DVD and rootless letters via `GetDriveTypeW`,
+  never probed, then home, Documents, Downloads). The first CI run probed
+  C:–Z: with `existsSync` and the list took 15s on the runner: an idle or
+  missing drive can block for seconds, so drives are not touched until
+  opened (opening one is off-thread with `busy=1` meanwhile), and inside a folder "Use this folder",
   "Up" and the subfolders (hidden / `$` names skipped, 400 at most). A opens,
   B goes up (from a starting place or drive root back to the list, from the
   list out of the browser). The M77 Manage Media browser was not reused: it

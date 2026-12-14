@@ -160,12 +160,15 @@ void main() {
       }
     });
 
-    test('starting places include existing folders only', () {
+    test('starting places list drives and the home folder', () {
       final roots = setupFolderRootsSync();
       expect(roots, isNotEmpty);
-      for (final root in roots) {
-        expect(Directory(root).existsSync(), isTrue, reason: root);
+      final home =
+          Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
+      if (home != null && Directory(home).existsSync()) {
+        expect(roots, contains(home));
       }
+      expect(roots.toSet(), hasLength(roots.length));
     });
   });
 }
