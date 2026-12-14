@@ -2085,10 +2085,17 @@ void main() {
       expect(find.text('Carousel'), findsOneWidget);
       expect(find.text('XMB'), findsOneWidget);
 
-      expect(find.text('Coming soon'), findsNWidgets(2));
+      expect(find.text('Coming soon'), findsNothing);
 
-      // Carousel is "coming soon": tapping it changes nothing.
+      // Every layout can be picked (M75).
       await tester.tap(find.byKey(const Key('layout-selection-carousel')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(harness.controller.state.layoutSelection, 'carousel');
+      await tester.tap(find.byKey(const Key('layout-selection-standard')));
       await tester.pump();
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 50));

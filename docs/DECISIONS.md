@@ -3334,6 +3334,190 @@ installed while asleep.
   WM_NULL probes. Widget tests in `test/ui/power_resume_test.dart`.
   Checklist: `docs/proof/m74-ally-checklist.md`.
 
+### M75-core Carousel and XMB Home layouts
+
+iiSU parity, Appearance > Layout: Carousel and XMB were "Coming soon" and
+could not be picked. All three layouts now apply live, persist in
+`library.json` (`layoutSelection`) and survive relaunch.
+
+- **Layouts change Home only.** The Library tab (root grid, folders,
+  paging, M64 peers) is the same in every layout. Other tabs, the dock,
+  overlays and the detail page are unchanged.
+- **Carousel** (`lib/ui/carousel_home.dart`): pinned games in Home slot
+  order as one row of square box-art `AppTile`s; the focused tile is 1.45x
+  and centred, with its title and store badge under it. The hero backdrop
+  is the existing Home `ArtBackdrop` (M65), so it follows the focused game.
+  Left / Right move one tile; LB / RB (and PageUp / PageDown) jump five
+  (`kCarouselPageStep`). The row **stops at both ends** for single steps
+  and jumps alike. At an end, LB / RB fall through to the normal tab switch,
+  so the controller can still leave Home. Up / Down do nothing. Only the
+  focused tile and 4 on each side are built.
+- **XMB** (`lib/ui/xmb_home.dart`): a horizontal row of categories, left to
+  right: Home pins, Recents, one per Library folder (grouped as the Library
+  tab currently groups, by console or by app) and Settings. Empty
+  categories are left out; Settings is always there. Under the focused
+  category is a vertical list with cover thumbnails (`AppTile`, so the M71
+  ring, dynamic borders and badges apply) and titles. Left / Right change
+  category, Up / Down move in the list, and both stop at the ends. Each
+  category remembers its row. B goes to the top of the list, then to the
+  first category. Settings items are actions (Settings, Layout, Theme
+  editor, Search, Recents drawer) with `xmb-action:<name>` focus ids that
+  never match a game. The visuals are HomeDeck's own: Material glyphs in
+  rounded accent chips. No console-maker art, sounds or names besides the
+  generic "XMB" label iiSU uses.
+- **Shared paths.** Both layouts set the same `_focusedId` as Standard, so
+  A (runner Enter mirror and Dart), the M72 worker launch, Recents, the `-`
+  detail page, the Start tile menu (pin / unpin), Y Search, dynamic borders
+  and selection ring styles all work unchanged. Move mode (Reorder), New
+  page and Refresh Home are Standard-only and hidden from the menu in the
+  other layouts.
+- **Focus on a switch.** The focused game stays focused if the new layout
+  shows it (Carousel: pinned; XMB: the current column, else the first
+  column holding it, in the order Home, Recents, Library folder; Standard:
+  pinned). Otherwise focus goes to the remembered Carousel index or XMB row,
+  or to Now Playing in Standard, never to a game that is not on screen. The
+  fix-up runs after the frame and waits until no overlay (the Layout
+  panel) is open. The same check heals focus after an unpin from the
+  detail page or the menu.
+- **Appearance reset** returns the layout to Standard (it already reset
+  `layoutSelection`).
+- **M76 "Jump back in"** per layout. Standard: unchanged (page 0 header).
+  Carousel: the same `JumpBackStrip` sits above the row (Carousel has no
+  vertical axis of its own). Up from the row enters it on the most recent
+  game, Left / Right move, A relaunches (M72), `-` opens detail, and Down
+  or B return to the row tile it was entered from. The row keeps its
+  position and drops its ring while a card has focus, and
+  `home-layout-state` keeps reporting the row tile. XMB: no strip. Its
+  Recents column already lists the same games most recent first, and a
+  strip would add a second horizontal axis to the cross. `jump-back-state`
+  is hidden on XMB Home. Focus state, launch mirroring and peers are M76's
+  own (`_jumpBackId`); only the visibility rule (`_jumpBackVisible`) and
+  Carousel's Up are new.
+- **M73 Collections.** XMB's Library columns come from `libraryFolders`,
+  so each non-empty collection is a column after the store / console
+  folders, in the order Library shows them (empty collections are left
+  out, like empty folders). The column follows collection edits. In
+  every layout the Start tile menu acts on the focused game, so Add to
+  collection works from Carousel and XMB tiles. Remove from collection
+  stays a Library-folder action. Carousel has no collection view; its row
+  is Home pins only.
+- **M74 resume** keeps a focused strip card (Standard or Carousel) as it
+  is: the card is held by id, so the heal re-mirrors it for Enter and
+  returns `heal=ok` instead of moving focus to a grid tile.
+- **M74 resume** on Carousel / XMB Home keeps focus when the layout shows
+  the game and otherwise uses the layout's own fallback, not the Standard
+  grid's ids (`heal=ok` / `moved` as before).
+- UIA (x slots 90-93): `home-layout-state` (Text) Name
+  `layout=<id> [category=<id> ]focus=<id> index=<n>/<total> game=<title>`
+  (1-based, `0` when nothing in the row is focused; hidden while another
+  tab shows). `appearance-layout-standard` / `-carousel` / `-xmb` (Invoke)
+  show with the M71 appearance peers and post `appearancePeer`
+  `layout-<id>`. The empty-rescan, force-wake and launch paths are
+  untouched.
+
+CI adds `tool/windows_layout_smoke.ps1` (Start Menu fixture of 22 .lnk
+games to counter exes, `HOMEDECK_STORES_FIXTURE_ONLY=1`,
+`HOMEDECK_SKIP_FIRST_RUN=1`). It pins every game from its detail page,
+relaunches on Home and then, for Carousel, XMB and Standard, switches via
+`appearance-layout-*`, D-pads with SendKeys asserting `home-layout-state`
+after each key, and launches the focused game with Enter: one counter line
+and one `launch_dispatch` per layout. It logs the key-to-Name latency for
+Carousel Right x20 and XMB Down x20, checks that a relaunch keeps XMB, and
+requires 0 hung WM_NULL probes. Checklist:
+`docs/proof/m75-ally-checklist.md`.
+
+#### M75 Ally focus follow-up (8db7074)
+
+Flutter can restore a previously focused game node when XMB replaces its
+column; that game can also occur in the Home column. Carousel / XMB now
+take selection from explicit navigation, taps or accessibility focus, not
+incidental FocusNode gains, and reattach keyboard focus to the selected row
+after rebuilding. Library has its own selection, so a tab round trip uses
+the remembered Home game. Leaving XMB Settings through Layout restores the
+remembered Home-column row when the focused item is an action; a directly
+focused game still follows the existing layout-switch rules.
+
+The separate tile-menu Move action now uses the same Standard-only gate as
+Reorder, New page and Refresh Home. Rapidly returning to a game also gives
+each backdrop fade a distinct transition key, avoiding duplicate outgoing
+keys while retaining the crossfade. `test/ui/layout_focus_restore_test.dart`
+covers the 23-pin shared-game case, B and Esc, both Library round trips,
+Settings → Layout → Standard, actual keyboard focus, one launch of the
+restored game, and menu availability in all three layouts. The M60 rescan
+and launch dispatch paths are unchanged.
+
+#### M75 second Ally focus / latency follow-up (7af968f)
+
+The precise failing route includes seeded Recents between Home and Native
+Library: visit Access 9/23, Up to Isaac 7/23, Right twice, Down, Esc twice.
+A late accessibility-focus callback from a detached column can still select
+Access despite suppressing incidental FocusNode gains. Focus nodes now belong
+to the layout/category, and XMB callbacks carry a column epoch that expires
+on departure (including a return to the same category). Current-column
+accessibility focus still selects normally. The regression recreates that
+route, delivers old Library and Home callbacks after returning, checks the
+actual ring/primary focus and launches the restored game once.
+
+Strict latency failed on the Ally at 233.172ms (Carousel) / 111.603ms (XMB),
+despite settled samples below 100ms. During Carousel/XMB navigation, layout UIA updates precede
+secondary artwork/status peer traffic within the same post-frame callback;
+they are not published before the committed focus frame. Backdrop fades
+isolate their repaint and reuse the tile's bounded cover decode. Optional
+`HOMEDECK_LAYOUT_TIMING=1` traces native nudge → Dart focus → committed frame
+→ UIA publication to diagnose any remaining outlier; the untraced strict
+maximum-below-100ms acceptance gate is unchanged. These optimizations need
+the next Ally measurement; local tests do not establish device latency.
+
+The prior M60 busy samples were post-Invoke, so busy-during-Invoke is still
+unverified. The checklist requires synchronized concurrent UIA observation
+inside the actual Invoke interval, without artificial holds. M60 product
+code and PR80's launch-completion / process-exit ordering are untouched.
+
+#### M75 d220e07 evidence: measure the full interval
+
+The fresh Ally run passed both Isaac Back paths and both Armello dock
+returns, so that fix is retained. All 40 strict samples still failed:
+Carousel 312.6925–365.6137ms (median 342.0904), XMB 309.6274–473.4059ms
+(median 402.3865). In the separate traced restart, native nudge-to-peer
+was 0–32ms and focus-to-frame 10–14ms, while external measurements were
+377.9707–594.2157ms. Those intervals cannot be substituted for each other.
+The complete helpers contain no timed post-send sleep, but each poll does
+a fresh descendant UIA lookup and Name read. The old CSVs do not separate
+SendKeys from query cost, so they do not prove which stage caused the gap.
+
+`tool/windows_layout_timing.ps1` keeps the original end-to-end interval and
+lookup strategy while recording send, cumulative/max query, polling/match
+overhead and approximate process CPU/working-set data. No observer cost is
+subtracted. A causal contract test makes selection ready immediately, then
+delays the observer: raw latency still fails 100ms. It also covers slow sends
+and repeated polls. CI records per-sample stage CSVs; its historical 3-second
+movement sanity check remains distinct from the strict Ally all-sample
+maximum below 100ms. Opt-in layout traces join committed focus to raster
+timings by engine frame number; raster completion does not establish physical
+scanout time. Optional post-state visual probes report capture cost separately.
+
+The Standard Search → folder → Back → Home dock case failed identically
+using main a62aa91 and PR83 HomeScreen implementations. A one-use Search
+origin bookmark now restores that Home pin; ordinary Library-to-Standard tab
+selection and the successful Carousel/XMB focus logic are unchanged. The
+regression verifies the original pin and one correct launch after return.
+Remove focus/page restoration belongs to the media worker. M60 publication
+is unchanged and its in-flight busy proof remains unresolved.
+
+The separate PR80 a2cf5a0 Search transcript has a different failure: physical
+`y` opens `keyboard=on key=q`, physical typing produces `query=native`,
+and Enter produces `query=nativeq` rather than opening the folder. Main
+and this PR intentionally show the keyboard when a controller is connected;
+the packaged Search smoke assumes no controller. A regression with a
+connected in-memory controller reproduces that exact sequence with both
+main a62aa912's HomeScreen and this PR, then confirms Back hides the
+keyboard and Enter opens Native without launching a game. The archived
+transcript does not directly record controller connection state, so device
+setup remains an inference. Record actual connection/keyboard state and
+honor the existing Back-to-results step before testing folder activation;
+do not count the dependent folder/detail failures as an isolated product
+regression or conflate them with the Standard Home bookmark fix.
+
 ### M76-core Home "Jump back in" row (iiSU parity: Recents on Home)
 
 Home page 0 shows a "Jump back in" strip of the last five played games
