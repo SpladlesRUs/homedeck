@@ -3800,6 +3800,19 @@ handler). The known mechanism is the synchronous Dart ScanTrace NtWriteFile
 stall that launch and Recents traces hit on the window thread, now
 queued and atomic. If it recurs, the watchdog captures the stack.
 
+`detail_music_back_after_steam` (run 49182299846 attempt 3, and twice at
+`d659cac`) was a product race in `MenuMusicController.duck`. The launch
+duck's fade finished and its gen check passed, so it issued
+`player.pause()`. Focus returned while that pause was in flight. unduck
+resumed and faded back to 0.35, then the late pause landed. The trace
+reads `music_fade_done ducked=true`, `music_resume ducked=false`,
+`music_pause ducked=false`, `music_fade_done playing=false volume=0.35`,
+and nothing resumed the unducked menu afterward. duck now re-issues the
+resume after its pause completes when an unduck has superseded it. It
+waits on nothing else, so the stuck-pause launch regression still holds. A
+unit regression gates the pause, unducks during it and requires playing
+music; it fails against the old duck.
+
 - Flushed library.json writes on the UI thread (product). cdb caught the
   window thread for 1.6s in `NtFlushBuffersFile` from Dart, with
   `...\HomeDeck\library.json` on its stack. `_commit` called `saveSync`
