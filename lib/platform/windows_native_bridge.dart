@@ -533,6 +533,12 @@ class WindowsNativeBridge {
         if (call.arguments case final String action) onMediaPeer?.call(action);
         return;
       }
+      if (call.method == 'homeEditPeer') {
+        if (call.arguments case final String action) {
+          onHomeEditPeer?.call(action);
+        }
+        return;
+      }
       if (call.method == 'jumpBackPeer') {
         final value = call.arguments;
         final handler = onJumpBackPeer;
@@ -651,6 +657,39 @@ class WindowsNativeBridge {
       /* Non-runner hosts. */
     } on PlatformException {
       /* UIA assist only. */
+    }
+  }
+
+  /// M79 `home-edit-*` UIA peer Invoked: `toggle`, `done`, `remove`,
+  /// `add-page`, `remove-page`, `media` or `layout`.
+  static void Function(String action)? onHomeEditPeer;
+  static int _homeEditPeerSeq = 0;
+
+  /// M79: `home-edit-state` (Name [status]; empty hides every home-edit
+  /// peer), `home-edit-button` while [buttonVisible], and the edit bar
+  /// buttons while [editing] (the runner then turns Enter into one
+  /// consumed confirm, so edit mode never launches). Rising `seq`.
+  static Future<void> setHomeEditPeers({
+    required String status,
+    required bool buttonVisible,
+    required bool editing,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_homeEditPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setHomeEditPeers', <String, Object?>{
+        'status': status,
+        'buttonVisible': buttonVisible,
+        'editing': editing,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
     }
   }
 

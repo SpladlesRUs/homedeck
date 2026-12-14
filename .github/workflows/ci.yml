@@ -117,6 +117,16 @@ jobs:
           name: smoke-jump-back
           path: smoke-jump-back
           if-no-files-found: ignore
+      - name: Home edit smoke (pencil via Up + Enter through the hook; carry a tile across pages; Delete removes; pages add / remove; media peer; relaunch keeps order; 0 launch_dispatch in edit mode; no hung probes)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_home_edit_smoke.ps1
+      - name: Upload Home edit screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-home-edit
+          path: smoke-home-edit
+          if-no-files-found: ignore
       - name: Launch thread smoke (slow steam handler on the worker thread; 0 WM_NULL timeouts, one fixture, fixture foreground; local .exe watch + restore)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_launch_thread_smoke.ps1

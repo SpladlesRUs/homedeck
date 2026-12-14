@@ -38,7 +38,11 @@ class HomeGrid extends StatelessWidget {
     required this.onReorderDrop,
     required this.focusNodeFor,
     this.featured,
+    this.pickedId,
   });
+
+  /// M79: the tile carried in Home edit mode.
+  final String? pickedId;
 
   final LibraryController controller;
   final HomeDeckMetrics metrics;
@@ -113,6 +117,7 @@ class HomeGrid extends StatelessWidget {
           focused: focusedId == app.id,
           hovered: hoveredId == app.id,
           moveMode: moveMode,
+          picked: pickedId == app.id,
           autofocus: false,
           focusNode: focusNodeFor(app.id),
           onActivate: () => onLaunch(app),
@@ -158,7 +163,11 @@ class HomePagedView extends StatelessWidget {
     required this.onPage,
     required this.focusNodeFor,
     this.header,
+    this.pickedId,
   });
+
+  /// M79: the tile carried in Home edit mode.
+  final String? pickedId;
 
   final LibraryController controller;
   final HomeDeckMetrics metrics;
@@ -228,6 +237,7 @@ class HomePagedView extends StatelessWidget {
                 focusedId: focusedId,
                 hoveredId: hoveredId,
                 moveMode: moveMode,
+                pickedId: pickedId,
                 featured: featured,
                 onFocus: onFocus,
                 onHover: onHover,

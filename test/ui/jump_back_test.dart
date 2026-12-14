@@ -220,8 +220,11 @@ void main() {
     expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=app-1 '));
     await _press(tester, harness, GamepadButton.dpadRight);
     expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=app-1 '));
+    // M79: Up from the strip moves onto the Home chrome (pencil); Down
+    // from there returns to the grid tile the strip was entered from.
     await _press(tester, harness, GamepadButton.dpadUp);
-    expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=app-1 '));
+    expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=none '));
+    expect(HomeScreen.homeEditPeerStatus, contains('focus=pencil'));
 
     await _press(tester, harness, GamepadButton.dpadDown);
     expect(HomeScreen.jumpBackPeerStatus, startsWith('count=2 focus=none '));

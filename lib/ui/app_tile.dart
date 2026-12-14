@@ -31,9 +31,13 @@ class AppTile extends StatelessWidget {
     this.onDragStarted,
     this.onDroppedOn,
     this.selectOnFocusGain = true,
+    this.picked = false,
   });
 
   final AppRecord app;
+
+  /// M79: this tile is being carried in Home edit mode ([moveMode]).
+  final bool picked;
 
   /// False on M75 Carousel / XMB rows: a FocusNode that gains focus on its
   /// own (Flutter restoring focus to a node the same game shares with
@@ -58,7 +62,7 @@ class AppTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final visual = TileFace(
+    final base = TileFace(
       metrics: metrics,
       focused: focused,
       hovered: hovered,
@@ -116,6 +120,34 @@ class AppTile extends StatelessWidget {
         ],
       ),
     );
+    // M79 Home edit mode: every tile gets an outline; the carried one is
+    // lifted with a thick accent border.
+    final Widget visual = !moveMode
+        ? base
+        : Transform.scale(
+            scale: picked ? 1.06 : 1,
+            child: Container(
+              key: Key(picked ? 'tile-picked' : 'tile-edit-outline'),
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14 * metrics.scale),
+                border: Border.all(
+                  color: picked
+                      ? AppearanceScope.of(context).accent
+                      : Colors.white54,
+                  width: picked ? 4 : 1.5,
+                ),
+              ),
+              decoration: picked
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(14 * metrics.scale),
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black54, blurRadius: 18),
+                      ],
+                    )
+                  : null,
+              child: base,
+            ),
+          );
 
     return Focus(
       focusNode: focusNode,
