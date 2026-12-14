@@ -50,6 +50,14 @@ function AppCount() {
   if (-not (Test-Path $lib)) { return 0 }
   try { return @((Get-Content $lib -Raw | ConvertFrom-Json).apps).Count } catch { return 0 }
 }
+# Finished bare-key imports (lib/core/scan_trace.dart). library.json has the
+# apps before the import returns, and its completion focuses the first game
+# (opening that folder if the Library is up), so navigate after this moves.
+function ScanEnds([string]$label) {
+  $t = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (-not (Test-Path $t)) { return 0 }
+  return @(Select-String -Path $t -SimpleMatch "scan_end $label ").Count
+}
 function WaitFor([scriptblock]$cond, [int]$timeoutSec) {
   $deadline = (Get-Date).AddSeconds($timeoutSec)
   while ((Get-Date) -lt $deadline) {
@@ -157,8 +165,9 @@ try {
 
   Focus-HomeDeck
   $sw = [Diagnostics.Stopwatch]::StartNew()
+  $ends0 = ScanEnds 'epic'
   $shell.SendKeys('e')
-  $imported = WaitFor { (AppCount) -ge $Games } 60
+  $imported = WaitFor { (AppCount) -ge $Games -and (ScanEnds 'epic') -gt $ends0 } 60
   Check 'paging_scan_e' $imported ("apps={0} after {1:N0}ms" -f (AppCount), $sw.ElapsedMilliseconds)
 
   # 2: Library tab via UIA.

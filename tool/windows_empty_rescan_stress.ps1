@@ -264,14 +264,21 @@ function Invoke-EmptyRescan([string]$label, $peer, [bool]$silent, [int]$minApps 
   $before = @(CrumbLines).Count
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $invoked = Invoke-El $peer
-  $sawBusy = $false; $apps = 0
+  # Populate and busy are independent observations. A fixture import can
+  # write library.json before UIA's first lookup sees the published peer.
+  # Keep the Ally's immediate + 50ms / 12s busy poll even after populate,
+  # while recording populate against its original 90s deadline.
+  $sawBusy = $false; $busyMs = -1; $apps = 0; $ms = -1
   while ($sw.Elapsed.TotalSeconds -lt $PopulateTimeoutSec) {
-    if (-not $silent -and -not $sawBusy -and $null -ne (Find-Uia 'library-rescanning')) { $sawBusy = $true }
-    $apps = AppCount
-    if ($apps -ge $minApps) { break }
-    Start-Sleep -Milliseconds 100
+    if (-not $silent -and -not $sawBusy -and $sw.Elapsed.TotalSeconds -lt 12 -and $null -ne (Find-Uia 'library-rescanning')) { $sawBusy = $true; $busyMs = $sw.ElapsedMilliseconds }
+    if ($ms -lt 0) {
+      $count = AppCount
+      if ($count -ge $minApps) { $apps = $count; $ms = $sw.ElapsedMilliseconds }
+    }
+    if ($ms -ge 0 -and ($silent -or $minApps -gt 1 -or $sawBusy -or $sw.Elapsed.TotalSeconds -ge 12)) { break }
+    Start-Sleep -Milliseconds 50
   }
-  $ms = $sw.ElapsedMilliseconds
+  if ($ms -lt 0) { $ms = $sw.ElapsedMilliseconds }
   # library.json can land mid-import (apps=1) before Dart appends
   # dart_epic_fixture_sync; give the breadcrumbs a moment to settle.
   if ($apps -gt 0) {
@@ -298,7 +305,7 @@ function Invoke-EmptyRescan([string]$label, $peer, [bool]$silent, [int]$minApps 
     # (busy_peer_invoke_confirmed_suppressed, see M66), so busy is info only.
     Log ("  info stress_${label}_saw_busy={0}" -f $sawBusy)
   } else {
-    Check "stress_${label}_saw_busy" $sawBusy 'library-rescanning seen during Invoke'
+    Check "stress_${label}_saw_busy" $sawBusy ("library-rescanning seen during Invoke at {0:N0}ms (populate at {1:N0}ms)" -f $busyMs, $ms)
   }
   if (-not $ok) {
     Log ("  MISS chain[{0}]: {1}" -f $label, ($chain -join ', '))

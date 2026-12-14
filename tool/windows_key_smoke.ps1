@@ -27,6 +27,13 @@ public static class HdWin {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("kernel32.dll")] public static extern uint GetTickCount();
+  // Breadcrumb stamps: the runner writes GetTickCount, Dart writes epoch ms.
+  public static long CrumbEpochMs(long stamp) {
+    if (stamp > 1000000000000L) return stamp;
+    long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    return now - (long)unchecked(GetTickCount() - (uint)stamp);
+  }
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
   public static string Title(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
   [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
@@ -307,6 +314,7 @@ function Test-EmptyRescanPopulate() {
   Reset-Trace
   [HdProbe]::Start($hwnd, 250)
   $sw = [Diagnostics.Stopwatch]::StartNew()
+  $invokeEpoch = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   $invoked = Invoke-Uia $peer
   Check 'rescan_invoked' $invoked ("Invoke returned after {0:N0}ms" -f $sw.ElapsedMilliseconds)
   $sawBusy = $false; $apps = 0
@@ -318,8 +326,15 @@ function Test-EmptyRescanPopulate() {
   }
   Check 'rescan_populate_90s' ($apps -gt 0) ("apps={0} after {1:N0}ms sawBusy={2}" -f $apps, $sw.ElapsedMilliseconds, $sawBusy)
   $crumb = Join-Path $env:TEMP 'homedeck-m60-ally-breadcrumb.txt'
-  $crumbs = if (Test-Path $crumb) { @(Get-Content $crumb | ForEach-Object { ($_ -split ' ', 2)[1] }) } else { @() }
-  Log ("  breadcrumbs: {0}" -f ($crumbs -join ', '))
+  $crumbLines = if (Test-Path $crumb) { @(Get-Content $crumb) } else { @() }
+  $crumbs = @($crumbLines | ForEach-Object { ($_ -split ' ', 2)[1] })
+  # +ms since the Invoke, so a UI-thread stall shows as a gap in the chain.
+  $timed = $crumbLines | ForEach-Object {
+    $parts = $_ -split ' ', 2
+    $at = [long]0
+    if ([long]::TryParse($parts[0], [ref]$at)) { '{0}@{1:+0;-0}' -f $parts[1], ([HdWin]::CrumbEpochMs($at) - $invokeEpoch) } else { $_ }
+  }
+  Log ("  breadcrumbs: {0}" -f ($timed -join ', '))
   # path=rescan: the Invoke reached Dart (dart_empty_rescan) and its sync
   # Epic import filled the library (dart_epic_fixture_sync added>0) — not a
   # later async scan or the harness fallback.
