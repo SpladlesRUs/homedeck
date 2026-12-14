@@ -29,6 +29,9 @@ class AppPaths {
   /// M67 recently launched games.
   String get recentsFile => _ctx.join(supportRoot, 'recents.json');
 
+  /// M80 recent Global Search queries.
+  String get searchHistoryFile => _ctx.join(supportRoot, 'search_history.json');
+
   /// M73 named collections.
   String get collectionsFile => _ctx.join(supportRoot, 'collections.json');
 

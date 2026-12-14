@@ -27,7 +27,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Launch + return to home (music ducks, fullscreen, back to launcher on exit) | done — native ShellExecute, fullscreen on launch, restore when a tracked `.exe`/`.lnk` exits. Store URIs (`steam://`) are not waited on | `lib/platform/windows_adapter.dart`, `windows/runner/homedeck_win32.cpp` |
 | Controller-only navigation everywhere | partial — D-pad / A / B / LB / RB / Start / Back drive Home, Library, dock and overlays through XInput, and Global Search has an on-screen keyboard (M70). Gaps: folder grids (above) | `lib/core/gamepad.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/search_sheet.dart` |
 | Themes / appearance (theme editor, layout Standard/Carousel/XMB, fonts, glass blur, selection gradient, heroes, platform icons, background opacity, dynamic borders) | done (M71, layouts M75) — theme presets and accent / background / text colours, bundled fonts, glass blur on/off and strength, selection ring style and colours, background dim, dynamic borders from the focused game's art, platform badges and heroes all apply live, persist and survive relaunch. Layout: Standard (paged grid), Carousel (one row of big covers) and XMB (category row and list) can all be picked and change Home only; Library is the same in every layout | `lib/ui/appearance_panel.dart`, `lib/core/appearance.dart`, `lib/core/border_colors.dart`, `lib/core/models/appearance_prefs.dart`, `lib/core/home_layouts.dart`, `lib/ui/carousel_home.dart`, `lib/ui/xmb_home.dart` |
-| Global search (Y) | done (M70) — on-screen keyboard on the D-pad (A / X / Y / B), physical typing, debounced filtering that ignores case and punctuation, D-pad / LB-RB through games and folders with cover art, A launches or opens the folder, `-` opens the detail page, B hides the keyboard then closes Search back on the same tile. Gaps: no recent searches, no fuzzy / typo matching, Latin letters and digits only on the on-screen keyboard | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart` |
+| Global search (Y) | done (M70) — on-screen keyboard on the D-pad (A / X / Y / B), physical typing, debounced filtering that ignores case and punctuation, D-pad / LB-RB through games and folders with cover art, A launches or opens the folder, `-` opens the detail page, B hides the keyboard then closes Search back on the same tile. M80: typo-tolerant ranking (a missing, extra, wrong or swapped letter; initials; word starts; accents folded) with exact / prefix matches always first; the last 8 queries that led to a launch, folder or detail page show when Search opens empty (D-pad, A re-runs, X removes, Settings clears, persisted); an accent row on the on-screen keyboard and any-letter physical typing. Gaps: collections are not search results; no search by store / platform | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart`, `lib/core/search_history.dart` |
 | Favorites (Add to home page) | done — Add to Home / Remove from Home, bare H. M79: a pencil on the Home top bar opens Home edit mode (pick up / carry across pages / drop, remove, add / remove empty pages, Manage Media, Layout) | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart`, `lib/ui/home_edit_bar.dart` |
 | Collections | done (M73) — named collections as Library folders after the store / console folders, with box-art covers. Add from the detail page or the tile menu (now D-pad navigable), new / rename on the on-screen keyboard, Delete takes a game out after a confirm, delete with a confirm, persisted in `collections.json`; games that leave the library drop out. Gaps: a collection cannot be pinned to Home yet (deferred: Home slots hold app ids only, so it needs a second slot kind), no reordering inside a collection, collections are not search results | `lib/core/collections.dart`, `lib/ui/collection_sheets.dart`, `lib/ui/library_view.dart` |
 | Recents / app drawer | done (M67) — every launch is recorded and persisted. The drawer (D / menu) lists the last 20, most recent first, with cover art. It is D-pad navigable, A relaunches, and Settings can clear it. Home page 0 has a "Jump back in" strip of the last five (M76): cover art, last played, Up from the top row, A relaunches, `-` details, B back to the tile; Settings "Show Jump back in" hides it | `lib/core/recents.dart`, `lib/ui/recents_panel.dart`, `lib/ui/jump_back_strip.dart` |
@@ -235,3 +235,20 @@ now enters edit mode with the tile picked up. Carousel / XMB show the pencil
 with Remove / Media / Layout only. `home-edit-*` UIA peers drive it in CI and
 on the Ally. See `docs/DECISIONS.md` ("M79-core") and
 `docs/proof/m79-ally-checklist.md`.
+
+## M80 build
+
+Global Search (Y) forgives typos. Titles are ranked exact, prefix, word
+start, initials ("boi" → The Binding of Isaac), contains, then fuzzy (one
+typo for 4–8 letters, two from 9: "armelo", "kindom", "thronfall",
+"bindng isaac"); an exact or prefix hit is never below a fuzzy one, and
+accents are folded both ways ("pokemon" ↔ "Pokémon"). It stays a cheap
+per-keystroke scan (well under 1ms per keystroke for 1000 titles on a dev
+machine). When Search opens with an empty query it lists the last 8 queries
+that led to a launch, an opened folder or a detail page: D-pad / LB-RB move,
+A re-runs one, X or the row's × removes it, Settings → Clear recent
+searches empties the list; they persist in `search_history.json`. The
+on-screen keyboard gains an accent row (é è ê ë à á â ä ö ü ñ ç) below
+Space / ⌫ / Clear / Done, and physical keys type any letter (AZERTY é on the
+2 key, ñ, ç, AltGr letters). See `docs/DECISIONS.md` ("M80-core") and
+`docs/proof/m80-ally-checklist.md`.

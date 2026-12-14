@@ -171,7 +171,11 @@ void main() {
     expect(entry.text, 'Racing Games');
     entry.backspace();
     expect(entry.result, 'Racing Game');
+    // M80: the accent row is below Done.
+    expect(entry.moveKey(TraversalDirection.down), isTrue);
+    expect(entry.focusedKey, 'ë');
     expect(entry.moveKey(TraversalDirection.down), isFalse);
+    expect(entry.moveKey(TraversalDirection.up), isTrue);
     expect(entry.moveKey(TraversalDirection.up), isTrue);
     for (var i = 0; i < 40; i++) {
       entry.type('z');
