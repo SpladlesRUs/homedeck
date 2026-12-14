@@ -65,6 +65,14 @@ function LibJson() {
   try { return (Get-Content $lib -Raw | ConvertFrom-Json) } catch { return $null }
 }
 function AppCount() { $j = LibJson; if ($null -eq $j) { return 0 }; return @($j.apps).Count }
+# Finished bare-key imports (lib/core/scan_trace.dart). library.json has the
+# apps before the import returns, and its completion focuses the first game
+# (opening that folder if the Library is up), so navigate after this moves.
+function ScanEnds([string]$label) {
+  $t = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
+  if (-not (Test-Path $t)) { return 0 }
+  return @(Select-String -Path $t -SimpleMatch "scan_end $label ").Count
+}
 
 $shell = New-Object -ComObject WScript.Shell
 $proc = $null
@@ -253,8 +261,9 @@ try {
   Check 'look_default_state' ($defaults -match '^accent=#7AE7FF font=system blur=10 gradient=sweep bgopacity=25 borders=off icons=on preset=homedeck ') ("name='{0}'" -f $defaults)
   Focus-HomeDeck
   $sw = [Diagnostics.Stopwatch]::StartNew()
+  $ends0 = ScanEnds 'steam'
   $shell.SendKeys('s')
-  Check 'look_scan_s' (WaitFor { (AppCount) -ge $Games } 90) ("apps={0} after {1:N0}ms" -f (AppCount), $sw.ElapsedMilliseconds)
+  Check 'look_scan_s' (WaitFor { (AppCount) -ge $Games -and (ScanEnds 'steam') -gt $ends0 } 90) ("apps={0} after {1:N0}ms" -f (AppCount), $sw.ElapsedMilliseconds)
   Start-Sleep -Seconds 2
 
   # 2: in a folder with a static (Solid) ring: accent, blur, bg opacity.

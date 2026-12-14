@@ -119,6 +119,7 @@ class RecentsStore extends ChangeNotifier {
   bool _pruneWanted = true;
   bool _saveQueued = false;
   String? _sessionId;
+  bool _sessionEnded = false;
   Future<void> _work = Future<void>.value();
 
   /// Ids still in the library; entries for any other id are dropped when
@@ -130,6 +131,10 @@ class RecentsStore extends ChangeNotifier {
 
   /// Most recent first. Empty until [loaded].
   List<RecentEntry> get entries => _entries;
+
+  /// In-memory session state, including before the lazy file read finishes.
+  /// A launch's audio work may still be awaiting when its process exits.
+  bool get currentSessionEnded => _sessionId != null && _sessionEnded;
 
   /// Completes when the read and every queued write have finished (tests).
   Future<void> get idle async {
@@ -153,14 +158,18 @@ class RecentsStore extends ChangeNotifier {
 
   /// Record a successful launch of library game [id] ([name] is its title).
   void recordLaunch(String id, String name) {
+    _sessionEnded = false;
+    ScanTrace.write('recents_launch id=$id');
     _apply(_Event.launch(id, name, _clock()));
   }
 
   /// The tracked process of the latest launch exited.
   void endSession() {
+    ScanTrace.write('recents_end id=${_sessionId ?? 'none'}');
     if (_sessionId == null) {
       return;
     }
+    _sessionEnded = true;
     _apply(_Event.end(_sessionId!, _clock()));
   }
 
@@ -326,8 +335,26 @@ class RecentsStore extends ChangeNotifier {
         'entries': [for (final entry in _entries) entry.toJson()],
       });
       try {
-        await _offThread(_writeTask(file, json));
-      } catch (_) {
+        // Windows readers (including UIA harness Get-Content) may omit
+        // FILE_SHARE_DELETE. Keep atomic replacement, but retry its short
+        // sharing/access-denied collision without blocking the UI isolate.
+        for (var attempt = 0; ; attempt++) {
+          try {
+            await _offThread(_writeTask(file, json));
+            break;
+          } on FileSystemException catch (error) {
+            final code = error.osError?.errorCode;
+            if ((code != 5 && code != 32) || attempt == 4) {
+              rethrow;
+            }
+            ScanTrace.write('recents_save_retry code=$code attempt=$attempt');
+            await Future<void>.delayed(Duration(milliseconds: 10 << attempt));
+          }
+        }
+        ScanTrace.write('recents_saved entries=${_entries.length}');
+      } catch (error) {
+        _saveWanted = true;
+        ScanTrace.write('recents_save_failed error=$error');
         // Memory still serves this session; the next change retries.
       }
     });

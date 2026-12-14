@@ -241,6 +241,14 @@ class MenuMusicController extends ChangeNotifier {
       return;
     }
     await _pausePlayer();
+    // An unduck that arrived while this pause was in flight has already
+    // resumed; the pause landing after it left the menu silent and
+    // unducked (detail smoke music_back_after_steam). Resume again, issued
+    // after the pause completed so the player applies it last. Never waits
+    // on anything but this pause, so a stuck pause still blocks nothing.
+    if (gen != _duckGen && !_ducked && !_disposed && _prefs.musicEnabled) {
+      await _resumePlayer();
+    }
   }
 
   Future<void> unduck() async {

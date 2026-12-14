@@ -325,7 +325,9 @@ try {
   $dispatchBefore = Dispatches
   Focus-HomeDeck
   $shell.SendKeys('{ENTER}')
-  Check 'jump_back_enter_session_ended' (Wait-Ended 'Jump Game Alpha' 30) 'Alpha relaunched from the strip and exited'
+  $ended = Wait-Ended 'Jump Game Alpha' 30
+  Check 'jump_back_enter_session_ended' $ended 'Alpha relaunched from the strip and exited'
+  if (-not $ended) { Dump-Diag 'enter_session_ended' }
   [void](Wait-State 'jump_back_order_after_relaunch' { (State) -eq ("count=2 focus={0} order=Jump Game Alpha|Jump Game Bravo" -f $alphaId) } 15)
   Start-Sleep -Milliseconds 1500
   Check 'jump_back_one_launch' ((Launches) -eq $launchesBefore + 1) ("fixture launches {0} -> {1}" -f $launchesBefore, (Launches))

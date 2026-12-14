@@ -15,7 +15,12 @@ import 'package:path/path.dart' as p;
 
 import '../helpers/test_harness.dart';
 
+DateTime _confirmationTime = DateTime(2026);
+
 void _setView(WidgetTester tester) {
+  _confirmationTime = DateTime(2026);
+  HomeScreen.confirmationClock = () => _confirmationTime;
+  addTearDown(() => HomeScreen.confirmationClock = DateTime.now);
   tester.view.physicalSize = const Size(1280, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -58,9 +63,7 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// Steps past the 450 ms copy guard of the press that opened a sheet.
 Future<void> _afterConfirm(WidgetTester tester) async {
-  await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 500)),
-  );
+  _confirmationTime = _confirmationTime.add(const Duration(milliseconds: 500));
   await tester.pump();
 }
 
@@ -96,8 +99,18 @@ Finder get _interior => find.byKey(const Key('folder-interior'));
 
 /// One Enter as the Windows runner can deliver it: the consumed confirm,
 /// the Flutter key and a second confirm.
-Future<void> _enterThreeTimes(WidgetTester tester) async {
+Future<void> _enterThreeTimes(
+  WidgetTester tester, {
+  bool slowDelivery = false,
+}) async {
   await WindowsNativeBridge.onConfirmFocused!();
+  if (slowDelivery) {
+    // A slow Windows frame must not advance the simulated input clock:
+    // these are still copies of one press inside the 450 ms guard.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 500)),
+    );
+  }
   await tester.sendKeyEvent(LogicalKeyboardKey.enter);
   await WindowsNativeBridge.onConfirmFocused!();
   await tester.pump();
@@ -343,7 +356,7 @@ void main() {
     await _press(harness, tester, GamepadButton.dpadDown);
     expect(HomeScreen.collectionsPeerStatus, endsWith('ui=options row=delete'));
     await _afterConfirm(tester);
-    await _enterThreeTimes(tester);
+    await _enterThreeTimes(tester, slowDelivery: true);
     expect(_options, findsNothing);
     expect(_deleteConfirm, findsOneWidget);
     expect(_names(harness), ['Racing', 'Puzzle']);

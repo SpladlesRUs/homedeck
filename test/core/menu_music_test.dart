@@ -120,6 +120,33 @@ void main() {
     },
   );
 
+  test('an unduck during the duck pause leaves the music playing', () async {
+    // CI detail smoke: the launch duck's fade finished and its pause was in
+    // flight when focus came back; unduck resumed, then the late pause
+    // landed and nothing resumed the unducked menu music.
+    final player = _GatedPausePlayer();
+    final music = MenuMusicController(
+      player: player,
+      randomInt: (max) => 0,
+      prefs: const AudioPrefs(musicVolume: 0.35),
+      fadeIn: Duration.zero,
+      fadeOut: Duration.zero,
+    );
+    await music.start();
+    player.gate = Completer<void>();
+    final duck = music.duck(launch: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(player.pauseStarted, isTrue);
+    await music.unduck().timeout(const Duration(seconds: 2));
+    player.gate!.complete();
+    await duck.timeout(const Duration(seconds: 2));
+
+    expect(music.isDucked, isFalse);
+    expect(player.playing, isTrue);
+    expect(music.stateLabel, 'playing=true volume=0.35 ducked=false');
+    music.dispose();
+  });
+
   test(
     'disabled music does not start and player errors are swallowed',
     () async {
@@ -221,5 +248,20 @@ class _ThrowingPlayer implements MenuMusicPlayer {
   @override
   Future<void> dispose() async {
     await _complete.close();
+  }
+}
+
+class _GatedPausePlayer extends SilentMenuMusicPlayer {
+  Completer<void>? gate;
+  var pauseStarted = false;
+
+  @override
+  Future<void> pause() async {
+    pauseStarted = true;
+    final pending = gate;
+    if (pending != null) {
+      await pending.future;
+    }
+    await super.pause();
   }
 }
