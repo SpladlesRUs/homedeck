@@ -202,12 +202,14 @@ abstract final class AchievementFixtures {
     'appcache/stats/UserGameStatsSchema_$alpha.bin': encodeBinaryKeyValues(
       alphaSchema,
     ),
-    'appcache/stats/UserGameStats_${account}_$alpha.bin':
-        encodeBinaryKeyValues(alphaStats),
+    'appcache/stats/UserGameStats_${account}_$alpha.bin': encodeBinaryKeyValues(
+      alphaStats,
+    ),
     'appcache/stats/UserGameStatsSchema_$bravo.bin': encodeBinaryKeyValues(
       bravoSchema,
     ),
-    'appcache/stats/UserGameStats_${account}_$bravo.bin':
-        encodeBinaryKeyValues(bravoStats),
+    'appcache/stats/UserGameStats_${account}_$bravo.bin': encodeBinaryKeyValues(
+      bravoStats,
+    ),
   };
 }

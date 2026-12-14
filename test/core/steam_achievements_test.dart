@@ -52,11 +52,8 @@ Uint8List _icon(int shade) => encodePngRgba(
 
 /// Every file of the synthetic fixture Steam root, relative path → bytes.
 Map<String, List<int>> fixtureTree() => {
-  for (final entry in AchievementFixtures.files.entries)
-    entry.key: entry.value,
-  'appcache/librarycache/${AchievementFixtures.alpha}/ach_first.jpg': _icon(
-    40,
-  ),
+  for (final entry in AchievementFixtures.files.entries) entry.key: entry.value,
+  'appcache/librarycache/${AchievementFixtures.alpha}/ach_first.jpg': _icon(40),
   'appcache/librarycache/${AchievementFixtures.alpha}/ach_second.jpg': _icon(
     90,
   ),
@@ -64,9 +61,8 @@ Map<String, List<int>> fixtureTree() => {
       _icon(128),
   // Flat (older) librarycache layout.
   'appcache/librarycache/bravo_one.jpg': _icon(200),
-  'userdata/${AchievementFixtures.account}/config/localconfig.vdf': AchievementFixtures
-      .localConfig
-      .codeUnits,
+  'userdata/${AchievementFixtures.account}/config/localconfig.vdf':
+      AchievementFixtures.localConfig.codeUnits,
 };
 
 void writeFixture(String steam) {
@@ -101,9 +97,11 @@ void main() {
         ..addByte(0x07)
         ..add('big'.codeUnits)
         ..addByte(0)
-        ..add((ByteData(8)..setInt64(0, 1 << 40, Endian.little))
-            .buffer
-            .asUint8List())
+        ..add(
+          (ByteData(
+            8,
+          )..setInt64(0, 1 << 40, Endian.little)).buffer.asUint8List(),
+        )
         ..addByte(0x08);
       expect(parseBinaryKeyValues(bytes.toBytes())['big'], 1 << 40);
     });
@@ -155,7 +153,12 @@ void main() {
     });
 
     test('schema without stats is empty', () {
-      expect(parseAchievementSchema({'1': {'gamename': 'x'}}), isEmpty);
+      expect(
+        parseAchievementSchema({
+          '1': {'gamename': 'x'},
+        }),
+        isEmpty,
+      );
       expect(parseAchievementSchema(const {}), isEmpty);
     });
 
@@ -239,15 +242,16 @@ void main() {
 
     test('newest account stats file wins', () {
       final stats = p.join(steam, 'appcache', 'stats');
-      final other = File(
-        p.join(stats, 'UserGameStats_99_${AchievementFixtures.alpha}.bin'),
-      )..writeAsBytesSync(
-          encodeBinaryKeyValues({
-            'cache': {
-              '1': {'data': 0x1F},
-            },
-          }),
-        );
+      final other =
+          File(
+            p.join(stats, 'UserGameStats_99_${AchievementFixtures.alpha}.bin'),
+          )..writeAsBytesSync(
+            encodeBinaryKeyValues({
+              'cache': {
+                '1': {'data': 0x1F},
+              },
+            }),
+          );
       other.setLastModifiedSync(DateTime.now().add(const Duration(hours: 1)));
       final alpha = readSteamAchievementsSync(
         [AchievementFixtures.alpha],
@@ -268,10 +272,10 @@ void main() {
           '${AchievementFixtures.alpha}.bin',
         ),
       ).writeAsBytesSync([0x02, 0x64]);
-      final result = readSteamAchievementsSync([
-        AchievementFixtures.alpha,
-        AchievementFixtures.bravo,
-      ], roots: [steam]);
+      final result = readSteamAchievementsSync(
+        [AchievementFixtures.alpha, AchievementFixtures.bravo],
+        roots: [steam],
+      );
       expect(result[AchievementFixtures.bravo]!.hasData, isFalse);
       final alpha = result[AchievementFixtures.alpha]!;
       expect((alpha.unlocked, alpha.total), (0, 5));
@@ -284,7 +288,7 @@ void main() {
           'appcache',
           'stats',
           'UserGameStats_${AchievementFixtures.account}_'
-          '${AchievementFixtures.bravo}.bin',
+              '${AchievementFixtures.bravo}.bin',
         ),
       ).deleteSync();
       final bravo = readSteamAchievementsSync(
@@ -316,9 +320,10 @@ void main() {
     tearDown(() => temp.deleteSync(recursive: true));
 
     test('refresh reads Steam games only; request reads one', () async {
-      final loader = AchievementsLoader(offThread: runInline, steamRoots: [
-        steam,
-      ]);
+      final loader = AchievementsLoader(
+        offThread: runInline,
+        steamRoots: [steam],
+      );
       final apps = [
         _steamApp(AchievementFixtures.alpha, 'Achievement Alpha'),
         _steamApp(AchievementFixtures.charlie, 'Achievement Charlie'),
@@ -339,9 +344,10 @@ void main() {
     });
 
     test('a refresh during a read is queued and replaces the data', () async {
-      final loader = AchievementsLoader(offThread: runInline, steamRoots: [
-        steam,
-      ]);
+      final loader = AchievementsLoader(
+        offThread: runInline,
+        steamRoots: [steam],
+      );
       final alpha = _steamApp(AchievementFixtures.alpha, 'Achievement Alpha');
       final bravo = _steamApp(AchievementFixtures.bravo, 'Achievement Bravo');
       loader.refresh([alpha]);
@@ -354,11 +360,14 @@ void main() {
     });
 
     test('overview sorts by last played and merges recent unlocks', () {
-      final data = readSteamAchievementsSync([
-        AchievementFixtures.alpha,
-        AchievementFixtures.bravo,
-        AchievementFixtures.charlie,
-      ], roots: [steam]);
+      final data = readSteamAchievementsSync(
+        [
+          AchievementFixtures.alpha,
+          AchievementFixtures.bravo,
+          AchievementFixtures.charlie,
+        ],
+        roots: [steam],
+      );
       final apps = [
         _steamApp(AchievementFixtures.charlie, 'Achievement Charlie'),
         _steamApp(AchievementFixtures.alpha, 'Achievement Alpha'),
@@ -381,8 +390,9 @@ void main() {
       final bumped = buildAchievementsOverview(
         apps,
         (id) => data[id],
-        lastPlayed: (app) =>
-            app.displayName == 'Achievement Charlie' ? DateTime.utc(2026, 6) : null,
+        lastPlayed: (app) => app.displayName == 'Achievement Charlie'
+            ? DateTime.utc(2026, 6)
+            : null,
       );
       expect(bumped.games.first.appId, AchievementFixtures.charlie);
       expect(

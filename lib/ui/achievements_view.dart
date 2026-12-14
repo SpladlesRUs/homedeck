@@ -5,6 +5,7 @@ import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/steam_achievements.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/game_detail_page.dart' show formatLastPlayed;
+import 'package:homedeck/ui/menu_chrome.dart' show backdropColorFor;
 import 'package:material_ui/material_ui.dart';
 
 /// Rows shown at once in each column; the window follows the D-pad focus.
@@ -72,7 +73,9 @@ class AchievementsView extends StatelessWidget {
   }
 
   Widget _empty() {
-    final copy = loading ? 'Reading Steam achievements…' : 'No achievements yet';
+    final copy = loading
+        ? 'Reading Steam achievements…'
+        : 'No achievements yet';
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -117,13 +120,20 @@ class AchievementsView extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(flex: 5, child: _recentColumn()),
+          Expanded(flex: 5, child: _clipped(_recentColumn())),
           SizedBox(width: 32 * s),
-          Expanded(flex: 6, child: _gamesColumn()),
+          Expanded(flex: 6, child: _clipped(_gamesColumn())),
         ],
       ),
     );
   }
+
+  /// Rows past the bottom are clipped, not an overflow: the D-pad window
+  /// keeps the focused row near the top.
+  Widget _clipped(Widget column) => SingleChildScrollView(
+    physics: const NeverScrollableScrollPhysics(),
+    child: column,
+  );
 
   Widget _heading(String text, String trailing) {
     final s = metrics.scale;
@@ -259,7 +269,9 @@ class _RecentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = row.achievement;
-    final when = a.unlockedAt == null ? '' : formatLastPlayed(a.unlockedAt!, now);
+    final when = a.unlockedAt == null
+        ? ''
+        : formatLastPlayed(a.unlockedAt!, now);
     return Semantics(
       button: true,
       selected: selected,
@@ -409,7 +421,9 @@ class _GameRow extends StatelessWidget {
               Text(
                 summary,
                 style: TextStyle(
-                  color: data.hasData ? HomeDeckColors.ink : HomeDeckColors.muted,
+                  color: data.hasData
+                      ? HomeDeckColors.ink
+                      : HomeDeckColors.muted,
                   fontWeight: FontWeight.w700,
                   fontSize: 14 * scale,
                 ),

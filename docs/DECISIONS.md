@@ -3673,3 +3673,72 @@ a help panel pointing to Details. B returns to the exact detail/tile context.
 - Validation: core/widget coverage and tool/windows_media_smoke.ps1 in Windows
   CI; hardware checklist docs/proof/m77-ally-checklist.md. No launch or
   empty-rescan behavior is changed.
+
+### M78-core Steam achievements (offline)
+
+- What is read (all local, read-only, no network, no API key): for each
+  Steam game in the library, `<Steam>\appcache\stats\UserGameStatsSchema_<appid>.bin`
+  (achievement schema: api name, display name / description per language,
+  hidden flag, icon file names) and the newest
+  `UserGameStats_<accountid>_<appid>.bin` (unlock bits and unlock times of
+  the account that last played on this PC). Both are Valve binary KeyValues;
+  `parseBinaryKeyValues` in `lib/core/steam_achievements.dart` reads them.
+  Icons are taken from `appcache\librarycache\<appid>\<icon>` or the flat
+  `appcache\librarycache\<icon>` when Steam has cached them, else a trophy
+  glyph. Last played comes from `userdata\*\config\localconfig.vdf`
+  (`LastPlayed`), merged with HomeDeck's own Recents. Language: English
+  display strings, falling back to the first non-token string.
+- The Steam root is the first scanner candidate root (HOMEDECK_STEAM_ROOT,
+  Program Files guesses) that has `appcache\stats`, then the registry
+  SteamPath. With HOMEDECK_STORES_FIXTURE_ONLY=1 only the fixture root is
+  read and the registry is never queried.
+- Reads run in one worker isolate per batch (`AchievementsLoader`), never on
+  the UI isolate and never while a scan is busy. Results are cached for the
+  session. A batch runs the first time the Achievements tab opens; again
+  after Rescan all / Scan Steam finishes, after a tracked game exits, and
+  when HomeDeck returns to the front (lifecycle resume, at most every 20 s;
+  Steam launches are store URIs that are not waited on, so resume is the
+  "after a game exits" signal for Steam). A detail page reads one game the
+  first time it opens if nothing is cached. A refresh during a read is
+  queued (latest wins).
+- Missing schema = "No achievement data" (not an error). A corrupt or
+  truncated schema is treated the same; corrupt / missing user stats show
+  the schema with everything locked. Bit 31 of an on-disk signed int32 is
+  honoured. Several Steam accounts on one PC: the most recently written
+  stats file wins.
+- Tab: "Recent unlocks" (newest 8 across games) on the left, Steam games
+  most recently played first on the right (unlocked / total, percent, bar;
+  games without data say so). D-pad Up / Down in a column, Left / Right
+  between columns; A opens that game's detail page directly in its
+  achievements section; B from there returns to the same row. Non-Steam
+  games are not listed; with no Steam games the existing empty chrome
+  ("No achievements yet") stays.
+- Detail page: Steam games show an Achievements fact (progress, bar, newest
+  unlock icons) and an Achievements action placed after Remove (the M68
+  Play / Pin / Collection / Media / Remove order is unchanged, so "four
+  Rights to Remove" still holds). The section lists unlocks newest first,
+  then locked ones greyed (Steam's grey icon or a desaturated colour icon);
+  locked hidden achievements read "Hidden achievement". B closes the
+  section back to the page (or to the tab when opened from it). Non-Steam
+  detail pages are unchanged.
+- Enter: the Achievements tab clears the native focused-launch mirror (the
+  Home tile focused before the tab must not launch) and, while
+  `achievements-state` is shown, the runner turns Enter into one
+  WM_HOMEDECK_CONFIRM, consumed. Launch and empty-rescan paths are
+  otherwise untouched.
+- UIA (x slots 120-129; 122-129 reserved): `achievements-state` (Text,
+  `tab=open games=<n> recent=<n> focus=<appid|none> col=<games|recent>
+  state=<loading|ready>`, shown while the tab is up with nothing over it)
+  and `game-achievements-state` (Text, `game=<appid> unlocked=<u>
+  total=<t> state=<loading|none|ready> section=<open|closed>`, shown while
+  a Steam game's detail page is open). Updates carry a rising seq.
+- Other stores: no local achievement data HomeDeck can read offline (Epic,
+  GOG Galaxy, Xbox, EA, Ubisoft, Battle.net keep it online or in encrypted
+  stores), so their games show nothing new. RetroAchievements (ROMs) needs a
+  user login and is a later opt-in, like Friends and Notifications, which
+  stay as they are (online-only).
+- Tests use synthetic fixtures only (`test/helpers/binary_kv.dart` writes
+  them; `test/fixtures/steam_achievements` is checked byte-for-byte against
+  the generator and marked `-text`). No real user data is committed.
+  Validation: core/widget tests, `tool/windows_achievements_smoke.ps1` in
+  Windows CI, hardware checklist `docs/proof/m78-ally-checklist.md`.

@@ -7,6 +7,7 @@ import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/platform/steam_library.dart';
+import 'package:homedeck/platform/store_fixtures.dart';
 import 'package:path/path.dart' as p;
 
 // M78: real Steam achievements, read offline from the local Steam install.
@@ -276,9 +277,7 @@ List<SteamAchievementDef> parseAchievementSchema(
       final hidden = _int(_ci(display, 'hidden')) ?? 0;
       String? file(String key) {
         final value = _ci(display, key);
-        return value is String && value.trim().isNotEmpty
-            ? value.trim()
-            : null;
+        return value is String && value.trim().isNotEmpty ? value.trim() : null;
       }
 
       out.add(
@@ -444,7 +443,10 @@ Map<String, GameAchievements> readSteamAchievementsSync(
   var steam = _steamRootWithStats(
     roots ?? SteamLibraryScanner.defaultCandidateRoots(),
   );
-  if (steam == null && roots == null && Platform.isWindows) {
+  if (steam == null &&
+      roots == null &&
+      Platform.isWindows &&
+      !storesFixtureOnly()) {
     final registry = _registrySteamPathSync();
     if (registry != null) {
       steam = _steamRootWithStats([registry]);
@@ -502,10 +504,7 @@ List<Achievement> _readGame(
     }
   }
   final icons = _IconFinder(steam, appId);
-  return [
-    for (final def in defs)
-      _achievement(def, progress, icons),
-  ];
+  return [for (final def in defs) _achievement(def, progress, icons)];
 }
 
 Achievement _achievement(
@@ -727,9 +726,8 @@ class AchievementsLoader extends ChangeNotifier {
   /// Re-read every Steam game in [apps] in one batch. A call while a batch
   /// runs is queued (latest wins) and starts when it finishes.
   void refresh(Iterable<AppRecord> apps) {
-    final ids = <String>{
-      for (final app in apps) ?steamAppIdOf(app),
-    }.toList()..sort();
+    final ids = <String>{for (final app in apps) ?steamAppIdOf(app)}.toList()
+      ..sort();
     if (_busy) {
       _queued = ids;
       return;
@@ -828,7 +826,11 @@ class AchievementsLoader extends ChangeNotifier {
 }
 
 /// One game row on the Achievements tab.
-typedef AchievementsGameRow = ({AppRecord app, String appId, GameAchievements data});
+typedef AchievementsGameRow = ({
+  AppRecord app,
+  String appId,
+  GameAchievements data,
+});
 
 /// One unlock in the tab's "Recent unlocks" column.
 typedef AchievementsRecentRow = ({

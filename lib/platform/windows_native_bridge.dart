@@ -654,6 +654,35 @@ class WindowsNativeBridge {
     }
   }
 
+  static int _achievementsPeerSeq = 0;
+
+  /// M78 `achievements-state` Text peer (Name [tab], e.g. `tab=open
+  /// games=2 recent=3 focus=290340 col=games state=ready`) and
+  /// `game-achievements-state` (Name [game], e.g. `game=290340 unlocked=3
+  /// total=5 state=ready section=open`). Empty hides a peer. While [tab]
+  /// shows, the runner turns Enter into one WM_HOMEDECK_CONFIRM.
+  static Future<void> setAchievementsPeers({
+    required String tab,
+    required String game,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_achievementsPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setAchievementsPeers', {
+        'tab': tab,
+        'game': game,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   static int _jumpBackPeerSeq = 0;
 
   /// Show the M76 `jump-back-state` Text peer (Name [status], e.g.

@@ -1453,6 +1453,38 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setAchievementsPeers") {
+          std::string tab;
+          std::string game;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("tab"));
+            if (it != args->end()) {
+              if (const auto* v = std::get_if<std::string>(&it->second)) {
+                tab = *v;
+              }
+            }
+            it = args->find(flutter::EncodableValue("game"));
+            if (it != args->end()) {
+              if (const auto* v = std::get_if<std::string>(&it->second)) {
+                game = *v;
+              }
+            }
+            it = args->find(flutter::EncodableValue("seq"));
+            if (it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetAchievementsPeers(seq, Utf8ToWide(tab), Utf8ToWide(game));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setJumpBackPeers") {
           std::string status;
           int64_t count = 0;
@@ -2066,6 +2098,18 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
       return true;
     }
   }
+  // M78 Achievements tab: one confirm opens the focused row's game. The
+  // mirror is empty on the tab; consumed so a Flutter copy cannot confirm
+  // the detail page that opens.
+  if (achievements_open_) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      AppendScanTrace(std::string("enter_confirm target=achievements src=") +
+                      (from_hook ? "hook" : "key"));
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
   // M73 Start / `+` tile menu: one confirm runs the D-pad row (none: Dart
   // ignores it). Consumed: Ally FAIL @ 8285bcb, the unconsumed key only
   // reached the menu through Flutter Shortcuts, which had no focused node
@@ -2664,6 +2708,25 @@ void HomedeckWin32::SetRecentsPeers(int64_t seq, bool open_visible,
     recents_state_peer_.SetName(status);
   }
   recents_state_peer_.SetVisible(parent, !status.empty(), nullptr);
+}
+
+void HomedeckWin32::SetAchievementsPeers(int64_t seq,
+                                         const std::wstring& tab,
+                                         const std::wstring& game) {
+  if (seq <= achievements_seq_) {
+    return;
+  }
+  achievements_seq_ = seq;
+  achievements_open_ = !tab.empty();
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (!tab.empty()) {
+    achievements_state_peer_.SetName(tab);
+  }
+  achievements_state_peer_.SetVisible(parent, !tab.empty(), nullptr);
+  if (!game.empty()) {
+    game_achievements_state_peer_.SetName(game);
+  }
+  game_achievements_state_peer_.SetVisible(parent, !game.empty(), nullptr);
 }
 
 void HomedeckWin32::SetJumpBackPeers(int64_t seq, const std::wstring& status,
