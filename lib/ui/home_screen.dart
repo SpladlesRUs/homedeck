@@ -43,6 +43,7 @@ import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/carousel_home.dart';
 import 'package:homedeck/ui/collection_sheets.dart';
 import 'package:homedeck/ui/game_detail_page.dart';
+import 'package:homedeck/ui/home_edit_bar.dart';
 import 'package:homedeck/ui/home_grid.dart';
 import 'package:homedeck/ui/home_pager.dart';
 import 'package:homedeck/ui/intents.dart';
@@ -107,6 +108,12 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `jump-back-state` Name computed (empty = hidden); read by tests.
   static String jumpBackPeerStatus = '';
+
+  /// Last `home-edit-state` Name computed (empty = hidden); read by tests.
+  static String homeEditPeerStatus = '';
+
+  /// Whether the `home-edit-add-page` / `-remove-page` peers are shown.
+  static bool homeEditPagePeersVisible = false;
   static String mediaPeerStatus = '';
   static OffThreadRunner mediaRunner = runInIsolate;
   static List<String>? mediaFolders;
@@ -166,6 +173,22 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _focusedId;
   String? _hoveredId;
   bool _moveMode = false;
+
+  /// M79 Home edit mode (pencil icon). [_editPickedId] is the tile being
+  /// carried and [_editPickedFrom] the Home slots when it was picked up (B
+  /// puts them back). [_editFromMove]: entered from the tile menu Move / M,
+  /// so dropping or cancelling also leaves edit mode (the old move mode).
+  bool _homeEditing = false;
+  String? _editPickedId;
+  List<String?>? _editPickedFrom;
+  bool _editFromMove = false;
+  String? _editMessage;
+  DateTime _homeEditToggledAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Home chrome focus (0 = pencil, 1 = notifications bell) and edit bar
+  /// focus; while set, `_focusedId` keeps the grid tile, like the strip.
+  int? _chromeIndex;
+  int? _editBarIndex;
   bool _settingsOpen = false;
   bool _steamScanBusy = false;
   String? _steamScanMessage;
@@ -271,7 +294,6 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _failureApp;
   String? _pendingRemoveId;
   int _page = 0;
-  int _extraHomePages = 0;
   HomeTab _tab = HomeTab.home;
   Timer? _clock;
   Timer? _dockIdleTimer;
@@ -372,6 +394,7 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onGameSessionEnded = _gameSessionEndedFromNative;
       WindowsNativeBridge.onRecentsPeer = _recentsPeerFromNative;
       WindowsNativeBridge.onJumpBackPeer = _jumpBackPeerFromNative;
+      WindowsNativeBridge.onHomeEditPeer = _homeEditPeerFromNative;
       WindowsNativeBridge.onMediaPeer = _mediaPeerFromNative;
       WindowsNativeBridge.onGameDetailPeer = _gameDetailPeerFromNative;
       WindowsNativeBridge.onAppearancePeer = _appearancePeerFromNative;
@@ -631,6 +654,21 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       if (_sentJumpBackPeers.status.isNotEmpty) {
         unawaited(WindowsNativeBridge.setJumpBackPeers(status: '', count: 0));
+      }
+      if (identical(
+        WindowsNativeBridge.onHomeEditPeer,
+        _homeEditPeerFromNative,
+      )) {
+        WindowsNativeBridge.onHomeEditPeer = null;
+      }
+      if (_sentHomeEditPeers.status.isNotEmpty) {
+        unawaited(
+          WindowsNativeBridge.setHomeEditPeers(
+            status: '',
+            buttonVisible: false,
+            editing: false,
+          ),
+        );
       }
       if (identical(
         WindowsNativeBridge.onGameDetailPeer,
@@ -1122,13 +1160,12 @@ class _HomeScreenState extends State<HomeScreen> {
               setState(() => _markMenuClosed());
               unawaited(_scanXboxLibrary());
             },
+      // M79: Reorder home opens Home edit mode (nothing picked up).
       onReorder: !_homeIsStandard
           ? null
           : () {
-              setState(() {
-                _markMenuClosed();
-                _moveMode = true;
-              });
+              setState(_markMenuClosed);
+              _enterHomeEdit();
             },
       // Library (root or inside folder): Ally often opens +
       // while a folder is still open — title stays Customize
@@ -1206,6 +1243,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onRefreshHome: !_homeIsStandard
           ? null
           : () {
+              _exitHomeEdit();
               setState(() {
                 _markMenuClosed();
                 _moveMode = false;
@@ -1246,10 +1284,8 @@ class _HomeScreenState extends State<HomeScreen> {
       onNewPage: !_homeIsStandard
           ? null
           : () {
-              setState(() {
-                _markMenuClosed();
-                _extraHomePages += 1;
-              });
+              setState(_markMenuClosed);
+              _addHomePage(goTo: false);
             },
       onSettings: () {
         setState(() {
@@ -1345,13 +1381,13 @@ class _HomeScreenState extends State<HomeScreen> {
               _library.unpinFromHome(focused.id);
               setState(() => _markMenuClosed());
             },
+      // M79: Move enters Home edit mode with this tile picked up; A drops
+      // it and leaves edit mode again (the old move mode), B puts it back.
       onMove: focused == null || !_homeIsStandard
           ? null
           : () {
-              setState(() {
-                _markMenuClosed();
-                _moveMode = true;
-              });
+              setState(_markMenuClosed);
+              _enterHomeEdit(pick: true, fromMove: true);
             },
       onDetails: focused == null
           ? null
@@ -1450,6 +1486,10 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_detailGameId != null || _collectionOverlayOpen) {
+      return;
+    }
+    if (_homeEditing && _tab == HomeTab.home && !_overlayOpen) {
+      // M79: the edit bar replaces the tile menu while editing.
       return;
     }
     final epoch = ++_menuOpenEpoch;
@@ -2413,6 +2453,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_overlayOpen || _moveMode) {
       return 'overlay';
     }
+    if (_tab == HomeTab.home &&
+        (_homeEditing || _chromeIndex != null || _editBarIndex != null)) {
+      // M79: edit mode and the Home chrome keep their own focus.
+      _syncNativeFocusedLaunch();
+      return 'ok';
+    }
     if (_tab != HomeTab.home && _tab != HomeTab.allApps) {
       return 'none';
     }
@@ -2796,7 +2842,12 @@ class _HomeScreenState extends State<HomeScreen> {
       ToggleMoveModeIntent: CallbackAction<ToggleMoveModeIntent>(
         onInvoke: (_) {
           if (_tab == HomeTab.home && _homeLayout == 'standard') {
-            setState(() => _moveMode = !_moveMode);
+            // M79: M toggles edit mode with the focused tile picked up.
+            if (_homeEditing) {
+              _exitHomeEdit();
+            } else {
+              _enterHomeEdit(pick: true, fromMove: true);
+            }
           }
           return null;
         },
@@ -3045,6 +3096,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_overlayOpen) {
       return;
     }
+    // M79: in Home edit mode LB / RB move the picked tile (or the view) a
+    // page and never change tabs.
+    if (_homeEditing && _tab == HomeTab.home) {
+      _editShiftPage(delta);
+      return;
+    }
     // M75 Carousel: LB / RB jump a page of tiles; at the row's end they
     // switch tabs as usual.
     if (_carouselPage(delta)) {
@@ -3145,6 +3202,12 @@ class _HomeScreenState extends State<HomeScreen> {
   /// a connected controller the on-screen keyboard shows. Y while Search is
   /// open types a space on the keyboard, or brings the keyboard back.
   void _openSearch({bool keyboard = false}) {
+    if (_homeEditing && _tab == HomeTab.home && !_overlayOpen) {
+      // M79: Search (Y, the dock button, `search-open`) is blocked in edit
+      // mode like Start, `-` and Recents. Media has its own bar row.
+      ScanTrace.write('home_edit search_blocked');
+      return;
+    }
     if (_naming case final naming? when _failure == null) {
       // Y on the name keyboard types a space.
       _click(UiClick.select);
@@ -3426,6 +3489,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_failure != null || _pendingRemoveId != null || _detailGameId != null) {
       return;
     }
+    if (_homeEditing && _tab == HomeTab.home) {
+      return;
+    }
     setState(() {
       _recentsOpen = true;
       _recentsIndex = 0;
@@ -3593,6 +3659,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool get _jumpBackVisible =>
       _tab == HomeTab.home &&
       _homeHasPins &&
+      !_homeEditing &&
       switch (_homeLayout) {
         'carousel' => true,
         'xmb' => false,
@@ -3616,7 +3683,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget? _jumpBackStrip(HomeDeckMetrics metrics) {
     final apps = _jumpBackApps;
-    if (apps.isEmpty) {
+    // M79: hidden while editing (Standard and Carousel), matching
+    // `jump-back-state`, so no card can be seen, focused or tapped.
+    if (apps.isEmpty || _homeEditing) {
       return null;
     }
     final focused = _jumpBackRecord;
@@ -3635,7 +3704,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Up from page 0's top row: focus the most recent game in the strip.
   bool _enterJumpBack() {
     final apps = _jumpBackApps;
-    if (apps.isEmpty || !_jumpBackVisible || _moveMode) {
+    if (apps.isEmpty || !_jumpBackVisible || _moveMode || _homeEditing) {
       return false;
     }
     _click(UiClick.move);
@@ -3690,6 +3759,8 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (direction == TraversalDirection.up) {
+      // M79: Up from the strip moves onto the Home chrome (pencil).
+      _enterChrome();
       return;
     }
     final from = apps.indexOf(focused);
@@ -4200,6 +4271,14 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _moveMode = false);
       return;
     }
+    if (_tab == HomeTab.home && _chromeIndex != null) {
+      _activateChrome();
+      return;
+    }
+    if (_homeEditing) {
+      _editConfirm();
+      return;
+    }
     final jumpBack = _jumpBackRecord;
     if (jumpBack != null) {
       // M76: A on a "Jump back in" card relaunches it (one launch, M72).
@@ -4375,6 +4454,20 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _moveMode = false);
       return;
     }
+    if (_homeEditing && _tab == HomeTab.home) {
+      _click(UiClick.back);
+      if (_editPickedId != null) {
+        _cancelPicked();
+      } else {
+        _exitHomeEdit();
+      }
+      return;
+    }
+    if (_chromeIndex != null && _tab == HomeTab.home) {
+      _click(UiClick.back);
+      _leaveChrome();
+      return;
+    }
     if (_jumpBackRecord != null) {
       _click(UiClick.back);
       _exitJumpBack();
@@ -4392,6 +4485,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openDetails() {
     if (_collectionOverlayOpen) {
+      return;
+    }
+    if (_tab == HomeTab.home &&
+        !_overlayOpen &&
+        (_homeEditing || _chromeIndex != null)) {
+      // M79: the detail page has Play; edit mode and the chrome skip it.
       return;
     }
     if (_searchTakesInput) {
@@ -4866,6 +4965,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _launch(AppRecord app, {VoidCallback? onLaunched}) async {
+    if (_homeEditing) {
+      // M79: nothing in edit mode can launch a game.
+      ScanTrace.write('home_edit launch_blocked id=${app.id}');
+      return;
+    }
     if (_moveMode) {
       setState(() => _moveMode = false);
       return;
@@ -4922,6 +5026,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _requestRemove() {
+    if (_tab == HomeTab.home &&
+        (_chromeIndex != null || _editBarIndex != null)) {
+      // The grid tile is not the one with focus; never remove it unseen.
+      return;
+    }
+    if (_homeEditing && _tab == HomeTab.home) {
+      _editRemoveFocused();
+      return;
+    }
     if (_jumpBackRecord != null) {
       // The grid tile is not the one on screen; never remove it unseen.
       return;
@@ -5745,6 +5858,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _toggleLibraryGroup() {
+    if (_homeEditing && _tab == HomeTab.home && !_overlayOpen) {
+      // M79: X removes the focused tile from Home in edit mode.
+      _editRemoveFocused();
+      return;
+    }
     if (_naming case final naming? when _failure == null) {
       // X on the name keyboard deletes a character.
       _click(UiClick.back);
@@ -5818,6 +5936,18 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_overlayOpen) {
+      return;
+    }
+    if (_tab == HomeTab.home && _chromeIndex != null) {
+      _moveChrome(direction);
+      return;
+    }
+    if (_tab == HomeTab.home && _homeEditing && _editBarIndex != null) {
+      _moveEditBar(direction);
+      return;
+    }
+    if (_tab == HomeTab.home && _homeEditing && _editPickedId != null) {
+      _movePicked(direction, metrics);
       return;
     }
     if (_jumpBackRecord != null) {
@@ -5962,7 +6092,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return HomePager.pageCount(
       lastOccupiedIndex: _library.home.lastOccupiedIndex,
       metrics: metrics,
-      extraPages: _extraHomePages,
+      extraPages: _library.home.extraPages,
     );
   }
 
@@ -5983,6 +6113,8 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _focusedId = id;
       _jumpBackId = null;
+      _chromeIndex = null;
+      _editBarIndex = null;
       if (_tab == HomeTab.home) {
         if (isNowPlayingId(id)) {
           _page = 0;
@@ -6006,8 +6138,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!Platform.isWindows) {
       return;
     }
-    if (_overlayOpen) {
+    if (_overlayOpen || _homeFocusOffLaunch) {
       // Clear so Add-sheet Enter confirms instead of re-launching a prior tile.
+      // M79: edit mode and the Home chrome never hand Enter a launch target.
       unawaited(WindowsNativeBridge.setFocusedLaunch(null));
       return;
     }
@@ -6033,6 +6166,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _syncNativeFocusedLaunchAwait() async {
     if (!Platform.isWindows) {
+      return;
+    }
+    if (_homeFocusOffLaunch) {
+      await WindowsNativeBridge.setFocusedLaunch(null);
       return;
     }
     final app = _jumpBackRecord ?? _focusedRecord;
@@ -6157,7 +6294,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (direction == TraversalDirection.right) {
           _focusId(ids[1]);
         } else if (direction == TraversalDirection.up) {
-          _enterJumpBack();
+          _enterAbove();
         }
         return;
       }
@@ -6181,8 +6318,9 @@ class _HomeScreenState extends State<HomeScreen> {
         TraversalDirection.down => pin + cols,
       };
       if (nextPin < 0 && direction == TraversalDirection.up) {
-        // M76: Up from the top row (or Now Playing) enters "Jump back in".
-        _enterJumpBack();
+        // M76: Up from the top row (or Now Playing) enters "Jump back in";
+        // M79: with no strip (or in edit mode) it moves above the grid.
+        _enterAbove();
         return;
       }
       if (nextPin < 0 || nextPin >= cols * metrics.rows) {
@@ -6209,10 +6347,713 @@ class _HomeScreenState extends State<HomeScreen> {
       TraversalDirection.up => index - cols,
       TraversalDirection.down => index + cols,
     };
+    if (next < 0 && direction == TraversalDirection.up) {
+      _enterAbove();
+      return;
+    }
     if (next < 0 || next >= ids.length) {
       return;
     }
     _focusId(ids[next]);
+  }
+
+  // ---- M79 Home edit mode (pencil icon) ----
+
+  /// Enter must not launch: edit mode, or focus on the Home chrome / edit
+  /// bar (the grid tile is only remembered there).
+  bool get _homeFocusOffLaunch =>
+      _tab == HomeTab.home &&
+      (_homeEditing || _chromeIndex != null || _editBarIndex != null);
+
+  /// The pencil shows on Home with content (not over the empty-Home call
+  /// to action, which has nothing to edit).
+  bool get _homeChromeAvailable =>
+      _tab == HomeTab.home && _homeLayoutHasContent;
+
+  /// Edit bar rows. Move and pages are Standard-only (Carousel / XMB have
+  /// no slots), so those layouts offer Remove / Media / Layout.
+  List<String> get _editBarItems => _homeLayout == 'standard'
+      ? const ['done', 'remove', 'media', 'add-page', 'remove-page', 'layout']
+      : const ['done', 'remove', 'media', 'layout'];
+
+  bool _homeEditEcho() =>
+      DateTime.now().difference(_homeEditToggledAt) <
+      const Duration(milliseconds: 450);
+
+  /// Up past the top row: the strip when it is there, else (edit mode) the
+  /// edit bar, else the Home chrome.
+  void _enterAbove() {
+    if (_homeEditing) {
+      _enterEditBar();
+      return;
+    }
+    if (!_enterJumpBack()) {
+      _enterChrome();
+    }
+  }
+
+  bool _enterChrome() {
+    if (!_homeChromeAvailable || _overlayOpen) {
+      return false;
+    }
+    _click(UiClick.move);
+    setState(() {
+      _chromeIndex = 0;
+      _editBarIndex = null;
+      _jumpBackId = null;
+    });
+    _syncNativeFocusedLaunch();
+    _syncJumpBackPeers();
+    _syncHomeEditPeers();
+    return true;
+  }
+
+  /// Back from the chrome to the remembered grid tile (edit mode: the bar).
+  void _leaveChrome() {
+    if (_homeEditing) {
+      setState(() {
+        _chromeIndex = null;
+        _editBarIndex = 0;
+      });
+      _syncHomeEditPeers();
+      return;
+    }
+    setState(() => _chromeIndex = null);
+    _restoreHomeTileFocus();
+  }
+
+  void _restoreHomeTileFocus() {
+    final id = _focusedId;
+    if (_homeLayout != 'standard') {
+      _healHomeLayoutFocus(prefer: id, click: false);
+    } else {
+      final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+      if (id != null && _gridFocusableIds(metrics).contains(id)) {
+        _focusId(id, click: false);
+      } else {
+        _focusFirstForTab();
+      }
+    }
+    _syncNativeFocusedLaunch();
+    _syncHomeEditPeers();
+  }
+
+  void _moveChrome(TraversalDirection direction) {
+    final index = _chromeIndex ?? 0;
+    switch (direction) {
+      case TraversalDirection.left:
+      case TraversalDirection.right:
+        final next = (index + (direction == TraversalDirection.left ? -1 : 1))
+            .clamp(0, 1);
+        if (next != index) {
+          _click(UiClick.move);
+          setState(() => _chromeIndex = next);
+          _syncHomeEditPeers();
+        }
+      case TraversalDirection.down:
+        _click(UiClick.move);
+        _leaveChrome();
+      case TraversalDirection.up:
+        break;
+    }
+  }
+
+  void _activateChrome() {
+    if (_homeEditEcho()) {
+      return;
+    }
+    _click(UiClick.select);
+    if (_chromeIndex == 1) {
+      _openNotifications();
+      return;
+    }
+    _toggleHomeEdit();
+  }
+
+  void _toggleHomeEdit() {
+    if (_homeEditing) {
+      _exitHomeEdit();
+    } else {
+      _enterHomeEdit(returnToTiles: true);
+    }
+  }
+
+  /// [pick]: carry the focused tile right away (tile menu Move / M).
+  /// [returnToTiles]: entered from the pencil; focus goes back to the
+  /// remembered tile so A picks it up.
+  void _enterHomeEdit({
+    bool pick = false,
+    bool fromMove = false,
+    bool returnToTiles = false,
+  }) {
+    if (!_homeChromeAvailable || _overlayOpen) {
+      return;
+    }
+    final focused = _focusedRecord;
+    final canPick =
+        pick &&
+        _homeLayout == 'standard' &&
+        focused != null &&
+        _library.isOnHome(focused.id);
+    if (pick && !canPick) {
+      return;
+    }
+    setState(() {
+      _homeEditing = true;
+      _editFromMove = fromMove;
+      _editMessage = null;
+      _jumpBackId = null;
+      _editBarIndex = null;
+      // Only the pencil's own Enter can echo (hook + Flutter copies); the
+      // tile menu has its own row guard.
+      if (returnToTiles) {
+        _homeEditToggledAt = DateTime.now();
+      }
+      if (canPick) {
+        _editPickedId = focused.id;
+        _editPickedFrom = List<String?>.of(_library.home.slots);
+      }
+      if (returnToTiles) {
+        _chromeIndex = null;
+      }
+    });
+    ScanTrace.write(
+      'home_edit enter layout=$_homeLayout picked=${_editPickedId ?? 'none'}',
+    );
+    if (returnToTiles) {
+      _restoreHomeTileFocus();
+    }
+    _syncNativeFocusedLaunch();
+    _syncHomeEditPeers();
+  }
+
+  void _exitHomeEdit() {
+    if (!_homeEditing) {
+      return;
+    }
+    setState(() {
+      _homeEditing = false;
+      _editPickedId = null;
+      _editPickedFrom = null;
+      _editFromMove = false;
+      _editMessage = null;
+      _editBarIndex = null;
+      _homeEditToggledAt = DateTime.now();
+    });
+    ScanTrace.write('home_edit exit');
+    if (_chromeIndex == null && _tab == HomeTab.home) {
+      _restoreHomeTileFocus();
+    }
+    _syncNativeFocusedLaunch();
+    _syncHomeEditPeers();
+  }
+
+  void _enterEditBar() {
+    _click(UiClick.move);
+    setState(() {
+      _editBarIndex = 0;
+      _chromeIndex = null;
+    });
+    _syncHomeEditPeers();
+  }
+
+  void _moveEditBar(TraversalDirection direction) {
+    final items = _editBarItems;
+    final index = (_editBarIndex ?? 0).clamp(0, items.length - 1);
+    switch (direction) {
+      case TraversalDirection.left:
+      case TraversalDirection.right:
+        final next = (index + (direction == TraversalDirection.left ? -1 : 1))
+            .clamp(0, items.length - 1);
+        if (next != index) {
+          _click(UiClick.move);
+          setState(() => _editBarIndex = next);
+          _syncHomeEditPeers();
+        }
+      case TraversalDirection.up:
+        _enterChrome();
+      case TraversalDirection.down:
+        _click(UiClick.move);
+        setState(() => _editBarIndex = null);
+        _restoreHomeTileFocus();
+    }
+  }
+
+  void _runEditBar(String item) {
+    switch (item) {
+      case 'done':
+        _exitHomeEdit();
+      case 'remove':
+        _editRemoveFocused();
+      case 'media':
+        _editOpenMedia();
+      case 'add-page':
+        if (_homeLayout == 'standard') {
+          _addHomePage(goTo: true);
+        }
+      case 'remove-page':
+        if (_homeLayout == 'standard') {
+          _editRemovePage();
+        }
+      case 'layout':
+        _openAppearancePanel(AppearancePanelKind.layout);
+    }
+  }
+
+  /// A in edit mode: run the bar row, or pick up / drop the focused tile.
+  void _editConfirm() {
+    if (_homeEditEcho()) {
+      return;
+    }
+    final bar = _editBarIndex;
+    if (bar != null) {
+      final items = _editBarItems;
+      _click(UiClick.select);
+      _runEditBar(items[bar.clamp(0, items.length - 1)]);
+      return;
+    }
+    if (_homeLayout != 'standard') {
+      return;
+    }
+    if (_editPickedId != null) {
+      _dropPicked();
+      return;
+    }
+    final focused = _focusedRecord;
+    if (focused != null && _library.isOnHome(focused.id)) {
+      _click(UiClick.select);
+      setState(() {
+        _editPickedId = focused.id;
+        _editPickedFrom = List<String?>.of(_library.home.slots);
+        _editMessage = null;
+      });
+      ScanTrace.write('home_edit pick id=${focused.id}');
+      _syncHomeEditPeers();
+    }
+  }
+
+  void _dropPicked() {
+    final id = _editPickedId;
+    if (id == null) {
+      return;
+    }
+    _click(UiClick.select);
+    setState(() {
+      _editPickedId = null;
+      _editPickedFrom = null;
+    });
+    ScanTrace.write('home_edit drop id=$id slot=${_library.home.indexOf(id)}');
+    if (_editFromMove) {
+      _exitHomeEdit();
+      return;
+    }
+    _syncHomeEditPeers();
+  }
+
+  /// B while carrying a tile: put every slot back as it was at pick-up.
+  void _cancelPicked() {
+    final id = _editPickedId;
+    final from = _editPickedFrom;
+    setState(() {
+      _editPickedId = null;
+      _editPickedFrom = null;
+    });
+    if (from != null) {
+      unawaited(_library.restoreHomeSlots(from));
+      if (id != null && _library.isOnHome(id)) {
+        _focusId(id, click: false);
+      }
+    }
+    ScanTrace.write('home_edit cancel id=${id ?? 'none'}');
+    if (_editFromMove) {
+      _exitHomeEdit();
+      return;
+    }
+    _syncHomeEditPeers();
+  }
+
+  /// The slot the picked tile moves to with [direction], crossing pages at
+  /// the left / right edges (page 0's left edge is Now Playing).
+  int? _pickedTarget(int from, TraversalDirection direction, int pages) {
+    final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    final page = HomePager.pageOfSlot(from, metrics);
+    final local = from - metrics.homePageStart(page);
+    final cols = metrics.homeColumns(page);
+    final row = local ~/ cols;
+    final col = local % cols;
+    switch (direction) {
+      case TraversalDirection.left:
+        if (col > 0) {
+          return from - 1;
+        }
+        if (page == 0) {
+          return null;
+        }
+        return metrics.homePageStart(page - 1) +
+            row * metrics.homeColumns(page - 1) +
+            metrics.homeColumns(page - 1) -
+            1;
+      case TraversalDirection.right:
+        if (col < cols - 1) {
+          return from + 1;
+        }
+        if (page >= pages - 1) {
+          return null;
+        }
+        return metrics.homePageStart(page + 1) +
+            row * metrics.homeColumns(page + 1);
+      case TraversalDirection.up:
+        return row > 0 ? from - cols : null;
+      case TraversalDirection.down:
+        return row < metrics.rows - 1 ? from + cols : null;
+    }
+  }
+
+  void _movePickedTo(String id, int to) {
+    final from = _library.home.indexOf(id);
+    if (from == null || to < 0 || to == from) {
+      return;
+    }
+    unawaited(_library.swapHomeSlots(from, to));
+    ScanTrace.write('home_edit move id=$id from=$from to=$to');
+    _focusId(id);
+    _syncHomeEditPeers();
+  }
+
+  void _movePicked(TraversalDirection direction, HomeDeckMetrics metrics) {
+    final id = _editPickedId;
+    final from = id == null ? null : _library.home.indexOf(id);
+    if (id == null || from == null) {
+      setState(() => _editPickedId = null);
+      return;
+    }
+    final to = _pickedTarget(from, direction, _pageCount(metrics));
+    if (to == null) {
+      return;
+    }
+    _movePickedTo(id, to);
+  }
+
+  /// LB / RB in edit mode: carry the picked tile to the same place on the
+  /// next / previous page, or (nothing picked) change page.
+  void _editShiftPage(int delta) {
+    if (_homeLayout != 'standard') {
+      return;
+    }
+    final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    final pages = _pageCount(metrics);
+    final id = _editPickedId;
+    final from = id == null ? null : _library.home.indexOf(id);
+    if (id == null || from == null) {
+      final next = _page + delta;
+      if (next >= 0 && next < pages) {
+        _goToPage(next);
+      }
+      return;
+    }
+    final page = HomePager.pageOfSlot(from, metrics);
+    final target = page + delta;
+    if (target < 0 || target >= pages) {
+      return;
+    }
+    final local = from - metrics.homePageStart(page);
+    final cols = metrics.homeColumns(page);
+    final row = local ~/ cols;
+    final col = (local % cols).clamp(0, metrics.homeColumns(target) - 1);
+    _click(UiClick.page);
+    _movePickedTo(
+      id,
+      metrics.homePageStart(target) + row * metrics.homeColumns(target) + col,
+    );
+  }
+
+  /// The game edit actions apply to: the focused (or picked) tile.
+  AppRecord? get _editTarget {
+    final picked = _editPickedId;
+    if (picked != null) {
+      return _library.byId(picked);
+    }
+    return _focusedRecord;
+  }
+
+  /// X / Delete / the bar's Remove: take the tile off Home (the game stays
+  /// in the Library).
+  void _editRemoveFocused() {
+    final app = _editTarget;
+    if (app == null || !_library.isOnHome(app.id)) {
+      setState(() => _editMessage = 'Pick a game tile to remove.');
+      _syncHomeEditPeers();
+      return;
+    }
+    final slot = _library.home.indexOf(app.id);
+    _click(UiClick.select);
+    setState(() {
+      if (_editPickedId == app.id) {
+        _editPickedId = null;
+        _editPickedFrom = null;
+      }
+      _editMessage = null;
+    });
+    unawaited(_library.unpinFromHome(app.id));
+    ScanTrace.write('home_edit remove id=${app.id} slot=${slot ?? -1}');
+    if (!_homeLayoutHasContent) {
+      _exitHomeEdit();
+      return;
+    }
+    if (_homeLayout == 'standard') {
+      if (slot != null && _editBarIndex == null && _chromeIndex == null) {
+        _focusId(emptySlotId(slot), click: false);
+      }
+    } else if (_editBarIndex == null && _chromeIndex == null) {
+      _healHomeLayoutFocus(prefer: null, click: false);
+    }
+    _syncHomeEditPeers();
+  }
+
+  void _editOpenMedia() {
+    final app = _editTarget;
+    if (app == null) {
+      setState(() => _editMessage = 'Pick a game tile to change its art.');
+      _syncHomeEditPeers();
+      return;
+    }
+    ScanTrace.write('home_edit media id=${app.id}');
+    _openMedia(app);
+  }
+
+  /// Adds an empty page at the end ([goTo]: and shows it). Persisted as
+  /// `home.extraPages`, so it survives relaunch.
+  void _addHomePage({required bool goTo}) {
+    final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    final pages = _pageCount(metrics);
+    unawaited(_library.setHomeExtraPages(pages + 1 - HomePager.minPages));
+    ScanTrace.write('home_edit add_page pages=${pages + 1}');
+    if (goTo) {
+      setState(() => _editMessage = null);
+      _goToPage(pages);
+    }
+    _syncHomeEditPeers();
+  }
+
+  /// Removes the page on screen when it is empty (never page 1, never
+  /// below the two-page minimum). Later pages move back one.
+  void _editRemovePage() {
+    final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    final pages = _pageCount(metrics);
+    final page = _page.clamp(0, pages - 1);
+    final start = metrics.homePageStart(page);
+    final size = metrics.homePageSize(page);
+    final slots = _library.home.slots;
+    final empty = [
+      for (var i = start; i < start + size; i++)
+        if (i < slots.length && slots[i] != null) i,
+    ].isEmpty;
+    if (page == 0 || pages <= HomePager.minPages || !empty) {
+      setState(
+        () => _editMessage = page == 0
+            ? 'The first page cannot be removed.'
+            : !empty
+            ? 'Only an empty page can be removed.'
+            : 'Home keeps at least ${HomePager.minPages} pages.',
+      );
+      _syncHomeEditPeers();
+      return;
+    }
+    final extra = pages - 1 - HomePager.minPages;
+    unawaited(
+      _library.removeEmptyHomePage(
+        start,
+        size,
+        extraPages: extra < 0 ? 0 : extra,
+      ),
+    );
+    ScanTrace.write('home_edit remove_page page=$page pages=${pages - 1}');
+    setState(() => _editMessage = null);
+    _goToPage(page.clamp(0, pages - 2));
+    _syncHomeEditPeers();
+  }
+
+  /// Mouse / touch on a tile in edit mode: pick it up, drop it, or drop the
+  /// carried tile onto it (they swap).
+  void _editTapApp(AppRecord app) {
+    if (_homeLayout != 'standard') {
+      return;
+    }
+    final picked = _editPickedId;
+    if (picked == null) {
+      _homeEditToggledAt = DateTime.fromMillisecondsSinceEpoch(0);
+      _focusId(app.id, click: false);
+      _editConfirm();
+      return;
+    }
+    if (picked != app.id) {
+      final to = _library.home.indexOf(app.id);
+      if (to != null) {
+        _movePickedTo(picked, to);
+      }
+    }
+    _dropPicked();
+  }
+
+  void _editTapSlot(int slot) {
+    final picked = _editPickedId;
+    if (picked == null) {
+      return;
+    }
+    _movePickedTo(picked, slot);
+    _dropPicked();
+  }
+
+  /// Leave edit mode / the chrome when Home is no longer on screen.
+  void _healHomeEdit() {
+    if (_tab == HomeTab.home && _homeLayoutHasContent) {
+      if (_homeEditing &&
+          _editPickedId != null &&
+          (_homeLayout != 'standard' || !_library.isOnHome(_editPickedId!))) {
+        setState(() {
+          _editPickedId = null;
+          _editPickedFrom = null;
+        });
+      }
+      final bar = _editBarIndex;
+      if (bar != null && bar >= _editBarItems.length) {
+        setState(() => _editBarIndex = _editBarItems.length - 1);
+      }
+      return;
+    }
+    if (!_homeEditing && _chromeIndex == null && _editBarIndex == null) {
+      return;
+    }
+    setState(() {
+      _homeEditing = false;
+      _editPickedId = null;
+      _editPickedFrom = null;
+      _editFromMove = false;
+      _editMessage = null;
+      _chromeIndex = null;
+      _editBarIndex = null;
+    });
+    ScanTrace.write('home_edit exit reason=left_home');
+    _syncNativeFocusedLaunch();
+  }
+
+  String _homeEditFocusName() {
+    final chrome = _chromeIndex;
+    if (chrome != null) {
+      return chrome == 1 ? 'bell' : 'pencil';
+    }
+    final bar = _editBarIndex;
+    if (bar != null && _homeEditing) {
+      final items = _editBarItems;
+      return 'bar:${items[bar.clamp(0, items.length - 1)]}';
+    }
+    final card = _jumpBackRecord;
+    if (card != null) {
+      return 'strip:${card.id}';
+    }
+    return _focusedId ?? 'none';
+  }
+
+  /// `home-edit-state` Name, or empty while Home (with content) is not on
+  /// screen or a full-screen page covers it.
+  String _homeEditPeerStatusNow() {
+    if (!_homeChromeAvailable || _detailGameId != null || _settingsOpen) {
+      return '';
+    }
+    final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    final slots = _library.home.slots;
+    final pins = [
+      for (var i = 0; i < slots.length; i++)
+        if (slots[i] != null) '$i:${slots[i]}',
+    ];
+    return 'edit=${_homeEditing ? 'on' : 'off'} '
+        'picked=${_editPickedId ?? 'none'} '
+        'focus=${_homeEditFocusName()} '
+        'page=${_displayPage(metrics)} pages=${_pageCount(metrics)} '
+        'layout=$_homeLayout home=${pins.join('|')}';
+  }
+
+  ({String status, bool button, bool editing, bool pages})
+  _sentHomeEditPeers = (
+    status: '',
+    button: false,
+    editing: false,
+    pages: false,
+  );
+
+  void _syncHomeEditPeers() {
+    if (!mounted) {
+      return;
+    }
+    final status = _homeEditPeerStatusNow();
+    final next = (
+      status: status,
+      button: status.isNotEmpty && !_overlayOpen,
+      editing: _homeEditing && status.isNotEmpty,
+      // Add / remove page peers only where the bar offers them (Standard).
+      pages: _homeEditing && status.isNotEmpty && _homeLayout == 'standard',
+    );
+    HomeScreen.homeEditPagePeersVisible = next.pages;
+    HomeScreen.homeEditPeerStatus = status;
+    if (!Platform.isWindows || next == _sentHomeEditPeers) {
+      return;
+    }
+    _sentHomeEditPeers = next;
+    ScanTrace.write('home_edit_peer status=$status');
+    unawaited(
+      WindowsNativeBridge.setHomeEditPeers(
+        status: next.status,
+        buttonVisible: next.button,
+        editing: next.editing,
+        pages: next.pages,
+      ),
+    );
+  }
+
+  /// `home-edit-*` UIA peer Invoked.
+  void _homeEditPeerFromNative(String action) {
+    if (!mounted || !_homeChromeAvailable) {
+      return;
+    }
+    if (action == 'toggle') {
+      if (_overlayOpen) {
+        return;
+      }
+      _homeEditToggledAt = DateTime.fromMillisecondsSinceEpoch(0);
+      _toggleHomeEdit();
+      return;
+    }
+    if (!_homeEditing || _overlayOpen) {
+      return;
+    }
+    _runEditBar(action);
+  }
+
+  /// Always a Column so the layout below keeps its state when the bar
+  /// comes and goes.
+  Widget _withHomeEditBar(HomeDeckMetrics metrics, Widget body) {
+    return Column(
+      children: [
+        if (_homeEditing) _homeEditBar(metrics),
+        Expanded(child: body),
+      ],
+    );
+  }
+
+  Widget _homeEditBar(HomeDeckMetrics metrics) {
+    final items = _editBarItems;
+    return HomeEditBar(
+      metrics: metrics,
+      items: items,
+      focusedIndex: _editBarIndex,
+      picked: _editPickedId != null,
+      standard: _homeLayout == 'standard',
+      message: _editMessage,
+      onTap: (item) {
+        _click(UiClick.select);
+        _runEditBar(item);
+      },
+    );
   }
 
   // ---- M75 Home layouts (Carousel / XMB) ----
@@ -6358,8 +7199,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (direction == TraversalDirection.up) {
-      // M76: Up from the row enters "Jump back in" above it.
-      _enterJumpBack();
+      // M76: Up from the row enters "Jump back in" above it (M79: or the
+      // edit bar / Home chrome when there is no strip).
+      _enterAbove();
       return;
     }
     final delta = switch (direction) {
@@ -6417,6 +7259,11 @@ class _HomeScreenState extends State<HomeScreen> {
       case TraversalDirection.up:
       case TraversalDirection.down:
         final next = index + (direction == TraversalDirection.up ? -1 : 1);
+        if (next < 0 && direction == TraversalDirection.up) {
+          // M79: Up from the top of the list moves onto the Home chrome.
+          _enterAbove();
+          return;
+        }
         if (next < 0 || next >= category.items.length) {
           return;
         }
@@ -6495,6 +7342,10 @@ class _HomeScreenState extends State<HomeScreen> {
   void _onXmbActivate(XmbItem item) {
     if (item.id != _focusedId) {
       _focusId(item.id, click: false);
+    }
+    if (_homeEditing) {
+      // M79: edit mode never launches or runs an XMB action.
+      return;
     }
     final app = item.app;
     _click(UiClick.select);
@@ -6665,6 +7516,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncGameArtPeer();
         _syncRecentsPeers();
         _syncJumpBackPeers();
+        _healHomeEdit();
+        _syncHomeEditPeers();
         _syncGameDetailPeers();
         _syncMediaPeers();
         _syncSearchPeers();
@@ -6735,6 +7588,23 @@ class _HomeScreenState extends State<HomeScreen> {
                           onSelectPage: _homePaged ? _goToPage : null,
                           onNotifications: _openNotifications,
                           onFriends: _openFriends,
+                          // M79: pencil (edit Home) next to the bell.
+                          onEdit: _homeChromeAvailable
+                              ? () {
+                                  if (_overlayOpen) {
+                                    return;
+                                  }
+                                  _click(UiClick.select);
+                                  _homeEditToggledAt =
+                                      DateTime.fromMillisecondsSinceEpoch(0);
+                                  _toggleHomeEdit();
+                                }
+                              : null,
+                          editActive: _homeEditing,
+                          editFocused:
+                              _homeChromeAvailable && _chromeIndex == 0,
+                          bellFocused:
+                              _homeChromeAvailable && _chromeIndex == 1,
                         ),
                         Expanded(
                           child: Padding(
@@ -7183,11 +8053,14 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         }
         if (_homeLayout == 'carousel') {
-          return CarouselHome(
+          return _withHomeEditBar(metrics, CarouselHome(
             controller: _library,
             metrics: metrics,
             header: _jumpBackStrip(metrics),
-            ringOnRow: _jumpBackRecord == null,
+            ringOnRow:
+                _jumpBackRecord == null &&
+                _chromeIndex == null &&
+                _editBarIndex == null,
             apps: _pinnedApps,
             focusedId: _focusedId,
             hoveredId: _hoveredId,
@@ -7199,12 +8072,12 @@ class _HomeScreenState extends State<HomeScreen> {
             },
             onHover: (id) => setState(() => _hoveredId = id),
             onLaunch: _launch,
-          );
+          ));
         }
         if (_homeLayout == 'xmb') {
           final categories = _xmbCategories();
           final focusEpoch = _xmbFocusEpoch;
-          return XmbHome(
+          return _withHomeEditBar(metrics, XmbHome(
             controller: _library,
             metrics: metrics,
             categories: categories,
@@ -7239,26 +8112,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 from: at < 0 ? null : at,
               );
             },
-          );
+          ));
         }
         final slots = _library.homeSlots(
           minLength: HomePager.slotCount(pages, metrics),
         );
         return Column(
           children: [
-            if (_moveMode)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Move mode  ·  D-pad  ·  A to drop',
-                  key: const Key('move-mode-hint'),
-                  style: TextStyle(
-                    color: HomeDeckColors.cyan,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13 * metrics.scale,
-                  ),
-                ),
-              ),
+            if (_homeEditing) _homeEditBar(metrics),
             Expanded(
               child: HomePagedView(
                 controller: _library,
@@ -7268,9 +8129,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 pages: pages,
                 // The strip owns the focus ring while one of its cards is
                 // focused; the grid tile is remembered, not ringed.
-                focusedId: _jumpBackRecord != null ? null : _focusedId,
+                focusedId:
+                    _jumpBackRecord != null ||
+                        _chromeIndex != null ||
+                        _editBarIndex != null
+                    ? null
+                    : _focusedId,
                 hoveredId: _hoveredId,
-                moveMode: _moveMode,
+                moveMode: _homeEditing,
+                pickedId: _editPickedId,
                 music: widget.music,
                 header: _jumpBackStrip(metrics),
                 onFocus: (id) {
@@ -7279,8 +8146,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   }
                 },
                 onHover: (id) => setState(() => _hoveredId = id),
-                onLaunch: _launch,
-                onEmptyActivate: (_) => _addApp(),
+                onLaunch: (app) =>
+                    _homeEditing ? _editTapApp(app) : _launch(app),
+                onEmptyActivate: (slot) =>
+                    _homeEditing ? _editTapSlot(slot) : _addApp(),
                 onReorderDrop: _onReorderDrop,
                 onPage: _goToPage,
                 focusNodeFor: _nodeFor,
