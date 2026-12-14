@@ -728,4 +728,24 @@ void main() {
     expect(harness.controller.searchHistory.entries, isEmpty);
     expect(clear, findsNothing);
   });
+
+  testWidgets('M80: runner dead keys compose (^ e → ê, ¨ u → ü)', (
+    tester,
+  ) async {
+    await _harness(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyY);
+    await tester.pump();
+    final char = WindowsNativeBridge.onSearchChar!;
+    char('dead:^');
+    await tester.pump();
+    expect(_state, startsWith('query= '));
+    char('e');
+    char('dead:¨');
+    char('U');
+    char('dead:^');
+    char('back');
+    char('ñ');
+    await tester.pump();
+    expect(_state, startsWith('query=êüñ '));
+  });
 }

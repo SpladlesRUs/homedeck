@@ -4145,12 +4145,20 @@ keyboard had Latin letters and digits only.
   `SearchKeys.actionRow` names that row for the collection name entry,
   which still starts on Done. Rows shrink to fit narrow sheets (the
   collection name sheet). Physical typing accepts any letter or digit in
-  any script (and AltGr letters). The runner hook sends the layout's own
-  letter for a letter / digit key when it is a non-ASCII letter
-  (`MapVirtualKeyExW(MAPVK_VK_TO_CHAR)`, no dead-key side effects; Shift
-  keeps AZERTY digits), and `searchChar` is UTF-8 instead of 7-bit ASCII.
-  OEM keys (ñ on Spanish, ç on French) still pass to Flutter, which types
-  them.
+  any script. While Search or the name keyboard is open the runner hook
+  translates every key with `ToUnicodeEx` in the foreground thread's
+  layout, with the live Shift / Caps Lock / Num Lock / AltGr (Right Alt)
+  state and wFlags bit 2, so the system dead-key buffer is never touched.
+  Letters and digits of any script (Spanish ñ on VK_OEM_3, French é on the
+  2 key and ç on the 9 key, Shift + 2 = 2 on AZERTY, Polish AltGr + a = ą)
+  and space type; symbols, control characters and plain Ctrl / Alt / Win
+  chords do not (their bare-key actions, such as `-` for details, still
+  run). A dead key is consumed and sent as `searchChar` `dead:<accent>`;
+  Dart (`DeadKeyComposer`) combines it with the next letter (`^` + `e` →
+  ê, `¨` + `u` → ü, `~` + `n` → ñ), Backspace cancels just the accent, and
+  any other key types itself. `VK_PACKET` (SendInput Unicode) types its
+  character. `searchChar` is UTF-8. Ally FAIL @ b44c6d7: the first version
+  mapped only A–Z / 0–9 through the layout and dropped OEM keys.
 - UIA. `search-state` keeps its M70 slots and appends ` recent=<n>
   mode=<recent|results>`; in `mode=recent`, `focused=` is the focused
   recent query. New Buttons at x 140–143, shown only in `mode=recent`:
@@ -4165,5 +4173,13 @@ Thronefall first, `{ENTER}` launches Thronefall once, reopening shows
 "thronfall" first, `search-recent-remove` drops it from the list and the
 file, `{DOWN}{ENTER}` re-runs "native" without launching, and the peers
 re-run "sun kart". The M70 checks read `search-state` without the new
-tail. Zero hung probes. Checklist: `docs/proof/m80-ally-checklist.md`.
+tail. Bare `y` with a controller connected (the Ally) opens the on-screen
+keyboard, so the smoke's `Open-SearchY` hides it with {ESC} when
+`search-state` says `keyboard=on` and the same steps run on CI and on a
+handheld (Ally FAIL @ b44c6d7 typed into the keyboard instead). With
+`-Layouts` (CI passes it) a step 8 loads Spanish, French and Polish
+(programmer), switches HomeDeck's thread to each with
+`WM_INPUTLANGCHANGEREQUEST`, presses real VK codes with `keybd_event` and
+expects ñ, á (dead acute), é, `2` (Shift), ê (dead ^), ç and ą (AltGr),
+then restores the layout and unloads what it loaded. Zero hung probes. Checklist: `docs/proof/m80-ally-checklist.md`.
 The M60 empty-rescan and launch paths are unchanged.

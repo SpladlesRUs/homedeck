@@ -31,13 +31,21 @@
 #      `search-recent-remove` drops it (search_history.json too), {DOWN}
 #      {ENTER} re-runs "native" without launching, `search-recent-next` /
 #      `-run` re-run "sun kart", {ESC} closes.
+#   8. -Layouts only (CI passes it): Spanish / French / Polish layouts typed
+#      with real VK codes through the hook (see Run-LayoutStep).
+# A connected controller (Ally) makes bare `y` open the on-screen keyboard;
+# Open-SearchY hides it with {ESC} so the same steps run on CI and handhelds.
 # `search-state` gains ` recent=<n> mode=<recent|results>` after the M70
 # slots; M70 checks read it without that tail (SearchCore).
 # WM_NULL probes (SendMessageTimeout 2s, SMTO_ABORTIFHUNG) run after every
 # key and poll, except for 4s after each launch: zero hung probes.
 # Screenshots land in smoke-search\.
 param(
-  [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
+  [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
+  # M80 step 8: type through real Spanish / French / Polish (programmer)
+  # layouts. Loads them for the run and unloads the ones it added; off by
+  # default so a handheld's layout list is never touched unless asked.
+  [switch]$Layouts
 )
 $ErrorActionPreference = 'Stop'
 # M69: fresh profiles must land on the empty Library, not first-run setup.
@@ -55,6 +63,15 @@ public static class HdSearch {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayout(string klid, uint flags);
+  [DllImport("user32.dll")] public static extern bool UnloadKeyboardLayout(IntPtr hkl);
+  [DllImport("user32.dll")] public static extern int GetKeyboardLayoutList(int n, IntPtr[] list);
+  [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint thread);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint MapVirtualKeyEx(uint code, uint type, IntPtr hkl);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  public static IntPtr[] Layouts() { int n = GetKeyboardLayoutList(0, null); var l = new IntPtr[n]; GetKeyboardLayoutList(n, l); return l; }
   public static string Children(IntPtr p) {
     var sb = new StringBuilder();
     EnumChildWindows(p, (h, l) => { var c = new StringBuilder(256); GetClassName(h, c, 256); sb.AppendFormat("[{0}|v={1}] ", c, IsWindowVisible(h)); return true; }, IntPtr.Zero);
@@ -190,6 +207,22 @@ function SearchCore() {
 function Wait-State([string]$label, [string]$prefix, [int]$timeoutSec = 10) {
   return (Wait-Name $label 'search-state' { param($n) $n.StartsWith($prefix) } "^'$prefix'" $timeoutSec)
 }
+# Bare `y` opens Search. With a controller connected (the Ally) the
+# on-screen keyboard comes up too (`keyboard=on`); {ESC} hides it so every
+# step below types with bare keys from the same `keyboard=off` state on CI
+# and on a handheld.
+$script:controller = $false
+function Open-SearchY([string]$label) {
+  Key 'y'
+  [void](Wait-State $label 'query= results=')
+  if ((SearchCore) -match ' keyboard=on') {
+    if (-not $script:controller) { Log '  controller connected: bare y opens the on-screen keyboard; {ESC} hides it' }
+    $script:controller = $true
+    Key '{ESC}'
+    $ok = WaitFor { (SearchCore).EndsWith('keyboard=off') } 5
+    Check "${label}_keyboard_hidden" $ok ("state='{0}'" -f (UiaName 'search-state'))
+  }
+}
 function Wait-Folder([string]$label, [string]$focused, [int]$timeoutSec = 10) {
   return (Wait-Name $label 'library-folder-page' { param($n) $n.EndsWith("focused $focused") } "focused $focused" $timeoutSec)
 }
@@ -272,6 +305,75 @@ function Type-Osk([string]$text) {
     }
     if ((Osk-Key) -ne $k) { Log ("  warn: keyboard cursor on '{0}', wanted '{1}'" -f (Osk-Key), $k) }
     [void](Osk-Step '{ENTER}')
+  }
+}
+
+$script:loadedLayouts = @()
+$script:homeLayout = [IntPtr]::Zero
+function HomeLayout() { return [HdSearch]::GetKeyboardLayout([HdSearch]::GetWindowThreadProcessId($hwnd, [IntPtr]::Zero)) }
+function Use-Layout([string]$klid) {
+  $before = [HdSearch]::Layouts()
+  $hkl = [HdSearch]::LoadKeyboardLayout($klid, 0)
+  if ($hkl -eq [IntPtr]::Zero) { return [IntPtr]::Zero }
+  if ($before -notcontains $hkl) { $script:loadedLayouts += $hkl }
+  [void][HdSearch]::PostMessage($hwnd, 0x0050, [IntPtr]::Zero, $hkl)  # WM_INPUTLANGCHANGEREQUEST
+  [void](WaitFor { (HomeLayout) -eq $hkl } 5)
+  return $hkl
+}
+function Restore-Layouts() {
+  if ($script:homeLayout -ne [IntPtr]::Zero -and $hwnd -ne [IntPtr]::Zero) {
+    [void][HdSearch]::PostMessage($hwnd, 0x0050, [IntPtr]::Zero, $script:homeLayout)
+    [void](WaitFor { (HomeLayout) -eq $script:homeLayout } 5)
+  }
+  foreach ($hkl in $script:loadedLayouts) { [void][HdSearch]::UnloadKeyboardLayout($hkl) }
+  $script:loadedLayouts = @()
+}
+# One key press in HomeDeck's current layout; $mods: 'shift', 'altgr'.
+function Press([int]$vk, [string]$mods = '') {
+  $hkl = HomeLayout
+  $scan = [byte]([HdSearch]::MapVirtualKeyEx([uint32]$vk, 0, $hkl) -band 0xFF)
+  if ($mods -eq 'shift') { [HdSearch]::keybd_event(0x10, 0x2A, 0, [UIntPtr]::Zero) }
+  if ($mods -eq 'altgr') { [HdSearch]::keybd_event(0xA5, 0x38, 1, [UIntPtr]::Zero) }
+  [HdSearch]::keybd_event([byte]$vk, $scan, 0, [UIntPtr]::Zero)
+  [HdSearch]::keybd_event([byte]$vk, $scan, 2, [UIntPtr]::Zero)
+  if ($mods -eq 'altgr') { [HdSearch]::keybd_event(0xA5, 0x38, 3, [UIntPtr]::Zero) }
+  if ($mods -eq 'shift') { [HdSearch]::keybd_event(0x10, 0x2A, 2, [UIntPtr]::Zero) }
+  Start-Sleep -Milliseconds 250
+  Probe
+}
+function Clear-Query() {
+  for ($i = 0; $i -lt 6 -and -not (SearchCore).StartsWith('query= '); $i++) { Key '{BACKSPACE}' }
+}
+# Types $keys (@(vk, mods) pairs) and expects query=$expected.
+function Layout-Case([string]$label, [string]$klid, [object[]]$keys, [string]$expected) {
+  Focus-HomeDeck
+  $hkl = Use-Layout $klid
+  if ($hkl -eq [IntPtr]::Zero) { Check $label $false "layout $klid could not be loaded"; return }
+  Clear-Query
+  foreach ($k in $keys) { Press $k[0] $k[1] }
+  $ok = WaitFor { (SearchCore).StartsWith("query=$expected ") } 5
+  $codes = (((SearchCore) -replace '^query=(.*?) results=.*$', '$1').ToCharArray() | ForEach-Object { 'U+{0:X4}' -f [int]$_ }) -join ' '
+  Check $label $ok ("layout={0} hkl=0x{1:X} query chars: {2}" -f $klid, [int64]$hkl, $codes)
+  Clear-Query
+}
+function Run-LayoutStep() {
+  $script:homeLayout = HomeLayout
+  try {
+    Focus-HomeDeck
+    Open-SearchY 'search_layout_open'
+    $c = { param($n) [string][char]$n }
+    Layout-Case 'search_layout_es_ntilde' '0000040A' @(,@(0xC0, '')) (& $c 0x00F1)
+    Layout-Case 'search_layout_es_dead_acute' '0000040A' @(@(0xDE, ''), @(0x41, '')) (& $c 0x00E1)
+    Layout-Case 'search_layout_fr_e_acute' '0000040C' @(,@(0x32, '')) (& $c 0x00E9)
+    Layout-Case 'search_layout_fr_shift_digit' '0000040C' @(,@(0x32, 'shift')) '2'
+    Layout-Case 'search_layout_fr_dead_circumflex' '0000040C' @(@(0xDD, ''), @(0x45, '')) (& $c 0x00EA)
+    Layout-Case 'search_layout_fr_c_cedilla' '0000040C' @(,@(0x39, '')) (& $c 0x00E7)
+    Layout-Case 'search_layout_pl_altgr' '00000415' @(,@(0x41, 'altgr')) (& $c 0x0105)
+    Check 'search_layout_no_scan_or_add' ((AppCount) -eq $apps -and [HdSearch]::FindWindow('#32770', 'Open') -eq [IntPtr]::Zero) ("apps={0}" -f (AppCount))
+    Key '{ESC}'
+    Wait-Closed 'search_layout_closed'
+  } finally {
+    Restore-Layouts
   }
 }
 
@@ -369,9 +471,8 @@ try {
 
   # 4: physical typing; bare-letter actions stay quiet; UIA activate.
   Focus-HomeDeck
-  Key 'y'
-  [void](Wait-State 'search_y_open' 'query= results=')
-  Check 'search_y_no_keyboard' ((SearchCore).EndsWith('keyboard=off')) ("no controller: '{0}'" -f (UiaName 'search-state'))
+  Open-SearchY 'search_y_open'
+  Check 'search_y_keyboard_off' ((SearchCore).EndsWith('keyboard=off')) ("controller={0} state='{1}'" -f $script:controller, (UiaName 'search-state'))
   $typing.Restart()
   foreach ($k in 's', 'u', 'n', ' ', 'k', 'a', 'r', 'x', '{BACKSPACE}', 't') { Key $k }
   Log ("  typed 'sun kart' on the keyboard in {0:N0}ms" -f $typing.ElapsedMilliseconds)
@@ -388,8 +489,7 @@ try {
   Check 'search_folder_back_invoked' (Invoke-Id 'library-folder-back') 'InvokePattern'
   Check 'search_library_root' (Wait-Gone 'library-folder-page' 10) 'Library root (no folder page)'
   Focus-HomeDeck
-  Key 'y'
-  [void](Wait-State 'search_folder_open' 'query= results=')
+  Open-SearchY 'search_folder_open'
   foreach ($k in 'n', 'a', 't', 'i', 'v', 'e') { Key $k }
   [void](Wait-State 'search_folder_typed' 'query=native results=1 focused=Native keyboard=off')
   Key '{ENTER}'
@@ -400,8 +500,7 @@ try {
 
   # 6: `-` opens the detail page for the focused result; B goes back.
   Focus-HomeDeck
-  Key 'y'
-  [void](Wait-State 'search_detail_open' 'query= results=')
+  Open-SearchY 'search_detail_open'
   foreach ($k in 't', 'u', 'r', 'b', 'o') { Key $k }
   [void](Wait-State 'search_detail_typed' 'query=turbo results=1 focused=Moon Kart Turbo')
   Key '-'
@@ -417,7 +516,7 @@ try {
 
   # 7 (M80): recent searches, typo-tolerant ranking, remove, re-run.
   Focus-HomeDeck
-  Key 'y'
+  Open-SearchY 'search_recent_open_y'
   [void](Wait-Name 'search_recent_open' 'search-state' { param($n) $n.StartsWith('query= results=') -and $n.EndsWith(' focused=turbo keyboard=off recent=4 mode=recent') } 'focused=turbo keyboard=off recent=4 mode=recent')
   Check 'search_recent_peers_shown' ($null -ne (Wait-Uia 'search-recent-run' 5) -and $null -ne (Find-Uia 'search-recent-remove')) 'search-recent-run / -remove visible'
   Shot 'recent_list'
@@ -440,7 +539,7 @@ try {
   Check 'search_history_saved' (WaitFor { (HistoryJson) -match '"thronfall"' } 10) ("search_history.json: {0}" -f (HistoryJson))
 
   Focus-HomeDeck
-  Key 'y'
+  Open-SearchY 'search_recent_reopen_y'
   [void](Wait-Name 'search_recent_reopen' 'search-state' { param($n) $n.EndsWith(' focused=thronfall keyboard=off recent=5 mode=recent') } 'focused=thronfall recent=5 mode=recent')
   Check 'search_recent_remove_invoked' (Invoke-Id 'search-recent-remove') 'InvokePattern'
   [void](Wait-Name 'search_recent_removed' 'search-state' { param($n) $n.EndsWith(' focused=turbo keyboard=off recent=4 mode=recent') } 'focused=turbo recent=4 mode=recent')
@@ -462,8 +561,15 @@ try {
   Wait-Closed 'search_closed_after_recents'
   Check 'search_recents_no_extra_launch' ((Plays 'SunKart') -eq 2 -and (Plays 'Thronefall') -eq 1) (PlayCounts)
 
+  # 8 (M80, -Layouts): real keyboard layouts through the runner hook
+  # (ToUnicodeEx in HomeDeck's layout): Spanish n-tilde on VK_OEM_3 and the
+  # acute dead key, French e-acute on the 2 key, Shift+2 = 2, the ^ dead
+  # key + e, c-cedilla on the 9 key, Polish programmer AltGr+a.
+  if ($Layouts) { Run-LayoutStep }
+
   Check 'search_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
+  Restore-Layouts
   if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   Remove-Item -Recurse -Force $fixtureRoot -ErrorAction SilentlyContinue
 }

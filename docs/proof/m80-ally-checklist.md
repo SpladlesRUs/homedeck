@@ -99,12 +99,23 @@ history lines are `search_history_record`, `search_history_saved n=<n>`,
    `É` types `é` (`key=é`, `query=…é`). `{UP}` goes back to the action row.
    Screenshot the keyboard. The collection name sheet (M73) shows the same
    row, shrunk to fit, with no overflow stripes.
-8. **Physical Unicode typing.** With a second keyboard layout installed
-   for the run only (French AZERTY or Spanish; remove it after), type
-   `é` (AZERTY `2` key unshifted), `ñ` (Spanish) and `ç` into Search with
-   bare keys: each appears in `query=`; Shift + `2` on AZERTY types `2`.
-   No scan, Add dialog or panel opens. Skip (and say so) if adding a layout
-   is not allowed on the device.
+8. **Physical Unicode typing** (fixed after FAIL @ b44c6d7). Either run
+   `tool/windows_search_smoke.ps1 -Layouts` (it loads Spanish / French /
+   Polish programmer for the run, restores HomeDeck's layout and unloads
+   only what it loaded), or by hand with a second layout installed for the
+   run only:
+   - Spanish: `ñ` (key right of L), `´` then `a` → `á`, `¨` (Shift + ´)
+     then `u` → `ü`.
+   - French AZERTY: `é` (2 key), `è` (7), `ç` (9), `à` (0); Shift + 2 →
+     `2` (that is the AZERTY digit, correct); `^` then `e` → `ê`; `^` then
+     Backspace types nothing and deletes nothing.
+   - AltGr: Polish programmer AltGr + a → `ą` (or any layout with AltGr
+     letters).
+   - Caps Lock + é types `É` shown as `é` in the query (Search ignores
+     case).
+   - Symbols (`;`, `!`, `$`) type nothing; `-` still opens details; no
+     scan, Add dialog or panel opens. Ctrl / Alt shortcuts do not type.
+   Skip the manual part (and say so) if adding a layout is not allowed.
 
 ## M70 behaviour (must be unchanged)
 
@@ -114,8 +125,10 @@ history lines are `search_history_record`, `search_history_saved n=<n>`,
   Play there launches once.
 - A / `{ENTER}` on a result launches exactly once; a late second
   `{ENTER}` does not launch the tile focus went back to.
-- Run `tool/windows_search_smoke.ps1` on the Ally once: SEARCH_SMOKE PASS,
-  0 hung probes.
+- Run `tool/windows_search_smoke.ps1` on the Ally once with the controller
+  connected: SEARCH_SMOKE PASS, 0 hung probes. The log says "controller
+  connected: bare y opens the on-screen keyboard; {ESC} hides it" and the
+  `*_keyboard_hidden` checks pass (Ally FAIL @ b44c6d7 typed `q` there).
 
 ## Regression gates (must still pass)
 

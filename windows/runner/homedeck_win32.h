@@ -621,14 +621,33 @@ class HomedeckWin32 {
   // Search or the collection name keyboard takes typed keys.
   bool TextEntryOpen() const { return search_open_ || collection_typing_; }
 
-  // Search key for |vk| (a lowercase letter or digit, VK_BACK or space), 0
-  // when |vk| does not type into Search. M80: a letter or digit key whose
-  // unshifted character in the active layout is a non-ASCII letter (AZERTY
-  // é on the 2 key) types that letter.
-  static wchar_t SearchCharForKey(DWORD vk);
+  // What a key press types into Search / the name keyboard (M80).
+  struct SearchKey {
+    enum class Kind { kNone, kChar, kDead, kBack };
+    Kind kind = Kind::kNone;
+    // kChar: the letter / digit / space; kDead: the dead key's spacing
+    // accent (`^`, `¨`, `´`, …), composed with the next letter in Dart.
+    wchar_t ch = 0;
+  };
 
-  // UI-thread handler for WM_HOMEDECK_SEARCH_CHAR.
-  void HandleSearchChar(WPARAM ch);
+  // Translates |vk| / |scan| with ToUnicodeEx in the foreground thread's
+  // keyboard layout and the live Shift / Caps Lock / AltGr state, without
+  // touching the system's dead-key buffer (wFlags bit 2). Only letters and
+  // digits in any script, space and Backspace type; plain Ctrl / Alt / Win
+  // chords, control characters and symbols are kNone (their bare-key
+  // actions still run). Dead keys are kDead.
+  static SearchKey TranslateSearchKey(DWORD vk, DWORD scan);
+
+  // Pure part of TranslateSearchKey: the ToUnicodeEx result |rc| / |buf|
+  // for |vk| → a SearchKey (exposed for the debug self-check).
+  static SearchKey ClassifySearchKey(DWORD vk, int rc, const wchar_t* buf);
+
+  // UI-thread handler for WM_HOMEDECK_SEARCH_CHAR: |ch| is a character
+  // or VK_BACK; |dead| marks a dead-key accent.
+  void HandleSearchChar(WPARAM ch, bool dead = false);
+
+  // Posts |key| to Dart (WM_HOMEDECK_SEARCH_CHAR); false for kNone.
+  bool PostSearchKey(const SearchKey& key);
 
   // M71: `appearance-state` Text peer (Name = |status|, e.g.
   // `accent=#7AE7FF font=system blur=10 gradient=sweep bgopacity=25

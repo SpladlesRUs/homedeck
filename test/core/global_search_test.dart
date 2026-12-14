@@ -214,4 +214,36 @@ void main() {
     expect(isSearchTypeable('ab'), isFalse);
     expect(isSearchTypeable(null), isFalse);
   });
+
+  test('M80 dead keys compose with the next letter', () {
+    expect(composeDeadKey('^', 'e'), 'ê');
+    expect(composeDeadKey('^', 'E'), 'Ê');
+    expect(composeDeadKey('¨', 'u'), 'ü');
+    expect(composeDeadKey('"', 'o'), 'ö');
+    expect(composeDeadKey('´', 'a'), 'á');
+    expect(composeDeadKey("'", 'e'), 'é');
+    expect(composeDeadKey('`', 'e'), 'è');
+    expect(composeDeadKey('~', 'n'), 'ñ');
+    expect(composeDeadKey('¸', 'c'), 'ç');
+    expect(composeDeadKey('ˇ', 's'), 'š');
+    expect(composeDeadKey('^', 'x'), 'x');
+    expect(composeDeadKey('?', 'e'), 'e');
+
+    final composer = DeadKeyComposer();
+    expect(composer.feed('dead:^'), isNull);
+    expect(composer.pending, '^');
+    expect(composer.feed('e'), 'ê');
+    expect(composer.pending, isNull);
+    expect(composer.feed('e'), 'e');
+    expect(composer.feed('dead:¨'), isNull);
+    expect(composer.feed('back'), isNull);
+    expect(composer.feed('back'), 'back');
+    expect(composer.feed('u'), 'u');
+    expect(composer.feed('dead:`'), isNull);
+    expect(composer.feed('dead:^'), isNull);
+    expect(composer.feed('a'), 'â');
+    composer.feed('dead:~');
+    composer.reset();
+    expect(composer.feed('n'), 'n');
+  });
 }

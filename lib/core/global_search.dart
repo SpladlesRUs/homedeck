@@ -437,6 +437,68 @@ abstract final class SearchKeys {
   };
 }
 
+/// Lowercase letters each dead-key accent combines with (M80). Keys are the
+/// accent as the runner reports it (the layout's spacing form).
+const Map<String, Map<String, String>> _deadKeyCompositions = {
+  '^': {'a': 'â', 'e': 'ê', 'i': 'î', 'o': 'ô', 'u': 'û'},
+  '`': {'a': 'à', 'e': 'è', 'i': 'ì', 'o': 'ò', 'u': 'ù'},
+  '´': {'a': 'á', 'e': 'é', 'i': 'í', 'o': 'ó', 'u': 'ú', 'y': 'ý'},
+  '¨': {'a': 'ä', 'e': 'ë', 'i': 'ï', 'o': 'ö', 'u': 'ü', 'y': 'ÿ'},
+  '~': {'a': 'ã', 'n': 'ñ', 'o': 'õ'},
+  '¸': {'c': 'ç'},
+  '°': {'a': 'å', 'u': 'ů'},
+  'ˇ': {'c': 'č', 'e': 'ě', 'n': 'ň', 'r': 'ř', 's': 'š', 'z': 'ž'},
+};
+
+/// Other spacing forms layouts report for the same accents.
+const Map<String, String> _deadKeyAliases = {
+  'ˆ': '^', "'": '´', '"': '¨', '˜': '~', '˚': '°',
+};
+
+/// The letter a dead key [accent] followed by [base] types: `^` + `e` →
+/// `ê`, `¨` + `U` → `Ü`. A base the accent does not combine with types
+/// itself (Windows would also print the accent, which Search ignores).
+String composeDeadKey(String accent, String base) {
+  final table = _deadKeyCompositions[_deadKeyAliases[accent] ?? accent];
+  final lower = base.toLowerCase();
+  final composed = table?[lower];
+  if (composed == null) {
+    return base;
+  }
+  return lower == base ? composed : composed.toUpperCase();
+}
+
+/// Runner `searchChar` keys with dead keys (M80): `dead:<accent>` is held
+/// and combined with the next letter; Backspace cancels just the accent, and
+/// any other key types itself.
+class DeadKeyComposer {
+  String? _pending;
+
+  /// The accent waiting for its letter, if any.
+  String? get pending => _pending;
+
+  /// The key to type for runner [key] (`back`, a character or
+  /// `dead:<accent>`), or null when nothing types yet.
+  String? feed(String key) {
+    if (key.startsWith('dead:')) {
+      _pending = key.substring(5);
+      return null;
+    }
+    final accent = _pending;
+    _pending = null;
+    if (accent != null && key == 'back') {
+      // Backspace cancels the accent only.
+      return null;
+    }
+    if (accent == null || !isSearchTypeable(key)) {
+      return key;
+    }
+    return composeDeadKey(accent, key);
+  }
+
+  void reset() => _pending = null;
+}
+
 final _typeable = RegExp(r'^[\p{L}\p{N} ]$', unicode: true);
 
 /// True for characters Search accepts from a physical keyboard: one letter

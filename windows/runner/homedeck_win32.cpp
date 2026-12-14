@@ -1762,16 +1762,13 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
       // Backspace type into it instead of the bare-key actions below
       // (s scans Steam, a opens Add, Backspace removes, …). Consumed so
       // Flutter does not see a second copy.
-      if (instance_->TextEntryOpen() && !ModifierHeld()) {
-        const wchar_t ch = SearchCharForKey(info->vkCode);
-        HWND hwnd = instance_->window_ != nullptr
-                        ? instance_->window_->GetHandle()
-                        : nullptr;
-        if (ch != 0 && hwnd != nullptr) {
-          PostMessageW(hwnd, WM_HOMEDECK_SEARCH_CHAR,
-                       static_cast<WPARAM>(ch), 0);
-          return 1;
-        }
+      // M80: any letter / digit of the active layout (OEM keys such as
+      // Spanish ñ, Shift / Caps Lock / AltGr, dead keys) via
+      // TranslateSearchKey; plain Ctrl / Alt chords fall through.
+      if (instance_->TextEntryOpen() &&
+          instance_->PostSearchKey(
+              TranslateSearchKey(info->vkCode, info->scanCode))) {
+        return 1;
       }
       // Ally M9: Menu/Details Remove is not UIA-reachable. Bare Delete /
       // Backspace → unpin (Home) or Library remove confirm (same as
@@ -3188,46 +3185,112 @@ void HomedeckWin32::NotifyCollectionsPeer(const char* action) {
   }
 }
 
-wchar_t HomedeckWin32::SearchCharForKey(DWORD vk) {
-  if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) {
-    // M80: the layout's own letter on this key when it is not ASCII (é on
-    // the AZERTY 2 key, ñ / ö / … on letter keys of other layouts). Shift
-    // keeps the digit (AZERTY types digits with Shift). MAPVK_VK_TO_CHAR
-    // has no dead-key side effects (unlike ToUnicode in a hook).
-    const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-    const UINT mapped =
-        MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, GetKeyboardLayout(0));
-    const wchar_t layout_char = static_cast<wchar_t>(mapped & 0xFFFF);
-    const bool dead = (mapped & 0x80000000u) != 0;
-    if (!dead && layout_char > 0x7F && IsCharAlphaW(layout_char) &&
-        !(shift && vk >= '0' && vk <= '9')) {
-      wchar_t lower[1] = {layout_char};
-      CharLowerBuffW(lower, 1);
-      return lower[0];
-    }
-    if (vk >= 'A' && vk <= 'Z') {
-      return static_cast<wchar_t>(L'a' + (vk - 'A'));
-    }
-    return static_cast<wchar_t>(vk);
-  }
-  if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) {
-    return static_cast<wchar_t>(L'0' + (vk - VK_NUMPAD0));
-  }
-  if (vk == VK_SPACE) {
-    return L' ';
-  }
+HomedeckWin32::SearchKey HomedeckWin32::ClassifySearchKey(
+    DWORD vk, int rc, const wchar_t* buf) {
+  SearchKey key;
   if (vk == VK_BACK) {
-    return static_cast<wchar_t>(VK_BACK);
+    key.kind = SearchKey::Kind::kBack;
+    key.ch = static_cast<wchar_t>(VK_BACK);
+    return key;
   }
-  return 0;
+  if (rc < 0) {
+    // Dead key: |buf| holds its spacing form (`^`, `¨`, `´`, `~`, …).
+    if (buf[0] >= 0x20 && buf[0] != 0x7F) {
+      key.kind = SearchKey::Kind::kDead;
+      key.ch = buf[0];
+    }
+    return key;
+  }
+  if (rc != 1) {
+    return key;  // Nothing, or a multi-character ligature.
+  }
+  const wchar_t ch = buf[0];
+  if (ch == L' ') {
+    key.kind = SearchKey::Kind::kChar;
+    key.ch = ch;
+    return key;
+  }
+  // Never insert control characters, surrogates or symbols.
+  if (ch < 0x20 || (ch >= 0x7F && ch < 0xA0) ||
+      (ch >= 0xD800 && ch <= 0xDFFF) || !IsCharAlphaNumericW(ch)) {
+    return key;
+  }
+  key.kind = SearchKey::Kind::kChar;
+  key.ch = ch;
+  return key;
 }
 
-void HomedeckWin32::HandleSearchChar(WPARAM ch) {
+HomedeckWin32::SearchKey HomedeckWin32::TranslateSearchKey(DWORD vk,
+                                                           DWORD scan) {
+  if (vk == VK_BACK) {
+    return ClassifySearchKey(vk, 0, L"");
+  }
+  if (vk == VK_PACKET) {
+    // SendInput KEYEVENTF_UNICODE (on-screen keyboards, IMEs, harness): the
+    // scan code is the UTF-16 unit itself.
+    const wchar_t packet[2] = {static_cast<wchar_t>(scan & 0xFFFF), 0};
+    return ClassifySearchKey(vk, 1, packet);
+  }
+  const auto down = [](int key) {
+    return (GetAsyncKeyState(key) & 0x8000) != 0;
+  };
+  if (down(VK_LWIN) || down(VK_RWIN)) {
+    return SearchKey{};
+  }
+  // AltGr is Right Alt (Windows also reports a fake Left Ctrl with it).
+  // Any other Ctrl / Alt chord is a shortcut, not typing.
+  const bool alt_gr = down(VK_RMENU);
+  if (!alt_gr && (down(VK_CONTROL) || down(VK_MENU))) {
+    return SearchKey{};
+  }
+  BYTE state[256] = {};
+  if (down(VK_SHIFT)) {
+    state[VK_SHIFT] = 0x80;
+    state[down(VK_RSHIFT) ? VK_RSHIFT : VK_LSHIFT] = 0x80;
+  }
+  if ((GetKeyState(VK_CAPITAL) & 0x0001) != 0) {
+    state[VK_CAPITAL] = 0x01;
+  }
+  if ((GetKeyState(VK_NUMLOCK) & 0x0001) != 0) {
+    state[VK_NUMLOCK] = 0x01;
+  }
+  if (alt_gr) {
+    state[VK_CONTROL] = state[VK_LCONTROL] = 0x80;
+    state[VK_MENU] = state[VK_RMENU] = 0x80;
+  }
+  HWND foreground = GetForegroundWindow();
+  const DWORD thread =
+      foreground != nullptr ? GetWindowThreadProcessId(foreground, nullptr)
+                            : 0;
+  HKL layout = GetKeyboardLayout(thread);
+  if (scan == 0) {
+    scan = MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, layout);
+  }
+  wchar_t buf[8] = {};
+  // Bit 2: do not change the keyboard state (no dead-key buffer side
+  // effects for the window that gets the key; Windows 10 1607+).
+  const int rc = ToUnicodeEx(vk, scan, state, buf,
+                             static_cast<int>(sizeof(buf) / sizeof(buf[0])),
+                             0x4, layout);
+  return ClassifySearchKey(vk, rc, buf);
+}
+
+bool HomedeckWin32::PostSearchKey(const SearchKey& key) {
+  HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (key.kind == SearchKey::Kind::kNone || hwnd == nullptr) {
+    return false;
+  }
+  PostMessageW(hwnd, WM_HOMEDECK_SEARCH_CHAR, static_cast<WPARAM>(key.ch),
+               key.kind == SearchKey::Kind::kDead ? 1 : 0);
+  return true;
+}
+
+void HomedeckWin32::HandleSearchChar(WPARAM ch, bool dead) {
   if (picking_file_ || channel_ == nullptr || ch == 0) {
     return;
   }
   std::string key;
-  if (ch == VK_BACK) {
+  if (ch == VK_BACK && !dead) {
     key = "back";
   } else {
     // M80: any BMP letter, UTF-8 encoded (é, ñ, …).
@@ -3239,6 +3302,9 @@ void HomedeckWin32::HandleSearchChar(WPARAM ch) {
       return;
     }
     key.assign(utf8, static_cast<size_t>(written));
+    if (dead) {
+      key = "dead:" + key;
+    }
   }
   channel_->InvokeMethod("searchChar",
                          std::make_unique<flutter::EncodableValue>(key));

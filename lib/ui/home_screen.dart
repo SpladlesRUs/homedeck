@@ -3277,6 +3277,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     session.removeListener(_onSearch);
+    _deadKeys.reset();
     setState(() => _search = null);
     WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());
     final focused = _focusedId;
@@ -3317,8 +3318,15 @@ class _HomeScreenState extends State<HomeScreen> {
     return false;
   }
 
+  /// M80: runner dead keys (`dead:^`) waiting for their letter.
+  final _deadKeys = DeadKeyComposer();
+
   /// Runner hook letter / digit / space / Backspace while Search is open.
-  void _searchCharFromNative(String key) {
+  void _searchCharFromNative(String raw) {
+    final key = _deadKeys.feed(raw);
+    if (key == null) {
+      return;
+    }
     if (mounted && _naming != null && _failure == null) {
       _namingCharFromNative(key);
       return;
