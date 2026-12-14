@@ -536,9 +536,21 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
     var count = 0;
     try {
       final custom = widget.countRoms;
-      count = custom != null
-          ? await custom(path)
-          : await widget.offThread(_countJob(path));
+      if (custom != null) {
+        count = await custom(path);
+      } else {
+        // A typical ROM folder is counted right here (a few thousand
+        // entries at most): a worker isolate's result was seen to sit
+        // unread for 15s on a CI runner while the window was idle. Only a
+        // bigger tree goes to the worker.
+        final quick = countRomFilesBudgetedSync(
+          path,
+          maxEntries: kSetupRomInlineEntries,
+        );
+        count = quick.complete
+            ? quick.count
+            : await widget.offThread(_countJob(path));
+      }
     } catch (_) {
       count = 0;
     }

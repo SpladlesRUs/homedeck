@@ -4215,8 +4215,13 @@ pins → start at sign-in → Home.
   window answered every WM_NULL probe, and it appeared at once after the
   diagnostic UIA dump: the isolate result was not picked up (the starved
   async completion pattern from M60). The starting list costs a bitmask
-  and a few local `existsSync` calls, so it is now read on the UI isolate;
-  folder listings and the ROM count stay off-thread, and inside a folder "Use this folder",
+  and a few local `existsSync` calls, so it is now read on the UI isolate.
+  After the M80 merge the ROM count hit the same stall (`roms=?` for 15s;
+  the stall watchdog saw no UI-thread stall in that window). The count now
+  walks up to 3000 entries on the UI isolate (`countRomFilesBudgetedSync`,
+  a few ms for a typical ROM folder) and only a bigger tree goes to the
+  worker. Opening a folder in the browser is still one worker listing per
+  folder (it passed every CI run); the Ally checklist watches it, and inside a folder "Use this folder",
   "Up" and the subfolders (hidden / `$` names skipped, 400 at most). A opens,
   B goes up (from a starting place or drive root back to the list, from the
   list out of the browser). The M77 Manage Media browser was not reused: it

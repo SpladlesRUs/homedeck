@@ -282,8 +282,20 @@ List<String> listSetupSubfoldersSync(String path) {
 
 /// How many files under [root] (recursively) have a ROM extension
 /// ([kRomExtensions]), stopping at [kSetupRomCountLimit]. Sync and sendable.
-int countRomFilesSync(String root) {
+int countRomFilesSync(String root) => countRomFilesBudgetedSync(root).count;
+
+/// Entries the setup ROM step walks on the UI isolate before handing the
+/// rest of the count to a worker isolate.
+const int kSetupRomInlineEntries = 3000;
+
+/// [countRomFilesSync] that gives up after looking at [maxEntries] files
+/// and folders (null = no budget). `complete` is false when it gave up.
+({int count, bool complete}) countRomFilesBudgetedSync(
+  String root, {
+  int? maxEntries,
+}) {
   var count = 0;
+  var seen = 0;
   final pending = <Directory>[Directory(root)];
   while (pending.isNotEmpty && count < kSetupRomCountLimit) {
     final dir = pending.removeLast();
@@ -292,6 +304,10 @@ int countRomFilesSync(String root) {
       children = dir.listSync(followLinks: false);
     } on FileSystemException {
       continue;
+    }
+    seen += children.length;
+    if (maxEntries != null && seen > maxEntries) {
+      return (count: count, complete: false);
     }
     for (final entity in children) {
       if (entity is Directory) {
@@ -308,7 +324,7 @@ int countRomFilesSync(String root) {
       }
     }
   }
-  return count;
+  return (count: count, complete: true);
 }
 
 /// Parent of [path], or null at a drive / filesystem root.

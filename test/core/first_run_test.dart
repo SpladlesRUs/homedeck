@@ -136,6 +136,10 @@ void main() {
       File(p.join(temp.path, 'PS2', 'c.chd')).writeAsStringSync('x');
       expect(countRomFilesSync(temp.path), 3);
       expect(countRomFilesSync(p.join(temp.path, 'missing')), 0);
+      final partial = countRomFilesBudgetedSync(temp.path, maxEntries: 2);
+      expect(partial.complete, isFalse);
+      final full = countRomFilesBudgetedSync(temp.path, maxEntries: 100);
+      expect(full, (count: 3, complete: true));
     });
 
     test('lists visible subfolders sorted, unreadable as empty', () {
