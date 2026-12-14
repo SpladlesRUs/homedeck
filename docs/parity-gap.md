@@ -52,6 +52,7 @@ no account. Online features are listed separately at the end.
 | Sleep / resume | done — suspend flushes state off the UI thread; resume heals focus, reclaims the foreground from the desktop (never from a game), re-polls XInput, restores music, rescans quietly only when stale | M74 | `lib/core/power_resume.dart`, `windows/runner/homedeck_win32.cpp` |
 | First-run setup (theme, layout, stores, ROM folder, scan, pins, sign-in) | done — controller-driven; "Pick your look" with a live preview and "Emulator ROMs" with a D-pad folder browser (M81); Settings "Run setup again" | M69, M81 | `lib/ui/first_run_setup.dart`, `lib/core/first_run.dart` |
 | Start as the default home (launch at sign-in) | done | M62 | `lib/core/autostart.dart` |
+| Stability under fast navigation | hardened (M84) — a rare AMD driver crash (`amdxx64.dll` +0x9d215) during quick focus moves over art: bounded art decodes, ≤2 concurrent decodes, hero / portrait swaps after focus settles with one fading layer, opt-in `--renderer=skia`; a 3-minute art stress in CI and a ≥20-minute real-profile stress on the Ally. Root cause unconfirmed until the Ally dump is symbolized | M77, M84 | `lib/core/art_file_image.dart`, `lib/ui/settled_art.dart`, `tool/windows_art_stress_smoke.ps1` |
 | CI coverage | every feature above has a Windows smoke in `ci.yml` driven by UIA peers and the runner key hook, with WM_NULL hang probes; recurring flakes fixed (#80), scan-trace isolated per test (#89) | #80, #89 | `.github/workflows/ci.yml`, `tool/windows_*_smoke.ps1` |
 
 ## Closed gaps
@@ -92,7 +93,12 @@ waiting on the owner or needs the network.
    runner hook; the gamepad paths are covered by widget tests. A hands-on
    pass with the Ally X's own buttons (A / B / X / Y, LB / RB, the
    D-pad's repeat feel, Start / View) is still owed per checklist.
-3. **Small offline polish** (none blocks a controller user): pin a
+3. **AMD driver crash — hardened, unconfirmed (M84).** Three Ally crashes
+   inside `amdxx64.dll` during fast focus moves. M84 bounds and throttles
+   art and crossfades. It stays open until the ≥20-minute Ally stress
+   passes and the minidump stack is read. If it still crashes, the opt-in
+   Skia renderer is the A/B.
+4. **Small offline polish** (none blocks a controller user): pin a
    collection to Home (needs a second Home slot kind), reorder games
    inside a collection, collections and store / platform filters in
    Search.
@@ -137,5 +143,6 @@ One line per milestone that moved a row above; details are in
 | M81 | first-run look and ROM folder steps |
 | M82 | per-game settings |
 | M83 | local Notifications; this refresh |
+| M84 | art / texture lifetime hardening against the AMD driver crash; art stress harness |
 | #80, #89 | CI: Windows smoke flakes, per-test scan-trace file |
 | #85 (open) | Steam achievements (offline), pending owner |

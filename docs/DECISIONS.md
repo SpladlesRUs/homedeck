@@ -4554,3 +4554,86 @@ achievements (#85, pending owner), physical controller checks (deferred
 by the owner), small offline polish, and the online-only features
 (Friends, online notifications, online art scraper, exact Steam
 achievement times).
+
+### M84 AMD driver crash hardening (art / texture lifetime)
+
+Ally evidence: three Application Error 1000 entries on three builds (Dec 5
+17:02:05, Dec 13 20:05:49, Dec 14 16:19:34), all `homedeck.exe`, faulting
+module `amdxx64.dll` 32.0.32015.14001 (AMD's D3D11 user-mode driver),
+0xc0000005 at offset 0x9d215. Unlike M77 (RIP=0 after
+`imageCache.clear()` / `clearLiveImages()`), the fault is inside the driver.
+The Dec 14 one came during `windows_search_smoke.ps1 -Layouts`, right after
+focus moved to the Moon Kart folder result and before Sun Kart: quick focus
+moves over art with crossfades running. Twelve reruns did not reproduce it,
+and the minidump (`homedeck.exe.29380.dmp`) has not been symbolized because
+there is no debugger on the Ally.
+
+Renderer. The runner never chose one: the stock 3.50 engine renders with
+**Impeller on OpenGL ES through ANGLE's D3D11 backend**, and ANGLE takes
+the D3D11 hardware device first, then feature level 9_3, then WARP only if
+hardware fails (`egl/manager.cc`). The engine has no runtime switch for
+WARP. Its only levers are `GpuPreference`, which does nothing on the
+Ally's single iGPU, and `ImpellerSwitch`.
+
+Suspected cause (not proven without the dump's stack): a fast D-pad sweep
+put too much art on the GPU at once, and the AMD driver faulted under that
+load. Each focus change (1) started a new 1920 px hero decode and texture
+upload, (2) keyed a new `ArtBackdrop` into an `AnimatedSwitcher` whose
+fading-out children all stayed mounted, each a blurred (`ImageFiltered`),
+`Opacity`, `RepaintBoundary` full-screen layer, and (3) did the same for
+the folder portrait. Uncapped concurrent decodes of skipped-over tiles,
+search thumbnails at a second decode size, and width-only `ResizeImage`s
+(a tall custom image gets an unbounded height) added to it. No path still
+evicts or disposes cached or live images. The M77 fix holds, and
+`ArtFileImage.changed` only bumps a revision.
+
+Changes. The default renderer is unchanged.
+
+- **Bounded decodes everywhere.** `artImage(file, width:, height:)` in
+  `lib/core/art_file_image.dart` is the only way art reaches an `Image`:
+  `ResizeImage` with `policy: fit` and both sides bounded (height defaults
+  to 2× width), no upscaling, and a 4096 px ceiling. Tile covers are
+  360×720, tile icons 256, the folder portrait 720, the backdrop hero
+  1920×1080, detail art 520 and its logo 600×300, Manage Media thumbnails
+  240. Search results, Jump back in, Recents, notifications and the
+  collection mosaic now use the tile bounds, so they share the tile's
+  decode and texture and don't start a second one.
+- **At most two concurrent decodes.** `ArtFileImage` reads, decodes and
+  takes the first frame inside one of two shared slots (newest request
+  first), then disposes the codec before the image reaches the cache. Art
+  is single-frame, so it uses `OneFrameImageStreamCompleter`. Dynamic
+  border sampling (`sampleArtColor`) runs in the same slots.
+- **Swaps wait for focus to settle.** `SettledArt` (`lib/ui/settled_art.dart`)
+  changes the Home backdrop key and the folder portrait only after focus
+  has rested for 120 ms (`artSettleDelay`). If focus returns to the game
+  already shown, the pending swap is cancelled. Colour and appearance
+  changes for the shown game apply at once. Both `AnimatedSwitcher`s use
+  `newestOutgoingLayout`, so at most one layer fades out under the new
+  one. Older layers leave the tree; their `ui.Image`s are released by the
+  framework's own reference counting, not by our code.
+- **Generated icons** dispose their `picture.toImage` texture right after
+  the PNG bytes are read (awaited), instead of leaving it to the GC.
+- **Opt-in renderer.** `--renderer=skia|impeller` or
+  `HOMEDECK_RENDERER=skia|impeller` (the flag wins) calls
+  `DartProject::set_impeller_switch` in `windows/runner/main.cpp`; any
+  other value keeps the engine default. Dart traces `renderer <default|
+  skia|impeller>` at startup. Use it only for an A/B on the Ally if the
+  crash survives this hardening. Switching the default needs a crash-free
+  long stress on Skia **and** a reproduction on Impeller.
+
+Tests: `test/ui/settled_art_test.dart` (immediate first key, a 20-key sweep
+swaps once, return-cancel, ≤2 layers), `test/core/art_file_image_test.dart`
+(bounds, shared cache key, slot cap and LIFO order, release on failure,
+renderer parsing). `test/ui/game_art_test.dart` now waits
+`artSettleDelay` before the crossfade.
+
+Harness: `tool/windows_art_stress_smoke.ps1`. A 30-game Steam fixture
+(3840 px heroes; every fifth game has a 600×9000 cover and a 1000×6000
+hero), with pins and recents seeded while stopped. Rapid one-key D-pad
+sweeps cycle through the Library folder, Search results, Carousel, XMB,
+Standard and Jump back in. Gates: the process is still alive, 0 hung WM_NULL
+probes, no event 1000/1001 for homedeck.exe, and every phase moved focus.
+CI runs `-Minutes 3`. The Ally runs `-RealProfile -Minutes 20` or longer
+(nothing written, scanned, pinned or launched). Checklist:
+`docs/proof/m84-ally-checklist.md`. Empty-rescan, launch and M60 paths
+are untouched.
