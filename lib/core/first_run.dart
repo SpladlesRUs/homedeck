@@ -281,7 +281,8 @@ List<String> listSetupSubfoldersSync(String path) {
 }
 
 /// How many files under [root] (recursively) have a ROM extension
-/// ([kRomExtensions]), stopping at [kSetupRomCountLimit]. Sync and sendable.
+/// ([isRomFileName]: [kRomExtensions], `.bin` beside a `.cue` excluded),
+/// stopping at [kSetupRomCountLimit]. Sync and sendable.
 int countRomFilesSync(String root) => countRomFilesBudgetedSync(root).count;
 
 /// Entries the setup ROM step walks on the UI isolate before handing the
@@ -309,13 +310,12 @@ const int kSetupRomInlineEntries = 3000;
     if (maxEntries != null && seen > maxEntries) {
       return (count: count, complete: false);
     }
+    final hasCue = namesHaveCue(children.map((e) => p.basename(e.path)));
     for (final entity in children) {
       if (entity is Directory) {
         pending.add(entity);
       } else if (entity is File) {
-        final name = entity.path.toLowerCase();
-        final dot = name.lastIndexOf('.');
-        if (dot >= 0 && kRomExtensions.contains(name.substring(dot + 1))) {
+        if (isRomFileName(p.basename(entity.path), dirHasCue: hasCue)) {
           count++;
           if (count >= kSetupRomCountLimit) {
             break;

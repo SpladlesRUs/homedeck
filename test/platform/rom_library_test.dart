@@ -13,6 +13,117 @@ import '../helpers/test_harness.dart';
 void main() {
   final win = WindowsPaths.context;
 
+  group('ROM extensions (M81)', () {
+    test('the common console and disc formats are ROMs', () {
+      const expected = [
+        'nes',
+        'sfc',
+        'smc',
+        'snes',
+        'gb',
+        'gbc',
+        'gba',
+        'nds',
+        'n64',
+        'z64',
+        'v64',
+        'md',
+        'gen',
+        'smd',
+        'sms',
+        'gg',
+        'pce',
+        'iso',
+        'cue',
+        'chd',
+        'bin',
+        'cso',
+        'pbp',
+        'wbfs',
+        'rvz',
+        'xci',
+        'nsp',
+        '3ds',
+        'cia',
+        'a26',
+        'lnx',
+        'ngp',
+        'ws',
+        'zip',
+        '7z',
+      ];
+      for (final ext in expected) {
+        expect(kRomExtensions, contains(ext), reason: ext);
+        expect(
+          isRomFileName('Game.${ext.toUpperCase()}', dirHasCue: false),
+          isTrue,
+          reason: ext,
+        );
+      }
+      expect(kRomExtensions.toSet(), hasLength(kRomExtensions.length));
+      expect(RomFolderScanner.extensions, kRomExtensions);
+    });
+
+    test('other files are not ROMs', () {
+      for (final name in [
+        'readme.txt',
+        'cover.png',
+        'save.sav',
+        'noext',
+        'x.',
+      ]) {
+        expect(isRomFileName(name, dirHasCue: false), isFalse, reason: name);
+      }
+    });
+
+    test('a .bin beside a .cue is a track, a lone .bin is a ROM', () {
+      expect(isRomFileName('Game (Track 1).bin', dirHasCue: true), isFalse);
+      expect(isRomFileName('Game.cue', dirHasCue: true), isTrue);
+      expect(isRomFileName('Game.bin', dirHasCue: false), isTrue);
+      expect(namesHaveCue(['a.BIN', 'A.CUE']), isTrue);
+      expect(namesHaveCue(['a.bin']), isFalse);
+    });
+
+    test('scanner finds nes / sfc / gba and one game per cue sheet', () async {
+      final root = win.join(r'D:\Roms');
+      final psx = win.join(root, 'PSX');
+      final files = {
+        win.join(root, 'Zelda.nes'),
+        win.join(root, 'Mario World.sfc'),
+        win.join(root, 'Metroid.gba'),
+        win.join(root, 'notes.txt'),
+        win.join(psx, 'Crash.cue'),
+        win.join(psx, 'Crash (Track 1).bin'),
+        win.join(psx, 'Crash (Track 2).bin'),
+      };
+      final io = MemoryWindowsIo(
+        existing: files,
+        directories: {root, psx},
+        directoryEntries: {
+          root: [
+            'Zelda.nes',
+            'Mario World.sfc',
+            'Metroid.gba',
+            'notes.txt',
+            'PSX',
+          ],
+          psx: ['Crash.cue', 'Crash (Track 1).bin', 'Crash (Track 2).bin'],
+        },
+      );
+      final found = await RomFolderScanner(
+        io: io,
+        romRoots: () => [root],
+        emulatorPath: () => null,
+      ).discover();
+      expect(found.map((e) => e.displayName).toList(), [
+        'Crash',
+        'Mario World',
+        'Metroid',
+        'Zelda',
+      ]);
+    });
+  });
+
   group('RomFolderScanner', () {
     test('recurses common extensions and sets {rom} argsTemplate', () async {
       final root = win.join(r'D:\Roms');
@@ -46,10 +157,7 @@ void main() {
       );
       expect(found.every((e) => e.target.argsTemplate == '{rom}'), isTrue);
       expect(found.every((e) => e.target.value == emu), isTrue);
-      expect(
-        found.map((e) => e.target.romPath).toSet(),
-        {mario, zelda},
-      );
+      expect(found.map((e) => e.target.romPath).toSet(), {mario, zelda});
     });
 
     test('imports with empty emulator when none configured', () async {
@@ -161,8 +269,10 @@ void main() {
       );
       expect(await harness.controller.importRoms(), 1);
       expect(await harness.controller.importRoms(), 0);
-      expect(harness.controller.apps.single.targetFor(AppPlatform.windows)!.value,
-          isEmpty);
+      expect(
+        harness.controller.apps.single.targetFor(AppPlatform.windows)!.value,
+        isEmpty,
+      );
     });
 
     test('reuses the single obvious library emulator', () async {

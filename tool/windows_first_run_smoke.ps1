@@ -8,13 +8,15 @@
 #   2. setup-next → look (M81): setup-theme-next picks Sunset,
 #      setup-layout-next picks Carousel; Esc / setup-next keep them unsaved;
 #      setup-next saves them (library.json appearance.preset, layoutSelection).
-#      → stores (detected ones ticked); Esc goes back a step; Enter toggles
-#      the focused store off and on; setup-next → ROM folder (M81):
+#      → stores (detected ones ticked; Next focused); Esc goes back a step;
+#      {UP} then Enter toggles the first store off and on; setup-next → ROM
+#      folder (M81): the Windows folder dialog row opens the real dialog,
+#      Esc closes it and setup stays on the ROM step;
 #      setup-rom-yes opens the browser (HOMEDECK_ROM_BROWSE_ROOTS lists the
 #      fixture root first), setup-rom-open / -down / -open reach Roms,
 #      setup-rom-use picks it and the step shows roms=3. setup-next saves the
 #      ROM folder, scans (ROMs included) and moves on to pins on its own;
-#      Enter / {RIGHT} / Enter picks 2 games; the autostart step is left off
+#      {UP} Enter / {RIGHT} / Enter picks 2 games; the autostart step is left off
 #      (no Run value); setup-next finishes.
 #   3. Home: library.json has exactly the 2 pins, the theme, Carousel, the
 #      ROM folder and 3 emulated ROM tiles; home-layout-state reads
@@ -41,6 +43,21 @@ public static class HdSetup {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  // A visible top-level dialog (#32770) of process |pid|, e.g. the folder picker.
+  public static IntPtr FindDialog(uint pid) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if (p == pid && IsWindowVisible(h)) {
+        var c = new StringBuilder(256); GetClassName(h, c, 256);
+        if (c.ToString() == "#32770") { found = h; return false; }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
   public static string Children(IntPtr p) {
     var sb = new StringBuilder();
     EnumChildWindows(p, (h, l) => { var c = new StringBuilder(256); GetClassName(h, c, 256); sb.AppendFormat("[{0}|v={1}] ", c, IsWindowVisible(h)); return true; }, IntPtr.Zero);
@@ -304,7 +321,9 @@ try {
   Check 'setup_next_again' (Invoke-Id 'setup-next') 'InvokePattern'
   [void](Wait-State 'setup_stores_again' ("^step=stores stores={0} " -f $detected))
   Shot 'stores'
+  # Stores opens on Next (Ally gate 8): {UP} reaches the first row.
   Focus-HomeDeck
+  Key '{UP}'
   Key '{ENTER}'
   [void](Wait-State 'setup_store_toggled_off' ("stores={0} " -f ($detected - 1)))
   Key '{ENTER}'
@@ -315,6 +334,40 @@ try {
   [void](Wait-State 'setup_rom' ("^step=rom stores={0} .* roms=0 rom=none$" -f $detected))
   Check 'setup_rom_peers' (($null -ne (Wait-Uia 'setup-rom-yes' 10)) -and ($null -ne (Find-Uia 'setup-rom-no'))) 'setup-rom-yes / setup-rom-no shown'
   Shot 'rom'
+  # M81 Ally fix: the Windows folder dialog owns the keyboard. Open it with
+  # {UP}{DOWN}{DOWN}{ENTER} (No → Yes → dialog row); it must appear and
+  # answer, Esc must close it, and setup must stay on the ROM step (Esc
+  # did not leak to setup as Back).
+  Focus-HomeDeck
+  Key '{UP}'
+  Key '{DOWN}'
+  Key '{DOWN}'
+  $dlgSw = [Diagnostics.Stopwatch]::StartNew()
+  Key '{ENTER}'
+  $dlg = [IntPtr]::Zero
+  $dlgOk = WaitFor { $script:dlgFound = [HdSetup]::FindDialog([uint32]$proc.Id); $script:dlgFound -ne [IntPtr]::Zero } 15
+  $dlg = $script:dlgFound
+  Check 'setup_rom_dialog_opens' $dlgOk ("dialog after {0:N0}ms" -f $dlgSw.ElapsedMilliseconds)
+  if ($dlgOk) {
+    Start-Sleep -Milliseconds 800
+    Shot 'rom_dialog'
+    $r = [IntPtr]::Zero
+    $dlgAnswers = ([HdSetup]::SendMessageTimeout($dlg, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$r) -ne [IntPtr]::Zero)
+    Check 'setup_rom_dialog_responsive' $dlgAnswers 'WM_NULL to the dialog answered'
+    [void][HdSetup]::SetForegroundWindow($dlg)
+    Start-Sleep -Milliseconds 300
+    $shell.SendKeys('{ESC}')
+    $closed = WaitFor { [HdSetup]::FindDialog([uint32]$proc.Id) -eq [IntPtr]::Zero } 10
+    Check 'setup_rom_dialog_esc_closes' $closed ("dialog closed by Esc after {0:N0}ms" -f $dlgSw.ElapsedMilliseconds)
+    if (-not $closed) {
+      Dump-Diag 'rom_dialog_stuck'
+      [void][HdSetup]::SetForegroundWindow($dlg)
+      $shell.SendKeys('%{F4}')
+      [void](WaitFor { [HdSetup]::FindDialog([uint32]$proc.Id) -eq [IntPtr]::Zero } 10)
+    }
+  }
+  Start-Sleep -Milliseconds 600
+  [void](Wait-State 'setup_rom_dialog_esc_no_leak' ("^step=rom stores={0} .* roms=0 rom=none$" -f $detected) 5)
   Check 'setup_rom_yes' (Invoke-Id 'setup-rom-yes') 'InvokePattern'
   [void](Wait-Browse 'setup_rom_browser_roots' '^busy=0 items=\d+ path=roots focus=.*homedeck-smoke-first-run$')
   Check 'setup_rom_open_fixture' (Invoke-Id 'setup-rom-open') 'InvokePattern'
@@ -344,7 +397,9 @@ try {
   Check 'setup_scan_no_pins_yet' (@(HomePinIds).Count -eq 0) ("home pins={0}" -f @(HomePinIds).Count)
   Start-Sleep -Seconds 2
   Shot 'pins'
+  # Pins opens on Next (Ally gate 8): {UP} reaches the first tile.
   Focus-HomeDeck
+  Key '{UP}'
   Key '{ENTER}'
   [void](Wait-State 'setup_pin_one' ' pins=1 ')
   Key '{RIGHT}'

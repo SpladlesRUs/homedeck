@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/first_run.dart';
@@ -12,6 +11,7 @@ import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/appearance_prefs.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/windows_paths.dart';
+import 'package:homedeck/platform/modal_folder_picker.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/settings_stub.dart';
@@ -355,10 +355,10 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
       _step = step;
       _browsing = false;
       _content = 0;
-      // Look & layout and ROM folder start on Next, so pressing A through
-      // setup keeps today's defaults; Up reaches their rows.
-      _inFooter =
-          _contentCount == 0 || step == SetupStep.look || step == SetupStep.rom;
+      // Every step opens on Next, so A / Enter alone walks setup with its
+      // defaults; Up reaches the step's rows (Ally gate 8 @ 3c33064: a
+      // bare Enter toggled Epic, a pin and the sign-in switch).
+      _inFooter = true;
       _footer = _FooterAction.next;
     });
     if (step == SetupStep.scan) {
@@ -368,7 +368,11 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
 
   // ---- actions -------------------------------------------------------------
 
-  bool get _blocked => _finishing || _scanning || _advancing;
+  bool get _blocked => _finishing || _scanning || _advancing || _dialogOpen;
+
+  /// The Windows folder dialog is up: setup ignores every input until it
+  /// returns (the dialog owns the keyboard; the runner hook stands down).
+  bool _dialogOpen = false;
 
   void _next() {
     if (_blocked) {
@@ -503,14 +507,24 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   }
 
   Future<void> _romDialog() async {
+    if (_dialogOpen) {
+      return;
+    }
     String? path;
+    _update(() => _dialogOpen = true);
     try {
       final pick = widget.pickFolder;
       path = pick != null
           ? await pick()
-          : await getDirectoryPath(confirmButtonText: 'Use ROM folder');
+          : await pickFolderModal(confirmButtonText: 'Use ROM folder');
     } catch (_) {
       path = null;
+    } finally {
+      if (mounted) {
+        _update(() => _dialogOpen = false);
+      } else {
+        _dialogOpen = false;
+      }
     }
     if (!mounted || path == null || path.trim().isEmpty) {
       return;

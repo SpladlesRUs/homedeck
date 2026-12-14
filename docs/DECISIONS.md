@@ -4233,9 +4233,12 @@ pins → start at sign-in → Home.
   a Settings action). Next saves the folder with `setRomRoot`, the same
   value Settings shows, before the scan runs. `HOMEDECK_ROM_ROOT` still
   overrides the saved folder for scans, as before.
-- Both new steps open with Next focused (Up reaches the rows), so A through
-  setup and Start through setup both keep today's defaults (HomeDeck theme,
-  Standard, no ROM folder). Next on these steps waits for its write before
+- Every step opens with Next focused (Up reaches the rows), so A / Enter
+  through setup and Start through setup both keep the defaults (HomeDeck
+  theme, Standard, the detected stores, no ROM folder, no pins, sign-in
+  off). Ally re-smoke @ 3c33064 gate 8: Stores, Pins and Autostart still
+  opened on their first row (as in M69), so a bare Enter ticked Epic,
+  pinned the first game or turned sign-in on. They now open on Next too. Next on these steps waits for its write before
   moving on, and input is ignored meanwhile, so a double press cannot skip
   a step. The stores step's Next label is now "Next"; "Scan" moved to the
   ROM step.
@@ -4266,4 +4269,29 @@ folder with 3 ROMs, uses it (`roms=3`), and after the scan checks
 `romRoot`, 3 emulated apps, Carousel on Home (`home-layout-state`) and the
 first pin; Run setup again shows the saved theme and layout. Zero hung
 WM_NULL probes. Checklist: `docs/proof/m81-ally-checklist.md`.
+
+**Ally fixes @ 3c33064 (M81).**
+
+- Windows folder dialog. Escape did not close it and leaked to setup
+  (Back to Stores), and the first open painted blank and ignored input for
+  about 80s. Cause: the runner did not know a modal dialog was up. The
+  low-level hook still treated HomeDeck as foreground (same PID), consumed
+  Esc as `dismissOverlay` and arrows as `nudge`, and `FlutterWindow`'s
+  per-message force-wake drain kept the dialog's modal loop busy, the same
+  interaction M61 fixed for classic Open (~35s there). Fix: Dart wraps the
+  file_selector call (`pickFolderModal`, also used by Settings "Choose ROM
+  folder") in a new `setModalDialog(true/false)` runner method, which sets
+  M61's `picking_file_` gate: the hook passes every key to the dialog, the
+  drain and the empty-rescan kick drain pause, and bare-key actions are off
+  until it closes. Setup also ignores every input (D-pad, A/B/Start, keys,
+  peers) while the dialog is up. CI opens the real dialog in the first-run
+  smoke, checks it answers WM_NULL, closes it with Esc and checks setup is
+  still on the ROM step.
+- ROM extensions. `kRomExtensions` (`lib/platform/rom_library.dart`, the
+  one list, used by the scanner and the setup count through
+  `isRomFileName`) now covers nes, sfc, smc, snes, gb, gbc, gba, nds, 3ds,
+  cia, n64, z64, v64, wbfs, rvz, xci, nsp, md, gen, smd, sms, gg, pce, a26,
+  lnx, ngp, ws, iso, cue, bin, chd, cso, pbp and the archives zip (already
+  scanned) and 7z. A `.bin` in a folder that has a `.cue` sheet is a track,
+  not a game (the `.cue` is the game); a lone `.bin` still counts.
 

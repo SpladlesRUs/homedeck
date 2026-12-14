@@ -1105,6 +1105,18 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setModalDialog") {
+          // M81: a Dart-opened modal dialog (file_selector folder picker).
+          // Same gate as M61 classic Open: the keyboard hook passes every
+          // key through and the force-wake drain pauses until it closes.
+          bool open = false;
+          if (const auto* flag = std::get_if<bool>(call.arguments())) {
+            open = *flag;
+          }
+          picking_file_ = open;
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setSetupPeers" || method == "setRunSetupPeer") {
           std::string status;
           bool back = false;

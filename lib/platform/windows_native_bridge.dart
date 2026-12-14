@@ -1116,6 +1116,25 @@ class WindowsNativeBridge {
     }
   }
 
+  /// M81: a modal Windows dialog (the folder picker) is up. The runner
+  /// treats it like M61's classic Open: the low-level hook leaves every key
+  /// to the dialog (no Esc → back, no arrows → nudge, no Enter mirror) and
+  /// the per-message force-wake drain pauses, which otherwise keeps the
+  /// dialog's modal loop busy so it paints blank for a minute or more.
+  static Future<void> setModalDialog(bool open) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setModalDialog', open);
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Older runner: the dialog still works, with the old key leak.
+    }
+  }
+
   /// M69 `settings-run-setup` button peer (shown while Settings is open).
   static Future<void> setRunSetupPeer({required bool visible}) async {
     if (!Platform.isWindows) {

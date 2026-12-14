@@ -142,6 +142,21 @@ void main() {
       expect(full, (count: 3, complete: true));
     });
 
+    test('counts nes / sfc / gba and a cue sheet once', () {
+      for (final name in ['Zelda.nes', 'Mario.sfc', 'Metroid.gba', 'x.txt']) {
+        File(p.join(temp.path, name)).writeAsStringSync('x');
+      }
+      Directory(p.join(temp.path, 'PSX')).createSync();
+      for (final name in [
+        'Crash.cue',
+        'Crash (Track 1).bin',
+        'Crash (Track 2).bin',
+      ]) {
+        File(p.join(temp.path, 'PSX', name)).writeAsStringSync('x');
+      }
+      expect(countRomFilesSync(temp.path), 4);
+    });
+
     test('lists visible subfolders sorted, unreadable as empty', () {
       for (final name in ['beta', 'Alpha', '.hidden', r'$Recycle']) {
         Directory(p.join(temp.path, name)).createSync();

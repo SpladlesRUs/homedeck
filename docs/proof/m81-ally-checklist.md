@@ -41,8 +41,9 @@ Keys: on `look`, `{UP}` from Next reaches the rows, `{LEFT}` / `{RIGHT}`
 change the focused row, `{ENTER}` steps it forward. On `rom`, `{UP}` reaches
 No / Yes (and "Windows folder dialog…"); `{ENTER}` on Yes opens the browser,
 where `{UP}`/`{DOWN}` move, `{ENTER}` opens a folder (or uses / goes up on
-those rows) and `{ESC}` goes up. **Both new steps open with Next focused**,
-so `{ENTER}` repeatedly keeps the defaults.
+those rows) and `{ESC}` goes up. **Every step opens with Next focused**
+(since the 3c33064 re-smoke: Stores, Pins and Autostart too), so `{ENTER}`
+repeatedly keeps the defaults; `{UP}` reaches a step's rows.
 
 `HOMEDECK_ROM_BROWSE_ROOTS` (`;`-separated) puts extra folders first in the
 browser's starting list; use it to reach a fixture ROM folder quickly.
@@ -163,6 +164,24 @@ with nothing written but `setup.json` (`completed:true`); relaunch shows no
 setup; `--skip-first-run` on a fresh profile goes straight to the empty
 Home with no `setup.json`.
 
+## Re-smoke after 3c33064 (the three fixes)
+
+- **Gate 8 again.** From a fresh profile press only `{ENTER}` (and once
+  only A on the controller): Stores keeps the detected ticks (Epic not
+  ticked), Pins ends with `pins=0`, Autostart stays Off, Finish lands on
+  Home. Then on Stores `{UP}` `{ENTER}` does toggle Epic, on Pins `{UP}`
+  `{ENTER}` pins the first game, on Autostart `{UP}` `{ENTER}` turns it On.
+- **Folder dialog.** On the ROM step `{UP}{DOWN}{DOWN}{ENTER}` (or A on
+  "Choose with the Windows folder dialog…"): the Select Folder dialog shows
+  its contents within 2s (record ms; it must not stay blank), the arrows
+  and Tab move inside it, `{ESC}` closes it and setup is still on
+  `step=rom` (no Back to Stores). Open it again and pick the fixture Roms
+  folder with Enter: `roms=<n>` shows. Controller presses while it is open
+  do nothing in setup. Repeat once from Settings → Choose ROM folder. hung
+  = 0 for the HomeDeck window throughout.
+- **Extensions.** A folder with `.nes`, `.sfc`, `.gba` and a `.cue` with two
+  `.bin` tracks counts 4 and the scan adds 4 games.
+
 ## What to watch
 
 - **Enter triple-delivery on the new rows.** One `{ENTER}` on a look row or
@@ -176,7 +195,9 @@ Home with no `setup.json`.
   unhung. The ROM count of a huge folder is capped at 20000.
 - **Windows folder dialog row.** Opening it with the controller then
   cancelling must return to setup with focus on the row and the gamepad
-  still working (the dialog is modal and keyboard/mouse only).
+  still working (the dialog is modal and keyboard/mouse only). After it
+  closes, bare keys (arrows, Esc, `s`, `a`) must work again in HomeDeck
+  (the runner's modal gate is cleared).
 - **Carousel after setup.** Home opens in Carousel with the first pin
   reachable; the empty Home (no pins) still shows its call to action.
 
