@@ -3813,6 +3813,17 @@ waits on nothing else, so the stuck-pause launch regression still holds. A
 unit regression gates the pause, unducks during it and requires playing
 music; it fails against the old duck.
 
+`layout_no_hung_probes` (run 49195336075 attempt 2, one hung of 103 during
+the Standard launch). The watchdog's cdb capture showed the window thread
+for 3231ms in `NtCreateFile` <- `CreateFileW` <- Dart. The frames above
+were a repeating widget-build recursion. `IconCache.absoluteFile`, used by
+`LibraryController.iconFile` in every Home, Library, Carousel, XMB and
+Search tile build, called `existsSync()`, and Dart's Windows stat opens
+the file. One slow open on a busy runner stalls input for the whole frame.
+Now a tile PNG touches the disk only until it is first seen (HomeDeck never
+deletes them), and misses are re-checked so later writes are found. A unit
+test covers both.
+
 - Flushed library.json writes on the UI thread (product). cdb caught the
   window thread for 1.6s in `NtFlushBuffersFile` from Dart, with
   `...\HomeDeck\library.json` on its stack. `_commit` called `saveSync`

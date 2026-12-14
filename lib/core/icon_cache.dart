@@ -176,6 +176,17 @@ class IconCache {
     return fileInIconsDir(name).path;
   }
 
+  /// Tile PNGs already seen on disk. HomeDeck never deletes them, so a
+  /// positive answer is final.
+  final _present = <String>{};
+
+  /// The tile PNG for [relativeRef], or null when it is not on disk.
+  ///
+  /// Called from widget builds (every Home / Library / layout tile). Dart's
+  /// Windows existsSync opens the file, and a CI capture caught the window
+  /// thread in that NtCreateFile for 3.2s under a tile rebuild (layout smoke
+  /// hung probe). Only the first sighting touches the disk; misses are
+  /// re-checked so a PNG written later is still found.
   File? absoluteFile(String? relativeRef) {
     if (relativeRef == null || relativeRef.isEmpty) {
       return null;
@@ -185,9 +196,13 @@ class IconCache {
       return null;
     }
     final file = fileInIconsDir(name);
+    if (_present.contains(file.path)) {
+      return file;
+    }
     if (!file.existsSync()) {
       return null;
     }
+    _present.add(file.path);
     return file;
   }
 }
