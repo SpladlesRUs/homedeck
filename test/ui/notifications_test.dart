@@ -16,6 +16,8 @@ import 'package:material_ui/material_ui.dart';
 import '../helpers/fake_platform_adapter.dart';
 import '../helpers/test_harness.dart';
 
+DateTime _inputTime = DateTime(2026, 12, 14);
+
 DiscoveredApp _steam(String name, int id) => DiscoveredApp(
   displayName: name,
   target: LaunchTarget(
@@ -54,6 +56,9 @@ Future<void> _press(
   Harness harness,
   GamepadButton b,
 ) async {
+  // Each emitted button is a distinct press. Pumping advances fake time,
+  // while the production echo guard uses the confirmation clock.
+  _inputTime = _inputTime.add(const Duration(seconds: 1));
   harness.gamepad.emit(b);
   await _settle(tester);
 }
@@ -66,6 +71,12 @@ Text _badge(WidgetTester tester) => tester.widget<Text>(
 );
 
 void main() {
+  setUp(() {
+    _inputTime = DateTime(2026, 12, 14);
+    HomeScreen.confirmationClock = () => _inputTime;
+  });
+  tearDown(() => HomeScreen.confirmationClock = DateTime.now);
+
   testWidgets('games added: badge, open marks read, A opens the folder with '
       'the first new game focused', (tester) async {
     _view(tester);

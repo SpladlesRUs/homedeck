@@ -4537,6 +4537,13 @@ more posts again; a shortcut whose exe was deleted fails on Enter
 entries; `notifications-clear` empties it and a relaunch stays empty; zero
 hung WM_NULL probes. Checklist: `docs/proof/m83-ally-checklist.md`.
 
+Windows validation: the notification widget tests use the existing
+`HomeScreen.confirmationClock` to advance between distinct gamepad presses.
+Pumping fake widget time does not advance the wall clock used by the echo
+guard; the second A in the scan-error → Settings → setup-error → Settings
+test could therefore be dropped on a fast Windows runner. Runtime guard
+durations and notification activation behavior are unchanged.
+
 Parity gap. `docs/parity-gap.md` is rewritten against `main` @ `becbf6c`
 plus M83: the feature table now matches main (folders page since M64,
 Carousel / XMB, Collections, Jump back in, Manage Media, Home edit mode,
