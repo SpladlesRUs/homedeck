@@ -479,6 +479,19 @@ LaunchDonePayload RunShellExecute(const std::wstring& path,
   if (const DWORD delay = LaunchDelayMs()) {
     Sleep(delay);
   }
+  // M82: ShellExecuteExW starts a game even when lpDirectory does not
+  // exist (CI saw the fixture run from the default folder). A missing
+  // per-game working folder is a failed launch: ok=false, and Dart shows
+  // the error. Checked here, on the launch worker, never on the UI thread.
+  if (!cwd.empty()) {
+    const DWORD attrs = GetFileAttributesW(cwd.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES ||
+        (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+      out.ok = false;
+      out.ms = GetTickCount64() - start;
+      return out;
+    }
+  }
   const HRESULT init = CoInitializeEx(
       nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
   SHELLEXECUTEINFOW info{};
@@ -493,9 +506,8 @@ LaunchDonePayload RunShellExecute(const std::wstring& path,
   info.lpVerb = L"open";
   info.lpFile = path.c_str();
   info.lpParameters = args.empty() ? nullptr : args.c_str();
-  // M82 Game settings: working folder and "start maximized" hint. A bad
-  // folder makes ShellExecuteExW fail, which reports ok=false (Dart then
-  // shows the launch error); it never hangs this worker.
+  // M82 Game settings: working folder (checked above) and "start
+  // maximized" hint.
   info.lpDirectory = cwd.empty() ? nullptr : cwd.c_str();
   info.nShow = maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
   out.ok = ShellExecuteExW(&info) != FALSE;

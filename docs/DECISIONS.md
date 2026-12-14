@@ -4356,10 +4356,12 @@ Start / `+` tile menu ("Game settings" on a focused game).
   calls `RunShellExecute` with `lpDirectory` and `nShow`. The dispatch
   trace adds ` cwd=<dir> max=<0|1>` only when either is set. A working
   folder that does not exist: the adapter's validation reports it before
-  ShellExecute on the Dart path; on the mirrored Enter path ShellExecuteExW
-  fails on the worker (`launch_result ok=false`), the runner asks Dart,
-  which validates and shows the launch error toast (`launch_failure` is
-  traced). A launch with a working folder or maximized hint never falls
+  ShellExecute on the Dart path. On the mirrored Enter path the launch
+  worker checks the folder (`GetFileAttributesW`) before ShellExecuteExW,
+  which otherwise starts the game anyway from the default folder (the
+  first CI run saw exactly that), and reports `launch_result ok=false`;
+  the runner asks Dart, which validates and shows the launch error toast
+  (`launch_failure` is traced). A launch with a working folder or maximized hint never falls
   back to the Dart FFI / `Process.start` paths, which would drop them.
 - Panel. Rows: Name, Hide, Library folder, launch arguments (labelled for
   the kind), Working folder and Start maximized (local / shortcut / ROM
