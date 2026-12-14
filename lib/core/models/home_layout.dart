@@ -3,9 +3,41 @@ import 'package:flutter/widgets.dart';
 /// Sparse desktop-style Home grid. Null slots stay empty; unpinning does
 /// not compact neighbors.
 class HomeLayout {
-  const HomeLayout({this.slots = const []});
+  const HomeLayout({this.slots = const [], this.extraPages = 0});
 
   final List<String?> slots;
+
+  /// Pages added from Home edit mode / "New Home page" beyond the minimum
+  /// (M79: persisted so an added empty page survives relaunch).
+  final int extraPages;
+
+  HomeLayout _with(List<String?> next) => HomeLayout(
+    slots: List<String?>.unmodifiable(next),
+    extraPages: extraPages,
+  );
+
+  HomeLayout withExtraPages(int value) =>
+      HomeLayout(slots: slots, extraPages: value < 0 ? 0 : value);
+
+  /// Removes the empty slots [start, start + count) and shifts every later
+  /// slot back (removing an empty Home page). No-op when any is occupied.
+  HomeLayout removingEmptyRange(int start, int count) {
+    if (start < 0 || count <= 0) {
+      return this;
+    }
+    for (var i = start; i < start + count && i < slots.length; i++) {
+      if (slots[i] != null) {
+        return this;
+      }
+    }
+    if (start >= slots.length) {
+      return this;
+    }
+    final next = List<String?>.from(slots);
+    final end = start + count > next.length ? next.length : start + count;
+    next.removeRange(start, end);
+    return _with(next);
+  }
 
   int get length => slots.length;
 
@@ -57,7 +89,7 @@ class HomeLayout {
       next.add(null);
     }
     next[slot] = id;
-    return HomeLayout(slots: List<String?>.unmodifiable(next));
+    return _with(next);
   }
 
   HomeLayout unpinning(String id) {
@@ -67,7 +99,7 @@ class HomeLayout {
     final next = [
       for (final value in slots) value == id ? null : value,
     ];
-    return HomeLayout(slots: List<String?>.unmodifiable(next));
+    return _with(next);
   }
 
   HomeLayout swapping(int from, int to) {
@@ -79,7 +111,7 @@ class HomeLayout {
     final stored = next[from];
     next[from] = next[to];
     next[to] = stored;
-    return HomeLayout(slots: List<String?>.unmodifiable(next));
+    return _with(next);
   }
 
   HomeLayout moving(int from, TraversalDirection direction, int columns) {
@@ -98,27 +130,34 @@ class HomeLayout {
     return swapping(from, to);
   }
 
-  Map<String, Object?> toJson() => {'slots': slots};
+  Map<String, Object?> toJson() => {
+    'slots': slots,
+    if (extraPages > 0) 'extraPages': extraPages,
+  };
 
   factory HomeLayout.fromJson(Map<String, Object?> json) {
     final raw = json['slots'];
     if (raw is! List) {
       return const HomeLayout();
     }
+    final extra = json['extraPages'];
     return HomeLayout(
       slots: List<String?>.unmodifiable([
         for (final entry in raw) entry == null ? null : '$entry',
       ]),
+      extraPages: extra is int && extra > 0 ? extra : 0,
     );
   }
 
   @override
   bool operator ==(Object other) {
-    return other is HomeLayout && _nullableEquals(other.slots, slots);
+    return other is HomeLayout &&
+        other.extraPages == extraPages &&
+        _nullableEquals(other.slots, slots);
   }
 
   @override
-  int get hashCode => Object.hashAll(slots);
+  int get hashCode => Object.hash(extraPages, Object.hashAll(slots));
 }
 
 bool _nullableEquals(List<String?> a, List<String?> b) {

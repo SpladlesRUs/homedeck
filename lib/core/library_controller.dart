@@ -835,6 +835,45 @@ class LibraryController extends ChangeNotifier {
     );
   }
 
+  /// M79 Home edit mode: persist how many pages beyond the minimum exist.
+  Future<void> setHomeExtraPages(int value) async {
+    await _commit(
+      (state) => state.copyWith(home: state.home.withExtraPages(value)),
+    );
+  }
+
+  /// M79: remove an empty Home page (slots [start, start + count)), shifting
+  /// later pages back, and store [extraPages] in the same write.
+  Future<void> removeEmptyHomePage(
+    int start,
+    int count, {
+    required int extraPages,
+  }) async {
+    await _commit(
+      (state) => state.copyWith(
+        home: state.home
+            .removingEmptyRange(start, count)
+            .withExtraPages(extraPages),
+      ),
+    );
+  }
+
+  /// M79: put back the Home slots captured when a tile was picked up (B
+  /// cancels the move). Games no longer in the library stay off Home.
+  Future<void> restoreHomeSlots(List<String?> slots) async {
+    await _commit((state) {
+      final known = {for (final app in state.apps) app.id};
+      return state.copyWith(
+        home: HomeLayout(
+          slots: List<String?>.unmodifiable([
+            for (final id in slots) id != null && known.contains(id) ? id : null,
+          ]),
+          extraPages: state.home.extraPages,
+        ),
+      );
+    });
+  }
+
   /// Swap two Library folder sections and persist the custom title order.
   Future<void> swapLibraryFolders(
     LibraryGroupMode mode,

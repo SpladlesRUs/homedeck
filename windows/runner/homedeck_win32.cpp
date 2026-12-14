@@ -1419,6 +1419,28 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setHomeEditPeers") {
+          std::string status;
+          int64_t seq = 0;
+          bool button_visible = false;
+          bool editing = false;
+          if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) if (const auto* v = std::get_if<std::string>(&it->second)) status = *v;
+            it = args->find(flutter::EncodableValue("seq"));
+            if (it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&it->second)) seq = *v32;
+              else if (const auto* v64 = std::get_if<int64_t>(&it->second)) seq = *v64;
+            }
+            it = args->find(flutter::EncodableValue("buttonVisible"));
+            if (it != args->end()) if (const auto* v = std::get_if<bool>(&it->second)) button_visible = *v;
+            it = args->find(flutter::EncodableValue("editing"));
+            if (it != args->end()) if (const auto* v = std::get_if<bool>(&it->second)) editing = *v;
+          }
+          SetHomeEditPeers(seq, Utf8ToWide(status), button_visible, editing);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setJumpBackPeers") {
           std::string status;
           int64_t count = 0;
@@ -1995,6 +2017,19 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   if (game_detail_open_ || media_open_ || media_opening) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
+  // M79 Home edit mode: A picks up / drops / runs the edit bar row and can
+  // never launch. Consumed so a late Flutter copy cannot act twice.
+  const bool home_edit_opening = home_edit_opening_ &&
+      GetTickCount() - home_edit_opening_tick_ < kSettingsOpeningMs;
+  if (home_edit_open_ || home_edit_opening) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      AppendScanTrace(std::string("enter_confirm target=home_edit src=") +
+                      (from_hook ? "hook" : "key"));
       PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
       return true;
     }
@@ -2784,6 +2819,54 @@ void HomedeckWin32::NotifyMediaPeer(const char* action) {
   }
   if (channel_ != nullptr) {
     channel_->InvokeMethod("mediaPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
+}
+
+void HomedeckWin32::SetHomeEditPeers(int64_t seq, const std::wstring& status,
+                                    bool button_visible, bool editing) {
+  if (seq <= home_edit_seq_) return;
+  home_edit_seq_ = seq;
+  home_edit_open_ = editing;
+  if (editing || !button_visible) home_edit_opening_ = false;
+  if (editing) SetFocusedLaunch(L"", L"");
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool visible = !status.empty();
+  if (visible) home_edit_state_peer_.SetName(status);
+  home_edit_state_peer_.SetVisible(parent, visible, nullptr);
+  if (seq != home_edit_seq_) return;
+  if (!home_edit_invoke_now_installed_) {
+    home_edit_invoke_now_installed_ = true;
+    home_edit_button_peer_.SetOnInvokeNow([this]() {
+      // Native state only: an immediate Enter belongs to edit mode before
+      // Dart reports it (same rule as media-open).
+      if (!home_edit_open_) {
+        home_edit_opening_ = true;
+        home_edit_opening_tick_ = GetTickCount();
+        SetFocusedLaunch(L"", L"");
+      }
+    });
+  }
+  home_edit_button_peer_.SetVisible(parent, visible && button_visible,
+      [this]() { NotifyHomeEditPeer("toggle"); });
+  if (seq != home_edit_seq_) return;
+  const bool bar = visible && editing;
+  home_edit_done_peer_.SetVisible(parent, bar, [this]() { NotifyHomeEditPeer("done"); });
+  if (seq != home_edit_seq_) return;
+  home_edit_remove_peer_.SetVisible(parent, bar, [this]() { NotifyHomeEditPeer("remove"); });
+  if (seq != home_edit_seq_) return;
+  home_edit_add_page_peer_.SetVisible(parent, bar, [this]() { NotifyHomeEditPeer("add-page"); });
+  if (seq != home_edit_seq_) return;
+  home_edit_remove_page_peer_.SetVisible(parent, bar, [this]() { NotifyHomeEditPeer("remove-page"); });
+  if (seq != home_edit_seq_) return;
+  home_edit_media_peer_.SetVisible(parent, bar, [this]() { NotifyHomeEditPeer("media"); });
+  if (seq != home_edit_seq_) return;
+  home_edit_layout_peer_.SetVisible(parent, bar, [this]() { NotifyHomeEditPeer("layout"); });
+}
+
+void HomedeckWin32::NotifyHomeEditPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod("homeEditPeer",
         std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
 }
