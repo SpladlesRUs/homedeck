@@ -2447,6 +2447,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_overlayOpen || _moveMode) {
       return 'overlay';
     }
+    if (_tab == HomeTab.home &&
+        (_homeEditing || _chromeIndex != null || _editBarIndex != null)) {
+      // M79: edit mode and the Home chrome keep their own focus.
+      _syncNativeFocusedLaunch();
+      return 'ok';
+    }
     if (_tab != HomeTab.home && _tab != HomeTab.allApps) {
       return 'none';
     }

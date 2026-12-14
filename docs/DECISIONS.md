@@ -3745,6 +3745,8 @@ key. The pencil makes it discoverable.
   stays a Standard action (switch Layout from the bar, reorder, switch back).
   A does nothing in those layouts while editing; X removes the focused game
   from Home if it is pinned (XMB Library / Recents items are not pins).
+- **Resume (M74).** A suspend / resume while editing or with the pencil /
+  bar focused keeps that focus (`heal=ok`) instead of re-focusing a tile.
 - **Not a wiggle.** Tiles get an outline rather than a repeating animation:
   a perpetual animation keeps the frame pump busy on the Ally and hangs
   `pumpAndSettle` in widget tests.
