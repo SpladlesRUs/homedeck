@@ -167,8 +167,8 @@ const int kSetupRomCountLimit = 20000;
 
 /// Starting places of the setup ROM folder browser: [kRomBrowseRootsEnv]
 /// entries, then (Windows) the drives Windows reports, then the user's
-/// home, Documents and Downloads. Missing folders are left out. Sync and
-/// sendable (run through an `OffThreadRunner`).
+/// home, Documents and Downloads. Missing folders are left out. Cheap
+/// enough to run on the UI isolate (no disk access for drives).
 List<String> setupFolderRootsSync() {
   final env = Platform.environment;
   final envRoots = <String>[

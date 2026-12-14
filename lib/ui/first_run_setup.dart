@@ -27,8 +27,6 @@ const int kSetupMaxPins = 15;
 Map<String, bool> Function() _detectJob(String? romRoot) =>
     () => detectSetupStoresSync(romRoot: romRoot);
 
-List<String> Function() _rootsJob() => setupFolderRootsSync;
-
 List<String> Function() _listJob(String path) =>
     () => listSetupSubfoldersSync(path);
 
@@ -567,9 +565,10 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
     try {
       if (path == null) {
         final custom = widget.folderRoots;
-        items = custom != null
-            ? await custom()
-            : await widget.offThread(_rootsJob());
+        // The starting places are cheap (a drive bitmask, a few local
+        // folder checks), so they are read here: an isolate round-trip for
+        // them stalled for 15s on a CI runner.
+        items = custom != null ? await custom() : setupFolderRootsSync();
       } else {
         final custom = widget.listFolders;
         items = custom != null
