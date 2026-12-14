@@ -643,6 +643,16 @@ class HomedeckWin32 {
                             bool show_hidden_visible, bool show_hidden);
   void NotifyGameSettingsPeer(const char* action);
 
+  // M83 Notifications (x slots 170-175). Non-empty |status| shows
+  // `notifications-state` (Text). |open_visible| shows `notifications-open`;
+  // |panel_open| shows `notifications-activate` / `-clear` / `-close`, and
+  // `notifications-dismiss` while |row_focused|. Invoke posts
+  // `notificationsPeer` to Dart. Stale |seq| is ignored.
+  void SetNotificationsPeers(int64_t seq, const std::wstring& status,
+                             bool open_visible, bool panel_open,
+                             bool row_focused);
+  void NotifyNotificationsPeer(const char* action);
+
   // Search, the collection name keyboard or the M82 Game settings keyboard
   // takes typed keys.
   bool TextEntryOpen() const {
@@ -1018,6 +1028,26 @@ class HomedeckWin32 {
   int64_t game_settings_seq_ = 0;
   bool game_settings_open_ = false;
   bool game_settings_typing_ = false;
+  // M83 Notifications (x slots 170-175; 176-179 spare).
+  SettingsUiaPeer notifications_state_peer_{
+      SettingsUiaPeer::Kind::kText, L"HomeDeckNotificationsStateUiaPeer",
+      L"notifications-state", L"", 170};
+  SettingsUiaPeer notifications_open_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckNotificationsOpenUiaPeer",
+      L"notifications-open", L"Open notifications", 171};
+  SettingsUiaPeer notifications_activate_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckNotificationsActivateUiaPeer",
+      L"notifications-activate", L"Open notification", 172};
+  SettingsUiaPeer notifications_dismiss_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckNotificationsDismissUiaPeer",
+      L"notifications-dismiss", L"Dismiss notification", 173};
+  SettingsUiaPeer notifications_clear_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckNotificationsClearUiaPeer",
+      L"notifications-clear", L"Clear all notifications", 174};
+  SettingsUiaPeer notifications_close_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckNotificationsCloseUiaPeer",
+      L"notifications-close", L"Close notifications", 175};
+  int64_t notifications_seq_ = 0;
   SettingsUiaPeer appearance_state_peer_{SettingsUiaPeer::Kind::kText,
                                          L"HomeDeckAppearanceStateUiaPeer",
                                          L"appearance-state", L"", 60};

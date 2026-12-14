@@ -58,6 +58,7 @@ import 'package:homedeck/ui/friends_view.dart';
 import 'package:homedeck/ui/games_view.dart';
 import 'package:homedeck/ui/home_empty_view.dart';
 import 'package:homedeck/ui/notifications_panel.dart';
+import 'package:homedeck/core/notifications.dart';
 import 'package:homedeck/ui/recents_panel.dart';
 import 'package:homedeck/ui/now_playing_tile.dart';
 import 'package:homedeck/ui/search_sheet.dart';
@@ -98,6 +99,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `game-settings-state` Name computed (empty = closed); tests.
   static String gameSettingsPeerStatus = '';
+
+  /// Last `notifications-state` Name computed (empty = hidden); tests.
+  static String notificationsPeerStatus = '';
 
   /// Last `collections-state` Name computed (empty = hidden); tests.
   static String collectionsPeerStatus = '';
@@ -270,6 +274,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _collectionDeleteId != null ||
       _collectionRemove != null;
   bool _notificationsOpen = false;
+
+  /// M83: D-pad row in the Notifications panel (`entries.length` = Clear
+  /// all) and the ids that were unread when it opened (shown as new).
+  int _notificationsFocus = 0;
+  Set<String> _notificationsFresh = const {};
   bool _friendsOpen = false;
   bool _recentsOpen = false;
 
@@ -290,7 +299,6 @@ class _HomeScreenState extends State<HomeScreen> {
   AppearancePanelKind? _appearancePanel;
   int _appearanceRow = 0;
   DateTime _appearanceConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
-  final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
 
@@ -345,6 +353,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.recents.addListener(_onRecents);
     _library.collections.addListener(_onCollections);
     _library.searchHistory.addListener(_onSearchHistory);
+    _library.notifications.addListener(_onNotifications);
     _detailInfo.addListener(_onDetailInfo);
     _window.addListener(_onWindowMode);
     widget.music?.addListener(_onLibrary);
@@ -408,6 +417,7 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onMediaPeer = _mediaPeerFromNative;
       WindowsNativeBridge.onGameDetailPeer = _gameDetailPeerFromNative;
       WindowsNativeBridge.onGameSettingsPeer = _gameSettingsPeerFromNative;
+      WindowsNativeBridge.onNotificationsPeer = _notificationsPeerFromNative;
       WindowsNativeBridge.onAppearancePeer = _appearancePeerFromNative;
       final startAtSignIn = _library.state.window.startAtSignIn;
       unawaited(
@@ -730,6 +740,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.recents.removeListener(_onRecents);
     _library.collections.removeListener(_onCollections);
     _library.searchHistory.removeListener(_onSearchHistory);
+    _library.notifications.removeListener(_onNotifications);
     _borderColors
       ..removeListener(_onBorderColor)
       ..dispose();
@@ -757,6 +768,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _pendingRemoveId != null ||
         _failure != null ||
         _recentsOpen ||
+        _notificationsOpen ||
         _detailGameId != null ||
         _appearancePanel != null ||
         _menuOpen ||
@@ -1846,7 +1858,6 @@ class _HomeScreenState extends State<HomeScreen> {
           _steamScanMessage =
               'Added $added Steam games to Library. Open Library → By app → Steam.';
         }
-        _rememberNotification(_steamScanMessage);
       });
       _maybeFocusFirstPinnableAfterImport(added: added);
     } catch (error) {
@@ -1856,7 +1867,6 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _steamScanBusy = false;
         _steamScanMessage = 'Steam scan failed: $error';
-        _rememberNotification(_steamScanMessage);
       });
     }
   }
@@ -2300,6 +2310,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// the same manifests. Start Menu / ROM stay last (huge Programs walk).
   Future<void> _runRescanAllDiscovery({required Future<void> holdBusy}) async {
     final trace = ScanTrace.begin('rescan_all');
+    // M83: one "N new games added" for the whole Rescan all.
+    _library.beginScanBatch();
     try {
       final scans = <Future<void> Function()>[
         _scanEpicLibrary,
@@ -2323,6 +2335,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }
     } finally {
+      _library.endScanBatch();
       trace.phase('scans');
       await holdBusy;
       trace.end(added: _library.apps.length);
@@ -3066,6 +3079,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _menuOpen ||
             _collectionOverlayOpen ||
             _recentsOpen ||
+            _notificationsOpen ||
             _settingsOpen ||
             _detailGameId != null ||
             _gameSettings != null ||
@@ -3620,7 +3634,249 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_failure != null || _pendingRemoveId != null || _detailGameId != null) {
       return;
     }
-    setState(() => _notificationsOpen = true);
+    if (_notificationsOpen) {
+      return;
+    }
+    final store = _library.notifications;
+    setState(() {
+      _notificationsOpen = true;
+      _notificationsFocus = 0;
+      _notificationsFresh = {
+        for (final entry in store.entries)
+          if (!entry.read) entry.id,
+      };
+    });
+    // Opening reads everything (the badge clears); rows that were unread
+    // keep their "new" styling until the panel closes.
+    store.markAllRead();
+    ScanTrace.write('notifications_open count=${store.entries.length}');
+    // Enter belongs to the panel, never to the focused tile.
+    _syncNativeFocusedLaunch();
+    _syncNotificationsPeers();
+  }
+
+  void _closeNotifications() {
+    if (!_notificationsOpen) {
+      return;
+    }
+    setState(() {
+      _notificationsOpen = false;
+      _notificationsFresh = const {};
+    });
+    _syncNativeFocusedLaunch();
+    _syncNotificationsPeers();
+  }
+
+  /// A notification arrived, was dismissed or the list was read from disk.
+  /// Only the badge / list repaint: nothing opens and focus never moves (a
+  /// game may be in front).
+  void _onNotifications() {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      final count = _library.notifications.entries.length;
+      if (_notificationsFocus > count) {
+        _notificationsFocus = count;
+      }
+    });
+    _syncNotificationsPeers();
+  }
+
+  void _moveNotificationsFocus(TraversalDirection direction) {
+    final count = _library.notifications.entries.length;
+    if (count == 0) {
+      return;
+    }
+    final delta = switch (direction) {
+      TraversalDirection.up => -1,
+      TraversalDirection.down => 1,
+      _ => 0,
+    };
+    final next = (_notificationsFocus + delta).clamp(0, count);
+    if (next == _notificationsFocus) {
+      return;
+    }
+    _click(UiClick.move);
+    setState(() => _notificationsFocus = next);
+    _syncNotificationsPeers();
+  }
+
+  /// A on a row: go to the place it is about. A on Clear all clears.
+  void _activateNotification(int index) {
+    final store = _library.notifications;
+    final entries = store.entries;
+    if (index == entries.length && entries.isNotEmpty) {
+      _clearNotifications();
+      return;
+    }
+    if (index < 0 || index >= entries.length) {
+      return;
+    }
+    final entry = entries[index];
+    _click(UiClick.select);
+    ScanTrace.write(
+      'notification_activate kind=${entry.kind.wire} id=${entry.id}',
+    );
+    _closeNotifications();
+    switch (entry.kind) {
+      case NotificationKind.gamesAdded:
+        _revealGamesInLibrary(entry.gameIds);
+      case NotificationKind.gameRemoved:
+        _showLibraryRoot();
+      case NotificationKind.launchFailed:
+      case NotificationKind.achievementUnlocked:
+        final app = entry.gameIds.isEmpty
+            ? null
+            : _library.byId(entry.gameIds.first);
+        if (app != null) {
+          _openGameDetail(app);
+        } else if (entry.kind == NotificationKind.achievementUnlocked) {
+          _gotoAchievements();
+        }
+      case NotificationKind.scanError:
+      case NotificationKind.setupError:
+        unawaited(_openSettingsFromNative());
+    }
+  }
+
+  /// "N new games added": the Library folder holding most of them, focused
+  /// on the first one in it. Games that left the library are skipped.
+  void _revealGamesInLibrary(List<String> ids) {
+    final wanted = ids.toSet();
+    LibrarySection? best;
+    var bestCount = 0;
+    for (final section in _library.librarySections(_libraryMode)) {
+      final count = section.apps.where((app) => wanted.contains(app.id)).length;
+      if (count > bestCount) {
+        best = section;
+        bestCount = count;
+      }
+    }
+    if (best == null) {
+      _showLibraryRoot();
+      return;
+    }
+    final first = ids.firstWhere((id) => best!.apps.any((app) => app.id == id));
+    _dockShowEpoch++;
+    setState(() {
+      _tab = HomeTab.allApps;
+      _chromeIndex = null;
+      _jumpBackId = null;
+    });
+    ScanTrace.write('notification_reveal folder=${best.title} id=$first');
+    _focusLibraryRecord(first);
+  }
+
+  void _showLibraryRoot() {
+    _dockShowEpoch++;
+    setState(() {
+      _tab = HomeTab.allApps;
+      _folderTitle = null;
+      _chromeIndex = null;
+      _jumpBackId = null;
+      _focusedId = null;
+    });
+    _focusFirstForTab();
+  }
+
+  /// X on a row.
+  void _dismissNotification(int index) {
+    final entries = _library.notifications.entries;
+    if (index < 0 || index >= entries.length) {
+      return;
+    }
+    _click(UiClick.back);
+    ScanTrace.write('notification_dismiss id=${entries[index].id}');
+    _library.notifications.dismiss(entries[index].id);
+  }
+
+  void _clearNotifications() {
+    _click(UiClick.select);
+    ScanTrace.write('notifications_clear');
+    _library.notifications.clear();
+    setState(() => _notificationsFocus = 0);
+    _syncNotificationsPeers();
+  }
+
+  /// `notifications-*` UIA peer Invoked (M83).
+  void _notificationsPeerFromNative(String action) {
+    if (!mounted) {
+      return;
+    }
+    switch (action) {
+      case 'open':
+        if (!_overlayOpen) {
+          _openNotifications();
+        }
+      case 'activate' when _notificationsOpen && _failure == null:
+        _activateNotification(_notificationsFocus);
+      case 'dismiss' when _notificationsOpen && _failure == null:
+        _dismissNotification(_notificationsFocus);
+      case 'clear' when _notificationsOpen && _failure == null:
+        _clearNotifications();
+      case 'close':
+        _closeNotifications();
+    }
+  }
+
+  String _notificationsPeerStatusNow() {
+    // Hidden on an empty library (M60 empty-rescan gates stay as quiet as
+    // before M83) and until the file has been read.
+    final store = _library.notifications;
+    if (_library.apps.isEmpty || !store.loaded) {
+      return '';
+    }
+    return notificationsStatus(
+      open: _notificationsOpen,
+      entries: store.entries,
+      unread: store.unreadCount,
+      focus: _notificationsFocus,
+    );
+  }
+
+  String _sentNotificationsPeers = '';
+
+  void _syncNotificationsPeers() {
+    final status = _notificationsPeerStatusNow();
+    HomeScreen.notificationsPeerStatus = status;
+    final openVisible = status.isNotEmpty && !_overlayOpen;
+    final panel = status.isNotEmpty && _notificationsOpen;
+    final hasRow =
+        panel && _notificationsFocus < _library.notifications.entries.length;
+    final signature = '$status|$openVisible|$panel|$hasRow';
+    if (!Platform.isWindows || signature == _sentNotificationsPeers) {
+      return;
+    }
+    if (_sentNotificationsPeers.isEmpty && status.isEmpty) {
+      // Never shown and nothing to show: do not call the runner.
+      return;
+    }
+    _sentNotificationsPeers = signature;
+    ScanTrace.write('notifications_peer status=$status');
+    unawaited(
+      WindowsNativeBridge.setNotificationsPeers(
+        status: status,
+        openVisible: openVisible,
+        panelOpen: panel,
+        rowFocused: hasRow,
+      ),
+    );
+  }
+
+  /// Cover art of the first game a notification is about that has art.
+  File? _notificationArt(HomeDeckNotification entry) {
+    for (final id in entry.gameIds) {
+      final app = _library.byId(id);
+      if (app == null) {
+        continue;
+      }
+      final cover = _library.artFor(app)?.artCover;
+      if (cover != null) {
+        return cover;
+      }
+    }
+    return null;
   }
 
   void _openFriends() {
@@ -3992,17 +4248,6 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     _scheduleDockIdleHide();
     _focusFirstForTab();
-  }
-
-  void _rememberNotification(String? line) {
-    final trimmed = line?.trim() ?? '';
-    if (trimmed.isEmpty) {
-      return;
-    }
-    _notificationLines.insert(0, trimmed);
-    if (_notificationLines.length > 40) {
-      _notificationLines.removeRange(40, _notificationLines.length);
-    }
   }
 
   Future<void> _toggleFullscreen() async {
@@ -4400,6 +4645,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_notificationsOpen) {
+      if (_failure == null && _pendingRemoveId == null) {
+        _activateNotification(_notificationsFocus);
+      }
       return;
     }
     if (_friendsOpen) {
@@ -4579,7 +4827,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_notificationsOpen) {
       _click(UiClick.back);
-      setState(() => _notificationsOpen = false);
+      _closeNotifications();
       return;
     }
     if (_friendsOpen) {
@@ -6599,6 +6847,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _syncCollectionPeers();
       return;
     }
+    if (_notificationsOpen && _failure == null && _pendingRemoveId == null) {
+      // M83: X dismisses the focused notification.
+      _dismissNotification(_notificationsFocus);
+      return;
+    }
     if (_searchTakesInput) {
       final search = _search!;
       if (search.recentMode && !search.keyboardVisible) {
@@ -6667,6 +6920,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_recentsOpen && _failure == null && _pendingRemoveId == null) {
       _moveRecentsSelection(direction);
+      return;
+    }
+    if (_notificationsOpen && _failure == null && _pendingRemoveId == null) {
+      _moveNotificationsFocus(direction);
       return;
     }
     if (_settingsOpen && _failure == null) {
@@ -8243,6 +8500,14 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.recents.active = artActive;
     _library.collections.active = artActive;
     _library.searchHistory.active = artActive;
+    // Keep a previously loaded store writable after the final game leaves.
+    // A cold empty library still does no notification IO unless an event occurs.
+    final notifications = _library.notifications;
+    notifications.active =
+        !_anyScanBusy &&
+        (_library.apps.isNotEmpty ||
+            notifications.loaded ||
+            notifications.entries.isNotEmpty);
     final focused = _focusedRecord;
     final focusedArt = focused == null ? null : _library.artFor(focused);
     final File? artFile = focused == null
@@ -8269,6 +8534,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncHomeEditPeers();
         _syncGameDetailPeers();
         _syncGameSettingsPeers();
+        _syncNotificationsPeers();
         _syncMediaPeers();
         _syncSearchPeers();
         _syncCollectionPeers();
@@ -8339,6 +8605,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           page: _homePaged ? page : null,
                           onSelectPage: _homePaged ? _goToPage : null,
                           onNotifications: _openNotifications,
+                          unreadNotifications:
+                              _library.notifications.unreadCount,
                           onFriends: _openFriends,
                           // M79: pencil (edit Home) next to the bell.
                           onEdit: _homeChromeAvailable
@@ -8505,14 +8773,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_notificationsOpen)
                       NotificationsPanel(
                         scale: metrics.scale,
-                            lines: List<String>.unmodifiable(
-                              _notificationLines,
-                            ),
-                        onClear: () {
-                          setState(() => _notificationLines.clear());
+                        entries: _library.notifications.entries,
+                        focus: _notificationsFocus,
+                        fresh: _notificationsFresh,
+                        now: _now,
+                        artFor: _notificationArt,
+                        onActivate: (index) {
+                          setState(() => _notificationsFocus = index);
+                          _activateNotification(index);
                         },
-                        onClose: () =>
-                            setState(() => _notificationsOpen = false),
+                        onDismiss: _dismissNotification,
+                        onClear: _clearNotifications,
+                        onClose: _closeNotifications,
                       ),
                     if (_friendsOpen)
                       FriendsPanel(

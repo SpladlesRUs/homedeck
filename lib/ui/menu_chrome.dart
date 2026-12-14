@@ -339,6 +339,7 @@ class HomeTopBar extends StatelessWidget {
     this.editActive = false,
     this.editFocused = false,
     this.bellFocused = false,
+    this.unreadNotifications = 0,
   });
 
   final HomeDeckMetrics metrics;
@@ -360,6 +361,9 @@ class HomeTopBar extends StatelessWidget {
   final bool editActive;
   final bool editFocused;
   final bool bellFocused;
+
+  /// M83: unread count shown as a badge on the bell (0 hides it).
+  final int unreadNotifications;
 
   @override
   Widget build(BuildContext context) {
@@ -412,6 +416,7 @@ class HomeTopBar extends StatelessWidget {
                     fullscreen: fullscreen,
                     onNotifications: onNotifications,
                     bellFocused: bellFocused,
+                    unreadNotifications: unreadNotifications,
                   ),
                 ],
               ),
@@ -486,6 +491,7 @@ class StatusCluster extends StatelessWidget {
     this.fullscreen = false,
     this.onNotifications,
     this.bellFocused = false,
+    this.unreadNotifications = 0,
   });
 
   final HomeDeckMetrics metrics;
@@ -497,17 +503,56 @@ class StatusCluster extends StatelessWidget {
   /// M79: the Home chrome D-pad focus is on the bell.
   final bool bellFocused;
 
+  /// M83: unread local notifications; a badge on the bell when > 0.
+  final int unreadNotifications;
+
   @override
   Widget build(BuildContext context) {
     final time =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final date =
         '${now.month.toString().padLeft(2, '0')}/${now.day.toString().padLeft(2, '0')}';
-    final icon = Icon(
-      Icons.notifications_none_rounded,
+    final glyph = Icon(
+      unreadNotifications > 0
+          ? Icons.notifications_rounded
+          : Icons.notifications_none_rounded,
       color: Colors.white,
       size: 18 * metrics.scale,
     );
+    final icon = unreadNotifications <= 0
+        ? glyph
+        : Stack(
+            clipBehavior: Clip.none,
+            children: [
+              glyph,
+              Positioned(
+                right: -7 * metrics.scale,
+                top: -6 * metrics.scale,
+                child: Container(
+                  key: const Key('notifications-badge'),
+                  constraints: BoxConstraints(
+                    minWidth: 15 * metrics.scale,
+                    minHeight: 15 * metrics.scale,
+                  ),
+                  padding: EdgeInsets.symmetric(horizontal: 3 * metrics.scale),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFF5A5F),
+                    borderRadius: BorderRadius.circular(8 * metrics.scale),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    unreadNotifications > 9 ? '9+' : '$unreadNotifications',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 10 * metrics.scale,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
     final bell = bellFocused
         ? Container(
             key: const Key('notifications-chrome-focus'),
@@ -542,6 +587,9 @@ class StatusCluster extends StatelessWidget {
                   key: const Key('notifications-open-hit'),
                   button: true,
                   label: 'Open notifications',
+                  value: unreadNotifications > 0
+                      ? '$unreadNotifications unread'
+                      : null,
                   // Ally UIA Invoke needs Semantics.onTap;
                   // GestureDetector alone is Name-only.
                   onTap: onNotifications,

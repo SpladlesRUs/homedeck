@@ -437,10 +437,17 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   /// meanwhile so a second Next cannot skip a step.
   Future<void> _advance(Future<void> Function() commit, SetupStep to) async {
     _advancing = true;
+    final step = _step;
     try {
       await commit();
-    } catch (_) {
+    } catch (error) {
       // A failed write must not strand setup; Settings can fix it later.
+      // M83: the bell says so instead of failing silently.
+      _library.notifications.setupError(switch (step) {
+        SetupStep.look => 'saving your look',
+        SetupStep.rom => 'saving the ROM folder',
+        _ => 'saving ${step.name}',
+      }, error);
     } finally {
       _advancing = false;
     }
@@ -700,6 +707,24 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
       _scanTotal = stores.length;
       _scanAdded = 0;
     });
+    // M83: one "N new games added" for the whole setup scan.
+    _library.beginScanBatch();
+    try {
+      await _scanStores(stores);
+    } finally {
+      _library.endScanBatch();
+    }
+    if (!mounted) {
+      return;
+    }
+    _update(() {
+      _scanning = false;
+      _scanStore = null;
+    });
+    _goTo(SetupStep.pins);
+  }
+
+  Future<void> _scanStores(List<SetupStore> stores) async {
     for (final store in stores) {
       if (!mounted) {
         return;
@@ -719,14 +744,6 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
         _scanAdded += added;
       });
     }
-    if (!mounted) {
-      return;
-    }
-    _update(() {
-      _scanning = false;
-      _scanStore = null;
-    });
-    _goTo(SetupStep.pins);
   }
 
   void _activate() {

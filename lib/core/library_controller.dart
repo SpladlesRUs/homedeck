@@ -20,6 +20,7 @@ import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/models/tile_layout.dart';
+import 'package:homedeck/core/notifications.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/placeholder_png.dart';
 import 'package:homedeck/core/preferences_repository.dart';
@@ -48,7 +49,9 @@ class LibraryController extends ChangeNotifier {
     RecentsStore? recents,
     CollectionsStore? collections,
     SearchHistoryStore? searchHistory,
+    NotificationsStore? notifications,
   }) : art = art ?? GameArtCache.disabled(),
+       notifications = notifications ?? NotificationsStore(),
        searchHistory = searchHistory ?? SearchHistoryStore(),
        recents = recents ?? RecentsStore(),
        collections = collections ?? CollectionsStore(),
@@ -84,6 +87,52 @@ class LibraryController extends ChangeNotifier {
 
   /// Named collections (M73). Memory only unless the app passes one.
   final CollectionsStore collections;
+
+  /// Local notifications (M83). Memory only unless the app passes one.
+  final NotificationsStore notifications;
+
+  /// Open scan batches (M83). Every [importDiscovered] is one; Rescan all,
+  /// first-run setup and [backgroundRescan] wrap theirs in an outer one so
+  /// the whole run posts a single "N new games added".
+  int _scanBatchDepth = 0;
+  final List<String> _scanBatchAdded = [];
+
+  /// Starts (or nests into) a scan batch.
+  void beginScanBatch() {
+    _scanBatchDepth++;
+  }
+
+  /// Ends a scan batch; the outermost posts what the batch added (games
+  /// removed again before the end are left out).
+  void endScanBatch() {
+    if (_scanBatchDepth == 0) {
+      return;
+    }
+    _scanBatchDepth--;
+    if (_scanBatchDepth > 0 || _scanBatchAdded.isEmpty) {
+      return;
+    }
+    final ids = List<String>.of(_scanBatchAdded);
+    _scanBatchAdded.clear();
+    final byId = _effective().byId;
+    notifications.gamesAdded([
+      for (final id in ids)
+        if (byId[id] case final app?) (id: id, name: app.displayName),
+    ]);
+  }
+
+  static String _scanLabelName(String label) => switch (label) {
+    'steam' => 'Steam',
+    'start_menu' => 'Start Menu',
+    'roms' => 'ROM folder',
+    'epic' => 'Epic Games',
+    'gog' => 'GOG',
+    'ubisoft' => 'Ubisoft Connect',
+    'ea' => 'EA app',
+    'battlenet' => 'Battle.net',
+    'xbox' => 'Xbox',
+    _ => label,
+  };
   bool _importSaveQueued = false;
   Future<void> _iconQueue = Future<void>.value();
 
@@ -293,6 +342,7 @@ class LibraryController extends ChangeNotifier {
     notifyListeners();
     final trace = ScanTrace.begin('background_rescan');
     var added = 0;
+    beginScanBatch();
     try {
       final scans = <Future<int> Function()>[
         importEpic,
@@ -313,6 +363,7 @@ class LibraryController extends ChangeNotifier {
         }
       }
     } finally {
+      endScanBatch();
       trace.end(added: added);
       _backgroundScanBusy = false;
       notifyListeners();
@@ -404,6 +455,7 @@ class LibraryController extends ChangeNotifier {
     String label = 'steam',
   }) async {
     final trace = ScanTrace.begin(label);
+    beginScanBatch();
     try {
       final found = await (discover ?? _adapter.discover)();
       trace.phase('discover');
@@ -413,9 +465,12 @@ class LibraryController extends ChangeNotifier {
       return added;
     } catch (error) {
       trace.end(error: error);
+      // M83: memory only here; the store writes once scans are done.
+      notifications.scanError(_scanLabelName(label), error);
       rethrow;
     } finally {
       _lastScanAt = DateTime.now();
+      endScanBatch();
     }
   }
 
@@ -482,6 +537,9 @@ class LibraryController extends ChangeNotifier {
         for (final record in records) record.id: placeholderPng,
       });
       _commitImported(records, pinToHome: pinToHome);
+      if (_scanBatchDepth > 0) {
+        _scanBatchAdded.addAll([for (final record in records) record.id]);
+      }
       for (final record in records) {
         _queueIconUpgrade(record);
       }
@@ -875,6 +933,8 @@ class LibraryController extends ChangeNotifier {
   }
 
   Future<void> remove(String id) async {
+    final gone = byId(id);
+    _scanBatchAdded.remove(id);
     await _commit((state) {
       AppRecord? removed;
       for (final app in state.apps) {
@@ -901,6 +961,9 @@ class LibraryController extends ChangeNotifier {
     });
     recents.forget(id);
     collections.forget(id);
+    if (gone != null) {
+      notifications.gameRemoved(id, gone.displayName);
+    }
   }
 
   /// Recents that are still in the library, most recent first.
@@ -1406,6 +1469,16 @@ class LibraryController extends ChangeNotifier {
     }
     if (outcome is LaunchSuccess) {
       recents.recordLaunch(app.id, app.displayName);
+    } else if (outcome is LaunchFailure) {
+      // M83: every failed launch (Dart path and the runner's Enter, which
+      // asks Dart to validate) lands here.
+      notifications.launchFailed(
+        app.id,
+        app.displayName,
+        outcome.detail == null || outcome.detail!.isEmpty
+            ? outcome.message
+            : '${outcome.message} ${outcome.detail}',
+      );
     }
     return outcome;
   }
