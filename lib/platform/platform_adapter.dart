@@ -98,6 +98,10 @@ abstract class PlatformAdapter {
 
   Future<LaunchFailure?> validateTarget(LaunchTarget target);
 
+  /// M82: a `.lnk`'s target and argument line, or null when it cannot be
+  /// resolved (not Windows, a URL / UWP shortcut, unreadable).
+  Future<({String target, String? arguments})?> resolveShortcut(String path);
+
   Future<PickedLaunch?> pickLaunchTarget();
 
   /// Generic file pick used by the Add sheet (emulator, ROM, native exe).

@@ -313,6 +313,7 @@ class _ItemRow extends StatelessWidget {
         metrics: metrics,
         iconFile: controller.iconFile(app),
         coverFile: controller.artFor(app)?.artCover,
+        hidden: controller.isHidden(app.id),
         focused: focused,
         hovered: hovered,
         moveMode: false,

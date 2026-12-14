@@ -27,6 +27,9 @@ abstract class WindowsIo {
     required String executable,
     required List<String> arguments,
     required bool shortcut,
+    String? workingDirectory,
+    bool maximized = false,
+    String? startIn,
   });
 }
 
@@ -69,6 +72,9 @@ class DartWindowsIo implements WindowsIo {
     required String executable,
     required List<String> arguments,
     required bool shortcut,
+    String? workingDirectory,
+    bool maximized = false,
+    String? startIn,
   }) async {
     // 1) Runner MethodChannel ShellExecuteW — Ally 2417533 Dart FFI path
     // never spawned notepad after Enter.
@@ -76,8 +82,17 @@ class DartWindowsIo implements WindowsIo {
         await WindowsNativeBridge.launch(
           executable,
           arguments: arguments,
+          workingDirectory: workingDirectory,
+          maximized: maximized,
+          startIn: startIn,
         )) {
       return;
+    }
+    // M82: a launch with a per-game working folder or maximized hint goes
+    // through the runner's worker-thread ShellExecute only. Its failure is
+    // reported, never retried on a path that would ignore those settings.
+    if (workingDirectory != null || maximized) {
+      throw const GameSettingsLaunchException();
     }
     // 2) Dart FFI ShellExecuteW (best-effort when channel missing).
     if (Platform.isWindows &&
@@ -115,4 +130,15 @@ class DartWindowsIo implements WindowsIo {
       mode: ProcessStartMode.detached,
     );
   }
+}
+
+/// M82: the runner could not start a game with its per-game working folder
+/// or maximized hint (ShellExecute failed). Reported as a launch error.
+class GameSettingsLaunchException implements Exception {
+  const GameSettingsLaunchException();
+
+  @override
+  String toString() =>
+      'Windows could not start the game with its Game settings '
+      '(check the arguments and working folder).';
 }

@@ -471,11 +471,45 @@ DWORD LaunchDelayMs() {
 // Protocol handlers (steam://) resolve and run Steam's IPC before this
 // returns, about 1 s on the Ally — which is why it is off the UI thread.
 LaunchDonePayload RunShellExecute(const std::wstring& path,
-                                  const std::wstring& args) {
+                                  const std::wstring& args,
+                                  const std::wstring& cwd = std::wstring(),
+                                  bool maximized = false,
+                                  bool cwd_optional = false) {
   LaunchDonePayload out;
   const ULONGLONG start = GetTickCount64();
   if (const DWORD delay = LaunchDelayMs()) {
     Sleep(delay);
+  }
+  // M82: ShellExecuteExW starts a game even when lpDirectory does not
+  // exist (CI saw the fixture run from the default folder). A missing
+  // per-game working folder is a failed launch: ok=false, and Dart shows
+  // the error. Checked here, on the launch worker, never on the UI thread.
+  std::wstring dir = cwd;
+  if (!dir.empty()) {
+    const DWORD attrs = GetFileAttributesW(dir.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES ||
+        (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+      if (!cwd_optional) {
+        out.ok = false;
+        out.ms = GetTickCount64() - start;
+        return out;
+      }
+      dir.clear();
+    }
+  }
+  // M82 Ally fix: an .exe with no (usable) folder starts in its own folder.
+  // Before, lpDirectory was null and the game inherited HomeDeck's current
+  // directory. A .lnk keeps null so the shell applies its "Start in"; a
+  // URI has no folder.
+  if (dir.empty() && !LooksLikeLaunchUri(path) && path.size() > 4 &&
+      _wcsicmp(path.c_str() + path.size() - 4, L".exe") == 0) {
+    const size_t slash = path.find_last_of(L"\\/");
+    if (slash != std::wstring::npos && slash > 0) {
+      dir = path.substr(0, slash);
+      if (dir.size() == 2 && dir[1] == L':') {
+        dir.push_back(L'\\');
+      }
+    }
   }
   const HRESULT init = CoInitializeEx(
       nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -491,7 +525,10 @@ LaunchDonePayload RunShellExecute(const std::wstring& path,
   info.lpVerb = L"open";
   info.lpFile = path.c_str();
   info.lpParameters = args.empty() ? nullptr : args.c_str();
-  info.nShow = SW_SHOWNORMAL;
+  // M82 Game settings: working folder (checked above) and "start
+  // maximized" hint.
+  info.lpDirectory = dir.empty() ? nullptr : dir.c_str();
+  info.nShow = maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
   out.ok = ShellExecuteExW(&info) != FALSE;
   out.process = out.ok ? info.hProcess : nullptr;
   if (out.process != nullptr && !LooksLikeLaunchUri(path) &&
@@ -569,7 +606,8 @@ std::wstring ResolveShortcutTarget(const std::wstring& lnk_path) {
 
 // Launch-oriented resolve: GetPath first (not icon location), plus arguments.
 bool ResolveShortcutLaunch(const std::wstring& lnk_path, std::wstring* target,
-                           std::wstring* arguments) {
+                           std::wstring* arguments,
+                           std::wstring* working_dir = nullptr) {
   if (target == nullptr || arguments == nullptr) {
     return false;
   }
@@ -603,6 +641,18 @@ bool ResolveShortcutLaunch(const std::wstring& lnk_path, std::wstring* target,
   if (SUCCEEDED(link->GetArguments(args_buf, ARRAYSIZE(args_buf))) &&
       args_buf[0] != L'\0') {
     *arguments = args_buf;
+  }
+  if (working_dir != nullptr) {
+    // M82 Ally fix: the shortcut's "Start in" folder (env vars expanded).
+    working_dir->clear();
+    wchar_t dir_buf[MAX_PATH * 4] = {};
+    if (SUCCEEDED(link->GetWorkingDirectory(dir_buf, ARRAYSIZE(dir_buf))) &&
+        dir_buf[0] != L'\0') {
+      wchar_t expanded[MAX_PATH * 4] = {};
+      const DWORD n =
+          ExpandEnvironmentStringsW(dir_buf, expanded, ARRAYSIZE(expanded));
+      *working_dir = (n > 0 && n <= ARRAYSIZE(expanded)) ? expanded : dir_buf;
+    }
   }
   return !target->empty() || !arguments->empty();
 }
@@ -809,6 +859,32 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
               }
             }
           }
+          std::string cwd;
+          bool maximized = false;
+          bool cwd_optional = false;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto cwd_it = map->find(flutter::EncodableValue("workingDirectory"));
+            if (cwd_it != map->end()) {
+              if (const auto* value =
+                      std::get_if<std::string>(&cwd_it->second)) {
+                cwd = *value;
+              }
+            }
+            auto max_it = map->find(flutter::EncodableValue("maximized"));
+            if (max_it != map->end()) {
+              if (const auto* flag = std::get_if<bool>(&max_it->second)) {
+                maximized = *flag;
+              }
+            }
+            auto opt_it =
+                map->find(flutter::EncodableValue("workingDirectoryOptional"));
+            if (opt_it != map->end()) {
+              if (const auto* flag = std::get_if<bool>(&opt_it->second)) {
+                cwd_optional = *flag;
+              }
+            }
+          }
           if (path.empty()) {
             result->Error("invalid_args", "launch requires path");
             return;
@@ -821,7 +897,7 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
                   [shared_result](bool ok) {
                     shared_result->Success(flutter::EncodableValue(ok));
                   },
-                  "channel")) {
+                  "channel", Utf8ToWide(cwd), maximized, cwd_optional)) {
             shared_result->Error("launch_in_flight",
                                  "another launch has not returned yet");
           }
@@ -845,7 +921,9 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           }
           std::wstring target;
           std::wstring arguments;
-          if (!ResolveShortcutLaunch(Utf8ToWide(path), &target, &arguments)) {
+          std::wstring working_dir;
+          if (!ResolveShortcutLaunch(Utf8ToWide(path), &target, &arguments,
+                                     &working_dir)) {
             result->Success(flutter::EncodableValue());
             return;
           }
@@ -857,6 +935,10 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           if (!arguments.empty()) {
             out[flutter::EncodableValue("arguments")] =
                 flutter::EncodableValue(Utf8FromUtf16(arguments.c_str()));
+          }
+          if (!working_dir.empty()) {
+            out[flutter::EncodableValue("workingDirectory")] =
+                flutter::EncodableValue(Utf8FromUtf16(working_dir.c_str()));
           }
           result->Success(flutter::EncodableValue(out));
           return;
@@ -914,7 +996,34 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
               }
             }
           }
-          SetFocusedLaunch(Utf8ToWide(path), Utf8ToWide(args));
+          std::string cwd;
+          bool maximized = false;
+          bool cwd_optional = false;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto cwd_it = map->find(flutter::EncodableValue("workingDirectory"));
+            if (cwd_it != map->end()) {
+              if (const auto* value =
+                      std::get_if<std::string>(&cwd_it->second)) {
+                cwd = *value;
+              }
+            }
+            auto max_it = map->find(flutter::EncodableValue("maximized"));
+            if (max_it != map->end()) {
+              if (const auto* flag = std::get_if<bool>(&max_it->second)) {
+                maximized = *flag;
+              }
+            }
+            auto opt_it =
+                map->find(flutter::EncodableValue("workingDirectoryOptional"));
+            if (opt_it != map->end()) {
+              if (const auto* flag = std::get_if<bool>(&opt_it->second)) {
+                cwd_optional = *flag;
+              }
+            }
+          }
+          SetFocusedLaunch(Utf8ToWide(path), Utf8ToWide(args),
+                           Utf8ToWide(cwd), maximized, cwd_optional);
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -1240,6 +1349,48 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           }
           SetLibraryPeers(library_tab, Utf8ToWide(open_folder),
                           Utf8ToWide(folder_status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "setGameSettingsPeers") {
+          std::string status;
+          bool open_visible = false;
+          bool typing = false;
+          bool show_hidden_visible = false;
+          bool show_hidden = false;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            const auto flag = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return false;
+              }
+              const auto* value = std::get_if<bool>(&found->second);
+              return value != nullptr && *value;
+            };
+            open_visible = flag("openVisible");
+            typing = flag("typing");
+            show_hidden_visible = flag("showHiddenVisible");
+            show_hidden = flag("showHidden");
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetGameSettingsPeers(seq, Utf8ToWide(status), open_visible, typing,
+                               show_hidden_visible, show_hidden);
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -1730,6 +1881,14 @@ bool HomedeckWin32::IsOurForeground() const {
   return our_pid != 0 && our_pid == fg_pid;
 }
 
+bool HomedeckWin32::IsBareActionKey(DWORD vk) {
+  return (vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9') ||
+         (vk >= VK_NUMPAD0 && vk <= VK_DIVIDE) || vk == VK_DELETE ||
+         vk == VK_BACK || vk == VK_SPACE ||
+         (vk >= VK_OEM_1 && vk <= VK_OEM_3) ||
+         (vk >= VK_OEM_4 && vk <= VK_OEM_8) || vk == VK_OEM_102;
+}
+
 bool HomedeckWin32::ModifierHeld() {
   return (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 ||
          (GetAsyncKeyState(VK_MENU) & 0x8000) != 0 ||
@@ -1791,8 +1950,19 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
       // Spanish ñ, Shift / Caps Lock / AltGr, dead keys) via
       // TranslateSearchKey; plain Ctrl / Alt chords fall through.
       if (instance_->TextEntryOpen() &&
-          instance_->PostSearchKey(
-              TranslateSearchKey(info->vkCode, info->scanCode))) {
+          instance_->PostSearchKey(TranslateSearchKey(
+              info->vkCode, info->scanCode,
+              instance_->game_settings_typing_))) {
+        return 1;
+      }
+      // M82 Ally: with the Game settings panel up (no text field), bare
+      // action keys (`=` tile menu, `-` details, `s` / `p` scans, `a` Add,
+      // Delete / Backspace remove, …) must not act on the screen behind
+      // it. Arrows, Enter, Esc, F11 and Page keys still reach the panel.
+      if (instance_->game_settings_open_ && !instance_->game_settings_typing_ &&
+          !ModifierHeld() && IsBareActionKey(info->vkCode)) {
+        AppendScanTrace("game_settings_key_blocked vk=" +
+                        std::to_string(info->vkCode));
         return 1;
       }
       // Ally M9: Menu/Details Remove is not UIA-reachable. Bare Delete /
@@ -2104,7 +2274,9 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   // Flutter's Enter cannot deliver a second, late copy (it toggled Pin back).
   const bool media_opening = media_opening_ &&
       GetTickCount() - media_opening_tick_ < kSettingsOpeningMs;
-  if (game_detail_open_ || media_open_ || media_opening) {
+  // M82 Game settings panel (and its keyboard): same one consumed confirm.
+  if (game_detail_open_ || media_open_ || media_opening ||
+      game_settings_open_) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
       PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
@@ -2179,6 +2351,9 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
     if (hwnd != nullptr) {
       posted_launch_path_ = focused_path_;
       posted_launch_args_ = focused_args_;
+      posted_launch_cwd_ = focused_cwd_;
+      posted_launch_maximized_ = focused_maximized_;
+      posted_launch_cwd_optional_ = focused_cwd_optional_;
       PostMessageW(hwnd, WM_HOMEDECK_LAUNCH_FOCUSED, 0, 0);
       return true;
     }
@@ -2195,9 +2370,15 @@ void HomedeckWin32::SetRemoveArmed(bool armed) { remove_armed_ = armed; }
 void HomedeckWin32::HandleLaunchFocusedKey() {
   const std::wstring path = std::move(posted_launch_path_);
   const std::wstring args = std::move(posted_launch_args_);
+  const std::wstring cwd = std::move(posted_launch_cwd_);
+  const bool maximized = posted_launch_maximized_;
+  const bool cwd_optional = posted_launch_cwd_optional_;
   posted_launch_path_.clear();
   posted_launch_args_.clear();
-  LaunchMirrored(path, args);
+  posted_launch_cwd_.clear();
+  posted_launch_maximized_ = false;
+  posted_launch_cwd_optional_ = false;
+  LaunchMirrored(path, args, cwd, maximized, cwd_optional);
 }
 
 bool HomedeckWin32::LaunchFocused() {
@@ -2215,12 +2396,15 @@ bool HomedeckWin32::LaunchFocused() {
     AppendScanTrace("launch_focused_guard_dropped");
     return true;
   }
-  LaunchMirrored(focused_path_, focused_args_);
+  LaunchMirrored(focused_path_, focused_args_, focused_cwd_,
+                 focused_maximized_, focused_cwd_optional_);
   return true;
 }
 
 void HomedeckWin32::LaunchMirrored(const std::wstring& path,
-                                   const std::wstring& args) {
+                                   const std::wstring& args,
+                                   const std::wstring& cwd, bool maximized,
+                                   bool cwd_optional) {
   if (path.empty()) {
     return;
   }
@@ -2243,13 +2427,18 @@ void HomedeckWin32::LaunchMirrored(const std::wstring& path,
           SetFullscreen(true);
         }
       },
-      "native");
+      "native", cwd, maximized, cwd_optional);
 }
 
 void HomedeckWin32::SetFocusedLaunch(const std::wstring& path,
-                                     const std::wstring& args) {
+                                     const std::wstring& args,
+                                     const std::wstring& cwd,
+                                     bool maximized, bool cwd_optional) {
   focused_path_ = path;
   focused_args_ = args;
+  focused_cwd_ = path.empty() ? std::wstring() : cwd;
+  focused_maximized_ = !path.empty() && maximized;
+  focused_cwd_optional_ = !path.empty() && cwd_optional;
   if (path.empty()) {
     settings_opening_ = false;
   }
@@ -3023,6 +3212,54 @@ void HomedeckWin32::SetGameDetailPeers(int64_t seq, bool open_visible,
       parent, page_open, [this]() { NotifyGameDetailPeer("back"); });
 }
 
+void HomedeckWin32::SetGameSettingsPeers(int64_t seq,
+                                         const std::wstring& status,
+                                         bool open_visible, bool typing,
+                                         bool show_hidden_visible,
+                                         bool show_hidden) {
+  if (seq <= game_settings_seq_) {
+    return;
+  }
+  game_settings_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool open = !status.empty();
+  game_settings_open_ = open;
+  game_settings_typing_ = open && typing;
+  if (open) {
+    game_settings_state_peer_.SetName(status);
+  }
+  game_settings_state_peer_.SetVisible(parent, open, nullptr);
+  game_settings_open_peer_.SetVisible(
+      parent, open_visible && !open,
+      [this]() { NotifyGameSettingsPeer("open"); });
+  game_settings_rename_peer_.SetVisible(
+      parent, open, [this]() { NotifyGameSettingsPeer("rename"); });
+  game_settings_hide_peer_.SetVisible(
+      parent, open, [this]() { NotifyGameSettingsPeer("hide"); });
+  game_settings_folder_peer_.SetVisible(
+      parent, open, [this]() { NotifyGameSettingsPeer("folder"); });
+  game_settings_args_peer_.SetVisible(
+      parent, open, [this]() { NotifyGameSettingsPeer("args"); });
+  game_settings_cwd_peer_.SetVisible(
+      parent, open, [this]() { NotifyGameSettingsPeer("cwd"); });
+  game_settings_reset_peer_.SetVisible(
+      parent, open, [this]() { NotifyGameSettingsPeer("reset"); });
+  game_settings_done_peer_.SetVisible(
+      parent, open, [this]() { NotifyGameSettingsPeer("done"); });
+  settings_show_hidden_peer_.SetToggleState(show_hidden);
+  settings_show_hidden_peer_.SetVisible(
+      parent, show_hidden_visible,
+      [this]() { NotifyGameSettingsPeer("show-hidden"); });
+}
+
+void HomedeckWin32::NotifyGameSettingsPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "gameSettingsPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
+}
+
 void HomedeckWin32::SetAppearancePeers(int64_t seq,
                                        const std::wstring& status) {
   if (seq <= appearance_seq_) {
@@ -3232,7 +3469,7 @@ void HomedeckWin32::NotifyCollectionsPeer(const char* action) {
 }
 
 HomedeckWin32::SearchKey HomedeckWin32::ClassifySearchKey(
-    DWORD vk, int rc, const wchar_t* buf) {
+    DWORD vk, int rc, const wchar_t* buf, bool symbols) {
   SearchKey key;
   if (vk == VK_BACK) {
     key.kind = SearchKey::Kind::kBack;
@@ -3256,6 +3493,13 @@ HomedeckWin32::SearchKey HomedeckWin32::ClassifySearchKey(
     key.ch = ch;
     return key;
   }
+  // M82: Game settings arguments / working folder also take printable
+  // ASCII punctuation (`-`, `\`, `:`, `"`, …).
+  if (symbols && ch > 0x20 && ch < 0x7F) {
+    key.kind = SearchKey::Kind::kChar;
+    key.ch = ch;
+    return key;
+  }
   // Never insert control characters, surrogates or symbols.
   if (ch < 0x20 || (ch >= 0x7F && ch < 0xA0) ||
       (ch >= 0xD800 && ch <= 0xDFFF) || !IsCharAlphaNumericW(ch)) {
@@ -3267,7 +3511,8 @@ HomedeckWin32::SearchKey HomedeckWin32::ClassifySearchKey(
 }
 
 HomedeckWin32::SearchKey HomedeckWin32::TranslateSearchKey(DWORD vk,
-                                                           DWORD scan) {
+                                                           DWORD scan,
+                                                           bool symbols) {
   if (vk == VK_BACK) {
     return ClassifySearchKey(vk, 0, L"");
   }
@@ -3275,7 +3520,7 @@ HomedeckWin32::SearchKey HomedeckWin32::TranslateSearchKey(DWORD vk,
     // SendInput KEYEVENTF_UNICODE (on-screen keyboards, IMEs, harness): the
     // scan code is the UTF-16 unit itself.
     const wchar_t packet[2] = {static_cast<wchar_t>(scan & 0xFFFF), 0};
-    return ClassifySearchKey(vk, 1, packet);
+    return ClassifySearchKey(vk, 1, packet, symbols);
   }
   const auto down = [](int key) {
     return (GetAsyncKeyState(key) & 0x8000) != 0;
@@ -3318,7 +3563,7 @@ HomedeckWin32::SearchKey HomedeckWin32::TranslateSearchKey(DWORD vk,
   const int rc = ToUnicodeEx(vk, scan, state, buf,
                              static_cast<int>(sizeof(buf) / sizeof(buf[0])),
                              0x4, layout);
-  return ClassifySearchKey(vk, rc, buf);
+  return ClassifySearchKey(vk, rc, buf, symbols);
 }
 
 bool HomedeckWin32::PostSearchKey(const SearchKey& key) {
@@ -4112,7 +4357,8 @@ bool HomedeckWin32::DropLaunch(const std::wstring& path, const char* source) {
 
 bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
                            std::function<void(bool ok)> done,
-                           const char* source) {
+                           const char* source, const std::wstring& cwd,
+                           bool maximized, bool cwd_optional) {
   if (path.empty() || DropLaunch(path, source)) {
     return false;
   }
@@ -4143,7 +4389,8 @@ bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
   const char* kind = is_uri ? "uri" : "exe";
   HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
   if (hwnd == nullptr || LaunchSyncForTest()) {
-    auto* payload = new LaunchDonePayload(RunShellExecute(path, args));
+    auto* payload = new LaunchDonePayload(
+        RunShellExecute(path, args, cwd, maximized, cwd_optional));
     payload->seq = pending_launch_.seq;
     AppendScanTrace(std::string("launch_dispatch path=") + kind +
                     " thread=ui ms=" +
@@ -4154,8 +4401,9 @@ bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
     return true;
   }
   const uint64_t seq = pending_launch_.seq;
-  std::thread([hwnd, seq, path, args]() {
-    auto* payload = new LaunchDonePayload(RunShellExecute(path, args));
+  std::thread([hwnd, seq, path, args, cwd, maximized, cwd_optional]() {
+    auto* payload = new LaunchDonePayload(
+        RunShellExecute(path, args, cwd, maximized, cwd_optional));
     payload->seq = seq;
     if (!PostMessageW(hwnd, WM_HOMEDECK_LAUNCH_DONE, 0,
                       reinterpret_cast<LPARAM>(payload))) {
@@ -4170,7 +4418,11 @@ bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
                   " thread=worker ms=" +
                   std::to_string(GetTickCount64() - start) +
                   " source=" + source +
-                  " target=" + Utf8FromUtf16(path.c_str()));
+                  " target=" + Utf8FromUtf16(path.c_str()) +
+                  (cwd.empty() && !maximized
+                       ? std::string()
+                       : std::string(" cwd=") + Utf8FromUtf16(cwd.c_str()) +
+                             " max=" + (maximized ? "1" : "0")));
   return true;
 }
 

@@ -13,6 +13,7 @@ class OnScreenKeyboard extends StatelessWidget {
     required this.scale,
     required this.onTap,
     this.doneLabel,
+    this.rows = SearchKeys.rows,
   });
 
   final String keyPrefix;
@@ -24,9 +25,11 @@ class OnScreenKeyboard extends StatelessWidget {
   /// Replaces "Done" on the Done key.
   final String? doneLabel;
 
+  /// Key rows; M82 game settings add a symbol row for paths / arguments.
+  final List<List<String>> rows;
+
   @override
   Widget build(BuildContext context) {
-    final rows = SearchKeys.rows;
     return Column(
       key: Key('$keyPrefix-keyboard'),
       mainAxisSize: MainAxisSize.min,

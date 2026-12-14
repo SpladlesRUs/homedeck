@@ -12,7 +12,8 @@ import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Actions on the M68 game detail page, in D-pad order.
-enum GameDetailAction { play, pin, collection, media, remove, back }
+/// M82 adds [settings] (per-game Game settings) after Manage Media.
+enum GameDetailAction { play, pin, collection, media, settings, remove, back }
 
 /// Store / source id shown on the page and in `game-detail-state`:
 /// the storefront wire name for native games (inferred from the target
@@ -283,6 +284,7 @@ class GameDetailPage extends StatelessWidget {
                     pinned ? 'Unpin from Home' : 'Pin to Home',
                   GameDetailAction.collection => 'Add to collection',
                   GameDetailAction.media => 'Manage Media',
+                  GameDetailAction.settings => 'Game settings',
                   GameDetailAction.remove => 'Remove from Library',
                   GameDetailAction.back => 'Back',
                 },
@@ -293,6 +295,7 @@ class GameDetailPage extends StatelessWidget {
                   GameDetailAction.collection =>
                     Icons.collections_bookmark_outlined,
                   GameDetailAction.media => Icons.image_outlined,
+                  GameDetailAction.settings => Icons.tune_rounded,
                   GameDetailAction.remove => Icons.delete_outline_rounded,
                   GameDetailAction.back => Icons.arrow_back_rounded,
                 },

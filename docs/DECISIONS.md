@@ -4295,3 +4295,148 @@ WM_NULL probes. Checklist: `docs/proof/m81-ally-checklist.md`.
   scanned) and 7z. A `.bin` in a folder that has a `.cue` sheet is a track,
   not a game (the `.cue` is the game); a lone `.bin` still counts.
 
+
+### M82-core Per-game settings (game detail → Game settings)
+
+The parity-gap Game detail row still said "no achievements or per-game
+settings". M82 adds iiSU's per-game options as a controller panel, opened
+from the detail page (new "Game settings" action after Manage Media) or the
+Start / `+` tile menu ("Game settings" on a focused game).
+
+- Storage. `library.json` gets `gameOverrides: {<game id>: {name, hidden,
+  folder, args, workingDirectory, maximized, shortcutTarget,
+  shortcutArgs}}` (only set keys are written) and `showHiddenGames`. The
+  scanned `AppRecord` is never edited. Scans only ever append records and
+  dedupe against `LibraryController.rawApps` (what the scans found), so a
+  rescan cannot wipe or duplicate a renamed / relaunch-optioned game, and
+  Reset is "drop the entry". Removing a game drops its entry.
+- One effective record. `LibraryController.apps`, `byId`, `recentApps`,
+  `librarySections` / `libraryFolders` (and so Search, which indexes the
+  sections), collections and the Home slots all read
+  `applyGameOverrides(raw, overrides)`, cached per state. That is how a
+  change applies live everywhere (tiles, detail page, Search, Recents,
+  collections, Jump back in) without each screen knowing about it. Art and
+  the Steam detail facts stay keyed on the raw record, so a rename never
+  re-keys `art\<slug>\` overrides.
+- Hide. Hidden games drop out of Library folders, Search, collections,
+  Recents and Jump back in, and their Home slot reads empty (the pin stays,
+  so unhiding puts the tile back in place). `apps` (and so the empty
+  library / M60 empty-rescan path) still counts them: hiding every game
+  never shows the empty-library call to action. Settings → "Show hidden
+  games" (shown once any game is hidden, or while on, so the Settings rows
+  and their D-pad order are unchanged for everyone else) brings them back
+  to Library and Search only, to find and unhide them.
+- Folder override. Native games pick a store folder (`store:<wire>`, the
+  Storefront list; "Other / Standalone" is labelled "PC"), ROMs a console
+  (`console:<wire>`). It changes `store` / `console` on the effective
+  record, so it shows in "By app" for native games and "By console" for
+  ROMs; "By console" keeps every native game in Native, as before.
+- Launch options by kind (`gameLaunchKind`):
+  - local `.exe`: extra arguments (tokenised like ROM templates, quotes
+    honoured) appended to the target's own, a working folder, and a
+    "Start maximized" hint (ShellExecute `SW_SHOWMAXIMIZED`).
+  - `.lnk`: the same. The shell runs a shortcut in its own "Start in"
+    folder whatever lpDirectory says, so saving a working folder resolves
+    the shortcut once (the existing `resolveShortcut` runner method) and
+    the launch runs its target with the shortcut's arguments plus the
+    extra ones.
+  - ROM: the arguments replace the emulator template (`{rom}` is the ROM;
+    the default template is shown), plus working folder and maximized.
+  - Steam (`steam://rungameid/<id>` with a real 32-bit app id): one
+    "Steam launch options" text. Valve documents arguments only for
+    `steam://run/<id>//<args>/`; `rungameid` has no documented arguments
+    form, so a game with options launches through `steam://run/...` (spaces
+    and quotes percent-encoded) and one without keeps `rungameid`. Steam
+    may ask the user to confirm a launch with arguments; the Ally checklist
+    watches it. Non-Steam shortcuts (64-bit ids) are read-only.
+  - Other store URIs (Epic, GOG, Xbox, EA …): read-only, "Set in <store>".
+- Launch path. Nothing new: the effective target goes through the same
+  mirror (`setFocusedLaunch`, now with `workingDirectory` / `maximized`)
+  and channel `launch` into `HomedeckWin32::Launch`, whose worker thread
+  calls `RunShellExecute` with `lpDirectory` and `nShow`. The dispatch
+  trace adds ` cwd=<dir> max=<0|1>` only when either is set. A working
+  folder that does not exist: the adapter's validation reports it before
+  ShellExecute on the Dart path. On the mirrored Enter path the launch
+  worker checks the folder (`GetFileAttributesW`) before ShellExecuteExW,
+  which otherwise starts the game anyway from the default folder (the
+  first CI run saw exactly that), and reports `launch_result ok=false`;
+  the runner asks Dart, which validates and shows the launch error toast
+  (`launch_failure` is traced). A launch with a working folder or maximized hint never falls
+  back to the Dart FFI / `Process.start` paths, which would drop them.
+- Panel. Rows: Name, Hide, Library folder, launch arguments (labelled for
+  the kind), Working folder and Start maximized (local / shortcut / ROM
+  only), Reset all, Done. D-pad up / down pick a row; left / right step the
+  folder, toggle hide / maximized, and flip the working folder between
+  Default and the game's own folder; A opens the on-screen keyboard for
+  name / arguments / folder. The keyboard is M70's with, for arguments and
+  folders, a symbol row (`- _ . : \ / = " + , ( )`); physical typing works
+  too: while the panel keyboard is open the runner hook types letters,
+  digits, printable ASCII symbols, space and Backspace into it
+  (`TranslateSearchKey(..., symbols)`), and Enter is one consumed confirm.
+  Done saves; an empty name resets to the store name; B on the keyboard
+  cancels, B on the panel returns to the detail page (or the tile). When
+  the change moved the game out of the open folder (hidden, or moved to
+  another folder) focus goes to the game that took its cell.
+- UIA (x slots 160-169). `game-settings-state` (Text, 160) Name
+  `game=<id> ui=<open|keyboard> row=<name|hidden|folder|args|cwd|
+  maximized|reset|back> hidden=<0|1> max=<0|1> folder=<wire>
+  kind=<local|shortcut|rom|steam|store> field=<none|name|args|cwd>
+  text="<keyboard text>" cwd="<..>" name="<..>" args="<..>"` (quoted, `\`
+  and `"` escaped). Buttons `game-settings-open` (161: a focused game with
+  nothing open, or a detail page), `-rename` (162), `-hide` (163, toggles),
+  `-folder` (164, next folder), `-args` (165), `-cwd` (166), `-reset`
+  (167), `-done` (168: keyboard Done, else close the panel). Toggle
+  `settings-show-hidden` (169) while Settings is open. Invoke posts
+  `gameSettingsPeer`. An empty library never calls `setGameSettingsPeers`.
+
+CI adds `tool/windows_game_settings_smoke.ps1`: a Start Menu fixture with a
+compiled `ArgvFixture.exe` that appends its argv and current folder to a
+file. Rename, hide / Show hidden games / unhide, move to Steam, then
+arguments and a working folder typed through the hook (VK_PACKET) and one
+Enter: the fixture saw exactly those args and that folder, launched once on
+the worker thread. A missing working folder ends in the error toast with no
+run. A rescan and a relaunch keep `gameOverrides` byte-for-byte; reset
+clears one game. Zero hung WM_NULL probes. The game detail smoke now steps
+five actions to reach Remove. Checklist: `docs/proof/m82-ally-checklist.md`.
+
+**Ally fixes @ 369d55d (M82).**
+
+- G10, the working folder after Reset. A Start Menu shortcut the scan
+  resolves to its `.exe` launched with `lpDirectory` null, so the game
+  inherited HomeDeck's own current directory instead of the shortcut's
+  "Start in". This was already so on `main` @ 2bd1ca3 (`RunShellExecute`
+  never set `lpDirectory`); M82's Reset only made it visible. Now the
+  runner's `resolveShortcut` also returns the shortcut's working directory
+  (`IShellLinkW::GetWorkingDirectory`, environment variables expanded), the
+  Start Menu scan stores it as `LaunchTarget.startIn` (persisted), and a
+  launch passes it as an optional folder (`workingDirectoryOptional`). The
+  launch worker uses, in order: the Game settings working folder (strict:
+  missing fails the launch, as before), the scanned "Start in" (lenient:
+  missing is skipped), then the `.exe`'s own folder. A `.lnk` launch keeps
+  `lpDirectory` null so the shell applies the shortcut's own folder; a URI
+  has none. Games scanned before this fix have no `startIn` and start in
+  their `.exe`'s folder until a fresh scan adds them again.
+- Typing scope. The name keyboard now takes symbols too (`-`, `=`, `\`,
+  `:`, …; "Half-Life: Alyx"), on screen and through the hook. With the
+  panel up and no field open, the runner hook swallows the bare action keys
+  (letters, digits, OEM symbols, Delete, Backspace, Space; trace
+  `game_settings_key_blocked`) so `=` / `-` / `s` / `p` / `a` cannot act on
+  the screen behind it, and Start / `=` never open the tile menu over the
+  panel in Dart either. Confirm guard after opening the panel or a field:
+  150ms for the runner's consumed Enter (one confirm per press, so only a
+  duplicate delivery can be that close), 450ms for a Flutter key copy. The
+  Ally saw an Enter about 350ms after opening dropped by the old 450ms
+  guard.
+- Hidden pinned games. Hiding a pinned game now takes it off Home and
+  closes the page up (`HomeLayout.collapsing`) instead of leaving a blank
+  slot; `GameOverrides.homeSlot` remembers its slot in the "full" Home
+  (every hidden game put back), so unhiding, Reset, or "Show hidden games"
+  inserts it back exactly where it was whatever order games were hidden
+  in. While "Show hidden games" is on, hidden pinned games are on Home too,
+  dimmed with a hidden badge (the badge also marks them in Library);
+  turning it off takes them off again. Pinning a hidden game while hidden
+  games are not shown only records the slot; unpinning forgets it.
+- Steam's own "launch with arguments" confirmation cannot be answered
+  with Enter or the controller (it needs a click). The panel shows "Steam
+  asks to confirm launch options; use the touchscreen or mouse" for Steam
+  games. HomeDeck does not click or drive Steam's UI.

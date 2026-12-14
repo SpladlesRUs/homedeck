@@ -465,6 +465,14 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'gameSettingsPeer') {
+        final value = call.arguments;
+        final handler = onGameSettingsPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
       if (call.method == 'gameDetailPeer') {
         final value = call.arguments;
         final handler = onGameDetailPeer;
@@ -891,6 +899,49 @@ class WindowsNativeBridge {
     }
   }
 
+  /// M82 Game settings peer Invoked: `open` / `rename` / `hide` /
+  /// `folder` / `args` / `cwd` / `reset` / `done`, or `show-hidden`
+  /// (Settings → Show hidden games).
+  static void Function(String action)? onGameSettingsPeer;
+
+  static int _gameSettingsPeerSeq = 0;
+
+  /// M82: `game-settings-state` (non-empty [status] while the panel is
+  /// open) with its Invoke peers, `game-settings-open` while
+  /// [openVisible], `settings-show-hidden` while [showHiddenVisible].
+  /// [typing] marks the panel keyboard open: the runner's hook then types
+  /// letters, digits and symbols into it instead of bare-key actions.
+  static Future<void> setGameSettingsPeers({
+    required bool openVisible,
+    required String status,
+    required bool typing,
+    required bool showHiddenVisible,
+    required bool showHidden,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_gameSettingsPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setGameSettingsPeers',
+        <String, Object?>{
+          'openVisible': openVisible,
+          'status': status,
+          'typing': typing,
+          'showHiddenVisible': showHiddenVisible,
+          'showHidden': showHidden,
+          'seq': seq,
+        },
+      );
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   /// Show / hide / rename the M64 Library UIA peers (see [LibraryPeerState]).
   static Future<void> setLibraryPeers(LibraryPeerState state) async {
     if (!Platform.isWindows) {
@@ -1208,6 +1259,9 @@ class WindowsNativeBridge {
   static Future<bool> launch(
     String path, {
     List<String> arguments = const [],
+    String? workingDirectory,
+    bool maximized = false,
+    String? startIn,
   }) async {
     if (!Platform.isWindows) {
       return false;
@@ -1215,7 +1269,17 @@ class WindowsNativeBridge {
     try {
       final result = await _channel.invokeMethod<bool>(
         'launch',
-        <String, Object?>{'path': path, 'arguments': arguments},
+        <String, Object?>{
+          'path': path,
+          'arguments': arguments,
+          // M82 per-game working folder / maximized hint.
+          // A scanned "Start in" goes as an optional folder: missing, the
+          // runner uses the .exe's folder instead of failing.
+          'workingDirectory': ?(workingDirectory ?? startIn),
+          if (workingDirectory == null && startIn != null)
+            'workingDirectoryOptional': true,
+          if (maximized) 'maximized': true,
+        },
       );
       return result ?? false;
     } on MissingPluginException {
@@ -1232,6 +1296,9 @@ class WindowsNativeBridge {
   static Future<void> setFocusedLaunch(
     String? path, {
     List<String> arguments = const [],
+    String? workingDirectory,
+    bool maximized = false,
+    String? startIn,
   }) async {
     if (!Platform.isWindows) {
       return;
@@ -1241,6 +1308,9 @@ class WindowsNativeBridge {
       await _channel.invokeMethod<void>('setFocusedLaunch', <String, Object?>{
         'path': path ?? '',
         'arguments': arguments,
+        'workingDirectory': workingDirectory ?? startIn ?? '',
+        'workingDirectoryOptional': workingDirectory == null && startIn != null,
+        'maximized': maximized,
       });
     } on MissingPluginException {
       // Tests / non-runner.

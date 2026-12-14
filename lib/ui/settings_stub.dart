@@ -74,6 +74,9 @@ class SettingsStub extends StatelessWidget {
     this.onClearRecents,
     this.showJumpBack = true,
     this.onShowJumpBack,
+    this.showHiddenGames = false,
+    this.hiddenGamesCount = 0,
+    this.onShowHiddenGames,
     this.searchHistoryCount = 0,
     this.onClearSearchHistory,
     this.focusScope,
@@ -138,6 +141,12 @@ class SettingsStub extends StatelessWidget {
   final bool showJumpBack;
   final ValueChanged<bool>? onShowJumpBack;
 
+  /// M82: hidden games show in Library and Search again (to unhide them);
+  /// the row shows while any game is hidden (or the toggle is on).
+  final bool showHiddenGames;
+  final int hiddenGamesCount;
+  final ValueChanged<bool>? onShowHiddenGames;
+
   /// M80 recent Global Search queries; [onClearSearchHistory] forgets them.
   /// The button only shows while there are some, so the rows below keep
   /// their place (and D-pad order) when there are none.
@@ -191,6 +200,20 @@ class SettingsStub extends StatelessWidget {
         hint: 'Last played games above the Home grid',
         value: showJumpBack,
         onChanged: onShowJumpBack!,
+      ),
+    ],
+    // Only while there is something to show, so the rows below keep their
+    // place (and D-pad order) for everyone who never hides a game.
+    if (onShowHiddenGames != null &&
+        (hiddenGamesCount > 0 || showHiddenGames)) ...[
+      const SizedBox(height: 8),
+      _ToggleRow(
+        key: const Key('settings-show-hidden'),
+        label: 'Show hidden games',
+        hint: '$hiddenGamesCount hidden — shown in Library and Search '
+            'while this is on',
+        value: showHiddenGames,
+        onChanged: onShowHiddenGames!,
       ),
     ],
     if (onClearSearchHistory != null && searchHistoryCount > 0) ...[

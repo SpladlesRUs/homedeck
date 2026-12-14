@@ -573,6 +573,7 @@ class _FolderInteriorState extends State<FolderInterior> {
         metrics: widget.metrics,
         iconFile: widget.controller.iconFile(app),
         coverFile: widget.controller.artFor(app)?.artCover,
+        hidden: widget.controller.isHidden(app.id),
         focused: widget.focusedId == app.id,
         hovered: widget.hoveredId == app.id,
         moveMode: false,

@@ -34,6 +34,9 @@ class LaunchTarget {
     this.arguments = const [],
     this.romPath,
     this.argsTemplate,
+    this.workingDirectory,
+    this.maximized = false,
+    this.startIn,
   });
 
   final AppPlatform platform;
@@ -52,6 +55,19 @@ class LaunchTarget {
   /// Argument template for emulated launches. `{rom}` is replaced with
   /// [romPath]. Empty means `{rom}` alone.
   final String? argsTemplate;
+
+  /// M82 per-game working folder (ShellExecute `lpDirectory`); null keeps
+  /// the default. Only set on the effective target a launch uses.
+  final String? workingDirectory;
+
+  /// M82 "Start maximized" hint (ShellExecute `SW_SHOWMAXIMIZED`).
+  final bool maximized;
+
+  /// The folder the game starts in when no working folder is set: a
+  /// scanned shortcut's "Start in" (M82 Ally fix). Unlike
+  /// [workingDirectory] it is not checked strictly: when it is missing the
+  /// runner falls back to the executable's folder, never HomeDeck's own.
+  final String? startIn;
 
   bool get isUri => kind == LaunchTargetKind.windowsUri;
 
@@ -75,6 +91,9 @@ class LaunchTarget {
     'arguments': arguments,
     if (romPath != null) 'romPath': romPath,
     if (argsTemplate != null) 'argsTemplate': argsTemplate,
+    if (workingDirectory != null) 'workingDirectory': workingDirectory,
+    if (maximized) 'maximized': true,
+    if (startIn != null) 'startIn': startIn,
   };
 
   factory LaunchTarget.fromJson(Map<String, Object?> json) {
@@ -88,6 +107,9 @@ class LaunchTarget {
           : const [],
       romPath: json['romPath'] as String?,
       argsTemplate: json['argsTemplate'] as String?,
+      workingDirectory: json['workingDirectory'] as String?,
+      maximized: json['maximized'] == true,
+      startIn: json['startIn'] as String?,
     );
   }
 
@@ -100,6 +122,9 @@ class LaunchTarget {
     bool clearRomPath = false,
     String? argsTemplate,
     bool clearArgsTemplate = false,
+    String? workingDirectory,
+    bool? maximized,
+    String? startIn,
   }) {
     return LaunchTarget(
       platform: platform ?? this.platform,
@@ -110,6 +135,9 @@ class LaunchTarget {
       argsTemplate: clearArgsTemplate
           ? null
           : (argsTemplate ?? this.argsTemplate),
+      workingDirectory: workingDirectory ?? this.workingDirectory,
+      maximized: maximized ?? this.maximized,
+      startIn: startIn ?? this.startIn,
     );
   }
 
@@ -121,7 +149,10 @@ class LaunchTarget {
         other.value == value &&
         _listEquals(other.arguments, arguments) &&
         other.romPath == romPath &&
-        other.argsTemplate == argsTemplate;
+        other.argsTemplate == argsTemplate &&
+        other.workingDirectory == workingDirectory &&
+        other.maximized == maximized &&
+        other.startIn == startIn;
   }
 
   @override
@@ -132,6 +163,9 @@ class LaunchTarget {
     Object.hashAll(arguments),
     romPath,
     argsTemplate,
+    workingDirectory,
+    maximized,
+    startIn,
   );
 }
 
