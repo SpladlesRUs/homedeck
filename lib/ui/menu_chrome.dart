@@ -6,6 +6,7 @@ import 'package:homedeck/core/generated_icon.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/home_edit_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Decode width for the full-bleed hero (Steam heroes are 3840 px wide).
@@ -334,6 +335,10 @@ class HomeTopBar extends StatelessWidget {
     this.onSelectPage,
     this.onNotifications,
     this.onFriends,
+    this.onEdit,
+    this.editActive = false,
+    this.editFocused = false,
+    this.bellFocused = false,
   });
 
   final HomeDeckMetrics metrics;
@@ -348,6 +353,13 @@ class HomeTopBar extends StatelessWidget {
   final ValueChanged<int>? onSelectPage;
   final VoidCallback? onNotifications;
   final VoidCallback? onFriends;
+
+  /// M79: Home pencil (null hides it), filled while editing, ringed while
+  /// the D-pad is on it. [bellFocused]: the D-pad is on the bell.
+  final VoidCallback? onEdit;
+  final bool editActive;
+  final bool editFocused;
+  final bool bellFocused;
 
   @override
   Widget build(BuildContext context) {
@@ -381,12 +393,27 @@ class HomeTopBar extends StatelessWidget {
             ),
             Align(
               alignment: Alignment.centerRight,
-              child: StatusCluster(
-                metrics: metrics,
-                now: now,
-                batteryPercent: batteryPercent,
-                fullscreen: fullscreen,
-                onNotifications: onNotifications,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onEdit != null) ...[
+                    HomeEditButton(
+                      metrics: metrics,
+                      active: editActive,
+                      focused: editFocused,
+                      onTap: onEdit!,
+                    ),
+                    SizedBox(width: 8 * metrics.scale),
+                  ],
+                  StatusCluster(
+                    metrics: metrics,
+                    now: now,
+                    batteryPercent: batteryPercent,
+                    fullscreen: fullscreen,
+                    onNotifications: onNotifications,
+                    bellFocused: bellFocused,
+                  ),
+                ],
               ),
             ),
           ],
@@ -458,6 +485,7 @@ class StatusCluster extends StatelessWidget {
     this.batteryPercent,
     this.fullscreen = false,
     this.onNotifications,
+    this.bellFocused = false,
   });
 
   final HomeDeckMetrics metrics;
@@ -466,17 +494,33 @@ class StatusCluster extends StatelessWidget {
   final bool fullscreen;
   final VoidCallback? onNotifications;
 
+  /// M79: the Home chrome D-pad focus is on the bell.
+  final bool bellFocused;
+
   @override
   Widget build(BuildContext context) {
     final time =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final date =
         '${now.month.toString().padLeft(2, '0')}/${now.day.toString().padLeft(2, '0')}';
-    final bell = Icon(
+    final icon = Icon(
       Icons.notifications_none_rounded,
       color: Colors.white,
       size: 18 * metrics.scale,
     );
+    final bell = bellFocused
+        ? Container(
+            key: const Key('notifications-chrome-focus'),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: AppearanceScope.of(context).accent,
+                width: 2.5,
+              ),
+            ),
+            child: icon,
+          )
+        : icon;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

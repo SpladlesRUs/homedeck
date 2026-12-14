@@ -602,6 +602,15 @@ class HomedeckWin32 {
   void SetTileMenuPeer(int64_t seq, const std::wstring& status);
   void SetMediaPeers(int64_t seq, bool open_visible, const std::wstring& status);
   void NotifyMediaPeer(const char* action);
+  // M79 Home edit mode (x slots 130-139). Non-empty |status| shows
+  // `home-edit-state` (e.g. `edit=on picked=none focus=app-1 page=0`);
+  // |button_visible| shows `home-edit-button`; |editing| shows the done /
+  // remove / add-page / remove-page / media / layout buttons and makes
+  // Enter one consumed confirm (edit mode can never launch). Invoke posts
+  // `homeEditPeer` "<action>" to Dart. Stale |seq| is ignored.
+  void SetHomeEditPeers(int64_t seq, const std::wstring& status,
+                        bool button_visible, bool editing, bool pages);
+  void NotifyHomeEditPeer(const char* action);
   void SetCollectionPeers(int64_t seq, const std::wstring& status, bool add,
                           bool create, bool overlay, bool manage, bool remove,
                           bool typing);
@@ -1073,6 +1082,30 @@ class HomedeckWin32 {
       L"HomeDeckMediaChooseIconUiaPeer", L"media-choose-icon", L"Choose icon", 118};
   SettingsUiaPeer media_reset_icon_peer_{SettingsUiaPeer::Kind::kButton,
       L"HomeDeckMediaResetIconUiaPeer", L"media-reset-icon", L"Reset icon", 119};
+  // M79 Home edit mode peers (x slots 130-139; 138-139 spare).
+  SettingsUiaPeer home_edit_state_peer_{SettingsUiaPeer::Kind::kText,
+      L"HomeDeckHomeEditStateUiaPeer", L"home-edit-state", L"", 130};
+  SettingsUiaPeer home_edit_button_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckHomeEditButtonUiaPeer", L"home-edit-button", L"Edit Home", 131};
+  SettingsUiaPeer home_edit_done_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckHomeEditDoneUiaPeer", L"home-edit-done", L"Done", 132};
+  SettingsUiaPeer home_edit_remove_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckHomeEditRemoveUiaPeer", L"home-edit-remove", L"Remove from Home", 133};
+  SettingsUiaPeer home_edit_add_page_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckHomeEditAddPageUiaPeer", L"home-edit-add-page", L"Add page", 134};
+  SettingsUiaPeer home_edit_remove_page_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckHomeEditRemovePageUiaPeer", L"home-edit-remove-page", L"Remove page", 135};
+  SettingsUiaPeer home_edit_media_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckHomeEditMediaUiaPeer", L"home-edit-media", L"Manage Media", 136};
+  SettingsUiaPeer home_edit_layout_peer_{SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckHomeEditLayoutUiaPeer", L"home-edit-layout", L"Layout", 137};
+  int64_t home_edit_seq_ = 0;
+  // Edit mode is on (Dart reported it), or `home-edit-button` was just
+  // Invoked and Dart has not reported yet: Enter is one consumed confirm.
+  bool home_edit_open_ = false;
+  bool home_edit_opening_ = false;
+  DWORD home_edit_opening_tick_ = 0;
+  bool home_edit_invoke_now_installed_ = false;
   int64_t media_seq_ = 0;
   bool media_open_ = false;
   bool media_opening_ = false;
