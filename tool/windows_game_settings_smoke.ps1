@@ -519,8 +519,11 @@ public static class ArgvFixture {
   Start-Sleep -Milliseconds 1500
   $runs = @(ArgvRuns)
   $last = if ($runs.Count) { $runs[$runs.Count - 1].Trim().TrimEnd('\') } else { '' }
-  $expected = 'args= cwd=' + $bin
-  Check 'g10_start_in_folder' ($runs.Count -eq $runsBefore + 1 -and $last.ToLowerInvariant() -eq $expected.ToLowerInvariant()) ("got '{0}' expected '{1}'" -f $last, $expected)
+  # %TEMP% may be an 8.3 short path (RUNNER~1), so compare the folder by
+  # what is in it: the shortcut's "Start in" holds ArgvFixture.exe.
+  $reported = if ($last -match '^args= cwd=(.+)$') { $Matches[1] } else { '' }
+  $inStartIn = $reported -ne '' -and (Test-Path -LiteralPath (Join-Path $reported 'ArgvFixture.exe'))
+  Check 'g10_start_in_folder' ($runs.Count -eq $runsBefore + 1 -and $inStartIn) ("got '{0}' expected the shortcut folder {1}" -f $last, $bin)
 
   Check 'settings_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
