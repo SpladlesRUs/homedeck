@@ -709,8 +709,16 @@ void main() {
     expect(find.byKey(const Key('menu-refresh-home')), findsOneWidget);
     await tester.tap(find.byKey(const Key('menu-reorder')));
     await tester.pump();
-    expect(find.byKey(const Key('move-mode-hint')), findsOneWidget);
+    // M79: Reorder home opens Home edit mode; Start does nothing there and
+    // B (Done) leaves it.
+    expect(find.byKey(const Key('home-edit-banner')), findsOneWidget);
     expect(find.byKey(const Key('now-playing-tile')), findsNothing);
+    harness.gamepad.emit(GamepadButton.start);
+    await tester.pump();
+    expect(find.byKey(const Key('tile-menu')), findsNothing);
+    harness.gamepad.emit(GamepadButton.b);
+    await tester.pump();
+    expect(find.byKey(const Key('home-edit-banner')), findsNothing);
 
     harness.gamepad.emit(GamepadButton.start);
     await tester.pump();

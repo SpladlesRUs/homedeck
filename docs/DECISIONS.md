@@ -3674,6 +3674,7 @@ a help panel pointing to Details. B returns to the exact detail/tile context.
   CI; hardware checklist docs/proof/m77-ally-checklist.md. No launch or
   empty-rescan behavior is changed.
 
+<<<<<<< HEAD
 ### M78-core Steam achievements (offline)
 
 - What is read (all local, read-only, no network, no API key): for each
@@ -3772,3 +3773,113 @@ a help panel pointing to Details. B returns to the exact detail/tile context.
     `appcache\stats\`, for the schema's icon name or the library cache's
     `strImage` file name. When none is found (the Ally case) the trophy
     glyph stays; locked ones use a dimmed glyph. No network fetch.
+=======
+### M79-core Home edit mode behind a pencil icon
+
+Owner request (2026-12-13): "If we want to edit the Home Screen, they can do
+it by selecting a Pencil icon." Editing Home was only reachable through the
+Start tile menu (Move, Remove from Home, New Home page) and the hidden `M`
+key. The pencil makes it discoverable.
+
+- **Pencil on the Home top bar.** A round Material `edit` glyph left of the
+  status pill (time / battery), shown on the Home tab whenever Home has
+  content in any layout. It is not shown over the empty-Home call to action
+  (nothing to edit; the M52/M60 empty paths are untouched). Mouse / touch
+  tap, the `home-edit-button` UIA peer, or the D-pad: Up from the top tile
+  row, Now Playing, the Jump back in strip, the top of an XMB list or the
+  Carousel row (when there is no strip) moves onto the chrome. Left / Right
+  walk pencil ↔ notifications bell (A on the bell opens Notifications), Down
+  or B return to the remembered tile. Like the strip, the chrome holds focus
+  while `_focusedId` keeps the grid tile, so Delete, `-` and Enter can never
+  act on a tile that is not ringed.
+- **Edit mode.** A on the pencil turns it on (banner "Editing Home — A: pick
+  up / B: done", every tile outlined, pencil filled) and puts focus back on
+  the tile. A picks up the focused tile (lifted, thick accent border, banner
+  switches to the move hint); the D-pad carries it by swapping with its
+  neighbour, crossing pages at the left / right edges (page 1's left edge is
+  Now Playing, so it stops there); LB / RB (PageUp / PageDown) carry it to the
+  same row / column on the previous / next page; A drops; B puts every slot
+  back as it was at pick-up. Every step is committed (and flushed) at once,
+  so a crash mid-move keeps the last position; cancel writes the snapshot
+  back. Home stays a sparse desktop: carrying swaps, it never compacts.
+- **Edit bar** (Up from the top row in edit mode; mouse / touch; UIA):
+  Done, Remove (X), Media, Add page, Remove page, Layout. Remove (X,
+  Delete, bar, `home-edit-remove`) unpins the focused tile — the game stays
+  in the Library — and leaves focus on the empty slot. Media opens the M77
+  Manage Media panel for the focused game; B returns to edit mode. Layout
+  opens Appearance > Layout (M75). Add page appends an empty page and shows
+  it; Remove page removes the page on screen only if it is empty, never page
+  1 and never below the two-page minimum, and later pages move back one.
+  Feedback for a refused action is a line under the banner.
+- **Pages persist.** Added pages were an in-memory counter (`New page` was
+  lost on relaunch, and it did nothing once pins already filled past the
+  minimum). The count now lives in `library.json` as `home.extraPages`
+  (written only when > 0, so older files load unchanged) and Add page sets
+  it so the total grows by exactly one. The tile menu "New Home page" uses
+  the same path without leaving the current page.
+- **Leaving.** B (with nothing picked), Done, the pencil again or
+  `home-edit-done` leave edit mode. Switching tab (dock tap), Home becoming
+  empty (last tile removed) or the layout losing content also end it.
+- **Nothing in edit mode can launch.** Enter / A go through the existing
+  paths: the Dart launch mirror is cleared while editing or while the chrome /
+  bar has focus, and the runner consumes Enter as one `WM_HOMEDECK_CONFIRM`
+  while Dart reports edit mode (and for 2 s after a `home-edit-button`
+  Invoke, before Dart reports, same rule as `media-open`). `_launch` refuses
+  while editing (traced `home_edit launch_blocked`), taps pick up / drop
+  instead of launching, XMB items do nothing, and the Start tile menu, `-`
+  detail page (it has Play), Recents drawer and Search are not opened from
+  edit mode (Search is blocked; Media is a bar row). The pencil's own Enter reaches Dart twice
+  (hook + Flutter); a 450 ms guard after a toggle drops the echo.
+- **Tile menu Move and `M` now enter edit mode with that tile picked up.**
+  One move implementation instead of two. Because the user came for a
+  single move, dropping (A) or cancelling (B) also leaves edit mode, which
+  keeps the old Move flow (Move → D-pad → A) unchanged. "Reorder home"
+  enters edit mode with nothing picked up. Behaviour change: B during a
+  Move used to keep the new position; it now puts the tile back (B is
+  cancel everywhere in edit mode). Remove from Home and New Home page in
+  the tile menu work as before.
+- **Carousel / XMB (M75).** The pencil is present and edit mode offers
+  Remove, Media, Layout and Done only. Carousel's row and XMB's Home column
+  are Home pins in slot order, but neither layout shows slots or pages, so
+  carrying a tile there would move it between invisible positions; reorder
+  stays a Standard action (switch Layout from the bar, reorder, switch back).
+  A does nothing in those layouts while editing; X removes the focused game
+  from Home if it is pinned (XMB Library / Recents items are not pins).
+- **Ally re-smoke fixes (@ 0dcf113).** (1) The Jump back in strip is
+  *hidden* while editing in Standard and Carousel (not dimmed): it was still
+  drawn although `jump-back-state` was gone, and a click on a card only hit
+  the launch guard. Visuals and peers now agree (both gone; Up from the top
+  row goes to the edit bar) and it returns on Done. (2) The
+  `home-edit-add-page` / `-remove-page` peers show only where the bar offers
+  pages (Standard); `setHomeEditPeers` carries a `pages` flag. (3) Search is
+  blocked in edit mode (Y, the dock button, bare `y`, `search-open`), like
+  Start, `-` and Recents. It no longer opens Manage Media: Media is the bar
+  row / `home-edit-media` only, and the bar label lost "(Y)".
+- **Resume (M74).** A suspend / resume while editing or with the pencil /
+  bar focused keeps that focus (`heal=ok`) instead of re-focusing a tile.
+- **Not a wiggle.** Tiles get an outline rather than a repeating animation:
+  a perpetual animation keeps the frame pump busy on the Ally and hangs
+  `pumpAndSettle` in widget tests.
+- UIA (runner `SettingsUiaPeer`s, x slots 130-137; 138-139 spare):
+  `home-edit-state` (Text, 130) Name `edit=<on|off> picked=<id|none>
+  focus=<id|pencil|bell|bar:<item>|strip:<id>> page=<n> pages=<n>
+  layout=<id> home=<slot>:<id>|…`, shown on Home with content (hidden under
+  Settings and the detail page); `home-edit-button` (131, Invoke toggles,
+  hidden while an overlay is up); `home-edit-done` (132), `-remove` (133),
+  `-add-page` (134), `-remove-page` (135), `-media` (136), `-layout` (137),
+  shown while editing. Updates carry a seq. Invoke posts `homeEditPeer`
+  `<action>` to Dart.
+
+CI adds `tool/windows_home_edit_smoke.ps1`: a fixture-only profile, M60
+Invoke populate, three Start Menu fixtures pinned to slots 0-2 in
+`library.json`, then `{UP}` onto the pencil and `{ENTER}` through the hook,
+`{RIGHT}{ENTER}` picks Alpha, `{RIGHT}` x5 carries it to slot 15 (page 2),
+`{ENTER}` drops, `{DELETE}` removes Charlie, add / remove / add page peers,
+`home-edit-media` opens Manage Media for Bravo and `{ESC}` returns, Enter
+picks Bravo and `{ESC}` cancels, `{ESC}` leaves. Zero fixture launches and
+zero `launch_dispatch` lines in edit mode; a relaunch keeps
+`0:<Bravo>|15:<Alpha>` and three pages, and outside edit mode Enter
+launches Bravo exactly once. Zero hung WM_NULL probes. Checklist:
+`docs/proof/m79-ally-checklist.md`. The empty-rescan, force-wake and launch
+paths are unchanged.
+>>>>>>> origin/main
