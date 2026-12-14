@@ -36,7 +36,7 @@ surface exists but a controller user hits a wall or a placeholder.
 | Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread (M63) | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
 | Menu music + UI sounds | done — ten-track playlist, duck on launch / focus loss | `lib/core/menu_music.dart`, `lib/core/ui_clicks.dart` |
 | Sleep / resume | done (M74) — `WM_POWERBROADCAST` and console display off / on reach Dart; suspend flushes library / Recents / prefs off the UI thread and pauses music; resume heals the focus ring onto the last tile, reclaims the foreground from the desktop (never from a game), re-fits fullscreen, re-polls XInput, restores music, and re-scans quietly only when the last scan is over 10 minutes old | `windows/runner/homedeck_win32.cpp`, `lib/core/power_resume.dart`, `lib/app.dart` |
-| First-run setup (onboarding: theme, ROM folder, scan, shortcuts) | done (M69) — controller-driven setup on first launch: pick stores (detected ones ticked), scan with progress, pin games with cover art, start at sign-in (default off). Settings "Run setup again". No theme or ROM-folder step yet (Appearance is set from the Home menu; the ROM folder stays in Settings) | `lib/ui/first_run_setup.dart`, `lib/core/first_run.dart` |
+| First-run setup (onboarding: theme, ROM folder, scan, shortcuts) | done (M69, M81) — controller-driven setup on first launch: theme preset and Home layout with a live preview (M81), pick stores (detected ones ticked), "Do you have emulator ROMs?" with a controller folder browser (or the Windows dialog) and a ROM count (M81), scan with progress (ROM folder included), pin games with cover art, start at sign-in (default off). Settings "Run setup again" | `lib/ui/first_run_setup.dart`, `lib/core/first_run.dart` |
 | Start as the default home (launch at sign-in) | done (M62) | `lib/core/autostart.dart`, `windows/runner/homedeck_win32.cpp` |
 
 Previously out-of-scope stubs, rechecked on `134f23f`: **game hero art is
@@ -252,3 +252,20 @@ on-screen keyboard gains an accent row (é è ê ë à á â ä ö ü ñ ç) bel
 Space / ⌫ / Clear / Done, and physical keys type any letter (AZERTY é on the
 2 key, ñ, ç, AltGr letters). See `docs/DECISIONS.md` ("M80-core") and
 `docs/proof/m80-ally-checklist.md`.
+
+## M81 build
+
+First-run setup gains iiSU's two missing onboarding steps. After Welcome,
+"Pick your look" sets the theme preset (the five M71 presets) and the Home
+layout (Standard / Carousel / XMB) with Left / Right; the whole setup screen
+repaints in the theme at once and a small sketch shows the layout. Before
+the scan, "Emulator ROMs" asks whether there is a ROM folder (No by
+default); Yes opens a D-pad folder browser (drives, home, Documents,
+Downloads; A opens, B goes up, "Use this folder" picks), and on Windows the
+folder dialog is an extra row. The step shows how many ROM files it found
+and the scan includes the folder. Both steps start on Next, so pressing A
+through setup keeps today's defaults. Choices are saved by Next on their
+step and match Appearance and Settings after. `setup-theme-next`,
+`setup-layout-next` and `setup-rom-*` UIA peers drive it in CI and on the
+Ally. See `docs/DECISIONS.md` ("M81-core") and
+`docs/proof/m81-ally-checklist.md`.

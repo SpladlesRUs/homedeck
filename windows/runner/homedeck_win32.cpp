@@ -1105,12 +1105,27 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setModalDialog") {
+          // M81: a Dart-opened modal dialog (file_selector folder picker).
+          // Same gate as M61 classic Open: the keyboard hook passes every
+          // key through and the force-wake drain pauses until it closes.
+          bool open = false;
+          if (const auto* flag = std::get_if<bool>(call.arguments())) {
+            open = *flag;
+          }
+          picking_file_ = open;
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setSetupPeers" || method == "setRunSetupPeer") {
           std::string status;
           bool back = false;
           bool skip = false;
           bool next = false;
+          bool look = false;
+          bool rom = false;
           bool visible = false;
+          std::string browse;
           if (const auto* args =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
             auto read_flag = [args](const char* key, bool* out) {
@@ -1125,15 +1140,25 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
             read_flag("skip", &skip);
             read_flag("next", &next);
             read_flag("visible", &visible);
+            read_flag("look", &look);
+            read_flag("rom", &rom);
             auto it = args->find(flutter::EncodableValue("status"));
             if (it != args->end()) {
               if (const auto* value = std::get_if<std::string>(&it->second)) {
                 status = *value;
               }
             }
+            auto browse_it = args->find(flutter::EncodableValue("browse"));
+            if (browse_it != args->end()) {
+              if (const auto* value =
+                      std::get_if<std::string>(&browse_it->second)) {
+                browse = *value;
+              }
+            }
           }
           if (method == "setSetupPeers") {
-            SetSetupPeers(Utf8ToWide(status), back, skip, next);
+            SetSetupPeers(Utf8ToWide(status), back, skip, next, look, rom,
+                          Utf8ToWide(browse));
           } else {
             SetRunSetupPeer(visible);
           }
@@ -2813,7 +2838,8 @@ void HomedeckWin32::HandleAutostartToggle() {
 }
 
 void HomedeckWin32::SetSetupPeers(const std::wstring& status, bool back,
-                                  bool skip, bool next) {
+                                  bool skip, bool next, bool look, bool rom,
+                                  const std::wstring& browse) {
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   const bool visible = !status.empty();
   if (visible) {
@@ -2830,6 +2856,26 @@ void HomedeckWin32::SetSetupPeers(const std::wstring& status, bool back,
                               [this]() { NotifySetupPeer("skip"); });
   setup_next_peer_.SetVisible(parent, visible && next,
                               [this]() { NotifySetupPeer("next"); });
+  // M81 look & layout and ROM folder peers.
+  setup_theme_peer_.SetVisible(parent, visible && look,
+                               [this]() { NotifySetupPeer("theme"); });
+  setup_layout_peer_.SetVisible(parent, visible && look,
+                                [this]() { NotifySetupPeer("layout"); });
+  setup_rom_yes_peer_.SetVisible(parent, visible && rom,
+                                 [this]() { NotifySetupPeer("rom-yes"); });
+  setup_rom_no_peer_.SetVisible(parent, visible && rom,
+                                [this]() { NotifySetupPeer("rom-no"); });
+  const bool browsing = visible && !browse.empty();
+  if (browsing) setup_rom_browse_peer_.SetName(browse);
+  setup_rom_browse_peer_.SetVisible(parent, browsing, nullptr);
+  setup_rom_down_peer_.SetVisible(parent, browsing,
+                                  [this]() { NotifySetupPeer("rom-down"); });
+  setup_rom_open_peer_.SetVisible(parent, browsing,
+                                  [this]() { NotifySetupPeer("rom-open"); });
+  setup_rom_up_peer_.SetVisible(parent, browsing,
+                                [this]() { NotifySetupPeer("rom-up"); });
+  setup_rom_use_peer_.SetVisible(parent, browsing,
+                                 [this]() { NotifySetupPeer("rom-use"); });
 }
 
 void HomedeckWin32::SetRunSetupPeer(bool visible) {

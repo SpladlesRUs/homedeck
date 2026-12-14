@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/autostart.dart';
@@ -34,6 +33,7 @@ import 'package:homedeck/core/ui_clicks.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/platform/windows_adapter.dart';
+import 'package:homedeck/platform/modal_folder_picker.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/platform/windows_shell.dart';
 import 'package:homedeck/ui/add_tile_sheet.dart';
@@ -1862,7 +1862,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _pickRomRoot() async {
-    final path = await getDirectoryPath(confirmButtonText: 'Use ROM folder');
+    final path = await pickFolderModal(confirmButtonText: 'Use ROM folder');
     if (path == null || path.trim().isEmpty || !mounted) {
       return;
     }

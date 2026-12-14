@@ -677,8 +677,13 @@ class HomedeckWin32 {
   // `setup-back` / `setup-skip` / `setup-next` buttons that apply on this
   // step. Empty |status| hides all four. While setup shows, the Settings
   // peers are hidden. Invoke posts `setupPeer` (back/skip/next) to Dart.
+  // M81: |look| shows `setup-theme-next` / `setup-layout-next` (x 150-151);
+  // |rom| shows `setup-rom-yes` / `setup-rom-no` (152-153); non-empty
+  // |browse| shows the `setup-rom-browse` Text (Name |browse|, 154) and the
+  // `setup-rom-down` / `-open` / `-up` / `-use` buttons (155-158).
   void SetSetupPeers(const std::wstring& status, bool back, bool skip,
-                     bool next);
+                     bool next, bool look, bool rom,
+                     const std::wstring& browse);
 
   // M69: `settings-run-setup` button (Settings open). Invoke posts
   // `setupPeer` "run" to Dart.
@@ -884,6 +889,38 @@ class HomedeckWin32 {
   SettingsUiaPeer setup_next_peer_{SettingsUiaPeer::Kind::kButton,
                                    L"HomeDeckSetupNextUiaPeer", L"setup-next",
                                    L"Next", 23};
+  SettingsUiaPeer setup_theme_peer_{SettingsUiaPeer::Kind::kButton,
+                                    L"HomeDeckSetupThemeUiaPeer",
+                                    L"setup-theme-next", L"Next theme", 150};
+  SettingsUiaPeer setup_layout_peer_{SettingsUiaPeer::Kind::kButton,
+                                     L"HomeDeckSetupLayoutUiaPeer",
+                                     L"setup-layout-next", L"Next layout",
+                                     151};
+  SettingsUiaPeer setup_rom_yes_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckSetupRomYesUiaPeer",
+                                      L"setup-rom-yes",
+                                      L"Choose ROM folder", 152};
+  SettingsUiaPeer setup_rom_no_peer_{SettingsUiaPeer::Kind::kButton,
+                                     L"HomeDeckSetupRomNoUiaPeer",
+                                     L"setup-rom-no", L"Skip ROMs", 153};
+  SettingsUiaPeer setup_rom_browse_peer_{SettingsUiaPeer::Kind::kText,
+                                         L"HomeDeckSetupRomBrowseUiaPeer",
+                                         L"setup-rom-browse", L"", 154};
+  SettingsUiaPeer setup_rom_down_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckSetupRomDownUiaPeer",
+                                       L"setup-rom-down", L"Next folder",
+                                       155};
+  SettingsUiaPeer setup_rom_open_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckSetupRomOpenUiaPeer",
+                                       L"setup-rom-open", L"Open folder",
+                                       156};
+  SettingsUiaPeer setup_rom_up_peer_{SettingsUiaPeer::Kind::kButton,
+                                     L"HomeDeckSetupRomUpUiaPeer",
+                                     L"setup-rom-up", L"Up", 157};
+  SettingsUiaPeer setup_rom_use_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckSetupRomUseUiaPeer",
+                                      L"setup-rom-use", L"Use this folder",
+                                      158};
   SettingsUiaPeer run_setup_peer_{SettingsUiaPeer::Kind::kButton,
                                   L"HomeDeckRunSetupUiaPeer",
                                   L"settings-run-setup", L"Run setup again",

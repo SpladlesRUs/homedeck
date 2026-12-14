@@ -4183,3 +4183,115 @@ handheld (Ally FAIL @ b44c6d7 typed into the keyboard instead). With
 expects ñ, á (dead acute), é, `2` (Shift), ê (dead ^), ç and ą (AltGr),
 then restores the layout and unloads what it loaded. Zero hung probes. Checklist: `docs/proof/m80-ally-checklist.md`.
 The M60 empty-rescan and launch paths are unchanged.
+
+### M81-core First-run setup: look & layout and ROM folder steps
+
+The parity-gap first-run row still said "No theme or ROM-folder step yet".
+M81 adds both, so setup is welcome → look → stores → ROM folder → scan →
+pins → start at sign-in → Home.
+
+- Look & layout. Two rows: Theme (the five M71 presets; a saved custom
+  theme shows as "Custom (current)" until a preset is picked) and Home
+  layout (M75 Standard / Carousel / XMB). Left / Right step the focused row,
+  A steps it forward. The preview is local: the setup screen itself repaints
+  in the pending theme (backdrop, accent focus rings, readable text via
+  `readableOn`), and a sketch shows the layout. Nothing is written until
+  Next on this step, which applies the preset with `applyThemePreset`
+  through `LibraryController.updateAppearance` and the layout with
+  `setLayoutSelection`, the same edits Appearance makes, so Appearance and
+  Home show the same values afterwards. Skip before that Next leaves the
+  theme alone; Skip after it keeps it (like games a scan already imported).
+- ROM folder. "Do you keep emulator ROMs in a folder?" Rows: No (default),
+  Yes (opens the browser; with a saved folder it reads "Yes: <path>" and
+  starts there), and on Windows "Choose with the Windows folder dialog…"
+  (`getDirectoryPath`). The browser is a single D-pad list: the starting
+  places (`HOMEDECK_ROM_BROWSE_ROOTS` entries, then the drives from
+  `GetLogicalDrives` minus CD / DVD and rootless letters via `GetDriveTypeW`,
+  never probed, then home, Documents, Downloads). The first CI run probed
+  C:–Z: with `existsSync` and the list took 15s on the runner: an idle or
+  missing drive can block for seconds, so drives are not touched until
+  opened (opening one is off-thread with `busy=1` meanwhile). Even then
+  one of two CI jobs saw the starting list stay `busy=1` for 15s while the
+  window answered every WM_NULL probe, and it appeared at once after the
+  diagnostic UIA dump: the isolate result was not picked up (the starved
+  async completion pattern from M60). The starting list costs a bitmask
+  and a few local `existsSync` calls, so it is now read on the UI isolate.
+  After the M80 merge the ROM count hit the same stall (`roms=?` for 15s;
+  the stall watchdog saw no UI-thread stall in that window). The count now
+  walks up to 3000 entries on the UI isolate (`countRomFilesBudgetedSync`,
+  a few ms for a typical ROM folder) and only a bigger tree goes to the
+  worker. Opening a folder in the browser is still one worker listing per
+  folder (it passed every CI run); the Ally checklist watches it, and inside a folder "Use this folder",
+  "Up" and the subfolders (hidden / `$` names skipped, 400 at most). A opens,
+  B goes up (from a starting place or drive root back to the list, from the
+  list out of the browser). The M77 Manage Media browser was not reused: it
+  is an image grid tied to an art session and bumper-switched recent
+  folders, not a folder picker. Listing and the ROM count
+  (`countRomFilesSync`, the `kRomExtensions` list, capped at 20000) run off
+  the UI isolate. Picking a folder ticks the "ROM folder" store for the
+  scan; No unticks it but does not clear a folder saved earlier (that stays
+  a Settings action). Next saves the folder with `setRomRoot`, the same
+  value Settings shows, before the scan runs. `HOMEDECK_ROM_ROOT` still
+  overrides the saved folder for scans, as before.
+- Every step opens with Next focused (Up reaches the rows), so A / Enter
+  through setup and Start through setup both keep the defaults (HomeDeck
+  theme, Standard, the detected stores, no ROM folder, no pins, sign-in
+  off). Ally re-smoke @ 3c33064 gate 8: Stores, Pins and Autostart still
+  opened on their first row (as in M69), so a bare Enter ticked Epic,
+  pinned the first game or turned sign-in on. They now open on Next too. Next on these steps waits for its write before
+  moving on, and input is ignored meanwhile, so a double press cannot skip
+  a step. The stores step's Next label is now "Next"; "Scan" moved to the
+  ROM step.
+- Run setup again starts from the saved theme, layout and ROM folder (and
+  counts it).
+- `--skip-first-run` / `HOMEDECK_SKIP_FIRST_RUN=1` are unchanged: no setup,
+  no `setup.json`, nothing written. Home, the empty-rescan kick chain, the
+  force-wake drain and the launch path are untouched.
+- UIA. `setup-state` (x 20) Name is now `step=<welcome|look|stores|rom|
+  scan|pins|autostart> stores=<n> pins=<n> theme=<id> layout=<id>
+  roms=<n|?> rom=<path|none>` (`?` while counting; `rom` is last because
+  paths have spaces). New runner peers (x 150-158, 159 spare):
+  `setup-theme-next` (150) and `setup-layout-next` (151) on the look step;
+  `setup-rom-yes` (152) and `setup-rom-no` (153) on the ROM step;
+  while browsing, `setup-rom-browse` (Text, 154) Name `busy=<0|1>
+  items=<n> path=<roots|path> focus=<use|up|none|path>`, and
+  `setup-rom-down` (155, focus the next row), `-open` (156, open the
+  focused folder), `-up` (157) and `-use` (158, use the folder on screen).
+  Invoke posts `setupPeer` with `theme`, `layout`, `rom-yes`, `rom-no`,
+  `rom-down`, `rom-open`, `rom-up`, `rom-use`; Dart ignores each off its
+  step.
+
+CI extends `tool/windows_first_run_smoke.ps1`: on the fresh profile it
+picks Sunset and Carousel with the peers, checks Esc / Next keep them
+unsaved and Next saves them to `library.json`; on the ROM step it browses
+from `HOMEDECK_ROM_BROWSE_ROOTS` (the fixture root) to a fixture `Roms`
+folder with 3 ROMs, uses it (`roms=3`), and after the scan checks
+`romRoot`, 3 emulated apps, Carousel on Home (`home-layout-state`) and the
+first pin; Run setup again shows the saved theme and layout. Zero hung
+WM_NULL probes. Checklist: `docs/proof/m81-ally-checklist.md`.
+
+**Ally fixes @ 3c33064 (M81).**
+
+- Windows folder dialog. Escape did not close it and leaked to setup
+  (Back to Stores), and the first open painted blank and ignored input for
+  about 80s. Cause: the runner did not know a modal dialog was up. The
+  low-level hook still treated HomeDeck as foreground (same PID), consumed
+  Esc as `dismissOverlay` and arrows as `nudge`, and `FlutterWindow`'s
+  per-message force-wake drain kept the dialog's modal loop busy, the same
+  interaction M61 fixed for classic Open (~35s there). Fix: Dart wraps the
+  file_selector call (`pickFolderModal`, also used by Settings "Choose ROM
+  folder") in a new `setModalDialog(true/false)` runner method, which sets
+  M61's `picking_file_` gate: the hook passes every key to the dialog, the
+  drain and the empty-rescan kick drain pause, and bare-key actions are off
+  until it closes. Setup also ignores every input (D-pad, A/B/Start, keys,
+  peers) while the dialog is up. CI opens the real dialog in the first-run
+  smoke, checks it answers WM_NULL, closes it with Esc and checks setup is
+  still on the ROM step.
+- ROM extensions. `kRomExtensions` (`lib/platform/rom_library.dart`, the
+  one list, used by the scanner and the setup count through
+  `isRomFileName`) now covers nes, sfc, smc, snes, gb, gbc, gba, nds, 3ds,
+  cia, n64, z64, v64, wbfs, rvz, xci, nsp, md, gen, smd, sms, gg, pce, a26,
+  lnx, ngp, ws, iso, cue, bin, chd, cso, pbp and the archives zip (already
+  scanned) and 7z. A `.bin` in a folder that has a `.cue` sheet is a track,
+  not a game (the `.cue` is the game); a lone `.bin` still counts.
+

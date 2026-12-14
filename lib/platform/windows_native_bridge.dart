@@ -1079,11 +1079,21 @@ class WindowsNativeBridge {
   /// `step=stores stores=3 pins=0`) plus the `setup-back` / `setup-skip` /
   /// `setup-next` buttons that apply on this step. Empty [status] hides all
   /// four. While setup shows, the runner also hides the Settings peers.
+  ///
+  /// M81: [look] shows `setup-theme-next` / `setup-layout-next`; [rom] shows
+  /// `setup-rom-yes` / `setup-rom-no`; a non-empty [browse] shows the
+  /// `setup-rom-browse` Text (Name [browse]) and the `setup-rom-down` /
+  /// `-open` / `-up` / `-use` buttons. Invoke posts `setupPeer` with
+  /// `theme` / `layout` / `rom-yes` / `rom-no` / `rom-down` / `rom-open` /
+  /// `rom-up` / `rom-use`.
   static Future<void> setSetupPeers({
     required String status,
     bool back = false,
     bool skip = false,
     bool next = false,
+    bool look = false,
+    bool rom = false,
+    String browse = '',
   }) async {
     if (!Platform.isWindows) {
       return;
@@ -1095,11 +1105,33 @@ class WindowsNativeBridge {
         'back': back,
         'skip': skip,
         'next': next,
+        'look': look,
+        'rom': rom,
+        'browse': browse,
       });
     } on MissingPluginException {
       // Tests / non-runner hosts.
     } on PlatformException {
       // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M81: a modal Windows dialog (the folder picker) is up. The runner
+  /// treats it like M61's classic Open: the low-level hook leaves every key
+  /// to the dialog (no Esc → back, no arrows → nudge, no Enter mirror) and
+  /// the per-message force-wake drain pauses, which otherwise keeps the
+  /// dialog's modal loop busy so it paints blank for a minute or more.
+  static Future<void> setModalDialog(bool open) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setModalDialog', open);
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Older runner: the dialog still works, with the old key leak.
     }
   }
 
