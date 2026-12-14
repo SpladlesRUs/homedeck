@@ -16,6 +16,8 @@ import 'package:homedeck/core/notifications.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/recents.dart';
+import 'package:homedeck/core/renderer_choice.dart';
+import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/search_history.dart';
 import 'package:homedeck/core/native_window_mode.dart';
 import 'package:homedeck/platform/select_adapter.dart';
@@ -29,6 +31,10 @@ const seedDemo = bool.fromEnvironment('HOMEDECK_SEED_DEMO');
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // M84: which renderer this run asked the runner for (Ally crash triage).
+  ScanTrace.write(
+    'renderer ${rendererChoice(args, Platform.environment).traceName}',
+  );
   final support = await getApplicationSupportDirectory();
   final paths = AppPaths(support);
   // Dual-write icons via runner CreateFile so Ally's AppData watcher sees

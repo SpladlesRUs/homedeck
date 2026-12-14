@@ -87,11 +87,7 @@ class GameMediaPanel extends StatelessWidget {
         child: path == null
             ? const Icon(Icons.image_outlined, color: HomeDeckColors.muted)
             : Image(
-                image: ResizeImage(
-                  ArtFileImage(File(path)),
-                  width: 240,
-                  policy: ResizeImagePolicy.fit,
-                ),
+                image: artImage(File(path), width: 240),
                 fit: BoxFit.contain,
                 errorBuilder: (_, _, _) => const Icon(
                   Icons.broken_image_outlined,

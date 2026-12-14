@@ -12,6 +12,9 @@ import 'package:material_ui/material_ui.dart';
 /// Decode width for the full-bleed hero (Steam heroes are 3840 px wide).
 const backdropHeroDecodeWidth = 1920;
 
+/// M84: heroes are wide; a tall custom hero is still bounded to one screen.
+const backdropHeroDecodeHeight = 1080;
+
 class ArtBackdrop extends StatelessWidget {
   const ArtBackdrop({
     super.key,
@@ -51,11 +54,7 @@ class ArtBackdrop extends StatelessWidget {
       // This fallback is heavily blurred. Reuse the tile's bounded decode
       // instead of decoding the full cover again during a focus crossfade.
       photo = Image(
-        image: ResizeImage(
-          ArtFileImage(imageFile!),
-          width: tileCoverDecodeWidth,
-          policy: ResizeImagePolicy.fit,
-        ),
+        image: artImage(imageFile!, width: tileCoverDecodeWidth),
         fit: BoxFit.cover,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => const SizedBox.shrink(),
@@ -82,10 +81,10 @@ class ArtBackdrop extends StatelessWidget {
               imageFilter: ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
               child: Image(
                 key: const Key('backdrop-hero-art'),
-                image: ResizeImage(
-                  ArtFileImage(heroFile!),
+                image: artImage(
+                  heroFile!,
                   width: backdropHeroDecodeWidth,
-                  policy: ResizeImagePolicy.fit,
+                  height: backdropHeroDecodeHeight,
                 ),
                 fit: BoxFit.cover,
                 alignment: Alignment.topCenter,

@@ -1,4 +1,6 @@
+import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/core/art_file_image.dart';
+
 import 'dart:io';
 
 import 'package:homedeck/core/models/app_record.dart';
@@ -287,10 +289,7 @@ class _RecentRow extends StatelessWidget {
                   child: file == null
                       ? face
                       : Image(
-                          image: ResizeImage(
-                            ArtFileImage(file),
-                            width: (coverWidth * 2).round(),
-                          ),
+                          image: artImage(file, width: tileCoverDecodeWidth),
                           fit: BoxFit.cover,
                           gaplessPlayback: true,
                           errorBuilder: (_, _, _) => face,

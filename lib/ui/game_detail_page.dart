@@ -205,7 +205,7 @@ class GameDetailPage extends StatelessWidget {
             height: 64 * scale,
             child: Image(
               key: const Key('game-detail-logo'),
-              image: ResizeImage(ArtFileImage(File(logo)), width: 600),
+              image: artImage(File(logo), width: 600, height: 300),
               alignment: Alignment.centerLeft,
               fit: BoxFit.contain,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
@@ -350,11 +350,7 @@ class _Cover extends StatelessWidget {
               ),
             )
           : Image(
-              image: ResizeImage(
-                ArtFileImage(file!),
-                width: 520,
-                policy: ResizeImagePolicy.fit,
-              ),
+              image: artImage(file!, width: 520),
               fit: BoxFit.cover,
               gaplessPlayback: true,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
