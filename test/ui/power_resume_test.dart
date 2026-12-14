@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/app.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
+import 'package:homedeck/ui/home_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -133,6 +134,36 @@ void main() {
       HomeDeckApp.powerStatus,
       'last=resume count=1 rescan=skipped reason=recent heal=ok',
     );
+  });
+
+  testWidgets('M75: resume on XMB Home keeps focus on a Library-only game',
+      (tester) async {
+    _setView(tester);
+    _foreground(() => true);
+    final harness = await _libraryOnly(tester, 4);
+    await tester.runAsync(() async {
+      await harness.controller.pinToHome('app-1');
+      await harness.controller.updateAppearance(
+        (s) => s.copyWith(layoutSelection: 'xmb'),
+      );
+    });
+    await pumpHomeDeck(tester, harness);
+    await tester.pump();
+    expect(HomeScreen.homeLayoutPeerStatus, contains('category=home '));
+    // Right to the Library column, Down to a game that is not pinned.
+    await sendArrow(tester, LogicalKeyboardKey.arrowRight);
+    await sendArrow(tester, LogicalKeyboardKey.arrowDown);
+    final before = HomeScreen.homeLayoutPeerStatus;
+    expect(before, contains('category=library:'));
+    expect(before, contains('index=2/4'));
+
+    await _suspend(tester);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await _resume(tester);
+    await tester.pump();
+    expect(HomeScreen.homeLayoutPeerStatus, before);
+    expect(HomeDeckApp.powerStatus, endsWith('heal=ok'));
   });
 
   testWidgets('suspend pauses the music; resume in front restores it and '

@@ -101,22 +101,29 @@ void main() {
       expect(back.appearance.accent, kAccentSwatches[0]);
     });
 
-    test('Carousel / XMB are coming soon and do nothing', () {
+    test('every layout can be picked (M75)', () {
       final rows = appearanceRows(
         AppearancePanelKind.layout,
         const HomeDeckState(),
       );
-      expect([for (final row in rows) row.enabled], [true, false, false]);
-      expect(rows[1].value, 'Coming soon');
+      expect([for (final row in rows) row.id], ['standard', 'carousel', 'xmb']);
+      expect([for (final row in rows) row.enabled], [true, true, true]);
+      expect([for (final row in rows) row.checked], [true, false, false]);
+      final xmb = applyAppearanceRow(
+        const HomeDeckState(),
+        AppearancePanelKind.layout,
+        'xmb',
+        0,
+      )!;
+      expect(xmb.layoutSelection, 'xmb');
       expect(
-        applyAppearanceRow(
-          const HomeDeckState(),
-          AppearancePanelKind.layout,
-          'xmb',
-          0,
-        ),
+        applyAppearanceRow(xmb, AppearancePanelKind.layout, 'carousel', 1),
         isNull,
       );
+      expect(applyAppearancePeer(xmb, 'layout-carousel')!.layoutSelection,
+          'carousel');
+      expect(applyAppearancePeer(xmb, 'layout-bogus'), isNull);
+      expect(resetAppearance(xmb).layoutSelection, 'standard');
     });
 
     test('blur strength is locked while blur is off', () {
