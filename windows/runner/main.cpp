@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdlib>
 #include <string>
 
 #include "flutter_window.h"
@@ -29,9 +28,11 @@ std::string Lower(std::string value) {
 flutter::ImpellerSwitch RendererChoice(
     const std::vector<std::string>& arguments) {
   std::string choice;
-  const char* env = std::getenv("HOMEDECK_RENDERER");
-  if (env != nullptr) {
-    choice = Lower(env);
+  char env[32] = {};
+  const DWORD length =
+      ::GetEnvironmentVariableA("HOMEDECK_RENDERER", env, sizeof(env));
+  if (length > 0 && length < sizeof(env)) {
+    choice = Lower(std::string(env, length));
   }
   const std::string flag = "--renderer=";
   for (const auto& argument : arguments) {
