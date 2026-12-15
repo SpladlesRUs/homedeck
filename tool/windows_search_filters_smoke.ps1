@@ -2,7 +2,7 @@
 # filters". Drives the release build through UIA and the runner's bare-key
 # hook, with HOMEDECK_STORES_FIXTURE_ONLY=1 and HOMEDECK_SKIP_FIRST_RUN=1:
 #   1. Fresh profile; Start Menu fixture Alpha Kart / Bravo Kart and an Epic
-#      manifest Moon Racer. Bare `s` imports all three.
+#      manifest Moon Racer. Bare `p` then bare `e` import all three.
 #   2. Library -> Native folder on Alpha: `collection-add`, `collection-new`,
 #      "racing", {ENTER}: collection "Racing" holds Alpha. {ESC} to the root.
 #   3. `search-open`, type "racing": `query=racing results=1 focused=Racing`.
@@ -262,9 +262,14 @@ try {
   Start-Sleep 1
   Focus-HomeDeck
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  $shell.SendKeys('s')
-  $imported = WaitFor { (AppCount) -ge 3 } 90
-  Check 'filters_scan_s' $imported ("apps={0} after {1:N0}ms" -f (AppCount), $sw.ElapsedMilliseconds)
+  # Bare `p` scans the Start Menu, bare `e` Epic (`s` is Steam only).
+  $shell.SendKeys('p')
+  $imported = WaitFor { (AppCount) -ge 2 } 60
+  Check 'filters_scan_p' $imported ("apps={0} after {1:N0}ms" -f (AppCount), $sw.ElapsedMilliseconds)
+  Focus-HomeDeck
+  $shell.SendKeys('e')
+  $imported = WaitFor { (AppCount) -ge 3 } 60
+  Check 'filters_scan_e' $imported ("apps={0} after {1:N0}ms" -f (AppCount), $sw.ElapsedMilliseconds)
   [void](Wait-State 'filters_collections_ready' 'count=0 names= ' 30)
 
   # 2: collection "Racing" holding Alpha.
