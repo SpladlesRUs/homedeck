@@ -85,6 +85,14 @@ runs).
     on that first return. Repeat three times with short and long runs;
     every return refreshes.
 
+15. Return refresh (@ fa3b896 FAIL): repeat Kingdom rapid double Enter,
+    two Recents launches, Armello tile, Jump back in and detail Play. For
+    each launch the trace has one `achievements_await_return`, then
+    `achievements_game_front` once the game is in front, then exactly one
+    `achievements_return src=foreground` (or `game_exit`) followed by
+    `achievements_refresh why=resume`, about 3 s after HomeDeck is back in
+    front, never before the game window took over, never during a scan.
+
 ## Required regressions
 
 - Run M60 empty-rescan twice with fresh empty profiles and preserve-sawBusy:

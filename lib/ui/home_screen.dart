@@ -53,6 +53,7 @@ import 'package:homedeck/ui/launch_error_view.dart';
 import 'package:homedeck/ui/library_view.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/achievements_view.dart';
+import 'package:homedeck/core/launch_return.dart';
 import 'package:homedeck/core/steam_achievements.dart';
 import 'package:homedeck/ui/friends_panel.dart';
 import 'package:homedeck/ui/friends_view.dart';
@@ -131,6 +132,12 @@ class HomeScreen extends StatefulWidget {
   /// Whether the `home-edit-add-page` / `-remove-page` peers are shown.
   static bool homeEditPagePeersVisible = false;
   static String mediaPeerStatus = '';
+
+  /// M78 launch-return sampling: whether HomeDeck is in front (null =
+  /// unknown, use focus / lifecycle events) and the sample period.
+  static Future<bool?> Function() isForeground =
+      WindowsNativeBridge.isForeground;
+  static Duration returnPoll = const Duration(seconds: 1);
   static OffThreadRunner mediaRunner = runInIsolate;
   static List<String>? mediaFolders;
 
@@ -254,10 +261,18 @@ class _HomeScreenState extends State<HomeScreen> {
   DateTime _achievementsReadAt = DateTime.fromMillisecondsSinceEpoch(0);
   AppLifecycleListener? _lifecycle;
 
-  /// A game was launched and its achievements have not been re-read since
-  /// HomeDeck came back ([_achievementsLeft]: HomeDeck lost focus after it).
-  bool _achievementsAwaitingReturn = false;
-  bool _achievementsLeft = false;
+  /// M78: waits for the real return from a launched game (see
+  /// [LaunchReturnTracker]); sampled by [_returnPoll] while armed.
+  final _launchReturn = LaunchReturnTracker();
+  Timer? _returnPoll;
+  bool _returnSampling = false;
+
+  /// A confirmed return waiting for a scan to finish before it refreshes.
+  String? _returnReady;
+
+  /// Last focus / lifecycle state, used when the runner cannot say whether
+  /// HomeDeck is in front (tests, non-Windows hosts).
+  bool _lastKnownFront = true;
   /// M82 Game settings panel (over the detail page or a tile).
   GameSettingsSession? _gameSettings;
   DateTime _gameSettingsConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -387,9 +402,9 @@ class _HomeScreenState extends State<HomeScreen> {
     // M78: Steam writes new unlocks while a game runs; Steam launches are
     // not waited on, so re-read when HomeDeck comes back to the front.
     _lifecycle = AppLifecycleListener(
-      onResume: () => _achievementsReturned('lifecycle'),
-      onInactive: _achievementsLeftFront,
-      onHide: _achievementsLeftFront,
+      onResume: () => _achievementsFrontEvent(true, 'lifecycle'),
+      onInactive: () => _achievementsFrontEvent(false, 'lifecycle'),
+      onHide: () => _achievementsFrontEvent(false, 'lifecycle'),
     );
     _window.addFocusListener(_onWindowFocusForAchievements);
     _window.addListener(_onWindowMode);
@@ -785,6 +800,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ..removeListener(_onDetailInfo)
       ..dispose();
     _lifecycle?.dispose();
+    _returnPoll?.cancel();
     _window.removeFocusListener(_onWindowFocusForAchievements);
     _achievements
       ..removeListener(_onAchievements)
@@ -4356,48 +4372,94 @@ class _HomeScreenState extends State<HomeScreen> {
     scheduleMicrotask(() => _refreshAchievements('rescan'));
   }
 
-  /// A game launched: the next return to HomeDeck re-reads achievements,
-  /// however short the run (Ally @ 3c0766c: a one-minute Kingdom run got
-  /// no refresh on return; the old 20 s throttle and resume-only signal
-  /// missed it).
+  /// A game launched: its real return re-reads achievements once, however
+  /// short the run (Ally @ 3c0766c). Only foreground samples decide the
+  /// return, never a lone focus / resume event (Ally FAIL @ fa3b896: a
+  /// Steam start-up flap consumed it).
   void _achievementsLaunched() {
-    _achievementsAwaitingReturn = true;
-    _achievementsLeft = false;
+    _launchReturn.arm();
+    _returnReady = null;
     ScanTrace.write('achievements_await_return');
+    _returnPoll?.cancel();
+    _returnPoll = Timer.periodic(
+      HomeScreen.returnPoll,
+      (_) => unawaited(_sampleLaunchReturn()),
+    );
   }
 
-  void _achievementsLeftFront() {
-    if (_achievementsAwaitingReturn) {
-      _achievementsLeft = true;
-    }
+  void _stopLaunchReturn() {
+    _launchReturn.disarm();
+    _returnReady = null;
+    _returnPoll?.cancel();
+    _returnPoll = null;
   }
 
-  void _onWindowFocusForAchievements(bool focused) {
-    if (focused) {
-      _achievementsReturned('focus');
-    } else {
-      _achievementsLeftFront();
-    }
-  }
-
-  /// HomeDeck is back in front ([src]: `focus`, `lifecycle`, `game_exit`,
-  /// `session_end`). After a launch, the first return that follows a focus
-  /// loss (or any tracked exit) always refreshes. Other resumes refresh at
-  /// most every 20 s.
-  void _achievementsReturned(String src) {
-    final exit = src == 'game_exit' || src == 'session_end';
-    if (_achievementsAwaitingReturn && (_achievementsLeft || exit)) {
-      _achievementsAwaitingReturn = false;
-      _achievementsLeft = false;
-      ScanTrace.write('achievements_return src=$src');
-      _refreshAchievements('resume');
+  Future<void> _sampleLaunchReturn() async {
+    if (!mounted || !_launchReturn.armed || _returnSampling) {
       return;
     }
-    if (exit ||
-        DateTime.now().difference(_achievementsReadAt) >
-            const Duration(seconds: 20)) {
-      _refreshAchievements(exit ? src : 'resume');
+    _returnSampling = true;
+    try {
+      if (_returnReady case final src?) {
+        _confirmLaunchReturn(src);
+        return;
+      }
+      final front = await HomeScreen.isForeground() ?? _lastKnownFront;
+      if (!mounted || !_launchReturn.armed) {
+        return;
+      }
+      final seenBefore = _launchReturn.gameSeen;
+      if (_launchReturn.sample(front: front)) {
+        _confirmLaunchReturn('foreground');
+      } else if (!seenBefore && _launchReturn.gameSeen) {
+        ScanTrace.write('achievements_game_front');
+      }
+    } finally {
+      _returnSampling = false;
     }
+  }
+
+  /// The return is real: log it and refresh once. During a scan it waits
+  /// (armed) and is retried on the next sample, so it never reads mid-scan.
+  void _confirmLaunchReturn(String src) {
+    if (_anyScanBusy) {
+      _returnReady = src;
+      return;
+    }
+    _stopLaunchReturn();
+    if (!_hasSteamGames ||
+        (!_achievements.loadedAll && _tab != HomeTab.achievements)) {
+      ScanTrace.write('achievements_return src=$src skipped=not_loaded');
+      return;
+    }
+    ScanTrace.write('achievements_return src=$src');
+    _refreshAchievements('resume');
+  }
+
+  /// Focus / lifecycle change. With a launch armed it only feeds
+  /// [_lastKnownFront]; the poll decides. Otherwise a resume refreshes at
+  /// most every 20 s.
+  void _achievementsFrontEvent(bool front, String src) {
+    _lastKnownFront = front;
+    if (!front || _launchReturn.armed) {
+      return;
+    }
+    if (DateTime.now().difference(_achievementsReadAt) >
+        const Duration(seconds: 20)) {
+      _refreshAchievements('resume');
+    }
+  }
+
+  void _onWindowFocusForAchievements(bool focused) =>
+      _achievementsFrontEvent(focused, 'focus');
+
+  /// A tracked game process exited ([src]: `game_exit`, `session_end`).
+  void _achievementsReturned(String src) {
+    if (_launchReturn.exited()) {
+      _confirmLaunchReturn(src);
+      return;
+    }
+    _refreshAchievements(src);
   }
 
   void _onAchievements() {

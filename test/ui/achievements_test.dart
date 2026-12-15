@@ -11,6 +11,7 @@ import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/steam_achievements.dart';
 import 'package:homedeck/ui/game_detail_page.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/home_screen.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:material_ui/material_ui.dart';
@@ -464,8 +465,10 @@ void main() {
     );
   });
 
-  testWidgets('every return from a launched game re-reads achievements, '
-      'even a short run (focus and lifecycle paths)', (tester) async {
+  testWidgets('a Steam start-up flap does not consume the return; the real '
+      'return refreshes exactly once (resume → pause → game → exit → resume)', (
+    tester,
+  ) async {
     _setUp(tester);
     var reads = 0;
     Future<R> counting<R>(R Function() computation) async {
@@ -474,6 +477,13 @@ void main() {
     }
 
     AchievementsLoader.defaultOffThread = counting;
+    var front = true;
+    HomeScreen.isForeground = () async => front;
+    HomeScreen.returnPoll = const Duration(milliseconds: 100);
+    addTearDown(() {
+      HomeScreen.isForeground = WindowsNativeBridge.isForeground;
+      HomeScreen.returnPoll = const Duration(seconds: 1);
+    });
     final harness = await _steamLibrary(tester);
     await pumpHomeDeck(tester, harness);
     await _openTab(tester);
@@ -491,27 +501,94 @@ void main() {
       expect(harness.adapter.launched.length, before + 1);
     }
 
-    // Short run: the game takes focus and gives it back within seconds.
-    await launchAlpha();
-    expect(reads, 1, reason: 'no read before HomeDeck is left');
-    harness.windowMode.emitFocus(true); // focus echo of the launch press
-    await _settle(tester);
-    expect(reads, 1, reason: 'focus before leaving is not a return');
-    harness.windowMode.emitFocus(false);
-    harness.windowMode.emitFocus(true);
-    await _settle(tester);
-    expect(reads, 2, reason: 'return after a launch always re-reads');
-    // A plain refocus soon after (no launch) does not re-read again.
-    harness.windowMode.emitFocus(false);
-    harness.windowMode.emitFocus(true);
-    await _settle(tester);
-    expect(reads, 2);
+    Future<void> ticks(int n) async {
+      for (var i = 0; i < n; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+      }
+    }
 
-    // Lifecycle path (inactive → resumed) after another launch.
+    void lifecycle(AppLifecycleState state) =>
+        tester.binding.handleAppLifecycleStateChanged(state);
+
     await launchAlpha();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await _settle(tester);
+    // Steam takes the front briefly...
+    front = false;
+    lifecycle(AppLifecycleState.inactive);
+    await ticks(1);
+    // ...HomeDeck resumes for a moment while Steam starts the game (the
+    // Ally flap: `src=lifecycle` at +4 s)...
+    front = true;
+    lifecycle(AppLifecycleState.resumed);
+    harness.windowMode.emitFocus(true);
+    await ticks(1);
+    expect(reads, 1, reason: 'the flap must not refresh');
+    // ...then the game is in front for a while.
+    front = false;
+    lifecycle(AppLifecycleState.inactive);
+    harness.windowMode.emitFocus(false);
+    await ticks(10);
+    expect(reads, 1, reason: 'no refresh while the game is in front');
+    // Game exits; HomeDeck is back, here with no focus event at all (the
+    // Ally's real return).
+    front = true;
+    await ticks(2);
+    expect(reads, 1, reason: 'not before HomeDeck has settled in front');
+    await ticks(2);
+    expect(reads, 2, reason: 'the real return refreshes');
+    // A later resume / focus does not refresh again for that launch.
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    harness.windowMode.emitFocus(true);
+    await ticks(10);
+    expect(reads, 2, reason: 'exactly once per launch');
+
+    // Second launch with a resume event on the real return.
+    await launchAlpha();
+    front = false;
+    lifecycle(AppLifecycleState.inactive);
+    await ticks(5);
+    front = true;
+    lifecycle(AppLifecycleState.resumed);
+    await ticks(5);
     expect(reads, 3);
+  });
+
+  testWidgets('a return during a scan waits for the scan, then refreshes '
+      'once', (tester) async {
+    _setUp(tester);
+    var reads = 0;
+    Future<R> counting<R>(R Function() computation) async {
+      reads++;
+      return computation();
+    }
+
+    AchievementsLoader.defaultOffThread = counting;
+    var front = true;
+    HomeScreen.isForeground = () async => front;
+    HomeScreen.returnPoll = const Duration(milliseconds: 100);
+    addTearDown(() {
+      HomeScreen.isForeground = WindowsNativeBridge.isForeground;
+      HomeScreen.returnPoll = const Duration(seconds: 1);
+    });
+    final harness = await _steamLibrary(tester);
+    await pumpHomeDeck(tester, harness);
+    await _openTab(tester);
+    await tester.tap(find.byKey(const Key('tab-home')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('tile-app-1')));
+    await tester.pump();
+    await _afterConfirm(tester);
+    harness.gamepad.emit(GamepadButton.a);
+    await _settle(tester);
+    front = false;
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    front = true;
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(reads, 2);
   });
 }

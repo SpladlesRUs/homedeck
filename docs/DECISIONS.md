@@ -4763,6 +4763,25 @@ had already passed all six phases over 25 minutes. Checklist:
 `docs/proof/m84-ally-checklist.md`. Empty-rescan, launch and M60 paths
 are untouched.
 
+M78 follow-up after Ally FAIL @ fa3b896 (premature refresh on 3 of 8
+launches): a Steam launch can flap HomeDeck back to the front for a second
+while Steam starts the game (`src=lifecycle` 4 s after a Recents dispatch,
+game in front 2 s later); that flap consumed the one per-launch return and
+the real return 16 s later, which came with no focus event, got nothing.
+Now focus and lifecycle events never decide a return on their own.
+`LaunchReturnTracker` (`lib/core/launch_return.dart`) is armed by every
+successful launch and fed one foreground sample per second
+(`isForeground` from the runner, falling back to the last focus /
+lifecycle state off-runner). The return counts only after HomeDeck was away
+for 2 consecutive samples (`achievements_game_front` in the trace) and then
+in front for 3 consecutive samples; any away sample in between restarts the
+count, so a flap never counts. A tracked `.exe` / `.lnk` exit confirms at
+once. Each confirmed return logs `achievements_return src=<foreground|
+game_exit|session_end>` then `achievements_refresh why=resume`, exactly
+once per launch; during a scan it waits and retries on the next sample, so
+it never reads mid-scan. The refresh lands about 3 s after HomeDeck is back
+in front. Resumes with no launch armed keep the 20 s throttle.
+
 M78 follow-up for M84: the Achievements tab's game icons and every
 achievement icon decode through `artImage()` (bounded width and height,
 96 / 128 px), like all other art; no achievements surface creates its own
