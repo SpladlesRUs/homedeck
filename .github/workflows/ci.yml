@@ -34,6 +34,46 @@ jobs:
       - name: Build Windows release
         id: build
         run: flutter build windows --release
+      - name: Collect Windows debug symbols (M88)
+        id: symbols
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = 'homedeck-windows-symbols'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $pdb = Get-ChildItem build\windows -Recurse -Filter homedeck.pdb |
+            Where-Object { $_.FullName -match '\\symbols\\' } | Select-Object -First 1
+          if (-not $pdb) { throw 'homedeck.pdb was not written under build\windows\x64\symbols' }
+          Copy-Item $pdb.FullName $out
+          if (Get-ChildItem build\windows\x64\runner\Release -Recurse -Filter *.pdb) {
+            throw 'a PDB leaked into the release bundle'
+          }
+          $root = $env:FLUTTER_ROOT
+          if (-not $root) { $root = Split-Path (Split-Path (Get-Command flutter).Source) }
+          $engine = (Get-Content (Join-Path $root 'bin\internal\engine.version') -Raw).Trim()
+          $engineDir = Join-Path $root 'bin\cache\artifacts\engine\windows-x64-release'
+          $enginePdb = Get-ChildItem $engineDir -Recurse -Filter flutter_windows.dll.pdb -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($enginePdb) { Copy-Item $enginePdb.FullName $out }
+          $flutterVersion = (flutter --version --machine | ConvertFrom-Json).frameworkVersion
+          @(
+            "commit=$env:GITHUB_SHA"
+            "run=$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            "flutter=$flutterVersion"
+            "engine=$engine"
+            "flutter_windows.dll.pdb=$(if ($enginePdb) { 'included' } else { 'not shipped in ' + $engineDir })"
+            "engine_zip_with_pdb=https://storage.googleapis.com/flutter_infra_release/flutter/$engine/windows-x64-release/windows-x64-flutter.zip"
+            "homedeck.exe.sha256=$((Get-FileHash build\windows\x64\runner\Release\homedeck.exe).Hash)"
+          ) | Set-Content (Join-Path $out 'build-info.txt')
+          Get-ChildItem $out | Format-Table Name, Length -AutoSize
+          Get-Content (Join-Path $out 'build-info.txt')
+      - name: Upload Windows debug symbols
+        if: ${{ !cancelled() && steps.symbols.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homedeck-windows-symbols
+          path: homedeck-windows-symbols
+          if-no-files-found: error
       - name: Start UI-thread stall watchdog (diagnostics only, never fails)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
