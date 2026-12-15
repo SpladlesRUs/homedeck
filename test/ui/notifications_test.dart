@@ -229,7 +229,7 @@ void main() {
     );
     await _settle(tester);
     await _open(tester);
-    expect(find.text('Achievement unlocked in Tile 1'), findsOneWidget);
+    expect(find.text('Tile 1: 1 new achievement'), findsOneWidget);
     expect(
       tester.widget<Icon>(find.byKey(const Key('notification-icon-0'))).icon,
       Icons.emoji_events_rounded,

@@ -740,6 +740,28 @@ class WindowsNativeBridge {
     }
   }
 
+  static int _achievementNotifyPeerSeq = 0;
+
+  /// M85 (x slot 180; 181-184 spare): `achievement-notify-state` Text peer,
+  /// Name [status] (see `achievementNotifyStatus`); empty hides it.
+  static Future<void> setAchievementNotifyPeer(String status) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_achievementNotifyPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setAchievementNotifyPeer', {
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   static int _jumpBackPeerSeq = 0;
 
   /// Show the M76 `jump-back-state` Text peer (Name [status], e.g.

@@ -3,7 +3,8 @@
 Refreshed for M83 against `main` @ `becbf6c` (M82-core, #90) plus the M83
 pull request (local Notifications). The first audit (M64) was taken on
 `134f23f` (M63); its rows and ranked list were stale after M64–M82 and are
-replaced here. The question for each row is still "does this feel like
+replaced here. M85 (achievement notifications, on `main` @ `65c8d31` with
+M78) closed the top remaining gap; its rows are updated below. The question for each row is still "does this feel like
 iiSU on a ROG Ally X, driven only by the controller, on a real library
 (dozens to hundreds of titles)?"
 
@@ -43,8 +44,8 @@ no account. Online features are listed separately at the end.
 | Favorites (Add to Home) | done — Add / Remove from Home, bare H, tile menu | before M60; M79 | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
 | Collections | done — named collections as Library folders with box-art covers; add from the detail page or tile menu, rename / delete on the on-screen keyboard, persisted. Small gaps: a collection cannot be pinned to Home (Home slots hold game ids only), no reordering inside one, not search results | M73 | `lib/core/collections.dart`, `lib/ui/collection_sheets.dart` |
 | Recents / app drawer | done — every launch recorded; drawer lists the last 20 with cover art, A relaunches, Settings clears | M67 | `lib/core/recents.dart`, `lib/ui/recents_panel.dart` |
-| Notifications (bell) | done for local events (M83) — "N new games added" after a scan (A opens the folder with them), game removed, launch failures with the game (A opens its page), scan and setup errors (A opens Settings); unread badge, opening reads all, D-pad / A / X / Clear all, last 50 persisted off the UI thread; never opens by itself, never moves focus. Online notifications are out of scope (below) | M83 | `lib/core/notifications.dart`, `lib/ui/notifications_panel.dart` |
-| Achievements (Trophies tab) | done for Steam — read offline from Steam's local stats and library caches (no network, no API key): recent unlocks across games, per-game unlocked / total and percent (rounded like Steam) sorted by last played, D-pad navigable, A opens the game's detail achievements section (unlock time in local time, icon or trophy glyph, locked greyed, hidden kept secret), B back; refreshes after rescans and on every return from a launched game. Unlock times are the ones Steam keeps on the device and can differ from the Steam page after a re-sync. Gaps: other stores have no offline data (nothing shown); RetroAchievements needs a login (later opt-in); the M83 `achievementUnlocked` notification kind is not fed yet | M78 | `lib/core/steam_achievements.dart`, `lib/ui/achievements_view.dart`, `lib/ui/game_detail_page.dart` |
+| Notifications (bell) | done for local events (M83) — "N new games added" after a scan (A opens the folder with them), game removed, launch failures with the game (A opens its page), scan and setup errors (A opens Settings), Steam achievements unlocked since the last check ("<Game>: N new achievements", newest named; A opens the game's Trophies section); unread badge, opening reads all, D-pad / A / X / Clear all, last 50 persisted off the UI thread; never opens by itself, never moves focus. Online notifications are out of scope (below) | M83, M85 | `lib/core/notifications.dart`, `lib/ui/notifications_panel.dart`, `lib/core/achievement_notify.dart` |
+| Achievements (Trophies tab) | done for Steam — read offline from Steam's local stats and library caches (no network, no API key): recent unlocks across games, per-game unlocked / total and percent (rounded like Steam) sorted by last played, D-pad navigable, A opens the game's detail achievements section (unlock time in local time, icon or trophy glyph, locked greyed, hidden kept secret), B back; refreshes after rescans and on every return from a launched game. Unlock times are the ones Steam keeps on the device and can differ from the Steam page after a re-sync. Gaps: other stores have no offline data (nothing shown); RetroAchievements needs a login (later opt-in). New unlocks post a notification after a return from a game or a rescan (M85: offline per-game snapshot, first sight of a game seeds silently, never posted twice) | M78, M85 | `lib/core/steam_achievements.dart`, `lib/ui/achievements_view.dart`, `lib/ui/game_detail_page.dart` |
 | Friends | **missing (online)** — the slide-over and dock tab are chrome only | — | `lib/ui/friends_panel.dart`, `lib/ui/friends_view.dart` |
 | Settings | done for Windows needs — fullscreen, borderless, return on exit, music / clicks / volume, per-store scans, ROM folder, start at sign-in, Show Jump back in, Show hidden games, clear Recents / recent searches, Run setup again | M62, M67, M69, M76, M80, M82 | `lib/ui/settings_stub.dart` |
 | Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread; empty-library rescan hardened (M60 gates) | M60, M63, M66 | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
@@ -75,7 +76,7 @@ The M64 ranked list, with where each one closed:
 10. (Added after M64) Launches stalled the UI thread on Steam / store
     URIs: **M72**. Home could only be rearranged through the tile menu:
     **M79** (edit mode). The bell was empty: **M83** (local
-    notifications).
+    notifications). Achievement unlocks did not reach the bell: **M85**.
 
 ## Remaining gaps (ranked)
 
@@ -83,21 +84,17 @@ Ranked by how much each one blocks "feels like iiSU on an Ally X". All of
 the offline gaps from the M64 audit are closed; what is left is either
 waiting on the owner or needs the network.
 
-1. **Achievement notifications.** Steam achievements (M78) are read from
-   local files; their "unlocked since last check" is not yet wired into
-   the M83 `achievementUnlocked` notification (the kind, row, icon and
-   A → game page already exist; only the data source is missing).
-2. **Physical controller checks — deferred by the owner.** CI and the
+1. **Physical controller checks — deferred by the owner.** CI and the
    Ally harness drive every flow through UIA peers, SendKeys and the
    runner hook; the gamepad paths are covered by widget tests. A hands-on
    pass with the Ally X's own buttons (A / B / X / Y, LB / RB, the
    D-pad's repeat feel, Start / View) is still owed per checklist.
-3. **AMD driver crash — hardened, unconfirmed (M84).** Three Ally crashes
+2. **AMD driver crash — hardened, unconfirmed (M84).** Three Ally crashes
    inside `amdxx64.dll` during fast focus moves. M84 bounds and throttles
    art and crossfades. It stays open until the ≥20-minute Ally stress
    passes and the minidump stack is read. If it still crashes, the opt-in
    Skia renderer is the A/B.
-4. **Small offline polish** (none blocks a controller user): pin a
+3. **Small offline polish** (none blocks a controller user): pin a
    collection to Home (needs a second Home slot kind), reorder games
    inside a collection, collections and store / platform filters in
    Search.
@@ -145,3 +142,4 @@ One line per milestone that moved a row above; details are in
 | M84 | art / texture lifetime hardening against the AMD driver crash; art stress harness |
 | #80, #89 | CI: Windows smoke flakes, per-test scan-trace file |
 | M78 (#85) | Steam achievements (offline) |
+| M85 | achievement-unlocked notifications (offline snapshot diff) |

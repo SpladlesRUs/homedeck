@@ -661,6 +661,10 @@ class HomedeckWin32 {
                              bool row_focused);
   void NotifyNotificationsPeer(const char* action);
 
+  // M85 achievement notifications (x slot 180; 181-184 spare). Non-empty
+  // |status| shows `achievement-notify-state` (Text). Stale |seq| ignored.
+  void SetAchievementNotifyPeer(int64_t seq, const std::wstring& status);
+
   // Search, the collection name keyboard or the M82 Game settings keyboard
   // takes typed keys.
   bool TextEntryOpen() const {
@@ -1056,6 +1060,11 @@ class HomedeckWin32 {
       SettingsUiaPeer::Kind::kButton, L"HomeDeckNotificationsCloseUiaPeer",
       L"notifications-close", L"Close notifications", 175};
   int64_t notifications_seq_ = 0;
+  // M85 achievement notifications (x slot 180; 181-184 spare).
+  SettingsUiaPeer achievement_notify_state_peer_{
+      SettingsUiaPeer::Kind::kText, L"HomeDeckAchievementNotifyStateUiaPeer",
+      L"achievement-notify-state", L"", 180};
+  int64_t achievement_notify_seq_ = 0;
   SettingsUiaPeer appearance_state_peer_{SettingsUiaPeer::Kind::kText,
                                          L"HomeDeckAppearanceStateUiaPeer",
                                          L"appearance-state", L"", 60};

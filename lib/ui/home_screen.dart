@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
+import 'package:homedeck/core/achievement_notify.dart';
 import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/autostart.dart';
 import 'package:homedeck/core/border_colors.dart';
@@ -105,6 +106,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `notifications-state` Name computed (empty = hidden); tests.
   static String notificationsPeerStatus = '';
+
+  /// Last `achievement-notify-state` Name computed (empty = hidden); tests.
+  static String achievementNotifyPeerStatus = '';
 
   /// Last `collections-state` Name computed (empty = hidden); tests.
   static String collectionsPeerStatus = '';
@@ -247,7 +251,17 @@ class _HomeScreenState extends State<HomeScreen> {
   final _detailInfo = GameDetailInfoLoader();
 
   /// M78: Steam achievements (read off-thread, cached for the session).
-  final _achievements = AchievementsLoader();
+  /// M85: every batch also reports unlocks since the persisted snapshot.
+  late final _achievements = AchievementsLoader(
+    onBatch: _onAchievementsBatch,
+  );
+
+  /// M85 session counters for `achievement-notify-state`.
+  int _achNotifySeeded = 0;
+  int _achNotifyPosted = 0;
+  String? _achNotifyLast;
+  String _achNotifyStatus = '';
+  String _sentAchNotifyStatus = '';
 
   /// Achievements tab focus: a game row (Steam app id) or, with
   /// [_achRecentColumn], row [_achRecentIndex] of "Recent unlocks".
@@ -809,6 +823,10 @@ class _HomeScreenState extends State<HomeScreen> {
       ..dispose();
     if (_sentAchievementsPeers != _noAchievementsPeers) {
       unawaited(WindowsNativeBridge.setAchievementsPeers(tab: '', game: ''));
+    }
+    if (_sentAchNotifyStatus.isNotEmpty) {
+      HomeScreen.achievementNotifyPeerStatus = '';
+      unawaited(WindowsNativeBridge.setAchievementNotifyPeer(''));
     }
     _window.removeListener(_onWindowMode);
     widget.music?.removeListener(_onLibrary);
@@ -2419,6 +2437,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) {
       setState(() {});
       _syncAchievementsPeers();
+      _syncAchievementNotifyPeer();
       _healJumpBack();
       _syncNativeFocusedLaunch();
       final search = _search;
@@ -3805,7 +3824,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ? null
             : _library.byId(entry.gameIds.first);
         if (app != null) {
-          _openGameDetail(app);
+          // M85: an achievement opens the game's Trophies section.
+          _openGameDetail(
+            app,
+            achievements: entry.kind == NotificationKind.achievementUnlocked,
+          );
         } else if (entry.kind == NotificationKind.achievementUnlocked) {
           _gotoAchievements();
         }
@@ -4349,19 +4372,83 @@ class _HomeScreenState extends State<HomeScreen> {
     _syncAchievementsPeers();
   }
 
-  void _refreshAchievements(String why) {
+  /// [launchReturn]: a confirmed return from a launched game (M85: reads
+  /// even before the tab was opened this session, so unlocks made in the
+  /// game are compared with the persisted snapshot).
+  void _refreshAchievements(String why, {bool launchReturn = false}) {
     if (!mounted || _anyScanBusy || !_hasSteamGames) {
       return;
     }
     // Re-read only once something has asked for achievements.
     if (why != 'tab' &&
+        !launchReturn &&
         !_achievements.loadedAll &&
         _tab != HomeTab.achievements) {
       return;
     }
     ScanTrace.write('achievements_refresh why=$why');
     _achievementsReadAt = DateTime.now();
-    _achievements.refresh(_library.apps);
+    _achievements.refresh(_library.apps, why: why);
+  }
+
+  /// M85: one batch read finished. Seeds are silent; games with unlocks
+  /// since the snapshot get one notification each (only for a rescan or a
+  /// return from a game: the tab's own first read is the user looking at
+  /// the unlocks already). Posting only repaints the bell's badge.
+  void _onAchievementsBatch(AchievementsBatch batch, String why) {
+    if (!batch.compared) {
+      return;
+    }
+    for (final id in batch.seeded) {
+      ScanTrace.write('achievement_notify_seed app=$id');
+    }
+    _achNotifySeeded += batch.seeded.length;
+    if (!batch.saved) {
+      ScanTrace.write('achievement_notify_save_failed why=$why');
+    }
+    final notify = why != 'tab';
+    for (final news in batch.news) {
+      final app = _library.apps
+          .where((app) => steamAppIdOf(app) == news.appId)
+          .firstOrNull;
+      if (!notify || app == null) {
+        ScanTrace.write(
+          'achievement_notify_absorbed app=${news.appId} new=${news.count} '
+          'why=$why',
+        );
+        continue;
+      }
+      ScanTrace.write('achievement_notify app=${news.appId} new=${news.count}');
+      _library.notifications.achievementUnlocked(
+        app.id,
+        app.displayName,
+        count: news.count,
+        newest: news.newest.name,
+      );
+      _achNotifyPosted++;
+      _achNotifyLast = '${news.appId}:${news.count}';
+    }
+    _achNotifyStatus = achievementNotifyStatus(
+      snapshotGames: batch.snapshotGames,
+      seeded: _achNotifySeeded,
+      posted: _achNotifyPosted,
+      last: _achNotifyLast,
+      why: why,
+      saved: batch.saved,
+    );
+    _syncAchievementNotifyPeer();
+  }
+
+  /// `achievement-notify-state` (x 180): after the first compared batch
+  /// of the session, while the library has games.
+  void _syncAchievementNotifyPeer() {
+    final status = _library.apps.isEmpty ? '' : _achNotifyStatus;
+    HomeScreen.achievementNotifyPeerStatus = status;
+    if (status == _sentAchNotifyStatus) {
+      return;
+    }
+    _sentAchNotifyStatus = status;
+    unawaited(WindowsNativeBridge.setAchievementNotifyPeer(status));
   }
 
   /// [steamDone]: the Steam scan alone finished (Rescan all reports once,
@@ -4445,13 +4532,12 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _stopLaunchReturn();
-    if (!_hasSteamGames ||
-        (!_achievements.loadedAll && _tab != HomeTab.achievements)) {
-      ScanTrace.write('achievements_return src=$src skipped=not_loaded');
+    if (!_hasSteamGames) {
+      ScanTrace.write('achievements_return src=$src skipped=no_steam');
       return;
     }
     ScanTrace.write('achievements_return src=$src');
-    _refreshAchievements('resume');
+    _refreshAchievements('resume', launchReturn: true);
   }
 
   /// Focus / lifecycle change. With a launch armed it only feeds
