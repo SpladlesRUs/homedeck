@@ -4782,6 +4782,21 @@ once per launch; during a scan it waits and retries on the next sample, so
 it never reads mid-scan. The refresh lands about 3 s after HomeDeck is back
 in front. Resumes with no launch armed keep the 20 s throttle.
 
+M78 follow-up after Ally FAIL @ 886456b (gate 15): `achievements_game_front`
+fired while Steam's own window (steamwebhelper.exe) was in front, before the
+game's window, on 4 of 8 launches; a long enough Steam window followed by 3 s
+of HomeDeck would have confirmed a false return. The runner now answers
+`foregroundProcess` (`self`, `shell`, and the foreground window's exe file
+name). Samples are classified: HomeDeck; neutral (Steam's client / web
+helper / service / overlay / crash reporter exes, the shell, desktop, lock
+screen, or an unknown process); or game (any other process). Neutral
+samples neither add to nor reset the game count, and they break HomeDeck's
+front streak. `achievements_game_front exe=<name>` is logged only after
+2 consecutive game samples (a HomeDeck sample resets that count). If no game
+window is ever seen, only a tracked `.exe` / `.lnk` exit or session end
+confirms the return (Steam launches that never show a game window get no
+refresh, which loses nothing: no game ran). The next launch re-arms.
+
 M78 follow-up for M84: the Achievements tab's game icons and every
 achievement icon decode through `artImage()` (bounded width and height,
 96 / 128 px), like all other art; no achievements surface creates its own

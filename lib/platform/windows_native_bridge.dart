@@ -1420,6 +1420,34 @@ class WindowsNativeBridge {
   }
 
   /// Whether a HomeDeck window is the foreground window; null off the runner.
+  /// M78: who owns the foreground window: HomeDeck ([self]), the shell /
+  /// desktop / lock screen ([shell]), or another process ([exe], its file
+  /// name, e.g. `steamwebhelper.exe`). Null off the runner.
+  static Future<({bool self, bool shell, String exe})?>
+  foregroundProcess() async {
+    if (!Platform.isWindows) {
+      return null;
+    }
+    _ensureListening();
+    try {
+      final map = await _channel.invokeMapMethod<String, Object?>(
+        'foregroundProcess',
+      );
+      if (map == null) {
+        return null;
+      }
+      return (
+        self: map['self'] == true,
+        shell: map['shell'] == true,
+        exe: '${map['exe'] ?? ''}',
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   static Future<bool?> isForeground() async {
     if (!Platform.isWindows) {
       return null;

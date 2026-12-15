@@ -230,31 +230,37 @@ constexpr int kPowerReclaimMaxTicks = 30;
 // this long; the later ones only retry the reclaim.
 constexpr ULONGLONG kPowerResumeWindowMs = 15000;
 
-// LockApp.exe (the lock screen) can be in front right after a wake. It is
-// not a game, and HomeDeck never takes the foreground from it.
-bool IsLockScreenWindow(HWND hwnd) {
+// Exe file name (e.g. `steamwebhelper.exe`) of the process that owns
+// |hwnd|; empty when unknown.
+std::wstring ProcessImageName(HWND hwnd) {
   if (hwnd == nullptr) {
-    return false;
+    return std::wstring();
   }
   DWORD pid = 0;
   GetWindowThreadProcessId(hwnd, &pid);
   if (pid == 0) {
-    return false;
+    return std::wstring();
   }
   HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
   if (process == nullptr) {
-    return false;
+    return std::wstring();
   }
   wchar_t image[MAX_PATH] = {};
   DWORD size = MAX_PATH;
   const bool ok = QueryFullProcessImageNameW(process, 0, image, &size) != 0;
   CloseHandle(process);
   if (!ok) {
-    return false;
+    return std::wstring();
   }
   const wchar_t* name = wcsrchr(image, L'\\');
-  name = name != nullptr ? name + 1 : image;
-  return _wcsicmp(name, L"LockApp.exe") == 0;
+  return std::wstring(name != nullptr ? name + 1 : image);
+}
+
+// LockApp.exe (the lock screen) can be in front right after a wake. It is
+// not a game, and HomeDeck never takes the foreground from it.
+bool IsLockScreenWindow(HWND hwnd) {
+  const std::wstring name = ProcessImageName(hwnd);
+  return !name.empty() && _wcsicmp(name.c_str(), L"LockApp.exe") == 0;
 }
 
 bool PowerTestEnabled() {
@@ -1163,6 +1169,21 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
         // Dart menu-open / pin paths reclaim our HWND after brief non-elevated
         // FG steals (ToddlerDesk). Elevated AsHotplugCtrl typically ignores
         // SetForegroundWindow — owner-side, not a product kill target.
+        // M78: who is in front, for the launch-return tracker: HomeDeck
+        // itself, the shell / desktop / lock screen, or another process
+        // (exe file name; Dart treats Steam's own windows as neutral).
+        if (method == "foregroundProcess") {
+          HWND foreground = GetForegroundWindow();
+          flutter::EncodableMap map;
+          map[flutter::EncodableValue("self")] =
+              flutter::EncodableValue(IsOurForeground());
+          map[flutter::EncodableValue("shell")] = flutter::EncodableValue(
+              IsShellWindow(foreground) || IsLockScreenWindow(foreground));
+          map[flutter::EncodableValue("exe")] =
+              flutter::EncodableValue(Utf8FromUtf16(ProcessImageName(foreground).c_str()));
+          result->Success(flutter::EncodableValue(map));
+          return;
+        }
         if (method == "isForeground") {
           result->Success(flutter::EncodableValue(IsOurForeground()));
           return;

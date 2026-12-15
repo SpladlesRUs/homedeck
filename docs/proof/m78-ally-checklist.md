@@ -93,6 +93,12 @@ runs).
     `achievements_refresh why=resume`, about 3 s after HomeDeck is back in
     front, never before the game window took over, never during a scan.
 
+16. Gate 15 again @ the Steam-neutral fix: on every launch
+    `achievements_game_front exe=<game exe>` names the game's exe (never
+    steam.exe / steamwebhelper.exe) and comes after the game window took
+    the front; then exactly one `achievements_return` and
+    `achievements_refresh why=resume`.
+
 ## Required regressions
 
 - Run M60 empty-rescan twice with fresh empty profiles and preserve-sawBusy:

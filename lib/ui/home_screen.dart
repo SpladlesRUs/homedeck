@@ -137,6 +137,8 @@ class HomeScreen extends StatefulWidget {
   /// unknown, use focus / lifecycle events) and the sample period.
   static Future<bool?> Function() isForeground =
       WindowsNativeBridge.isForeground;
+  static Future<({bool self, bool shell, String exe})?> Function()
+  foregroundProcess = WindowsNativeBridge.foregroundProcess;
   static Duration returnPoll = const Duration(seconds: 1);
   static OffThreadRunner mediaRunner = runInIsolate;
   static List<String>? mediaFolders;
@@ -4404,15 +4406,31 @@ class _HomeScreenState extends State<HomeScreen> {
         _confirmLaunchReturn(src);
         return;
       }
-      final front = await HomeScreen.isForeground() ?? _lastKnownFront;
+      final ForegroundKind kind;
+      String? exe;
+      final process = await HomeScreen.foregroundProcess();
+      if (process != null) {
+        exe = process.exe;
+        kind = classifyForeground(
+          self: process.self,
+          shell: process.shell,
+          exe: exe,
+        );
+      } else {
+        // Off the runner: HomeDeck in front or not, nothing finer.
+        final front = await HomeScreen.isForeground() ?? _lastKnownFront;
+        kind = front ? ForegroundKind.homeDeck : ForegroundKind.game;
+      }
       if (!mounted || !_launchReturn.armed) {
         return;
       }
       final seenBefore = _launchReturn.gameSeen;
-      if (_launchReturn.sample(front: front)) {
+      if (_launchReturn.sample(kind, exe: exe)) {
         _confirmLaunchReturn('foreground');
       } else if (!seenBefore && _launchReturn.gameSeen) {
-        ScanTrace.write('achievements_game_front');
+        ScanTrace.write(
+          'achievements_game_front exe=${_launchReturn.gameExe ?? 'unknown'}',
+        );
       }
     } finally {
       _returnSampling = false;

@@ -591,4 +591,60 @@ void main() {
     }
     expect(reads, 2);
   });
+
+  testWidgets('Steam client window in front is not the game: no early '
+      'game_front, no false return; the real return refreshes once', (
+    tester,
+  ) async {
+    _setUp(tester);
+    var reads = 0;
+    Future<R> counting<R>(R Function() computation) async {
+      reads++;
+      return computation();
+    }
+
+    AchievementsLoader.defaultOffThread = counting;
+    var fg = (self: true, shell: false, exe: 'homedeck.exe');
+    HomeScreen.foregroundProcess = () async => fg;
+    HomeScreen.returnPoll = const Duration(milliseconds: 100);
+    addTearDown(() {
+      HomeScreen.foregroundProcess = WindowsNativeBridge.foregroundProcess;
+      HomeScreen.returnPoll = const Duration(seconds: 1);
+    });
+    final harness = await _steamLibrary(tester);
+    await pumpHomeDeck(tester, harness);
+    await _openTab(tester);
+    expect(reads, 1);
+    await tester.tap(find.byKey(const Key('tab-home')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('tile-app-1')));
+    await tester.pump();
+    await _afterConfirm(tester);
+    harness.gamepad.emit(GamepadButton.a);
+    await _settle(tester);
+
+    Future<void> ticks(int n) async {
+      for (var i = 0; i < n; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+      }
+    }
+
+    const home = (self: true, shell: false, exe: 'homedeck.exe');
+    const steam = (self: false, shell: false, exe: 'steamwebhelper.exe');
+    const game = (self: false, shell: false, exe: 'Armello.exe');
+    fg = steam;
+    await ticks(4);
+    fg = home;
+    await ticks(6);
+    expect(reads, 1, reason: 'Steam then HomeDeck is not a return');
+    fg = game;
+    await ticks(6);
+    expect(reads, 1);
+    fg = home;
+    await ticks(6);
+    expect(reads, 2, reason: 'the real return refreshes');
+    await ticks(10);
+    expect(reads, 2, reason: 'exactly once');
+  });
 }
