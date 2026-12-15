@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:homedeck/core/achievement_notify.dart';
 import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/off_thread.dart';
@@ -858,10 +859,37 @@ String? _registrySteamPathSync() {
 /// tab open, after a rescan, after a game exits); [request] reads a single
 /// game the first time its detail page opens. Results stay in memory for
 /// the session; a refresh replaces them. Never runs on the UI isolate.
+///
+/// M85: with a [snapshotPath], every batch also diffs against the persisted
+/// unlock snapshot inside the same off-thread job and hands the result to
+/// [onBatch] with the refresh's reason. Single-game reads never touch the
+/// snapshot.
 class AchievementsLoader extends ChangeNotifier {
-  AchievementsLoader({OffThreadRunner? offThread, List<String>? steamRoots})
-    : _offThread = offThread ?? defaultOffThread,
-      _steamRoots = steamRoots ?? defaultSteamRoots;
+  AchievementsLoader({
+    OffThreadRunner? offThread,
+    List<String>? steamRoots,
+    String? snapshotPath,
+    String? overlayPath,
+    this.onBatch,
+  }) : _offThread = offThread ?? defaultOffThread,
+       _steamRoots = steamRoots ?? defaultSteamRoots,
+       _snapshotPath = snapshotPath ?? defaultSnapshotPath,
+       _overlayPath = overlayPath ?? defaultOverlayPath;
+
+  /// M85 `<support>/achievement_snapshot.json`, set by `main`; null (tests,
+  /// by default) means no snapshot and no notifications.
+  static String? defaultSnapshotPath;
+
+  /// M85 test hook `HOMEDECK_ACHIEVEMENTS_UNLOCKS` (see
+  /// [applyUnlockOverlayFile]).
+  static String? defaultOverlayPath;
+
+  final String? _snapshotPath;
+  final String? _overlayPath;
+
+  /// A batch finished (current generation): its snapshot comparison and
+  /// the `why` its [refresh] was asked with.
+  void Function(AchievementsBatch batch, String why)? onBatch;
 
   /// Production default; widget tests swap in [runInline].
   static OffThreadRunner defaultOffThread = runInIsolate;
@@ -878,6 +906,7 @@ class AchievementsLoader extends ChangeNotifier {
   int _generation = 0;
   bool _busy = false;
   List<String>? _queued;
+  String _queuedWhy = 'tab';
   bool _loadedAll = false;
 
   /// A batch read is running.
@@ -897,14 +926,20 @@ class AchievementsLoader extends ChangeNotifier {
 
   /// Re-read every Steam game in [apps] in one batch. A call while a batch
   /// runs is queued (latest wins) and starts when it finishes.
-  void refresh(Iterable<AppRecord> apps) {
+  ///
+  /// [why] (`tab`, `rescan`, `resume`, `game_exit`, ...) is passed back to
+  /// [onBatch]. A queued refresh keeps a notifying reason over `tab`.
+  void refresh(Iterable<AppRecord> apps, {String why = 'tab'}) {
     final ids = <String>{for (final app in apps) ?steamAppIdOf(app)}.toList()
       ..sort();
     if (_busy) {
+      if (_queued == null || _queuedWhy == 'tab') {
+        _queuedWhy = why;
+      }
       _queued = ids;
       return;
     }
-    _start(ids);
+    _start(ids, why);
   }
 
   /// Read [app] once if it is a Steam game with nothing cached yet.
@@ -915,8 +950,9 @@ class AchievementsLoader extends ChangeNotifier {
     }
     final generation = _generation;
     ScanTrace.write('achievements_read_start count=1 single=1');
-    _read(_offThread, [id], _steamRoots).then(
-      (result) {
+    _read(_offThread, [id], _steamRoots, null, _overlayPath).then(
+      (batch) {
+        final result = batch.games;
         _single.remove(id);
         if (_disposed || generation != _generation) {
           return;
@@ -936,41 +972,55 @@ class AchievementsLoader extends ChangeNotifier {
     );
   }
 
-  void _start(List<String> ids) {
+  void _start(List<String> ids, String why) {
     _busy = true;
     final generation = ++_generation;
     ScanTrace.write('achievements_read_start count=${ids.length}');
     if (!_disposed) {
       notifyListeners();
     }
-    _read(_offThread, ids, _steamRoots).then(
-      (result) => _finish(generation, ids, result),
-      onError: (Object _) => _finish(generation, ids, {
-        for (final id in ids) id: GameAchievements(appId: id, items: const []),
-      }),
+    _read(_offThread, ids, _steamRoots, _snapshotPath, _overlayPath).then(
+      (batch) => _finish(generation, ids, batch, why),
+      onError: (Object _) => _finish(
+        generation,
+        ids,
+        AchievementsBatch(
+          games: {
+            for (final id in ids)
+              id: GameAchievements(appId: id, items: const []),
+          },
+          saved: false,
+        ),
+        why,
+      ),
     );
   }
 
   void _finish(
     int generation,
     List<String> ids,
-    Map<String, GameAchievements> result,
+    AchievementsBatch batch,
+    String why,
   ) {
     if (_disposed) {
       return;
     }
     _busy = false;
+    final result = batch.games;
     if (generation == _generation) {
       _byAppId
         ..removeWhere((id, _) => !ids.contains(id))
         ..addAll(result);
       _loadedAll = true;
       _traceDone(result);
+      onBatch?.call(batch, why);
     }
     final queued = _queued;
     _queued = null;
     if (queued != null) {
-      _start(queued);
+      final queuedWhy = _queuedWhy;
+      _queuedWhy = 'tab';
+      _start(queued, queuedWhy);
       return;
     }
     notifyListeners();
@@ -992,11 +1042,20 @@ class AchievementsLoader extends ChangeNotifier {
   }
 
   // Static so the isolate closure captures only sendable values.
-  static Future<Map<String, GameAchievements>> _read(
+  static Future<AchievementsBatch> _read(
     OffThreadRunner run,
     List<String> ids,
     List<String>? roots,
-  ) => run(() => readSteamAchievementsSync(ids, roots: roots));
+    String? snapshotPath,
+    String? overlayPath,
+  ) => run(
+    () => readAchievementsBatchSync(
+      ids,
+      roots: roots,
+      snapshotPath: snapshotPath,
+      overlayPath: overlayPath,
+    ),
+  );
 
   @override
   void dispose() {

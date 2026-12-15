@@ -4801,3 +4801,111 @@ M78 follow-up for M84: the Achievements tab's game icons and every
 achievement icon decode through `artImage()` (bounded width and height,
 96 / 128 px), like all other art; no achievements surface creates its own
 `ResizeImage` / `FileImage`.
+
+### M85 Achievement-unlocked notifications
+
+`docs/parity-gap.md` listed M83's `achievementUnlocked` kind as defined but
+not fed. M85 feeds it from M78's offline Steam reads. Still no network and
+no API key.
+
+- Snapshot. `<support>/achievement_snapshot.json` (version 1) maps each
+  Steam app id to the api names HomeDeck has seen unlocked
+  (`lib/core/achievement_notify.dart`). Every batch read diffs the fresh
+  data against it (`diffAchievementSnapshot`):
+  - A game the snapshot has never seen is seeded silently, with its
+    unlocks (even none) recorded and nothing posted (trace
+    `achievement_notify_seed app=<id>`). That covers a fresh profile, a
+    newly found game, and the many games a Rescan all brings in at once.
+  - A known game reports the unlocked api names that are not in the
+    snapshot, newest first.
+  - Games with no data (no schema, unreadable) are left alone. Games
+    missing from a read keep their entry, so a removed game that comes
+    back is compared, not re-seeded.
+  - The snapshot only grows (union). A stats file that reads "everything
+    locked" for one refresh (corrupt or half-written while Steam syncs),
+    or a stats reset, can never make the same unlocks post again.
+  - A corrupt or missing file is an empty snapshot, so every game seeds
+    and nothing posts. A failure never causes a burst.
+- Where it runs. Inside the existing off-thread batch job
+  (`readAchievementsBatchSync`, through `AchievementsLoader`): read Steam,
+  read the snapshot, diff, write it atomically (temp file + rename,
+  retried on sharing violations), return the news. There is no extra
+  isolate hop, no IO on the UI isolate, and no new work at scan_end. The
+  rescan refresh is the M78 one: it still runs only after the scan ends
+  and only once achievements have been read in the session. Single-game
+  reads (detail page) never touch the snapshot.
+- Dedup across restarts. The snapshot is saved before the news returns.
+  If the write fails, the batch reports nothing
+  (`achievement_notify_save_failed`). The next refresh diffs against the
+  old file again and posts once it can save, so an unsaved unlock is
+  late, never doubled.
+- When it posts. `AchievementsLoader.refresh(apps, why:)` passes the
+  reason back with the batch (`onBatch`). A queued refresh keeps a
+  notifying reason over `tab`. Reads for `rescan` and a return from a game
+  (`resume`, `game_exit`, `session_end`) post one notification per game:
+  "<Game>: N new achievements" ("1 new achievement"), detail
+  "Newest: <name>", game id attached, trace
+  `achievement_notify app=<appid> new=<n>`. The tab's own first read
+  (`why=tab`) updates the snapshot without posting
+  (`achievement_notify_absorbed`), because the user is already looking at
+  the unlocks. Unlocked hidden achievements post their real name. Locked
+  ones are never part of a diff, so a locked hidden name is never shown.
+- Launch return reads before the tab. In M78 a confirmed return skipped
+  the read (`skipped=not_loaded`) until the tab had been opened in the
+  session. Now a confirmed return from a launched game always reads (when
+  the library has Steam games): one off-thread batch per launch, never
+  during a scan (it waits as before). Without this, unlocks earned in the
+  first game of a session would only show up once the user opened
+  Trophies. M78 gates 15 / 16 still hold: one `achievements_return` then
+  one `achievements_refresh why=resume` per launch. Resumes with no
+  launch armed, and rescans, still need an earlier read.
+- Quiet, as M83. Posting only repaints the bell badge. It never opens the
+  panel, moves focus or shows a toast, and a game in front keeps the front.
+  The notification store's IO gate is unchanged. M83 has no on / off
+  setting for notifications, so there is nothing more to respect.
+  Achievement entries are exempt from M83's one-minute collapse (same kind
+  and game replaces the top entry), because each carries distinct unlocks.
+  The snapshot already dedups them.
+- A on the entry opens the game's detail page with the achievements
+  (Trophies) section open (`_openGameDetail(app, achievements: true)`).
+  If the game has left the library, it opens the Trophies tab.
+  Back (fix after Ally gate 4 FAIL @ 55321d9, where one B skipped the page
+  and went straight back to Library): from a notification the first B
+  closes the section onto the game's page with the Achievements action
+  selected, and the second B returns to where the bell was opened (the
+  Home tile, or the Library folder and tile, focus restored). Entering
+  the section from the Trophies tab still goes straight back to the tab
+  on one B (M78). `_openGameDetail(..., sectionBackToPage: true)`. Row art is
+  the game's cover through M83's existing `artImage()` path. No
+  achievement icon is decoded for a notification, so nothing adds image
+  work when many games arrive (the Ally AMD crash after a 57-game Rescan
+  all, M84).
+- Test hook. `HOMEDECK_ACHIEVEMENTS_UNLOCKS=<file.json>` overlays extra
+  unlocks on every batch read, so harnesses can make "a new unlock"
+  without playing. Per app id it takes either a list of api names, or
+  `{"unlock": n}` for the first n locked achievements in schema order,
+  which works on the Ally's real library without copying Steam's files.
+  Overlay unlocks are timed at the file's modification time. The file is
+  re-read on every refresh, and when the variable is unset nothing
+  changes.
+- UIA (x slot 180; 181-184 spare). `achievement-notify-state` (Text) Name
+  `snapshot=<games> seeded=<n> posted=<n> last=<appid>:<n>|none
+  why=<last batch reason> save=<ok|failed>` (session counters). It is
+  shown after the first compared batch of the session while the library
+  has games, so it never appears at cold empty, where the M60 dumps stay
+  unchanged.
+
+CI adds `tool/windows_achievement_notify_smoke.ps1` on the M78 fixture
+Steam root:
+- A fresh profile imports with `s`, and `c` seeds silently
+  (`snapshot=2 seeded=2 posted=0`, two seed lines, no achievement entry).
+- The overlay unlocks Alpha's hidden achievement, and `s` posts exactly
+  one (`posted=1 last=900001:1 why=rescan`, `first=achievement`, the panel
+  stays closed). A second `s` adds nothing.
+- `notifications-open` then Enter opens `game-achievements-state
+  game=900001 unlocked=4 total=5 state=ready section=open` with no launch.
+- After a kill and relaunch with the same overlay, `c` and `s` post
+  nothing and the notification count is unchanged.
+- WM_NULL probes report 0 hung.
+
+Checklist: `docs/proof/m85-ally-checklist.md`.

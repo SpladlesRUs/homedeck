@@ -24,8 +24,8 @@ enum NotificationKind {
   /// First-run setup could not save a step.
   setupError,
 
-  /// Achievements unlocked since the last check. Typed hook only: the
-  /// Steam achievements source (PR #85) is not merged, so nothing posts it.
+  /// Steam achievements unlocked since the last snapshot (M85), one entry
+  /// per game per refresh.
   achievementUnlocked;
 
   /// Stable wire name for `notifications.json` and the UIA state.
@@ -234,7 +234,10 @@ class NotificationsStore extends ChangeNotifier {
       final rest = [...entries];
       if (rest.isNotEmpty) {
         final top = rest.first;
+        // Achievement entries never collapse: each carries distinct
+        // unlocks (the M85 snapshot already dedups them).
         if (top.kind == entry.kind &&
+            entry.kind != NotificationKind.achievementUnlocked &&
             listEquals(top.gameIds, entry.gameIds) &&
             entry.gameIds.isNotEmpty &&
             entry.at.difference(top.at).abs() < collapseWindow) {
@@ -284,16 +287,19 @@ class NotificationsStore extends ChangeNotifier {
     detail: '$error',
   );
 
-  /// Hook for the achievements source (PR #85). Nothing calls it yet.
+  /// M85: `<Game>: N new achievements`, naming the [newest] unlock (an
+  /// unlocked hidden achievement shows its real name).
   HomeDeckNotification achievementUnlocked(
     String gameId,
     String gameName, {
     required int count,
+    String newest = '',
   }) => post(
     NotificationKind.achievementUnlocked,
     count == 1
-        ? 'Achievement unlocked in $gameName'
-        : '$count achievements unlocked in $gameName',
+        ? '$gameName: 1 new achievement'
+        : '$gameName: $count new achievements',
+    detail: newest.isEmpty ? '' : 'Newest: $newest',
     gameIds: [gameId],
   );
 

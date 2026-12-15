@@ -35,6 +35,10 @@ class AppPaths {
   /// M83 local notifications.
   String get notificationsFile => _ctx.join(supportRoot, 'notifications.json');
 
+  /// M85 per-game snapshot of unlocked Steam achievements.
+  String get achievementSnapshotFile =>
+      _ctx.join(supportRoot, 'achievement_snapshot.json');
+
   /// M73 named collections.
   String get collectionsFile => _ctx.join(supportRoot, 'collections.json');
 

@@ -69,12 +69,13 @@ void main() {
       store.launchFailed('d', 'Doom', 'This app was moved or is missing.');
       store.scanError('Epic Games', 'locked');
       store.setupError('saving your look', 'disk full');
-      store.achievementUnlocked('e', 'Hades', count: 2);
+      store.achievementUnlocked('e', 'Hades', count: 2, newest: 'Olympian');
       final kinds = [for (final entry in store.entries) entry.kind];
       expect(kinds.toSet(), NotificationKind.values.toSet());
       expect(store.entries.last.title, '2 new games added');
       expect(store.entries.last.detail, 'Hades and Celeste');
-      expect(store.entries.first.title, '2 achievements unlocked in Hades');
+      expect(store.entries.first.title, 'Hades: 2 new achievements');
+      expect(store.entries.first.detail, 'Newest: Olympian');
       for (final entry in store.entries) {
         final copy = HomeDeckNotification.fromJson(
           jsonDecode(jsonEncode(entry.toJson())),

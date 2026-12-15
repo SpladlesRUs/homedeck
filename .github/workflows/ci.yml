@@ -271,6 +271,17 @@ jobs:
           name: smoke-achievements
           path: smoke-achievements
           if-no-files-found: ignore
+      - name: Achievement notify smoke (fixture unlock via HOMEDECK_ACHIEVEMENTS_UNLOCKS; first read seeds silently; a rescan posts once; A opens the Trophies section; restart does not repost; 0 hung probes)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_achievement_notify_smoke.ps1
+      - name: Upload achievement notify screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-achievement-notify
+          path: smoke-achievement-notify
+          if-no-files-found: ignore
       - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell

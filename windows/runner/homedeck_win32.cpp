@@ -1415,6 +1415,31 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setAchievementNotifyPeer") {
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetAchievementNotifyPeer(seq, Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setNotificationsPeers") {
           std::string status;
           bool open_visible = false;
@@ -3403,6 +3428,20 @@ void HomedeckWin32::SetNotificationsPeers(int64_t seq,
       parent, open, [this]() { NotifyNotificationsPeer("clear"); });
   notifications_close_peer_.SetVisible(
       parent, open, [this]() { NotifyNotificationsPeer("close"); });
+}
+
+void HomedeckWin32::SetAchievementNotifyPeer(int64_t seq,
+                                             const std::wstring& status) {
+  if (seq <= achievement_notify_seq_) {
+    return;
+  }
+  achievement_notify_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool visible = !status.empty();
+  if (visible) {
+    achievement_notify_state_peer_.SetName(status);
+  }
+  achievement_notify_state_peer_.SetVisible(parent, visible, nullptr);
 }
 
 void HomedeckWin32::NotifyNotificationsPeer(const char* action) {
