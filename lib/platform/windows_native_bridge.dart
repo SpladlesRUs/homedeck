@@ -1445,6 +1445,9 @@ class WindowsNativeBridge {
       return null;
     } on PlatformException {
       return null;
+    } catch (_) {
+      // An older runner / test host answering something else: unknown.
+      return null;
     }
   }
 

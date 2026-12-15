@@ -479,9 +479,13 @@ void main() {
     AchievementsLoader.defaultOffThread = counting;
     var front = true;
     HomeScreen.isForeground = () async => front;
+    // No exe info: the tracker falls back to HomeDeck in front or not
+    // (the runner is not attached in widget tests, even on Windows).
+    HomeScreen.foregroundProcess = () async => null;
     HomeScreen.returnPoll = const Duration(milliseconds: 100);
     addTearDown(() {
       HomeScreen.isForeground = WindowsNativeBridge.isForeground;
+      HomeScreen.foregroundProcess = WindowsNativeBridge.foregroundProcess;
       HomeScreen.returnPoll = const Duration(seconds: 1);
     });
     final harness = await _steamLibrary(tester);
@@ -566,9 +570,13 @@ void main() {
     AchievementsLoader.defaultOffThread = counting;
     var front = true;
     HomeScreen.isForeground = () async => front;
+    // No exe info: the tracker falls back to HomeDeck in front or not
+    // (the runner is not attached in widget tests, even on Windows).
+    HomeScreen.foregroundProcess = () async => null;
     HomeScreen.returnPoll = const Duration(milliseconds: 100);
     addTearDown(() {
       HomeScreen.isForeground = WindowsNativeBridge.isForeground;
+      HomeScreen.foregroundProcess = WindowsNativeBridge.foregroundProcess;
       HomeScreen.returnPoll = const Duration(seconds: 1);
     });
     final harness = await _steamLibrary(tester);
