@@ -14,6 +14,9 @@ import 'package:material_ui/material_ui.dart';
 /// engine's decode thread so a page of tiles stays small in the image cache.
 const tileCoverDecodeWidth = 360;
 
+/// Decode bound for tile icons (exe icons are at most 256 px).
+const tileIconDecodeSide = 256;
+
 class AppTile extends StatelessWidget {
   const AppTile({
     super.key,
@@ -81,11 +84,7 @@ class AppTile extends StatelessWidget {
             if (coverFile != null)
               Image(
                 key: const ValueKey('tile-cover-art'),
-                image: ResizeImage(
-                  ArtFileImage(coverFile!),
-                  width: tileCoverDecodeWidth,
-                  policy: ResizeImagePolicy.fit,
-                ),
+                image: artImage(coverFile!, width: tileCoverDecodeWidth),
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 frameBuilder: (context, child, frame, sync) {
@@ -98,7 +97,9 @@ class AppTile extends StatelessWidget {
               )
             else if (iconFile != null)
               Image(
-                image: ArtFileImage(iconFile!),
+                // M84: extracted icons are small, but a user-picked icon
+                // override can be any size; bound it like every other art.
+                image: artImage(iconFile!, width: tileIconDecodeSide),
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 frameBuilder: (context, child, frame, sync) {

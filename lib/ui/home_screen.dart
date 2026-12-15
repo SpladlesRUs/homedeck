@@ -62,6 +62,7 @@ import 'package:homedeck/ui/notifications_panel.dart';
 import 'package:homedeck/core/notifications.dart';
 import 'package:homedeck/ui/recents_panel.dart';
 import 'package:homedeck/ui/now_playing_tile.dart';
+import 'package:homedeck/ui/settled_art.dart';
 import 'package:homedeck/ui/search_sheet.dart';
 import 'package:homedeck/ui/jump_back_strip.dart';
 import 'package:homedeck/ui/settings_stub.dart';
@@ -8936,27 +8937,45 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: BackdropGroup(
                 child: Stack(
                   children: [
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 280),
-                      // A fast return to the same game can overlap an outgoing
-                      // backdrop. Let the switcher key each transition instance.
-                      transitionBuilder: (child, animation) =>
-                          FadeTransition(
-                            opacity: animation,
-                            child: RepaintBoundary(child: child),
-                          ),
-                      child: ArtBackdrop(
-                        key: ValueKey(
-                          _tab == HomeTab.allApps && heroFile == null
-                              ? 'library-home'
-                              : '${_focusedId ?? 'none'}|${heroFile?.path}',
-                        ),
+                    // M84: the backdrop follows focus only once it has
+                    // settled (artSettleDelay), and at most one outgoing
+                    // layer fades under the new one.
+                    SettledArt<
+                        ({
+                          Color color,
+                          File? imageFile,
+                          File? heroFile,
+                          bool heroStrong,
+                        })>(
+                      settleKey: _tab == HomeTab.allApps && heroFile == null
+                          ? 'library-home'
+                          : '${_focusedId ?? 'none'}|${heroFile?.path}',
+                      data: (
                         color: _tab == HomeTab.allApps
                             ? backdropColorFor(nowPlayingId)
                             : backdropColorFor(_focusedId ?? 'home'),
                         imageFile: _tab == HomeTab.allApps ? null : artFile,
                         heroFile: heroFile,
                         heroStrong: _library.state.heroesEnabled,
+                      ),
+                      builder: (context, key, backdrop) => AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 280),
+                        layoutBuilder: newestOutgoingLayout,
+                        // A fast return to the same game can overlap an
+                        // outgoing backdrop. Let the switcher key each
+                        // transition instance.
+                        transitionBuilder: (child, animation) =>
+                            FadeTransition(
+                              opacity: animation,
+                              child: RepaintBoundary(child: child),
+                            ),
+                        child: ArtBackdrop(
+                          key: ValueKey(key),
+                          color: backdrop.color,
+                          imageFile: backdrop.imageFile,
+                          heroFile: backdrop.heroFile,
+                          heroStrong: backdrop.heroStrong,
+                        ),
                       ),
                     ),
                     Column(

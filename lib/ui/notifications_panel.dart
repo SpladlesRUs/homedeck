@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/core/art_file_image.dart';
 import 'package:homedeck/core/notifications.dart';
 import 'package:homedeck/ui/branding.dart';
@@ -376,10 +377,7 @@ class _NotificationRow extends StatelessWidget {
                   height: side,
                   child: Image(
                     key: Key('notification-art-$index'),
-                    image: ResizeImage(
-                      ArtFileImage(file),
-                      width: (side * 2).round(),
-                    ),
+                    image: artImage(file, width: tileCoverDecodeWidth),
                     fit: BoxFit.cover,
                     gaplessPlayback: true,
                     errorBuilder: (_, _, _) => iconFace,

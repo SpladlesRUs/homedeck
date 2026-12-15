@@ -16,6 +16,7 @@ import 'package:homedeck/ui/library_pin_home_hint.dart';
 import 'package:homedeck/ui/library_rescanning_chrome.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/platform_folder.dart';
+import 'package:homedeck/ui/settled_art.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Settle delay before the folder hero crossfades. Tests set this to zero.
@@ -749,64 +750,70 @@ class _HeroPortrait extends StatelessWidget {
         32 * metrics.scale,
         24 * metrics.scale,
       ),
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 420),
-        switchInCurve: Curves.easeOut,
-        child: Align(
-          key: ValueKey('${app?.id ?? 'none'}|${cover?.path}'),
-          alignment: Alignment.center,
-          child: AspectRatio(
-            aspectRatio: 0.78,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(22),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [color, Color.lerp(color, Colors.black, 0.4)!],
-                      ),
-                    ),
-                  ),
-                  if (cover != null)
-                    Image(
-                      key: const Key('folder-hero-cover-art'),
-                      image: ResizeImage(
-                        ArtFileImage(cover!),
-                        width: heroCoverDecodeWidth,
-                        policy: ResizeImagePolicy.fit,
-                      ),
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                    )
-                  else if (app != null)
-                    Center(
-                      child: Text(
-                        initialFor(app!.displayName),
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 88 * metrics.scale,
-                          shadows: const [
-                            Shadow(color: Color(0x88000000), blurRadius: 18),
+      // M84: swap the portrait only once folder focus has settled, with at
+      // most one outgoing layer.
+      child: SettledArt<({AppRecord? app, File? cover, Color color})>(
+        settleKey: '${app?.id ?? 'none'}|${cover?.path}',
+        data: (app: app, cover: cover, color: color),
+        builder: (context, key, shown) => AnimatedSwitcher(
+          duration: const Duration(milliseconds: 420),
+          switchInCurve: Curves.easeOut,
+          layoutBuilder: newestOutgoingLayout,
+          child: Align(
+            key: ValueKey(key),
+            alignment: Alignment.center,
+            child: AspectRatio(
+              aspectRatio: 0.78,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            shown.color,
+                            Color.lerp(shown.color, Colors.black, 0.4)!,
                           ],
                         ),
                       ),
                     ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0x00000000), Color(0x73000000)],
+                    if (shown.cover case final File cover)
+                      Image(
+                        key: const Key('folder-hero-cover-art'),
+                        image: artImage(cover, width: heroCoverDecodeWidth),
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      )
+                    else if (shown.app case final AppRecord app)
+                      Center(
+                        child: Text(
+                          initialFor(app.displayName),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 88 * metrics.scale,
+                            shadows: const [
+                              Shadow(color: Color(0x88000000), blurRadius: 18),
+                            ],
+                          ),
+                        ),
+                      ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x00000000), Color(0x73000000)],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
