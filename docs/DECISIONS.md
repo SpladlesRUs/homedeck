@@ -4910,6 +4910,100 @@ Steam root:
 
 Checklist: `docs/proof/m85-ally-checklist.md`.
 
+### M86 Collections polish: pin a collection to Home, reorder its games
+
+Closes the first two items of parity-gap "Remaining gaps" 3. Offline, no
+new files, no new image work.
+
+- **Second Home slot kind.** A Home slot holds a game id or a collection
+  slot id `collection:<collection id>` (`lib/core/models/home_layout.dart`
+  `collectionSlotId` / `collectionIdOfSlot`). Game ids are UUIDs, so the
+  prefix never collides with one. It is stored as that plain string in
+  `home.slots` in `library.json`: a profile without collection slots loads
+  and saves byte for byte as before (unit-tested), and an older build
+  reads the string as an unknown game id (an empty cell) and writes it
+  back unchanged, so a downgrade and upgrade keeps the pin. A
+  `{"collection": "<id>"}` entry also reads as a collection slot, and a
+  bare `collection:` reads empty. No version bump. Swap, move, carry,
+  restore-on-cancel and page removal treat a collection slot like a game
+  slot. `restoreHomeSlots` keeps a collection slot while its collection
+  exists.
+- **What Home shows.** `LibraryController.homeSlots()` reads a collection
+  slot as empty until `collections.json` is read (the store is inactive
+  on a cold empty library and during scans, as M73) and once the
+  collection is gone. `homeCollection(slotId)` returns its Library folder
+  (the games it shows, hidden ones left out). The tile
+  (`HomeCollectionTile`, `lib/ui/platform_folder.dart`) is the Library
+  folder's face, square like a game tile: one cover, or a 2×2 mosaic of
+  the first four games' box art, through the same bounded `artImage()`
+  path (M84; the same files the folder tile already decodes, so nothing
+  new is decoded), the collection badge, and "Name · count" on a band.
+  Carousel and XMB get the same face via `HomePin` (game or collection,
+  slot order) and `XmbItem.collection`; Carousel's title / subtitle and
+  XMB's row title show the collection name and "Collection · N games".
+  Jump back in, Recents and the XMB Recents column are built from recents
+  and never read Home slots, so they stay games only.
+- **Pin / Unpin.** From the collection folder's options (`-` / View on
+  the Library folder: Rename, Pin to Home / Unpin from Home, Reorder
+  games, Delete collection) and the Start menu ("Pin collection to Home",
+  "Unpin collection from Home"). Pin takes the first empty slot and
+  leaves focus on the folder in the Library (unlike a game's Add to Home,
+  which jumps to Home: a collection pin is usually one of several Library
+  edits). `-` on a Home collection tile opens the same options, and the
+  Start menu on it offers Unpin.
+- **A / B.** A (or Enter, a tap, `collection-home-open`) on a Home
+  collection tile opens its folder in the Library on the first game.
+  `_collectionConfirmedAt` drops a late copy of that Enter for 450 ms,
+  and the runner consumes Enter while a collection tile is focused, so a
+  slow second copy can never launch the folder's first game. B (or the
+  breadcrumb) from that folder returns to Home with the same tile focused
+  (same page; the XMB column it was in). Opening any other folder or
+  changing tabs forgets the way back.
+- **Rename / delete.** The slot holds the collection id, so a rename
+  shows on the next frame. `LibraryController` listens to the collections
+  store and, once it is read, empties any slot whose collection is gone
+  (one library.json commit; only when such a slot exists). Deleting from
+  the Home tile's options leaves Home focus on the emptied cell.
+- **Home edit mode.** A collection tile is picked up / carried / dropped /
+  cancelled like a game tile (Standard), and X / Remove takes it off Home
+  in every layout (the collection stays). Media on a collection tile says
+  "Pick a game tile to change its art."
+- **Reorder.** "Reorder games" (options sheet, Start menu, or
+  `collection-reorder`; collections with two or more shown games) opens
+  the folder if needed and carries the focused game (from the Library
+  root: the first). D-pad moves it one place (Up / Down a row of three),
+  A / Enter drops, B cancels and writes the order from before Reorder
+  back. LB / RB, Start and `-` do nothing while carrying, a tab change
+  cancels, and the runner consumes Enter (one confirm, never a launch).
+  Each step is stored through `CollectionsStore.reorder` (coalesced
+  off-thread writes as every M73 edit), so the folder, Search's folder
+  result and XMB show it at once. `movedInCollection` moves a game among
+  the games the folder shows, and hidden or removed games keep their
+  stored positions.
+- **UIA (x slots 190-196; 197-199 spare).** `collection-home-state`
+  (Text): `pins=<n> slots=<i>:<id>,… focus=<id|none>
+  where=<home|library|folder|none> pinned=<yes|no|-> reorder=<off|i/n>
+  last=<action> order="<game>"|…`. Buttons `collection-home-pin`,
+  `collection-home-unpin`, `collection-home-open`, `collection-reorder`,
+  and while carrying `collection-reorder-drop` /
+  `collection-reorder-cancel`. Hidden until `collections.json` is read and
+  under Settings / full-screen pages (as M73), so the M60 cold-empty dumps
+  are unchanged.
+- **Traces.** `collection_home_pin id= slot=`, `collection_home_unpin id=
+  from=<library|home|home_edit|delete> slot=`, `collection_home_open id=
+  games= layout=`, `collection_home_back id= on_home=`,
+  `collection_reorder_start id= at=i/n`, `collection_reorder_move id=
+  from= to=`, `collection_reorder_drop id= at= changed=`,
+  `collection_reorder_cancel id=`, and the runner's
+  `enter_confirm target=collection_home|collection_reorder`.
+
+The M73 options sheet now has more rows, so its widget test walks Down to
+Delete. CI adds no new smoke; the widget tests cover pin, open, back,
+edit-mode remove, rename / delete propagation, reorder drop / cancel and
+Carousel / XMB.
+
+Checklist: `docs/proof/m86-ally-checklist.md`.
+
 ### M87 Search: collections as results, store / platform filters
 
 `docs/parity-gap.md` listed two small Search gaps (Global search row,

@@ -24,6 +24,25 @@ class FolderHero {
   static Duration settle = const Duration(milliseconds: 350);
 }
 
+/// Box art of a collection's first games (up to four), for its folder
+/// tile and (M86) its Home tile.
+List<File> collectionCoverFiles(
+  LibraryController controller,
+  LibrarySection section,
+) {
+  final covers = <File>[];
+  for (final app in section.apps) {
+    final file = controller.artFor(app)?.artCover ?? controller.iconFile(app);
+    if (file != null) {
+      covers.add(file);
+      if (covers.length == 4) {
+        break;
+      }
+    }
+  }
+  return covers;
+}
+
 class LibraryView extends StatelessWidget {
   const LibraryView({
     super.key,
@@ -48,7 +67,11 @@ class LibraryView extends StatelessWidget {
     this.chipsFocused = false,
     this.moveMode = false,
     this.rescanning = false,
+    this.reorderPickedId,
   });
+
+  /// M86: the game carried while a collection is reordered.
+  final String? reorderPickedId;
 
   final LibraryController controller;
   final HomeDeckMetrics metrics;
@@ -83,19 +106,8 @@ class LibraryView extends StatelessWidget {
       controller.apps.isNotEmpty &&
       controller.home.lastOccupiedIndex < 0;
 
-  List<File> _collectionCovers(LibrarySection section) {
-    final covers = <File>[];
-    for (final app in section.apps) {
-      final file = controller.artFor(app)?.artCover ?? controller.iconFile(app);
-      if (file != null) {
-        covers.add(file);
-        if (covers.length == 4) {
-          break;
-        }
-      }
-    }
-    return covers;
-  }
+  List<File> _collectionCovers(LibrarySection section) =>
+      collectionCoverFiles(controller, section);
 
   @override
   Widget build(BuildContext context) {
@@ -128,6 +140,7 @@ class LibraryView extends StatelessWidget {
         focusNodeFor: focusNodeFor,
         showPinHomeHint: _needsFirstPinHint,
         onPinToHome: onPinToHome,
+        pickedId: reorderPickedId,
       );
     } else if (controller.apps.isEmpty) {
       // Zero-record Library: clear empty chrome + CTA (M54), not silent blank.
@@ -392,7 +405,11 @@ class FolderInterior extends StatefulWidget {
     this.onPage,
     this.showPinHomeHint = false,
     this.onPinToHome,
+    this.pickedId,
   });
+
+  /// M86: the game carried while this collection is reordered.
+  final String? pickedId;
 
   final LibrarySection section;
   /// Page the game grid by -1 / +1 (page indicator chevrons).
@@ -496,6 +513,19 @@ class _FolderInteriorState extends State<FolderInterior> {
                     onAddToHome: widget.onPinToHome!,
                     padded: false,
                   ),
+                if (widget.pickedId != null)
+                  Padding(
+                    padding: EdgeInsets.only(top: 4 * widget.metrics.scale),
+                    child: Text(
+                      'Reordering  ·  D-pad to move  ·  A: drop  ·  B: cancel',
+                      key: const Key('collection-reorder-hint'),
+                      style: TextStyle(
+                        color: HomeDeckColors.cyan,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13 * widget.metrics.scale,
+                      ),
+                    ),
+                  ),
                 SizedBox(height: 10 * widget.metrics.scale),
                 if (widget.section.isCollection && apps.isEmpty)
                   Text(
@@ -577,7 +607,8 @@ class _FolderInteriorState extends State<FolderInterior> {
         hidden: widget.controller.isHidden(app.id),
         focused: widget.focusedId == app.id,
         hovered: widget.hoveredId == app.id,
-        moveMode: false,
+        moveMode: widget.pickedId != null,
+        picked: widget.pickedId == app.id,
         focusNode: widget.focusNodeFor(app.id),
         onActivate: () => widget.onLaunch(app),
         onFocus: () => widget.onFocus(app.id),

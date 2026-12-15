@@ -3,8 +3,10 @@ import 'package:homedeck/core/menu_music.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/library_view.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/now_playing_tile.dart';
+import 'package:homedeck/ui/platform_folder.dart';
 import 'package:material_ui/material_ui.dart';
 
 const addTileId = '__homedeck_add__';
@@ -39,10 +41,14 @@ class HomeGrid extends StatelessWidget {
     required this.focusNodeFor,
     this.featured,
     this.pickedId,
+    this.onOpenCollection,
   });
 
   /// M79: the tile carried in Home edit mode.
   final String? pickedId;
+
+  /// M86: A / a tap on a collection slot (its slot id).
+  final ValueChanged<String>? onOpenCollection;
 
   final LibraryController controller;
   final HomeDeckMetrics metrics;
@@ -106,6 +112,24 @@ class HomeGrid extends StatelessWidget {
     final index = pageStart + local;
     final id = local < slots.length ? slots[local] : null;
     if (id != null) {
+      final collection = controller.homeCollection(id);
+      if (collection != null) {
+        return HomeCollectionTile(
+          key: ValueKey('tile-$id'),
+          title: collection.title,
+          count: collection.apps.length,
+          covers: collectionCoverFiles(controller, collection),
+          metrics: metrics,
+          focused: focusedId == id,
+          hovered: hoveredId == id,
+          moveMode: moveMode,
+          picked: pickedId == id,
+          focusNode: focusNodeFor(id),
+          onActivate: () => onOpenCollection?.call(id),
+          onFocus: () => onFocus(id),
+          onHover: (hover) => onHover(hover ? id : null),
+        );
+      }
       final app = controller.byId(id);
       if (app != null) {
         return AppTile(
@@ -165,10 +189,14 @@ class HomePagedView extends StatelessWidget {
     required this.focusNodeFor,
     this.header,
     this.pickedId,
+    this.onOpenCollection,
   });
 
   /// M79: the tile carried in Home edit mode.
   final String? pickedId;
+
+  /// M86: A / a tap on a collection slot.
+  final ValueChanged<String>? onOpenCollection;
 
   final LibraryController controller;
   final HomeDeckMetrics metrics;
@@ -246,6 +274,7 @@ class HomePagedView extends StatelessWidget {
                 onEmptyActivate: onEmptyActivate,
                 onReorderDrop: onReorderDrop,
                 focusNodeFor: focusNodeFor,
+                onOpenCollection: onOpenCollection,
               ),
             ),
           ),

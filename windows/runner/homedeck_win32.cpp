@@ -1440,6 +1440,50 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setCollectionHomePeers") {
+          std::string status;
+          int64_t seq = 0;
+          bool pin = false;
+          bool unpin = false;
+          bool open = false;
+          bool reorder = false;
+          bool reordering = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("status"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                status = *value;
+              }
+            }
+            const auto flag = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return false;
+              }
+              const auto* value = std::get_if<bool>(&found->second);
+              return value != nullptr && *value;
+            };
+            pin = flag("pin");
+            unpin = flag("unpin");
+            open = flag("open");
+            reorder = flag("reorder");
+            reordering = flag("reordering");
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetCollectionHomePeers(seq, Utf8ToWide(status), pin, unpin, open,
+                                 reorder, reordering);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setNotificationsPeers") {
           std::string status;
           bool open_visible = false;
@@ -2457,6 +2501,20 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
       return true;
     }
   }
+  // M86 a Home collection tile (A opens its folder) or reorder mode inside
+  // a collection (A drops): one confirm, never a launch. Consumed so a late
+  // Flutter copy cannot launch the game focus lands on.
+  if (collection_home_focus_ || collection_reordering_) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      AppendScanTrace(std::string("enter_confirm target=") +
+                      (collection_reordering_ ? "collection_reorder"
+                                              : "collection_home") +
+                      " src=" + (from_hook ? "hook" : "key"));
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
   // M67 Recents drawer: one confirm launches the selected row. Consumed:
   // the mirror is empty under the drawer, so the unconsumed key also
   // reached Flutter and a late copy launched again.
@@ -3462,6 +3520,48 @@ void HomedeckWin32::SetAchievementNotifyPeer(int64_t seq,
     achievement_notify_state_peer_.SetName(status);
   }
   achievement_notify_state_peer_.SetVisible(parent, visible, nullptr);
+}
+
+void HomedeckWin32::SetCollectionHomePeers(int64_t seq,
+                                           const std::wstring& status,
+                                           bool pin, bool unpin, bool open,
+                                           bool reorder, bool reordering) {
+  if (seq <= collection_home_seq_) {
+    return;
+  }
+  collection_home_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool visible = !status.empty();
+  collection_home_focus_ = visible && open;
+  collection_reordering_ = visible && reordering;
+  if (visible) {
+    collection_home_state_peer_.SetName(status);
+  }
+  collection_home_state_peer_.SetVisible(parent, visible, nullptr);
+  collection_home_pin_peer_.SetVisible(
+      parent, visible && pin, [this]() { NotifyCollectionHomePeer("pin"); });
+  collection_home_unpin_peer_.SetVisible(
+      parent, visible && unpin,
+      [this]() { NotifyCollectionHomePeer("unpin"); });
+  collection_home_open_peer_.SetVisible(
+      parent, visible && open, [this]() { NotifyCollectionHomePeer("open"); });
+  collection_reorder_peer_.SetVisible(
+      parent, visible && reorder,
+      [this]() { NotifyCollectionHomePeer("reorder"); });
+  collection_reorder_drop_peer_.SetVisible(
+      parent, collection_reordering_,
+      [this]() { NotifyCollectionHomePeer("drop"); });
+  collection_reorder_cancel_peer_.SetVisible(
+      parent, collection_reordering_,
+      [this]() { NotifyCollectionHomePeer("cancel"); });
+}
+
+void HomedeckWin32::NotifyCollectionHomePeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "collectionHomePeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
+  }
 }
 
 void HomedeckWin32::NotifyNotificationsPeer(const char* action) {

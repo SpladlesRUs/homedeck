@@ -6,6 +6,8 @@ import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/library_view.dart';
+import 'package:homedeck/ui/platform_folder.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// M75 XMB Home: a cross of a horizontal category row (Home pins, Recents,
@@ -305,8 +307,32 @@ class _ItemRow extends StatelessWidget {
     final scale = metrics.scale;
     final thumb = (focused ? 104 : 58) * scale;
     final app = item.app;
+    final collection = item.kind == XmbItemKind.collection
+        ? controller.homeCollection(item.id)
+        : null;
     final Widget face;
-    if (app != null) {
+    if (collection != null) {
+      // M86: a collection pinned to Home.
+      face = HomeCollectionTile(
+        key: ValueKey('xmb-tile-${item.id}'),
+        title: collection.title,
+        count: collection.apps.length,
+        covers: collectionCoverFiles(controller, collection),
+        metrics: metrics,
+        focused: focused,
+        hovered: hovered,
+        selectOnFocusGain: false,
+        showName: false,
+        focusNode: focusNode,
+        onActivate: onActivate,
+        onFocus: () {
+          if (context.mounted) {
+            onFocus();
+          }
+        },
+        onHover: onHover,
+      );
+    } else if (app != null) {
       face = AppTile(
         key: ValueKey('xmb-tile-${app.id}'),
         app: app,
@@ -391,9 +417,11 @@ class _ItemRow extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (focused && app != null)
+                  if (focused && (app != null || collection != null))
                     Text(
-                      platformBadgeLabel(app),
+                      app != null
+                          ? platformBadgeLabel(app)
+                          : 'Collection  ·  ${collection!.apps.length} games',
                       style: TextStyle(
                         color: HomeDeckColors.muted,
                         fontWeight: FontWeight.w700,
