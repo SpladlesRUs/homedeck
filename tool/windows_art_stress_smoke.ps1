@@ -27,14 +27,23 @@
 # Search is open. HomeDeck is brought to the foreground before every phase
 # so keys never reach another window.
 #
+# -EmptyHome (CI): the same fixture, but no pins and no recents are seeded,
+# like an Ally profile whose Standard Home is empty. Jump back in must SKIP.
+#
+# Phases with nothing to move over SKIP with a reason instead of failing:
+# Jump back in with no recents, and a Home layout whose sweep moved nothing
+# while it showed no games (`index=0/0`). Library folder and Search never
+# skip: they must run and move focus on every profile.
+#
 # Gates (any one fails the run):
 #   - the homedeck.exe process is alive at the end (no crash / exit),
 #   - 0 hung WM_NULL probes (SendMessageTimeout 2s, SMTO_ABORTIFHUNG after
 #     every key),
 #   - no Application Error (event 1000) or WER (1001) entry naming
 #     homedeck.exe since the run started,
-#   - every phase ran at least once and moved focus (`game-art-state` /
-#     `search-state` / `home-layout-state` / `jump-back-state` changed).
+#   - folder and search ran and moved focus (`game-art-state` /
+#     `search-state` changed); every other phase either did the same
+#     (`home-layout-state` / `jump-back-state`) or SKIPped for no content.
 # Screenshots + a summary land in smoke-art-stress\.
 param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
@@ -45,6 +54,8 @@ param(
   [int]$Recents = 6,
   [string]$Query = 'art',
   [switch]$RealProfile,
+  # Fixture without pins / recents (an empty Standard Home).
+  [switch]$EmptyHome,
   # Extra runner arguments, e.g. '--renderer=skia' (M84 opt-in).
   [string]$ExtraArgs = ''
 )
@@ -73,6 +84,14 @@ $script:hung = 0
 $script:keys = 0
 $phaseRuns = @{ folder = 0; search = 0; carousel = 0; xmb = 0; standard = 0; jump = 0 }
 $phaseMoves = @{ folder = 0; search = 0; carousel = 0; xmb = 0; standard = 0; jump = 0 }
+# Phase -> why it had nothing to stress (empty Home, no recents).
+$phaseSkips = @{}
+# Pinned games total from `home-layout-state` (`index=<i>/<total>`), or -1.
+function LayoutTotal() {
+  $m = [regex]::Match((UiaName 'home-layout-state'), ' index=\d+/(\d+)')
+  if ($m.Success) { return [int]$m.Groups[1].Value }
+  return -1
+}
 $runStart = Get-Date
 
 function Log($m) { Write-Host ("[{0}] {1}" -f (Get-Date).ToString('HH:mm:ss.fff'), $m) }
@@ -232,11 +251,13 @@ function CrashEvents([datetime]$since) {
   }
 }
 
-# Home is up when a Home-only peer is visible: jump-back-state (Standard)
-# or home-layout-state naming Carousel / XMB.
+# Home is up when `home-layout-state` is visible: the app shows it on the
+# Home tab in every layout, including an empty Standard Home with no pins
+# and no recents (M75; hidden on every other tab). Ally FAIL @ d143d86: the
+# old test also wanted jump-back-state or Carousel / XMB, which an
+# unpinned, recents-less Standard Home never has.
 function OnHome() {
-  if ((UiaName 'jump-back-state') -ne '') { return $true }
-  return ((UiaName 'home-layout-state') -match '^layout=(carousel|xmb)')
+  return ((UiaName 'home-layout-state') -match '^layout=(standard|carousel|xmb) ')
 }
 function Go-Home() {
   if (OnHome) { return $true }
@@ -286,15 +307,28 @@ function Phase-Layout([string]$layout, [string[]]$keys) {
   if (-not (Invoke-Id "appearance-layout-$layout")) { Log "  warn: appearance-layout-$layout missing"; return }
   [void](WaitFor { (UiaName 'home-layout-state') -match "^layout=$layout" } 5)
   if (-not (Focus-HomeDeck)) { return }
+  $total = LayoutTotal
+  $movesBefore = $phaseMoves[$layout]
   $phaseRuns[$layout]++
   Sweep $layout 'home-layout-state' $keys
   if ($phaseRuns[$layout] -eq 1) { Shot $layout }
+  if ($phaseMoves[$layout] -eq $movesBefore -and $total -eq 0) {
+    $phaseSkips[$layout] = "no pinned games on Home ('$(UiaName 'home-layout-state')')"
+  }
 }
 function Phase-JumpBack() {
   if (-not (Go-Home)) { return }
   if ((UiaName 'home-layout-state') -notmatch '^layout=standard') {
     [void](Invoke-Id 'appearance-layout-standard')
-    [void](WaitFor { (UiaName 'jump-back-state') -ne '' } 5)
+    [void](WaitFor { (UiaName 'home-layout-state') -match '^layout=standard ' } 5)
+  }
+  # The strip's peer reads count=0 when Recents is empty or the strip is
+  # switched off; it is hidden until Recents has been read.
+  [void](WaitFor { (UiaName 'jump-back-state') -ne '' } 3)
+  $strip = UiaName 'jump-back-state'
+  if ($strip -notmatch 'count=[1-9]') {
+    $phaseSkips.jump = "no Jump back in cards (jump-back-state='$strip')"
+    return
   }
   if (-not (Focus-HomeDeck)) { return }
   $inStrip = $false
@@ -303,6 +337,7 @@ function Phase-JumpBack() {
     if (WaitFor { (UiaName 'jump-back-state') -match 'focus=(?!none)' } 1) { $inStrip = $true; break }
   }
   if (-not $inStrip) { Log ("  warn: Jump back in not focused: '{0}'" -f (UiaName 'jump-back-state')); return }
+  $phaseSkips.Remove('jump')
   $phaseRuns.jump++
   Sweep 'jump' 'jump-back-state' ((Repeat '{RIGHT}' 6) + (Repeat '{LEFT}' 6) + (Repeat '{RIGHT}' 6) + (Repeat '{LEFT}' 6))
   if ($phaseRuns.jump -eq 1) { Shot 'jump_back' }
@@ -342,6 +377,11 @@ try {
     $imported = WaitFor { (AppCount) -ge $Games -and (ScanEnds 'steam') -gt $ends0 } 90
     Check 'stress_fixture_imported' $imported ("apps={0} of {1}" -f (AppCount), $Games)
 
+    if ($EmptyHome) {
+      # Leave Home as the import left it: no pins, no recents.
+      Remove-Item Env:HOMEDECK_STEAM_ROOT
+      Check 'stress_empty_home_profile' (WaitFor { (UiaName 'home-layout-state') -match ' index=\d+/0 ' } 15) ("home-layout-state='{0}' jump-back-state='{1}'" -f (UiaName 'home-layout-state'), (UiaName 'jump-back-state'))
+    } else {
     # Pins + recents written while stopped (no launches, no pin keys).
     Stop-Process -Id $proc.Id -Force
     [void]$proc.WaitForExit(10000)
@@ -373,6 +413,7 @@ try {
     Start-HomeDeck
     Remove-Item Env:HOMEDECK_STEAM_ROOT
     Check 'stress_pins_seeded' (WaitFor { (UiaName 'jump-back-state') -match 'count=[1-9]' } 30) ("jump-back-state='{0}' pins={1}" -f (UiaName 'jump-back-state'), $pinIds.Count)
+    }
   } else {
     Log 'Real profile: nothing is deleted, written, scanned, pinned or launched.'
     $running = @(Get-Process homedeck -ErrorAction SilentlyContinue)
@@ -382,6 +423,8 @@ try {
     Start-HomeDeck
     [void](WaitFor { $null -ne (Find-Uia 'library-open') } 60)
   }
+  # Every profile starts on Home, pinned or not (Ally FAIL @ d143d86).
+  Check 'stress_home_detected' (WaitFor { OnHome } 30) ("home-layout-state='{0}' jump-back-state='{1}'" -f (UiaName 'home-layout-state'), (UiaName 'jump-back-state'))
   $layoutBefore = (UiaName 'home-layout-state') -replace '^layout=(\w+).*', '$1'
   Log ("renderer trace: {0}" -f ((Get-Content $trace -ErrorAction SilentlyContinue | Select-String -SimpleMatch ' renderer ' | Select-Object -Last 1) -join ''))
 
@@ -415,17 +458,28 @@ try {
   foreach ($e in $events) { Log ("  event {0} {1}: {2}" -f $e.Id, $e.TimeCreated, ($e.Message -replace '\s+', ' ')) }
   Check 'stress_no_application_error' ($events.Count -eq 0) ("{0} Application Error / WER entries for homedeck.exe" -f $events.Count)
   foreach ($phase in 'folder', 'search', 'carousel', 'xmb', 'standard', 'jump') {
-    Check "stress_phase_$phase" ($phaseRuns[$phase] -gt 0 -and $phaseMoves[$phase] -gt 0) ("runs={0} focus changes seen={1}" -f $phaseRuns[$phase], $phaseMoves[$phase])
+    $ran = $phaseRuns[$phase] -gt 0 -and $phaseMoves[$phase] -gt 0
+    $detail = "runs={0} focus changes seen={1}" -f $phaseRuns[$phase], $phaseMoves[$phase]
+    # Library folder and Search always have content: never skipped.
+    if (-not $ran -and $phase -notin 'folder', 'search' -and $phaseSkips.ContainsKey($phase)) {
+      Log ("CHECK stress_phase_{0}: SKIP -- {1} ({2})" -f $phase, $phaseSkips[$phase], $detail)
+      continue
+    }
+    Check "stress_phase_$phase" $ran $detail
+  }
+  if ($EmptyHome) {
+    Check 'stress_empty_home_jump_skipped' ($phaseSkips.ContainsKey('jump') -and $phaseRuns.jump -eq 0) ("skip='{0}'" -f $phaseSkips['jump'])
   }
   # Leave the Ally on the layout it started with.
   if ($RealProfile -and $alive -and $layoutBefore -match '^(standard|carousel|xmb)$') {
     if (Go-Home) { [void](Invoke-Id "appearance-layout-$layoutBefore" 5) }
   }
   [IO.File]::WriteAllText((Join-Path $shots 'summary.txt'),
-    ("minutes={0:N1} cycles={1} keys={2} probes={3} hung={4} alive={5} events={6} runs={7} moves={8}" -f
+    ("minutes={0:N1} cycles={1} keys={2} probes={3} hung={4} alive={5} events={6} runs={7} moves={8} skipped={9}" -f
       ((Get-Date) - $runStart).TotalMinutes, $cycle, $script:keys, $script:probes, $script:hung, $alive, $events.Count,
       (($phaseRuns.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ','),
-      (($phaseMoves.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ',')))
+      (($phaseMoves.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ','),
+      (($phaseSkips.Keys | Sort-Object) -join ',')))
 } finally {
   if (-not $RealProfile -and $proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   if (-not $RealProfile) { Remove-Item -Recurse -Force $fixtureRoot -ErrorAction SilentlyContinue }

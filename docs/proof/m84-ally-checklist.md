@@ -23,7 +23,8 @@ console (read the event log with `Get-WinEvent` from the harness instead).
 2. Note the newest existing `homedeck.exe*.dmp` in
    `%LOCALAPPDATA%\CrashDumps` and the newest Application Error 1000 for
    homedeck.exe (Dec 14 16:19:34 expected), so new ones stand out.
-3. Optional, recommended: if a debugger can be installed temporarily
+3. Done for the Dec 14 dump (CDB, see DECISIONS M84): thread 20, AMD-only
+   frames, read of 0x4c. For any *new* dump, repeat it. Optional: if a debugger can be installed temporarily
    (WinDbg from the Store), open `homedeck.exe.29380.dmp` and attach
    `!analyze -v`, `.ecxr`, `k 30` and `~*k 8` to the report. The thread
    that faulted (raster, io, or a worker) and the ANGLE / Impeller frames
@@ -45,8 +46,11 @@ console (read the event log with `Get-WinEvent` from the harness instead).
 
    PASS: `ART_STRESS PASS`. Specifically `stress_process_alive`,
    `stress_no_hung_probes` (hung=0), `stress_no_application_error` (0
-   entries), and all six `stress_phase_*` checks (folder, search,
-   carousel, xmb, standard, jump), each with focus changes seen. Attach
+   entries), `stress_home_detected`, and `stress_phase_folder` /
+   `stress_phase_search` with focus changes seen. The other four
+   (carousel, xmb, standard, jump) either PASS with focus changes or log
+   `SKIP` with a reason when the profile has nothing there (no pins, no
+   recents). Report which ones skipped and why. Attach
    `smoke-art-stress\summary.txt`, the screenshots and the console log.
    The run leaves your Home layout as it found it. It never presses
    Enter / A, never scans, pins or launches, and types letters only into
