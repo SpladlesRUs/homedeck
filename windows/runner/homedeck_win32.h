@@ -597,8 +597,11 @@ class HomedeckWin32 {
   // Enter posts one WM_HOMEDECK_CONFIRM. Stale |seq| is ignored.
   // M80: |recent_visible| shows `search-recent-run` / `-remove` / `-next`
   // / `-previous` (x slots 140-143) while the recent-query list is up.
+  // M87: |filters_visible| shows `search-filter-next` / `-previous` (x 144-
+  // 145) and |filter_clear_visible| `search-filter-clear` (146).
   void SetSearchPeers(int64_t seq, bool open_visible,
-                      const std::wstring& status, bool recent_visible);
+                      const std::wstring& status, bool recent_visible,
+                      bool filters_visible, bool filter_clear_visible);
 
   bool SearchOpen() const { return search_open_; }
 
@@ -1149,6 +1152,16 @@ class HomedeckWin32 {
   SettingsUiaPeer search_recent_previous_peer_{
       SettingsUiaPeer::Kind::kButton, L"HomeDeckSearchRecentPreviousUiaPeer",
       L"search-recent-previous", L"Previous recent search", 143};
+  // M87 store / platform filters (x slots 144-146; 147-149 spare).
+  SettingsUiaPeer search_filter_next_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckSearchFilterNextUiaPeer",
+      L"search-filter-next", L"Next filter", 144};
+  SettingsUiaPeer search_filter_previous_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckSearchFilterPreviousUiaPeer",
+      L"search-filter-previous", L"Previous filter", 145};
+  SettingsUiaPeer search_filter_clear_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckSearchFilterClearUiaPeer",
+      L"search-filter-clear", L"Clear filter", 146};
   int64_t search_seq_ = 0;
   bool search_open_ = false;
   SettingsUiaPeer collections_state_peer_{SettingsUiaPeer::Kind::kText,

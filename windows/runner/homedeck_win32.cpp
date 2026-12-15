@@ -1551,8 +1551,28 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
               }
             }
           }
+          bool filters_visible = false;
+          bool filter_clear_visible = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto filters_it =
+                args->find(flutter::EncodableValue("filtersVisible"));
+            if (filters_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&filters_it->second)) {
+                filters_visible = *flag;
+              }
+            }
+            auto clear_it =
+                args->find(flutter::EncodableValue("filterClearVisible"));
+            if (clear_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&clear_it->second)) {
+                filter_clear_visible = *flag;
+              }
+            }
+          }
           SetSearchPeers(seq, open_visible, Utf8ToWide(status),
-                         recent_visible);
+                         recent_visible, filters_visible,
+                         filter_clear_visible);
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -3536,7 +3556,8 @@ void HomedeckWin32::NotifyGameDetailPeer(const char* action) {
 
 void HomedeckWin32::SetSearchPeers(int64_t seq, bool open_visible,
                                    const std::wstring& status,
-                                   bool recent_visible) {
+                                   bool recent_visible, bool filters_visible,
+                                   bool filter_clear_visible) {
   if (seq <= search_seq_) {
     return;
   }
@@ -3569,6 +3590,14 @@ void HomedeckWin32::SetSearchPeers(int64_t seq, bool open_visible,
       parent, recent, [this]() { NotifySearchPeer("recent-next"); });
   search_recent_previous_peer_.SetVisible(
       parent, recent, [this]() { NotifySearchPeer("recent-previous"); });
+  const bool filters = open && filters_visible;
+  search_filter_next_peer_.SetVisible(
+      parent, filters, [this]() { NotifySearchPeer("filter-next"); });
+  search_filter_previous_peer_.SetVisible(
+      parent, filters, [this]() { NotifySearchPeer("filter-previous"); });
+  search_filter_clear_peer_.SetVisible(
+      parent, open && filter_clear_visible,
+      [this]() { NotifySearchPeer("filter-clear"); });
 }
 
 void HomedeckWin32::NotifySearchPeer(const char* action) {

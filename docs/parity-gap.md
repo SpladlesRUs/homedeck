@@ -4,7 +4,8 @@ Refreshed for M83 against `main` @ `becbf6c` (M82-core, #90) plus the M83
 pull request (local Notifications). The first audit (M64) was taken on
 `134f23f` (M63); its rows and ranked list were stale after M64–M82 and are
 replaced here. M85 (achievement notifications, on `main` @ `65c8d31` with
-M78) closed the top remaining gap; its rows are updated below. The question for each row is still "does this feel like
+M78) closed the top remaining gap; its rows are updated below. M87 closed
+the two Search gaps (collections as results, store / platform filters). The question for each row is still "does this feel like
 iiSU on a ROG Ally X, driven only by the controller, on a real library
 (dozens to hundreds of titles)?"
 
@@ -40,9 +41,9 @@ no account. Online features are listed separately at the end.
 | Launch + return to home | done — ShellExecute on a worker thread (no UI stall on Steam / store URIs), one launch per press, fullscreen on launch, restore when a tracked `.exe` / `.lnk` exits, music ducks; Steam / store URIs are not waited on | M72 | `lib/platform/windows_adapter.dart`, `windows/runner/homedeck_win32.cpp` |
 | Controller-only navigation | done for every screen above — D-pad / A / B / X / Y / LB / RB / Start / Back drive Home, Library, folders, overlays, Search and setup through XInput; on-screen keyboards for Search, collection names and Game settings. Physical controller checks on the Ally are deferred by the owner (CI drives the same paths with keys and UIA) | M64, M70, M73, M82 | `lib/core/gamepad.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/on_screen_keyboard.dart` |
 | Themes / appearance (presets, colours, fonts, glass blur, selection ring, background dim, dynamic borders, platform badges, heroes) | done — all apply live, persist and survive relaunch | M71 | `lib/ui/appearance_panel.dart`, `lib/core/appearance.dart`, `lib/core/border_colors.dart` |
-| Global search (Y) | done — on-screen keyboard (with an accent row), physical typing in any layout, typo-tolerant ranking (exact / prefix always first, initials, accents folded), games and folders with cover art, last 8 searches when empty. Small gaps: collections are not results; no search by store / platform | M70, M80 | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart`, `lib/core/search_history.dart` |
+| Global search (Y) | done — on-screen keyboard (with an accent row), physical typing in any layout, typo-tolerant ranking (exact / prefix always first, initials, accents folded), games, folders and collections with cover art (A on a collection opens it, B returns to Search as it was), store / platform filters (LB / RB or a chip row above the results; B clears in one press; an empty query + filter lists that store), last 8 searches when empty | M70, M80, M87 | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart`, `lib/core/search_history.dart` |
 | Favorites (Add to Home) | done — Add / Remove from Home, bare H, tile menu | before M60; M79 | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
-| Collections | done — named collections as Library folders with box-art covers; add from the detail page or tile menu, rename / delete on the on-screen keyboard, persisted. Small gaps: a collection cannot be pinned to Home (Home slots hold game ids only), no reordering inside one, not search results | M73 | `lib/core/collections.dart`, `lib/ui/collection_sheets.dart` |
+| Collections | done — named collections as Library folders with box-art covers; add from the detail page or tile menu, rename / delete on the on-screen keyboard, persisted; Global Search finds them by name (M87). Small gaps: a collection cannot be pinned to Home (Home slots hold game ids only), no reordering inside one | M73, M87 | `lib/core/collections.dart`, `lib/ui/collection_sheets.dart`, `lib/core/global_search.dart` |
 | Recents / app drawer | done — every launch recorded; drawer lists the last 20 with cover art, A relaunches, Settings clears | M67 | `lib/core/recents.dart`, `lib/ui/recents_panel.dart` |
 | Notifications (bell) | done for local events (M83) — "N new games added" after a scan (A opens the folder with them), game removed, launch failures with the game (A opens its page), scan and setup errors (A opens Settings), Steam achievements unlocked since the last check ("<Game>: N new achievements", newest named; A opens the game's Trophies section); unread badge, opening reads all, D-pad / A / X / Clear all, last 50 persisted off the UI thread; never opens by itself, never moves focus. Online notifications are out of scope (below) | M83, M85 | `lib/core/notifications.dart`, `lib/ui/notifications_panel.dart`, `lib/core/achievement_notify.dart` |
 | Achievements (Trophies tab) | done for Steam — read offline from Steam's local stats and library caches (no network, no API key): recent unlocks across games, per-game unlocked / total and percent (rounded like Steam) sorted by last played, D-pad navigable, A opens the game's detail achievements section (unlock time in local time, icon or trophy glyph, locked greyed, hidden kept secret), B back; refreshes after rescans and on every return from a launched game. Unlock times are the ones Steam keeps on the device and can differ from the Steam page after a re-sync. Gaps: other stores have no offline data (nothing shown); RetroAchievements needs a login (later opt-in). New unlocks post a notification after a return from a game or a rescan (M85: offline per-game snapshot, first sight of a game seeds silently, never posted twice) | M78, M85 | `lib/core/steam_achievements.dart`, `lib/ui/achievements_view.dart`, `lib/ui/game_detail_page.dart` |
@@ -70,7 +71,8 @@ The M64 ranked list, with where each one closed:
 5. No first-run setup: **M69**; look and ROM steps **M81**.
 6. Appearance panels were stubs: **M71**; Carousel / XMB layouts **M75**.
 7. Search had no D-pad selection or on-screen keyboard: **M70**; fuzzy
-   ranking and recent searches **M80**.
+   ranking and recent searches **M80**; collections as results and store /
+   platform filters **M87**.
 8. No collections: **M73**.
 9. No explicit sleep / resume handling: **M74**.
 10. (Added after M64) Launches stalled the UI thread on Steam / store
@@ -96,8 +98,8 @@ waiting on the owner or needs the network.
    Skia renderer is the A/B.
 3. **Small offline polish** (none blocks a controller user): pin a
    collection to Home (needs a second Home slot kind), reorder games
-   inside a collection, collections and store / platform filters in
-   Search.
+   inside a collection. (Collections and store / platform filters in
+   Search: **M87**.)
 
 ### Online (out of scope while HomeDeck stays offline)
 
@@ -138,6 +140,7 @@ One line per milestone that moved a row above; details are in
 | M80 | fuzzy search and recent searches |
 | M81 | first-run look and ROM folder steps |
 | M82 | per-game settings |
+| M87 | collections as Search results; store / platform filters in Search |
 | M83 | local Notifications; this refresh |
 | M84 | art / texture lifetime hardening against the AMD driver crash; art stress harness |
 | #80, #89 | CI: Windows smoke flakes, per-test scan-trace file |

@@ -840,7 +840,8 @@ class WindowsNativeBridge {
   }
 
   /// M70 Search UIA peer Invoked: `open`, `activate`, `next`, `previous`,
-  /// `detail` or `back`.
+  /// `detail` or `back` (M80 `recent-*`, M87 `filter-next`,
+  /// `filter-previous`, `filter-clear`).
   static void Function(String action)? onSearchPeer;
 
   /// M70: a key the runner hook took while Search is open — one lowercase
@@ -856,11 +857,16 @@ class WindowsNativeBridge {
   /// / `-detail` and `search-back`. A non-empty [status] also routes the
   /// runner hook's letters, digits, space, Backspace and Enter to Search.
   /// [recentVisible] (M80) shows `search-recent-run` / `-remove` / `-next`
-  /// / `-previous` while the recent-query list is up.
+  /// / `-previous` while the recent-query list is up. [filtersVisible]
+  /// (M87) shows `search-filter-next` / `-previous` while the library has
+  /// store / platform filters; [filterClearVisible] shows
+  /// `search-filter-clear` while one is set.
   static Future<void> setSearchPeers({
     required bool openVisible,
     required String status,
     bool recentVisible = false,
+    bool filtersVisible = false,
+    bool filterClearVisible = false,
   }) async {
     if (!Platform.isWindows) {
       return;
@@ -872,6 +878,8 @@ class WindowsNativeBridge {
         'openVisible': openVisible,
         'status': status,
         'recentVisible': recentVisible,
+        'filtersVisible': filtersVisible,
+        'filterClearVisible': filterClearVisible,
         'seq': seq,
       });
     } on MissingPluginException {

@@ -314,6 +314,22 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _searchFolderHomeReturn;
   bool get _searchOpen => _search != null;
 
+  /// M87: the store / platform filter last used in Search. Kept for this
+  /// run of the app (a new Search starts on it), never written to disk.
+  SearchFilter? _searchFilter;
+
+  /// M87: Search set aside while a collection it opened is on screen. B on
+  /// that collection brings the same session (query, filter, focused row)
+  /// back over the tab / folder / tile Search was opened from.
+  ({
+    SearchSession session,
+    String collectionTitle,
+    HomeTab tab,
+    String? folderTitle,
+    String? focusedId,
+  })?
+  _searchCollectionReturn;
+
   /// M73: Add to collection (game + selected row; row 0 is New
   /// collection), a collection's options (Rename / Delete), the name
   /// keyboard and the delete confirm. At most one is open.
@@ -573,6 +589,8 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _search?.removeListener(_onSearch);
     _search?.dispose();
+    _searchCollectionReturn?.session.dispose();
+    _searchCollectionReturn = null;
     if (Platform.isWindows && _sentSearchPeers != _noSearchPeers) {
       unawaited(
         WindowsNativeBridge.setSearchPeers(openVisible: false, status: ''),
@@ -3250,7 +3268,13 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_searchTakesInput) {
-      _moveSearchResult(delta);
+      if (_search!.keyboardVisible) {
+        // M70: the D-pad is on the keys, so LB / RB move the results.
+        _moveSearchResult(delta);
+      } else {
+        // M87: with the D-pad on the results, LB / RB pick the filter.
+        _cycleSearchFilter(delta);
+      }
       return;
     }
     if (_overlayOpen) {
@@ -3280,6 +3304,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final values = HomeTab.values;
     final next = (values.indexOf(_tab) + delta) % values.length;
     _click(UiClick.page);
+    _dropSearchCollectionReturn();
     setState(() {
       _tab = values[next < 0 ? values.length - 1 : next];
       _dockForced = true;
@@ -3298,6 +3323,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _dockShowEpoch++;
+    _dropSearchCollectionReturn();
     setState(() {
       _tab = tab;
       _folderTitle = null;
@@ -3404,12 +3430,20 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       return;
     }
+    _dropSearchCollectionReturn();
     _searchIndexedState = _library.state;
     final mode = _libraryMode;
     final session = SearchSession(
-      buildIndex: () => buildSearchIndex(_library.librarySections(mode)),
+      buildIndex: () => buildSearchIndex(
+        _library.librarySections(mode),
+        collections: _library.collectionSections(),
+        hasCover: (app) =>
+            _library.artFor(app)?.artCover != null ||
+            _library.iconFile(app) != null,
+      ),
       keyboardVisible: keyboard || _gamepad.isConnected,
       recent: _library.searchHistory.entries,
+      filter: _searchFilter,
     )..addListener(_onSearch);
     setState(() => _search = session);
     _syncNativeFocusedLaunch();
@@ -3427,7 +3461,94 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onSearch() {
     if (mounted) {
+      final search = _search;
+      if (search != null) {
+        _searchFilter = search.filter;
+      }
       _syncSearchPeers();
+    }
+  }
+
+  /// M87: drops a Search set aside by a collection it opened.
+  void _dropSearchCollectionReturn() {
+    final held = _searchCollectionReturn;
+    if (held == null) {
+      return;
+    }
+    _searchCollectionReturn = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) => held.session.dispose());
+  }
+
+  /// M87: B on the collection Search opened. Puts back the tab / folder /
+  /// tile Search was opened from and shows the same session again (query,
+  /// filter, focused result). False when that collection is not on screen.
+  bool _returnToSearchFromCollection() {
+    final held = _searchCollectionReturn;
+    if (held == null) {
+      return false;
+    }
+    if (_search != null ||
+        _tab != HomeTab.allApps ||
+        _folderTitle != held.collectionTitle) {
+      _dropSearchCollectionReturn();
+      return false;
+    }
+    _searchCollectionReturn = null;
+    final session = held.session..addListener(_onSearch);
+    setState(() {
+      _tab = held.tab;
+      _folderTitle = held.folderTitle;
+      _focusedId = held.focusedId;
+      _search = session;
+    });
+    if (!identical(_searchIndexedState, _library.state)) {
+      _searchIndexedState = _library.state;
+      session.reindex();
+    }
+    ScanTrace.write('search_collection_back query=${session.query}');
+    _syncNativeFocusedLaunch();
+    _syncSearchPeers();
+    return true;
+  }
+
+  /// M87: a filter changed (LB / RB, a chip, B, X or a peer).
+  void _traceSearchFilter(SearchSession search) {
+    final filter = search.filter;
+    ScanTrace.write(
+      filter == null
+          ? 'search_filter_clear'
+          : 'search_filter_set kind=${filter.kind.name} label=${filter.label} '
+                'results=${search.results.length}',
+    );
+  }
+
+  /// M87 LB / RB with the keyboard hidden (and the filter peers).
+  void _cycleSearchFilter(int delta) {
+    final search = _search!;
+    if (search.cycleFilter(delta)) {
+      _click(UiClick.page);
+      _traceSearchFilter(search);
+    }
+  }
+
+  /// M87: one press clears the filter (B, X on the chips, the header
+  /// pill, `search-filter-clear`).
+  bool _clearSearchFilter() {
+    final search = _search!;
+    if (!search.setFilter(null)) {
+      return false;
+    }
+    _click(UiClick.back);
+    _traceSearchFilter(search);
+    return true;
+  }
+
+  /// M87: A on a chip (or a tap on chip [index]).
+  void _pickSearchChip([int? index]) {
+    final search = _search!;
+    _click(UiClick.select);
+    if (search.pickChip(index)) {
+      _traceSearchFilter(search);
     }
   }
 
@@ -3521,9 +3642,34 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       return;
     }
+    if (search.chipsFocused) {
+      // M87 chip row.
+      switch (direction) {
+        case TraversalDirection.left:
+          if (search.moveChip(-1)) {
+            _click(UiClick.move);
+          }
+        case TraversalDirection.right:
+          if (search.moveChip(1)) {
+            _click(UiClick.move);
+          }
+        case TraversalDirection.down:
+          if (search.leaveChips()) {
+            _click(UiClick.move);
+          }
+        case TraversalDirection.up:
+          break;
+      }
+      return;
+    }
     switch (direction) {
       case TraversalDirection.up:
-        _moveSearchResult(-1);
+        if (search.moveResult(-1)) {
+          _click(UiClick.move);
+        } else if (search.focusChips()) {
+          // M87: Up from the first row reaches the filter chips.
+          _click(UiClick.move);
+        }
       case TraversalDirection.down:
         _moveSearchResult(1);
       case TraversalDirection.left:
@@ -3547,6 +3693,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// focused recent query, or open the focused result.
   void _searchActivateFocused() {
     final search = _search!;
+    if (search.chipsFocused) {
+      _pickSearchChip();
+      return;
+    }
     if (search.recentMode) {
       _runRecentSearch();
       return;
@@ -3595,14 +3745,23 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// B: hide the keyboard first, then close Search.
+  /// B: hide the keyboard first, then leave the chip row, then clear the
+  /// filter (M87), then close Search.
   void _searchBack() {
     final search = _search!;
-    _click(UiClick.back);
     if (search.keyboardVisible) {
+      _click(UiClick.back);
       search.hideKeyboard();
       return;
     }
+    if (search.leaveChips()) {
+      _click(UiClick.back);
+      return;
+    }
+    if (_clearSearchFilter()) {
+      return;
+    }
+    _click(UiClick.back);
     _closeSearch();
   }
 
@@ -3621,6 +3780,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// folder in the Library.
   void _activateSearchHit(SearchHit hit) {
     _searchConfirmedAt = HomeScreen.confirmationClock();
+    if (hit.isCollection) {
+      _openSearchCollection(hit);
+      return;
+    }
     if (hit.isFolder) {
       _recordSearch();
       _click(UiClick.select);
@@ -3650,6 +3813,44 @@ class _HomeScreenState extends State<HomeScreen> {
     _click(UiClick.select);
     _closeSearch();
     unawaited(_launch(app));
+  }
+
+  /// M87: A on a collection result opens its folder in the Library. Search
+  /// is set aside, not closed: B on the collection brings it back with the
+  /// query, filter and focused row as they were.
+  void _openSearchCollection(SearchHit hit) {
+    final session = _search!;
+    if (_sectionByTitle(hit.title) == null) {
+      return;
+    }
+    _recordSearch();
+    _click(UiClick.select);
+    final held = (
+      session: session,
+      collectionTitle: hit.title,
+      tab: _tab,
+      folderTitle: _folderTitle,
+      focusedId: _focusedId,
+    );
+    session.removeListener(_onSearch);
+    _deadKeys.reset();
+    setState(() {
+      _search = null;
+      _tab = HomeTab.allApps;
+    });
+    _openFolder(hit.title);
+    _searchCollectionReturn = held;
+    ScanTrace.write(
+      'search_collection_open id=${hit.collectionId} '
+      'games=${_sectionByTitle(hit.title)?.apps.length ?? 0}',
+    );
+    _syncSearchPeers();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final id = _focusedId;
+      if (mounted && id != null && _insideFolder) {
+        _focusId(id, click: false);
+      }
+    });
   }
 
   /// M70 Search UIA peer Invoked.
@@ -3692,13 +3893,26 @@ class _HomeScreenState extends State<HomeScreen> {
         _searchDetail();
       case 'back':
         _searchBack();
+      case 'filter-next':
+        _cycleSearchFilter(1);
+      case 'filter-previous':
+        _cycleSearchFilter(-1);
+      case 'filter-clear':
+        _clearSearchFilter();
     }
   }
 
-  static const _noSearchPeers = (open: false, status: '', recent: false);
+  static const _noSearchPeers = (
+    open: false,
+    status: '',
+    recent: false,
+    filters: false,
+    filtered: false,
+  );
 
   /// Starts hidden; the first build shows `search-open`.
-  ({bool open, String status, bool recent}) _sentSearchPeers = _noSearchPeers;
+  ({bool open, String status, bool recent, bool filters, bool filtered})
+  _sentSearchPeers = _noSearchPeers;
 
   /// `search-open` while nothing is open; `search-state` (+ activate /
   /// next / previous / detail / back) while Search is open and on top.
@@ -3709,6 +3923,8 @@ class _HomeScreenState extends State<HomeScreen> {
       open: search == null && !_overlayOpen,
       status: status,
       recent: status.isNotEmpty && search!.recentMode,
+      filters: status.isNotEmpty && search!.filters.isNotEmpty,
+      filtered: status.isNotEmpty && search!.filter != null,
     );
     HomeScreen.searchPeerStatus = status;
     if (!Platform.isWindows || next == _sentSearchPeers) {
@@ -3720,6 +3936,8 @@ class _HomeScreenState extends State<HomeScreen> {
         openVisible: next.open,
         status: next.status,
         recentVisible: next.recent,
+        filtersVisible: next.filters,
+        filterClearVisible: next.filtered,
       ),
     );
   }
@@ -4805,7 +5023,9 @@ class _HomeScreenState extends State<HomeScreen> {
       case 'back':
         if (_insideFolder) {
           _click(UiClick.back);
-          _closeFolder();
+          if (!_returnToSearchFromCollection()) {
+            _closeFolder();
+          }
         }
     }
   }
@@ -5374,6 +5594,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_insideFolder) {
       _click(UiClick.back);
+      if (_returnToSearchFromCollection()) {
+        return;
+      }
       _closeFolder();
       return;
     }
@@ -6666,6 +6889,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _closeFolder() {
+    _dropSearchCollectionReturn();
     final title = _folderTitle;
     setState(() {
       _folderTitle = null;
@@ -6718,6 +6942,8 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) {
       setState(() {});
       _syncCollectionPeers();
+      // M87: collections are Search results.
+      _search?.reindex();
     }
   }
 
@@ -7394,6 +7620,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_searchTakesInput) {
       final search = _search!;
+      if (search.chipsFocused) {
+        // M87: X on the chip row clears the filter.
+        _clearSearchFilter();
+        return;
+      }
       if (search.recentMode && !search.keyboardVisible) {
         // M80: X on a recent row removes it.
         _removeRecentSearch();
@@ -9337,6 +9568,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           _runRecentSearch();
                         },
                         onRemoveRecent: _removeRecentSearch,
+                        onPickChip: _pickSearchChip,
+                        onClearFilter: _clearSearchFilter,
                       ),
                     if (_notificationsOpen)
                       NotificationsPanel(

@@ -22,6 +22,8 @@ class GlobalSearchSheet extends StatefulWidget {
     required this.onActivate,
     this.onRunRecent,
     this.onRemoveRecent,
+    this.onPickChip,
+    this.onClearFilter,
   });
 
   final SearchSession session;
@@ -38,12 +40,19 @@ class GlobalSearchSheet extends StatefulWidget {
   /// M80: the remove button on recent row `index`.
   final ValueChanged<int>? onRemoveRecent;
 
+  /// M87: tap on filter chip `index` (0 = All).
+  final ValueChanged<int>? onPickChip;
+
+  /// M87: the header's filter pill (clears the filter).
+  final VoidCallback? onClearFilter;
+
   @override
   State<GlobalSearchSheet> createState() => _GlobalSearchSheetState();
 }
 
 class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
   final _scroll = ScrollController();
+  final _focusedChipKey = GlobalKey();
 
   SearchSession get _session => widget.session;
   double get _rowExtent => 64 * widget.scale;
@@ -79,7 +88,17 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
   }
 
   void _revealFocused() {
-    if (!mounted || !_scroll.hasClients) {
+    if (!mounted) {
+      return;
+    }
+    if (_session.chipsFocused) {
+      final chip = _focusedChipKey.currentContext;
+      if (chip != null) {
+        Scrollable.ensureVisible(chip, alignment: 0.5);
+      }
+      return;
+    }
+    if (!_scroll.hasClients) {
       return;
     }
     final index = _session.recentMode
@@ -105,6 +124,8 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     final hits = _session.results;
     final keyboard = _session.keyboardVisible;
     final recentMode = _session.recentMode;
+    final chips = _session.chipsFocused;
+    final filtered = _session.filter != null;
     return Material(
       color: Colors.black.withValues(alpha: 0.45),
       child: Center(
@@ -127,6 +148,10 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _queryBox(scale),
+                  if (_session.filters.isNotEmpty) ...[
+                    SizedBox(height: 8 * scale),
+                    _chipRow(scale),
+                  ],
                   SizedBox(height: 8 * scale),
                   Text(
                     keyboard
@@ -135,10 +160,15 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                                     'B hide keyboard'
                               : 'A type   X delete   Y space   '
                                     'LB/RB results   B hide keyboard'
+                        : chips
+                        ? 'A pick filter   ◀ ▶ filters   X clear filter   '
+                              'B back to results'
                         : recentMode
-                        ? 'A search again   X remove   Y keyboard   B close'
+                        ? 'A search again   X remove   Y keyboard   '
+                              'LB/RB filter   B close'
                         : 'A open   − details   Y keyboard   '
-                              'X delete   B close',
+                              'LB/RB filter   X delete   '
+                              '${filtered ? 'B clear filter' : 'B close'}',
                     key: const Key('search-hints'),
                     style: TextStyle(
                       color: HomeDeckColors.muted,
@@ -221,7 +251,11 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
           SizedBox(width: 10 * scale),
           Expanded(
             child: Text(
-              query.isEmpty ? 'Search games, apps and folders' : '$query▏',
+              query.isEmpty
+                  ? _session.filter == null
+                        ? 'Search games, apps, folders and collections'
+                        : 'Search ${_session.filter!.label}'
+                  : '$query▏',
               key: const Key('search-query'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -233,6 +267,55 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
               ),
             ),
           ),
+          if (_session.filter case final filter?)
+            Padding(
+              padding: EdgeInsets.only(right: 10 * scale),
+              child: Semantics(
+                button: true,
+                label: 'Filter ${filter.label}, clear',
+                child: GestureDetector(
+                  key: const Key('search-filter-pill'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.onClearFilter,
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 10 * scale,
+                      vertical: 4 * scale,
+                    ),
+                    decoration: BoxDecoration(
+                      color: HomeDeckColors.cyanDeep.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(20 * scale),
+                      border: Border.all(color: HomeDeckColors.cyan),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.filter_alt_rounded,
+                          color: HomeDeckColors.ink,
+                          size: 16 * scale,
+                        ),
+                        SizedBox(width: 4 * scale),
+                        Text(
+                          filter.label,
+                          style: TextStyle(
+                            color: HomeDeckColors.ink,
+                            fontSize: 13 * scale,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(width: 4 * scale),
+                        Icon(
+                          Icons.close_rounded,
+                          color: HomeDeckColors.ink,
+                          size: 14 * scale,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Text(
             _session.recentMode ? '' : '${_session.results.length}',
             key: const Key('search-count'),
@@ -243,9 +326,79 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     );
   }
 
+  /// M87: All + one chip per store / platform. D-pad Up from the first row
+  /// reaches it (keyboard hidden); a tap picks a chip.
+  Widget _chipRow(double scale) {
+    final filters = _session.filters;
+    final active = _session.filter;
+    final rowFocused = _session.chipsFocused;
+    Widget chip(int index, String label, bool selected) {
+      final focused = rowFocused && index == _session.chipIndex;
+      return Padding(
+        key: focused ? _focusedChipKey : null,
+        padding: EdgeInsets.only(right: 8 * scale),
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: 'Filter $label',
+          child: GestureDetector(
+            key: Key('search-chip-$index'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => widget.onPickChip?.call(index),
+            child: Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: 12 * scale,
+                vertical: 6 * scale,
+              ),
+              decoration: BoxDecoration(
+                color: selected
+                    ? HomeDeckColors.cyanDeep.withValues(alpha: 0.45)
+                    : HomeDeckColors.canvasDeep,
+                borderRadius: BorderRadius.circular(18 * scale),
+                border: Border.all(
+                  color: focused
+                      ? HomeDeckColors.cyan
+                      : selected
+                      ? HomeDeckColors.cyanDeep
+                      : HomeDeckColors.glassEdge,
+                  width: focused ? 2 : 1,
+                ),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: selected || focused
+                      ? HomeDeckColors.ink
+                      : HomeDeckColors.muted,
+                  fontSize: 13 * scale,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 34 * scale,
+      child: SingleChildScrollView(
+        key: const Key('search-chips'),
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            chip(0, 'All', active == null),
+            for (var i = 0; i < filters.length; i++)
+              chip(i + 1, filters[i].label, filters[i] == active),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _hitRow(SearchHit hit, int index, double scale) {
-    final focused = index == _session.resultIndex;
-    final app = hit.app;
+    final focused = index == _session.resultIndex && !_session.chipsFocused;
+    final app = hit.coverApp;
     final File? cover = app == null
         ? null
         : widget.controller.artFor(app)?.artCover ??
@@ -313,7 +466,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                 ),
               ),
               Text(
-                hit.isFolder ? 'Folder' : 'Game',
+                hit.kindLabel,
                 style: TextStyle(
                   color: HomeDeckColors.muted,
                   fontSize: 12 * scale,
@@ -327,7 +480,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
   }
 
   Widget _recentRow(String query, int index, double scale) {
-    final focused = index == _session.recentIndex;
+    final focused = index == _session.recentIndex && !_session.chipsFocused;
     return Semantics(
       selected: focused,
       button: true,
@@ -405,7 +558,11 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     Widget placeholder() => ColoredBox(
       color: HomeDeckColors.deepIndigo,
       child: Icon(
-        hit.isFolder ? Icons.folder_rounded : Icons.sports_esports_rounded,
+        hit.isCollection
+            ? Icons.collections_bookmark_rounded
+            : hit.isFolder
+            ? Icons.folder_rounded
+            : Icons.sports_esports_rounded,
         color: HomeDeckColors.muted,
         size: 22 * scale,
       ),
