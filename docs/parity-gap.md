@@ -34,7 +34,7 @@ no account. Online features are listed separately at the end.
 | Console folder: game grid that scrolls through every game | done — folders page through every title; D-pad focus never leaves the visible page, A launches the tile on screen | M64 | `lib/ui/library_view.dart` `FolderInterior`, `lib/core/grid_pager.dart` |
 | Hero / cover art (full-bleed hero, box-art tiles) | done for local art — Steam `librarycache` and custom grids, GOG Galaxy webcache, a user `art\<slug>\` override, exe icons, placeholder fallback; hero crossfade behind Home and folders; Heroes soft / sharp | M65 | `lib/core/game_art.dart`, `lib/core/game_art_cache.dart`, `lib/ui/menu_chrome.dart` `ArtBackdrop` |
 | Manage Media (per-game cover / hero / logo / icon) | done — controller thumbnail browser (Pictures, Downloads, recent folders on LB / RB), per-slot reset, live refresh, works for Epic | M77 | `lib/ui/manage_media_panel.dart`, `lib/core/manage_media.dart` |
-| Game detail page (Details / − menu) | done — full-screen page: hero and cover, source, platform, install path, last played and play time (Steam); Play, Pin, Add to collection, Manage Media, Game settings, Remove, Back; B returns to the same tile and page. Achievements on the page are pending (#85) | M68, M73, M77, M82 | `lib/ui/game_detail_page.dart`, `lib/core/game_detail_info.dart` |
+| Game detail page (Details / − menu) | done — full-screen page: hero and cover, source, platform, install path, last played and play time (Steam); Play, Pin, Add to collection, Manage Media, Game settings, Remove, Achievements (Steam), Back; B returns to the same tile and page. Steam games show achievement progress, newest unlocks and a full achievements section | M68, M73, M77, M78, M82 | `lib/ui/game_detail_page.dart`, `lib/core/game_detail_info.dart` |
 | Per-game settings | done — rename (reset to the store name), hide from Home / Library / Search (Settings → Show hidden games), move to another store / console folder, launch arguments, working folder and start maximized for `.exe` / `.lnk` / ROMs, Steam launch options (`steam://run/<id>//<args>/`), read-only "Set in <store>" for other stores; kept by rescans | M82 | `lib/core/game_settings.dart`, `lib/ui/game_settings_panel.dart` |
 | Launch + return to home | done — ShellExecute on a worker thread (no UI stall on Steam / store URIs), one launch per press, fullscreen on launch, restore when a tracked `.exe` / `.lnk` exits, music ducks; Steam / store URIs are not waited on | M72 | `lib/platform/windows_adapter.dart`, `windows/runner/homedeck_win32.cpp` |
 | Controller-only navigation | done for every screen above — D-pad / A / B / X / Y / LB / RB / Start / Back drive Home, Library, folders, overlays, Search and setup through XInput; on-screen keyboards for Search, collection names and Game settings. Physical controller checks on the Ally are deferred by the owner (CI drives the same paths with keys and UIA) | M64, M70, M73, M82 | `lib/core/gamepad.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/on_screen_keyboard.dart` |
@@ -44,7 +44,7 @@ no account. Online features are listed separately at the end.
 | Collections | done — named collections as Library folders with box-art covers; add from the detail page or tile menu, rename / delete on the on-screen keyboard, persisted. Small gaps: a collection cannot be pinned to Home (Home slots hold game ids only), no reordering inside one, not search results | M73 | `lib/core/collections.dart`, `lib/ui/collection_sheets.dart` |
 | Recents / app drawer | done — every launch recorded; drawer lists the last 20 with cover art, A relaunches, Settings clears | M67 | `lib/core/recents.dart`, `lib/ui/recents_panel.dart` |
 | Notifications (bell) | done for local events (M83) — "N new games added" after a scan (A opens the folder with them), game removed, launch failures with the game (A opens its page), scan and setup errors (A opens Settings); unread badge, opening reads all, D-pad / A / X / Clear all, last 50 persisted off the UI thread; never opens by itself, never moves focus. Online notifications are out of scope (below) | M83 | `lib/core/notifications.dart`, `lib/ui/notifications_panel.dart` |
-| Achievements (Trophies tab) | **pending** — Steam achievements from local files are built in #85 (open, waiting on the owner). `main` shows the empty Trophies chrome. M83 has a typed `achievementUnlocked` notification kind ready for it, with no data source | #85, M83 hook | `lib/ui/achievements_view.dart` |
+| Achievements (Trophies tab) | done for Steam — read offline from Steam's local stats and library caches (no network, no API key): recent unlocks across games, per-game unlocked / total and percent (rounded like Steam) sorted by last played, D-pad navigable, A opens the game's detail achievements section (unlock time in local time, icon or trophy glyph, locked greyed, hidden kept secret), B back; refreshes after rescans and on every return from a launched game. Unlock times are the ones Steam keeps on the device and can differ from the Steam page after a re-sync. Gaps: other stores have no offline data (nothing shown); RetroAchievements needs a login (later opt-in); the M83 `achievementUnlocked` notification kind is not fed yet | M78 | `lib/core/steam_achievements.dart`, `lib/ui/achievements_view.dart`, `lib/ui/game_detail_page.dart` |
 | Friends | **missing (online)** — the slide-over and dock tab are chrome only | — | `lib/ui/friends_panel.dart`, `lib/ui/friends_view.dart` |
 | Settings | done for Windows needs — fullscreen, borderless, return on exit, music / clicks / volume, per-store scans, ROM folder, start at sign-in, Show Jump back in, Show hidden games, clear Recents / recent searches, Run setup again | M62, M67, M69, M76, M80, M82 | `lib/ui/settings_stub.dart` |
 | Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread; empty-library rescan hardened (M60 gates) | M60, M63, M66 | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
@@ -83,11 +83,10 @@ Ranked by how much each one blocks "feels like iiSU on an Ally X". All of
 the offline gaps from the M64 audit are closed; what is left is either
 waiting on the owner or needs the network.
 
-1. **Achievements — pending #85 (owner).** Steam achievements read from
-   local files are built and open as #85. When it lands, merge `main` into
-   any open branch, and wire its "unlocked since last check" into the M83
-   `achievementUnlocked` notification (the kind, row, icon and A → game
-   page already exist; only the data source is missing).
+1. **Achievement notifications.** Steam achievements (M78) are read from
+   local files; their "unlocked since last check" is not yet wired into
+   the M83 `achievementUnlocked` notification (the kind, row, icon and
+   A → game page already exist; only the data source is missing).
 2. **Physical controller checks — deferred by the owner.** CI and the
    Ally harness drive every flow through UIA peers, SendKeys and the
    runner hook; the gamepad paths are covered by widget tests. A hands-on
@@ -111,9 +110,9 @@ waiting on the owner or needs the network.
   panel takes only events HomeDeck itself saw.
 - **Online art scraper** — SteamGridDB-style lookup needs an API key and
   network; local art (M65) and Manage Media (M77) cover it offline.
-- **Exact Steam achievement unlock times** — Steam's local files give
-  unlocked / locked and a coarse time at best; exact times come from the
-  Web API (key + network). #85 shows what the local files give.
+- **Steam page unlock times** — HomeDeck shows the unlock times Steam
+  keeps on the device (M78); after a re-sync the Steam page can show a
+  different time (server data via the Web API, key + network).
 
 ## Milestone index
 
@@ -145,4 +144,4 @@ One line per milestone that moved a row above; details are in
 | M83 | local Notifications; this refresh |
 | M84 | art / texture lifetime hardening against the AMD driver crash; art stress harness |
 | #80, #89 | CI: Windows smoke flakes, per-test scan-trace file |
-| #85 (open) | Steam achievements (offline), pending owner |
+| M78 (#85) | Steam achievements (offline) |

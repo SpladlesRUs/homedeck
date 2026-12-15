@@ -711,6 +711,35 @@ class WindowsNativeBridge {
     }
   }
 
+  static int _achievementsPeerSeq = 0;
+
+  /// M78 `achievements-state` Text peer (Name [tab], e.g. `tab=open
+  /// games=2 recent=3 focus=290340 col=games state=ready`) and
+  /// `game-achievements-state` (Name [game], e.g. `game=290340 unlocked=3
+  /// total=5 state=ready section=open`). Empty hides a peer. While [tab]
+  /// shows, the runner turns Enter into one WM_HOMEDECK_CONFIRM.
+  static Future<void> setAchievementsPeers({
+    required String tab,
+    required String game,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_achievementsPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setAchievementsPeers', {
+        'tab': tab,
+        'game': game,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   static int _jumpBackPeerSeq = 0;
 
   /// Show the M76 `jump-back-state` Text peer (Name [status], e.g.
@@ -1391,6 +1420,37 @@ class WindowsNativeBridge {
   }
 
   /// Whether a HomeDeck window is the foreground window; null off the runner.
+  /// M78: who owns the foreground window: HomeDeck ([self]), the shell /
+  /// desktop / lock screen ([shell]), or another process ([exe], its file
+  /// name, e.g. `steamwebhelper.exe`). Null off the runner.
+  static Future<({bool self, bool shell, String exe})?>
+  foregroundProcess() async {
+    if (!Platform.isWindows) {
+      return null;
+    }
+    _ensureListening();
+    try {
+      final map = await _channel.invokeMapMethod<String, Object?>(
+        'foregroundProcess',
+      );
+      if (map == null) {
+        return null;
+      }
+      return (
+        self: map['self'] == true,
+        shell: map['shell'] == true,
+        exe: '${map['exe'] ?? ''}',
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    } catch (_) {
+      // An older runner / test host answering something else: unknown.
+      return null;
+    }
+  }
+
   static Future<bool?> isForeground() async {
     if (!Platform.isWindows) {
       return null;

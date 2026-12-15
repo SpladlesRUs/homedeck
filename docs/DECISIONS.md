@@ -3986,6 +3986,105 @@ a help panel pointing to Details. B returns to the exact detail/tile context.
   CI; hardware checklist docs/proof/m77-ally-checklist.md. No launch or
   empty-rescan behavior is changed.
 
+### M78-core Steam achievements (offline)
+
+- What is read (all local, read-only, no network, no API key): for each
+  Steam game in the library, `<Steam>\appcache\stats\UserGameStatsSchema_<appid>.bin`
+  (achievement schema: api name, display name / description per language,
+  hidden flag, icon file names) and the newest
+  `UserGameStats_<accountid>_<appid>.bin` (unlock bits and unlock times of
+  the account that last played on this PC). Both are Valve binary KeyValues;
+  `parseBinaryKeyValues` in `lib/core/steam_achievements.dart` reads them.
+  Icons are taken from `appcache\librarycache\<appid>\<icon>` or the flat
+  `appcache\librarycache\<icon>` when Steam has cached them, else a trophy
+  glyph. Last played comes from `userdata\*\config\localconfig.vdf`
+  (`LastPlayed`), merged with HomeDeck's own Recents. Language: English
+  display strings, falling back to the first non-token string.
+- The Steam root is the first scanner candidate root (HOMEDECK_STEAM_ROOT,
+  Program Files guesses) that has `appcache\stats`, then the registry
+  SteamPath. With HOMEDECK_STORES_FIXTURE_ONLY=1 only the fixture root is
+  read and the registry is never queried.
+- Reads run in one worker isolate per batch (`AchievementsLoader`), never on
+  the UI isolate and never while a scan is busy. Results are cached for the
+  session. A batch runs the first time the Achievements tab opens; again
+  after Rescan all / Scan Steam finishes, after a tracked game exits, and
+  when HomeDeck returns to the front (lifecycle resume, at most every 20 s;
+  Steam launches are store URIs that are not waited on, so resume is the
+  "after a game exits" signal for Steam). A detail page reads one game the
+  first time it opens if nothing is cached. A refresh during a read is
+  queued (latest wins).
+- Missing schema = "No achievement data" (not an error). A corrupt or
+  truncated schema is treated the same; corrupt / missing user stats show
+  the schema with everything locked. Bit 31 of an on-disk signed int32 is
+  honoured. Several Steam accounts on one PC: the most recently written
+  stats file wins.
+- Tab: "Recent unlocks" (newest 8 across games) on the left, Steam games
+  most recently played first on the right (unlocked / total, percent, bar;
+  games without data say so). D-pad Up / Down in a column, Left / Right
+  between columns; A opens that game's detail page directly in its
+  achievements section; B from there returns to the same row. Non-Steam
+  games are not listed; with no Steam games the existing empty chrome
+  ("No achievements yet") stays.
+- Detail page: Steam games show an Achievements fact (progress, bar, newest
+  unlock icons) and an Achievements action placed after Remove, before
+  Back (the order before it is unchanged: Play / Pin / Collection / Media
+  / Game settings (M82) / Remove). The section lists unlocks newest first,
+  then locked ones greyed (Steam's grey icon or a desaturated colour icon);
+  locked hidden achievements read "Hidden achievement". B closes the
+  section back to the page (or to the tab when opened from it). Non-Steam
+  detail pages are unchanged.
+- Enter: the Achievements tab clears the native focused-launch mirror (the
+  Home tile focused before the tab must not launch) and, while
+  `achievements-state` is shown, the runner turns Enter into one
+  WM_HOMEDECK_CONFIRM, consumed. Launch and empty-rescan paths are
+  otherwise untouched.
+- UIA (x slots 120-129; 122-129 reserved): `achievements-state` (Text,
+  `tab=open games=<n> recent=<n> focus=<appid|none> col=<games|recent>
+  state=<loading|ready>`, shown while the tab is up with nothing over it)
+  and `game-achievements-state` (Text, `game=<appid> unlocked=<u>
+  total=<t> state=<loading|none|ready> section=<open|closed>`, shown while
+  a Steam game's detail page is open). Updates carry a rising seq.
+- Other stores: no local achievement data HomeDeck can read offline (Epic,
+  GOG Galaxy, Xbox, EA, Ubisoft, Battle.net keep it online or in encrypted
+  stores), so their games show nothing new. RetroAchievements (ROMs) needs a
+  user login and is a later opt-in, like Friends and Notifications, which
+  stay as they are (online-only).
+- Tests use synthetic fixtures only (`test/helpers/binary_kv.dart` writes
+  them; `test/fixtures/steam_achievements` is checked byte-for-byte against
+  the generator and marked `-text`). No real user data is committed.
+  Validation: core/widget tests, `tool/windows_achievements_smoke.ps1` in
+  Windows CI, hardware checklist `docs/proof/m78-ally-checklist.md`.
+- Ally fixes after @ 8e4d26f:
+  - Unlock times: the stats file's per-bit `AchievementTimes` disagreed with
+    the Steam client by days for some Armello achievements (Kingdom:
+    Classic matched). The client's own library page reads
+    `userdata\<account>\config\librarycache\<appid>.json` (the account is
+    the one in the chosen `UserGameStats_<account>_<appid>.bin`); its
+    `achievements` entry lists objects with `strID` (api name) and
+    `rtUnlocked` (unix seconds). HomeDeck now takes `rtUnlocked` from there
+    when it is non-zero and falls back to the stats file's time otherwise.
+    Unlock state still comes from the stats file's bits (counts matched).
+    Each read traces `achievements_game app=<id> unlocked=<u> total=<t>
+    times_json=<n> times_bin=<n> time_diff=<n> library_cache=<n>
+    icons=<n>` so a remaining mismatch can be traced to its source.
+  - Times are stored in UTC and shown in local time like Steam:
+    "Jul 30, 2026 @ 7:48pm" (`formatUnlockTime`).
+  - Percent is rounded to nearest (6 / 34 = 18%), as Steam shows it.
+  - `game-achievements-state` is hidden while Manage Media, a collection
+    sheet, the remove confirm, a launch error, Settings or the menu is over
+    the page, and comes back when it closes.
+  - Rows have fixed heights and each column / the detail section shows only
+    as many whole rows as fit its measured height, so the focused row
+    (including the last one) is never clipped at the Ally's 1920x1080 with
+    Windows scaling.
+  - Icons: Steam normally does not keep achievement icons on disk (the
+    client loads them from its CDN into the web-view cache, which is not a
+    plain file store). HomeDeck searches `appcache\librarycache\<appid>\`
+    and two levels of subfolders, the flat `appcache\librarycache\`, and
+    `appcache\stats\`, for the schema's icon name or the library cache's
+    `strImage` file name. When none is found (the Ally case) the trophy
+    glyph stays; locked ones use a dimmed glyph. No network fetch.
+=======
 ### M79-core Home edit mode behind a pencil icon
 
 Owner request (2026-12-13): "If we want to edit the Home Screen, they can do
@@ -4663,3 +4762,42 @@ focus. A copy of the same profile with 10 pins, six recents and heroes on
 had already passed all six phases over 25 minutes. Checklist:
 `docs/proof/m84-ally-checklist.md`. Empty-rescan, launch and M60 paths
 are untouched.
+
+M78 follow-up after Ally FAIL @ fa3b896 (premature refresh on 3 of 8
+launches): a Steam launch can flap HomeDeck back to the front for a second
+while Steam starts the game (`src=lifecycle` 4 s after a Recents dispatch,
+game in front 2 s later); that flap consumed the one per-launch return and
+the real return 16 s later, which came with no focus event, got nothing.
+Now focus and lifecycle events never decide a return on their own.
+`LaunchReturnTracker` (`lib/core/launch_return.dart`) is armed by every
+successful launch and fed one foreground sample per second
+(`isForeground` from the runner, falling back to the last focus /
+lifecycle state off-runner). The return counts only after HomeDeck was away
+for 2 consecutive samples (`achievements_game_front` in the trace) and then
+in front for 3 consecutive samples; any away sample in between restarts the
+count, so a flap never counts. A tracked `.exe` / `.lnk` exit confirms at
+once. Each confirmed return logs `achievements_return src=<foreground|
+game_exit|session_end>` then `achievements_refresh why=resume`, exactly
+once per launch; during a scan it waits and retries on the next sample, so
+it never reads mid-scan. The refresh lands about 3 s after HomeDeck is back
+in front. Resumes with no launch armed keep the 20 s throttle.
+
+M78 follow-up after Ally FAIL @ 886456b (gate 15): `achievements_game_front`
+fired while Steam's own window (steamwebhelper.exe) was in front, before the
+game's window, on 4 of 8 launches; a long enough Steam window followed by 3 s
+of HomeDeck would have confirmed a false return. The runner now answers
+`foregroundProcess` (`self`, `shell`, and the foreground window's exe file
+name). Samples are classified: HomeDeck; neutral (Steam's client / web
+helper / service / overlay / crash reporter exes, the shell, desktop, lock
+screen, or an unknown process); or game (any other process). Neutral
+samples neither add to nor reset the game count, and they break HomeDeck's
+front streak. `achievements_game_front exe=<name>` is logged only after
+2 consecutive game samples (a HomeDeck sample resets that count). If no game
+window is ever seen, only a tracked `.exe` / `.lnk` exit or session end
+confirms the return (Steam launches that never show a game window get no
+refresh, which loses nothing: no game ran). The next launch re-arms.
+
+M78 follow-up for M84: the Achievements tab's game icons and every
+achievement icon decode through `artImage()` (bounded width and height,
+96 / 128 px), like all other art; no achievements surface creates its own
+`ResizeImage` / `FileImage`.

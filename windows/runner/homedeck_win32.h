@@ -614,6 +614,14 @@ class HomedeckWin32 {
   // Stale |seq| is ignored.
   // M73: Start / `+` menu D-pad row (`tile-menu-state`); empty hides it.
   void SetTileMenuPeer(int64_t seq, const std::wstring& status);
+  // M78: `achievements-state` Text peer (Name |tab|, e.g. `tab=open games=2
+  // recent=3 focus=290340 col=games state=ready`) and
+  // `game-achievements-state` (Name |game|, e.g. `game=290340 unlocked=3
+  // total=5 state=ready section=open`); empty hides each. While |tab| is
+  // shown, Enter posts one WM_HOMEDECK_CONFIRM (consumed). Stale |seq| is
+  // ignored.
+  void SetAchievementsPeers(int64_t seq, const std::wstring& tab,
+                            const std::wstring& game);
   void SetMediaPeers(int64_t seq, bool open_visible, const std::wstring& status);
   void NotifyMediaPeer(const char* action);
   // M79 Home edit mode (x slots 130-139). Non-empty |status| shows
@@ -1288,6 +1296,15 @@ class HomedeckWin32 {
   DWORD home_edit_opening_tick_ = 0;
   bool home_edit_invoke_now_installed_ = false;
   int64_t media_seq_ = 0;
+  // M78 reserved range 120-129.
+  SettingsUiaPeer achievements_state_peer_{SettingsUiaPeer::Kind::kText,
+      L"HomeDeckAchievementsStateUiaPeer", L"achievements-state", L"", 120};
+  SettingsUiaPeer game_achievements_state_peer_{SettingsUiaPeer::Kind::kText,
+      L"HomeDeckGameAchievementsStateUiaPeer", L"game-achievements-state",
+      L"", 121};
+  int64_t achievements_seq_ = 0;
+  // `achievements-state` shown: Enter is one WM_HOMEDECK_CONFIRM.
+  bool achievements_open_ = false;
   bool media_open_ = false;
   bool media_opening_ = false;
   bool media_invoke_now_installed_ = false;

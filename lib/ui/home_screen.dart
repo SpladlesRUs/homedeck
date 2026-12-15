@@ -53,6 +53,8 @@ import 'package:homedeck/ui/launch_error_view.dart';
 import 'package:homedeck/ui/library_view.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/achievements_view.dart';
+import 'package:homedeck/core/launch_return.dart';
+import 'package:homedeck/core/steam_achievements.dart';
 import 'package:homedeck/ui/friends_panel.dart';
 import 'package:homedeck/ui/friends_view.dart';
 import 'package:homedeck/ui/games_view.dart';
@@ -119,12 +121,25 @@ class HomeScreen extends StatefulWidget {
   /// Last `jump-back-state` Name computed (empty = hidden); read by tests.
   static String jumpBackPeerStatus = '';
 
+  /// Last `achievements-state` / `game-achievements-state` Names computed
+  /// (empty = hidden); read by tests.
+  static String achievementsPeerStatus = '';
+  static String gameAchievementsPeerStatus = '';
+
   /// Last `home-edit-state` Name computed (empty = hidden); read by tests.
   static String homeEditPeerStatus = '';
 
   /// Whether the `home-edit-add-page` / `-remove-page` peers are shown.
   static bool homeEditPagePeersVisible = false;
   static String mediaPeerStatus = '';
+
+  /// M78 launch-return sampling: whether HomeDeck is in front (null =
+  /// unknown, use focus / lifecycle events) and the sample period.
+  static Future<bool?> Function() isForeground =
+      WindowsNativeBridge.isForeground;
+  static Future<({bool self, bool shell, String exe})?> Function()
+  foregroundProcess = WindowsNativeBridge.foregroundProcess;
+  static Duration returnPoll = const Duration(seconds: 1);
   static OffThreadRunner mediaRunner = runInIsolate;
   static List<String>? mediaFolders;
 
@@ -231,6 +246,35 @@ class _HomeScreenState extends State<HomeScreen> {
   DateTime _detailConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
   final _detailInfo = GameDetailInfoLoader();
 
+  /// M78: Steam achievements (read off-thread, cached for the session).
+  final _achievements = AchievementsLoader();
+
+  /// Achievements tab focus: a game row (Steam app id) or, with
+  /// [_achRecentColumn], row [_achRecentIndex] of "Recent unlocks".
+  String? _achFocus;
+  bool _achRecentColumn = false;
+  int _achRecentIndex = 0;
+
+  /// Detail page achievements section (open, D-pad row, and whether the
+  /// page was opened from the Achievements tab so B goes straight back).
+  bool _detailAchievementsOpen = false;
+  int _detailAchIndex = 0;
+  bool _detailFromAchievements = false;
+  DateTime _achievementsReadAt = DateTime.fromMillisecondsSinceEpoch(0);
+  AppLifecycleListener? _lifecycle;
+
+  /// M78: waits for the real return from a launched game (see
+  /// [LaunchReturnTracker]); sampled by [_returnPoll] while armed.
+  final _launchReturn = LaunchReturnTracker();
+  Timer? _returnPoll;
+  bool _returnSampling = false;
+
+  /// A confirmed return waiting for a scan to finish before it refreshes.
+  String? _returnReady;
+
+  /// Last focus / lifecycle state, used when the runner cannot say whether
+  /// HomeDeck is in front (tests, non-Windows hosts).
+  bool _lastKnownFront = true;
   /// M82 Game settings panel (over the detail page or a tile).
   GameSettingsSession? _gameSettings;
   DateTime _gameSettingsConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -356,6 +400,15 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.searchHistory.addListener(_onSearchHistory);
     _library.notifications.addListener(_onNotifications);
     _detailInfo.addListener(_onDetailInfo);
+    _achievements.addListener(_onAchievements);
+    // M78: Steam writes new unlocks while a game runs; Steam launches are
+    // not waited on, so re-read when HomeDeck comes back to the front.
+    _lifecycle = AppLifecycleListener(
+      onResume: () => _achievementsFrontEvent(true, 'lifecycle'),
+      onInactive: () => _achievementsFrontEvent(false, 'lifecycle'),
+      onHide: () => _achievementsFrontEvent(false, 'lifecycle'),
+    );
+    _window.addFocusListener(_onWindowFocusForAchievements);
     _window.addListener(_onWindowMode);
     widget.music?.addListener(_onLibrary);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
@@ -748,6 +801,15 @@ class _HomeScreenState extends State<HomeScreen> {
     _detailInfo
       ..removeListener(_onDetailInfo)
       ..dispose();
+    _lifecycle?.dispose();
+    _returnPoll?.cancel();
+    _window.removeFocusListener(_onWindowFocusForAchievements);
+    _achievements
+      ..removeListener(_onAchievements)
+      ..dispose();
+    if (_sentAchievementsPeers != _noAchievementsPeers) {
+      unawaited(WindowsNativeBridge.setAchievementsPeers(tab: '', game: ''));
+    }
     _window.removeListener(_onWindowMode);
     widget.music?.removeListener(_onLibrary);
     unawaited(_clicks.dispose());
@@ -814,11 +876,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     // Every launch ducks, not only when a blur follows.
     unawaited(widget.music?.duck(launch: true));
+    _achievementsLaunched();
   }
 
   /// Runner: the tracked process of the latest launch exited.
   void _gameSessionEndedFromNative() {
     _library.recents.endSession();
+    _achievementsReturned('session_end');
   }
 
   /// M67 `recents-open` (`open`) or Settings `settings-clear-recents`
@@ -1848,6 +1912,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) {
         return;
       }
+      _refreshAchievementsAfterScan(steamDone: true);
       setState(() {
         _steamScanBusy = false;
         if (added == 0) {
@@ -2345,6 +2410,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _library.collections.requestPrune();
       if (mounted) {
         setState(() => _rescanAllBusy = false);
+        _refreshAchievementsAfterScan();
       }
     }
   }
@@ -2352,6 +2418,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _onLibrary() {
     if (mounted) {
       setState(() {});
+      _syncAchievementsPeers();
       _healJumpBack();
       _syncNativeFocusedLaunch();
       final search = _search;
@@ -2392,12 +2459,14 @@ class _HomeScreenState extends State<HomeScreen> {
     session.initialize();
     _syncNativeFocusedLaunch();
     _syncMediaPeers();
+    _syncAchievementsPeers();
   }
 
   void _onMedia() {
     if (mounted) {
       setState(() {});
       _syncMediaPeers();
+      _syncAchievementsPeers();
     }
   }
 
@@ -2412,6 +2481,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     _syncNativeFocusedLaunch();
     _syncMediaPeers();
+    _syncAchievementsPeers();
   }
 
   void _mediaPeerFromNative(String action) {
@@ -3205,6 +3275,9 @@ class _HomeScreenState extends State<HomeScreen> {
   bool get _homeHasPins => _library.home.lastOccupiedIndex >= 0;
 
   void _selectTab(HomeTab tab) {
+    if (tab == HomeTab.achievements && _homeEditBlocks) {
+      return;
+    }
     _dockShowEpoch++;
     setState(() {
       _tab = tab;
@@ -3225,6 +3298,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _focusFirstForTab() {
+    _syncAchievementsTab();
     if (_tab == HomeTab.home) {
       final searchReturn = _searchFolderHomeReturn;
       _searchFolderHomeReturn = null;
@@ -4232,9 +4306,307 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // ---- M78 Achievements (Steam, offline) ----
+
+  /// M79 Home edit mode (or its chrome) owns input: the Trophies tab and
+  /// the detail page (with its Achievements action) are not reachable.
+  bool get _homeEditBlocks =>
+      _tab == HomeTab.home &&
+      (_homeEditing || _chromeIndex != null || _editBarIndex != null);
+
+  bool get _hasSteamGames =>
+      _library.apps.any((app) => steamAppIdOf(app) != null);
+
+  /// Nothing read yet (or a read is running) while there are Steam games.
+  bool get _achievementsLoading =>
+      _hasSteamGames && (_achievements.busy || !_achievements.loadedAll);
+
+  AchievementsOverview _achievementsOverview() => buildAchievementsOverview(
+    _library.apps,
+    _achievements.forAppId,
+    lastPlayed: (app) => _lastPlayed(app, null),
+  );
+
+  /// Focused game row's app id, defaulting to the first row.
+  String? _achFocusAppId([AchievementsOverview? overview]) {
+    final games = (overview ?? _achievementsOverview()).games;
+    if (games.isEmpty) {
+      return null;
+    }
+    final id = _achFocus;
+    return games.any((g) => g.appId == id) ? id : games.first.appId;
+  }
+
+  /// Tab became (or stayed) the selected one: read Steam once, clear the
+  /// Enter mirror, publish the peers.
+  void _syncAchievementsTab() {
+    if (_tab == HomeTab.achievements) {
+      if (!_achievements.loadedAll && !_achievements.busy) {
+        _refreshAchievements('tab');
+      }
+      _syncNativeFocusedLaunch();
+    }
+    _syncAchievementsPeers();
+  }
+
+  void _refreshAchievements(String why) {
+    if (!mounted || _anyScanBusy || !_hasSteamGames) {
+      return;
+    }
+    // Re-read only once something has asked for achievements.
+    if (why != 'tab' &&
+        !_achievements.loadedAll &&
+        _tab != HomeTab.achievements) {
+      return;
+    }
+    ScanTrace.write('achievements_refresh why=$why');
+    _achievementsReadAt = DateTime.now();
+    _achievements.refresh(_library.apps);
+  }
+
+  /// [steamDone]: the Steam scan alone finished (Rescan all reports once,
+  /// at its end).
+  void _refreshAchievementsAfterScan({bool steamDone = false}) {
+    if (steamDone && _rescanAllBusy) {
+      return;
+    }
+    // The scan's busy flag clears right after this call.
+    scheduleMicrotask(() => _refreshAchievements('rescan'));
+  }
+
+  /// A game launched: its real return re-reads achievements once, however
+  /// short the run (Ally @ 3c0766c). Only foreground samples decide the
+  /// return, never a lone focus / resume event (Ally FAIL @ fa3b896: a
+  /// Steam start-up flap consumed it).
+  void _achievementsLaunched() {
+    _launchReturn.arm();
+    _returnReady = null;
+    ScanTrace.write('achievements_await_return');
+    _returnPoll?.cancel();
+    _returnPoll = Timer.periodic(
+      HomeScreen.returnPoll,
+      (_) => unawaited(_sampleLaunchReturn()),
+    );
+  }
+
+  void _stopLaunchReturn() {
+    _launchReturn.disarm();
+    _returnReady = null;
+    _returnPoll?.cancel();
+    _returnPoll = null;
+  }
+
+  Future<void> _sampleLaunchReturn() async {
+    if (!mounted || !_launchReturn.armed || _returnSampling) {
+      return;
+    }
+    _returnSampling = true;
+    try {
+      if (_returnReady case final src?) {
+        _confirmLaunchReturn(src);
+        return;
+      }
+      final ForegroundKind kind;
+      String? exe;
+      final process = await HomeScreen.foregroundProcess();
+      if (process != null) {
+        exe = process.exe;
+        kind = classifyForeground(
+          self: process.self,
+          shell: process.shell,
+          exe: exe,
+        );
+      } else {
+        // Off the runner: HomeDeck in front or not, nothing finer.
+        final front = await HomeScreen.isForeground() ?? _lastKnownFront;
+        kind = front ? ForegroundKind.homeDeck : ForegroundKind.game;
+      }
+      if (!mounted || !_launchReturn.armed) {
+        return;
+      }
+      final seenBefore = _launchReturn.gameSeen;
+      if (_launchReturn.sample(kind, exe: exe)) {
+        _confirmLaunchReturn('foreground');
+      } else if (!seenBefore && _launchReturn.gameSeen) {
+        ScanTrace.write(
+          'achievements_game_front exe=${_launchReturn.gameExe ?? 'unknown'}',
+        );
+      }
+    } finally {
+      _returnSampling = false;
+    }
+  }
+
+  /// The return is real: log it and refresh once. During a scan it waits
+  /// (armed) and is retried on the next sample, so it never reads mid-scan.
+  void _confirmLaunchReturn(String src) {
+    if (_anyScanBusy) {
+      _returnReady = src;
+      return;
+    }
+    _stopLaunchReturn();
+    if (!_hasSteamGames ||
+        (!_achievements.loadedAll && _tab != HomeTab.achievements)) {
+      ScanTrace.write('achievements_return src=$src skipped=not_loaded');
+      return;
+    }
+    ScanTrace.write('achievements_return src=$src');
+    _refreshAchievements('resume');
+  }
+
+  /// Focus / lifecycle change. With a launch armed it only feeds
+  /// [_lastKnownFront]; the poll decides. Otherwise a resume refreshes at
+  /// most every 20 s.
+  void _achievementsFrontEvent(bool front, String src) {
+    _lastKnownFront = front;
+    if (!front || _launchReturn.armed) {
+      return;
+    }
+    if (DateTime.now().difference(_achievementsReadAt) >
+        const Duration(seconds: 20)) {
+      _refreshAchievements('resume');
+    }
+  }
+
+  void _onWindowFocusForAchievements(bool focused) =>
+      _achievementsFrontEvent(focused, 'focus');
+
+  /// A tracked game process exited ([src]: `game_exit`, `session_end`).
+  void _achievementsReturned(String src) {
+    if (_launchReturn.exited()) {
+      _confirmLaunchReturn(src);
+      return;
+    }
+    _refreshAchievements(src);
+  }
+
+  void _onAchievements() {
+    if (mounted) {
+      setState(() {});
+      _syncAchievementsPeers();
+    }
+  }
+
+  void _moveAchievements(TraversalDirection direction) {
+    final overview = _achievementsOverview();
+    final games = overview.games;
+    final recent = overview.recent;
+    if (games.isEmpty) {
+      return;
+    }
+    final focusId = _achFocusAppId(overview)!;
+    switch (direction) {
+      case TraversalDirection.left:
+        if (_achRecentColumn || recent.isEmpty) {
+          return;
+        }
+        _click(UiClick.move);
+        setState(() {
+          _achRecentColumn = true;
+          _achRecentIndex = _achRecentIndex.clamp(0, recent.length - 1);
+        });
+      case TraversalDirection.right:
+        if (!_achRecentColumn) {
+          return;
+        }
+        _click(UiClick.move);
+        setState(() => _achRecentColumn = false);
+      case TraversalDirection.up || TraversalDirection.down:
+        final delta = direction == TraversalDirection.up ? -1 : 1;
+        if (_achRecentColumn) {
+          final next = (_achRecentIndex + delta).clamp(0, recent.length - 1);
+          if (next == _achRecentIndex) {
+            return;
+          }
+          _click(UiClick.move);
+          setState(() => _achRecentIndex = next);
+        } else {
+          final from = games.indexWhere((g) => g.appId == focusId);
+          final next = (from + delta).clamp(0, games.length - 1);
+          if (next == from) {
+            return;
+          }
+          _click(UiClick.move);
+          setState(() => _achFocus = games[next].appId);
+        }
+    }
+    _syncAchievementsPeers();
+  }
+
+  /// A on the tab: open the focused row's game at its achievements section.
+  void _openFocusedAchievements() {
+    final overview = _achievementsOverview();
+    AppRecord? app;
+    if (_achRecentColumn && overview.recent.isNotEmpty) {
+      final index = _achRecentIndex.clamp(0, overview.recent.length - 1);
+      app = overview.recent[index].app;
+    } else {
+      final id = _achFocusAppId(overview);
+      app = overview.games.where((g) => g.appId == id).firstOrNull?.app;
+      _achFocus = id;
+    }
+    if (app != null) {
+      _openGameDetail(app, achievements: true);
+    }
+  }
+
+  static const _noAchievementsPeers = (tab: '', game: '');
+  ({String tab, String game}) _sentAchievementsPeers = _noAchievementsPeers;
+
+  /// `achievements-state` while the tab shows (nothing over it);
+  /// `game-achievements-state` while a Steam game's detail page is open.
+  void _syncAchievementsPeers() {
+    var tab = '';
+    if (_tab == HomeTab.achievements && !_overlayOpen) {
+      final overview = _achievementsOverview();
+      final recentColumn = _achRecentColumn && overview.recent.isNotEmpty;
+      tab = achievementsStatus(
+        overview,
+        focusAppId: recentColumn
+            ? overview
+                  .recent[_achRecentIndex.clamp(0, overview.recent.length - 1)]
+                  .appId
+            : _achFocusAppId(overview),
+        recentColumn: recentColumn,
+        loading: _achievementsLoading,
+      );
+    }
+    var game = '';
+    final id = _detailGameId;
+    final detail = id == null ? null : _library.byId(id);
+    final appId = detail == null ? null : steamAppIdOf(detail);
+    // Hidden under anything opened over the page (Manage Media, collection
+    // sheets, remove confirm, launch error), like the other page peers.
+    final covered =
+        _media != null ||
+        _manageMediaOpen ||
+        _collectionOverlayOpen ||
+        _pendingRemoveId != null ||
+        _failure != null ||
+        _settingsOpen ||
+        _menuOpen;
+    if (detail != null && appId != null && !covered) {
+      game = gameAchievementsStatus(
+        appId,
+        _achievements.forApp(detail),
+        sectionOpen: _detailAchievementsOpen,
+      );
+    }
+    HomeScreen.achievementsPeerStatus = tab;
+    HomeScreen.gameAchievementsPeerStatus = game;
+    final next = (tab: tab, game: game);
+    if (!Platform.isWindows || next == _sentAchievementsPeers) {
+      return;
+    }
+    _sentAchievementsPeers = next;
+    ScanTrace.write('achievements_peer tab=$tab game=$game');
+    unawaited(WindowsNativeBridge.setAchievementsPeers(tab: tab, game: game));
+  }
+
+
   /// Select the Achievements dock tab (GotoAchievementsIntent / Ally bare `C`).
   void _gotoAchievements() {
-    if (_overlayOpen) {
+    if (_overlayOpen || _homeEditBlocks) {
       return;
     }
     _dockShowEpoch++;
@@ -4510,6 +4882,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await _library.setWindowPrefs(_chromeWindowPrefs());
     if (mounted) {
       setState(() {});
+      _achievementsReturned('game_exit');
     }
   }
 
@@ -4708,6 +5081,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _launch(jumpBack);
       return;
     }
+    if (_tab == HomeTab.achievements) {
+      _openFocusedAchievements();
+      return;
+    }
     if (_tab != HomeTab.home && _tab != HomeTab.allApps) {
       return;
     }
@@ -4819,6 +5196,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_detailGameId != null) {
       _click(UiClick.back);
+      if (_detailAchievementsOpen && !_detailFromAchievements) {
+        // Section opened from the page: B returns to the page.
+        setState(() => _detailAchievementsOpen = false);
+        _syncAchievementsPeers();
+        return;
+      }
       _closeGameDetail();
       return;
     }
@@ -4959,19 +5342,32 @@ class _HomeScreenState extends State<HomeScreen> {
   /// M68: full-screen detail page for [app] over the current tab. Tab,
   /// Home page, open folder and focused tile are left as they are, so B
   /// returns to the exact tile and page.
-  void _openGameDetail(AppRecord app) {
+  void _openGameDetail(AppRecord app, {bool achievements = false}) {
+    if (_homeEditBlocks) {
+      // M79: no detail page (Play, Achievements) while Home is in edit mode.
+      ScanTrace.write('home_edit detail_blocked id=${app.id}');
+      return;
+    }
     _click(UiClick.select);
+    final section = achievements && steamAppIdOf(app) != null;
     _snapshotGameFolder();
     setState(() {
       _detailGameId = app.id;
-      _detailAction = GameDetailAction.play;
+      _detailAction = section
+          ? GameDetailAction.achievements
+          : GameDetailAction.play;
+      _detailAchievementsOpen = section;
+      _detailFromAchievements = section;
+      _detailAchIndex = 0;
     });
     // Store facts are read off-thread, and never while a scan is running.
     if (!_anyScanBusy) {
       _detailInfo.request(app);
+      _achievements.request(app);
     }
     _syncNativeFocusedLaunch();
     _syncGameDetailPeers();
+    _syncAchievementsPeers();
   }
 
   void _closeGameDetail() {
@@ -4979,13 +5375,21 @@ class _HomeScreenState extends State<HomeScreen> {
     if (id == null) {
       return;
     }
-    setState(() => _detailGameId = null);
+    setState(() {
+      _detailGameId = null;
+      _detailAchievementsOpen = false;
+      _detailFromAchievements = false;
+    });
     if (_healFocusAfterGameSettings(id)) {
       _syncGameDetailPeers();
+      _syncAchievementsPeers();
       return;
     }
     final focused = _focusedId;
-    if (_jumpBackRecord != null) {
+    if (_tab == HomeTab.achievements) {
+      // Opened from the Achievements tab: back to the same row.
+      _syncNativeFocusedLaunch();
+    } else if (_jumpBackRecord != null) {
       // Opened from the "Jump back in" strip: B returns to its card.
       _syncNativeFocusedLaunch();
     } else if (_tab == HomeTab.home && !_library.isOnHome(id)) {
@@ -4997,10 +5401,31 @@ class _HomeScreenState extends State<HomeScreen> {
       _syncNativeFocusedLaunch();
     }
     _syncGameDetailPeers();
+    _syncAchievementsPeers();
   }
 
   void _moveGameDetail(TraversalDirection direction) {
-    const actions = GameDetailAction.values;
+    final app = _library.byId(_detailGameId ?? '');
+    if (_detailAchievementsOpen && app != null) {
+      final count = _achievements.forApp(app)?.total ?? 0;
+      final delta = switch (direction) {
+        TraversalDirection.up => -1,
+        TraversalDirection.down => 1,
+        _ => 0,
+      };
+      final next = (_detailAchIndex + delta).clamp(
+        0,
+        count == 0 ? 0 : count - 1,
+      );
+      if (next != _detailAchIndex) {
+        _click(UiClick.move);
+        setState(() => _detailAchIndex = next);
+      }
+      return;
+    }
+    final actions = app == null
+        ? GameDetailAction.values
+        : gameDetailActions(app);
     final from = actions.indexOf(_detailAction);
     final next = switch (direction) {
       TraversalDirection.left || TraversalDirection.up => from - 1,
@@ -5047,6 +5472,16 @@ class _HomeScreenState extends State<HomeScreen> {
         // Arm the runner before clearing its launch mirror.
         _showRemoveConfirmation(app.id);
         _closeGameDetail();
+      case GameDetailAction.achievements:
+        if (_detailAchievementsOpen) {
+          return;
+        }
+        _click(UiClick.select);
+        setState(() {
+          _detailAchievementsOpen = true;
+          _detailAchIndex = 0;
+        });
+        _syncAchievementsPeers();
       case GameDetailAction.back:
         _click(UiClick.back);
         _closeGameDetail();
@@ -5843,6 +6278,9 @@ class _HomeScreenState extends State<HomeScreen> {
       playTime: info?.playTime,
       heroStrong: _library.state.heroesEnabled,
       onAction: _runGameDetailAction,
+      achievements: _achievements.forApp(app),
+      achievementsOpen: _detailAchievementsOpen,
+      achievementIndex: _detailAchIndex,
     );
   }
 
@@ -5945,6 +6383,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     onLaunched?.call();
     if (outcome is LaunchSuccess) {
+      _achievementsLaunched();
       await widget.music?.duck(launch: true);
       if (!mounted) {
         return;
@@ -6697,6 +7136,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _media != null || (_overlayOpen && !_collectionOverlayOpen && _detailGameId == null);
 
   void _syncCollectionPeers() {
+    _syncAchievementsPeers();
     final status = _collectionPeersHidden ? '' : _collectionsPeerStatus();
     HomeScreen.collectionsPeerStatus = status;
     final on = status.isNotEmpty;
@@ -6950,6 +7390,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _movePicked(direction, metrics);
       return;
     }
+    if (_tab == HomeTab.achievements) {
+      _moveAchievements(direction);
+      return;
+    }
     if (_jumpBackRecord != null) {
       _moveJumpBack(direction);
       return;
@@ -7144,6 +7588,12 @@ class _HomeScreenState extends State<HomeScreen> {
       unawaited(WindowsNativeBridge.setFocusedLaunch(null));
       return;
     }
+    // M78: the Achievements tab has no tile to launch; Enter opens the
+    // focused row in Dart (the tile focused on Home must not launch).
+    if (_tab == HomeTab.achievements) {
+      unawaited(WindowsNativeBridge.setFocusedLaunch(null));
+      return;
+    }
     // M76: a focused "Jump back in" card is the Enter target, like a tile.
     final app = _jumpBackRecord ?? _focusedRecord;
     if (app == null) {
@@ -7171,7 +7621,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!Platform.isWindows) {
       return;
     }
-    if (_homeFocusOffLaunch) {
+    if (_homeFocusOffLaunch || _tab == HomeTab.achievements) {
       await WindowsNativeBridge.setFocusedLaunch(null);
       return;
     }
@@ -9061,7 +9511,22 @@ class _HomeScreenState extends State<HomeScreen> {
       case HomeTab.games:
         return GamesView(metrics: metrics);
       case HomeTab.achievements:
-        return AchievementsView(metrics: metrics);
+        return AchievementsView(
+          metrics: metrics,
+          overview: _achievementsOverview(),
+          loading: _achievementsLoading,
+          focusAppId: _achFocusAppId(),
+          recentColumn: _achRecentColumn,
+          recentIndex: _achRecentIndex,
+          now: _now,
+          iconFor: (app) =>
+              _library.artFor(app)?.artCover ?? _library.iconFile(app),
+          onOpenGame: (app) {
+            if (!_overlayOpen) {
+              _openGameDetail(app, achievements: true);
+            }
+          },
+        );
       case HomeTab.friends:
         return FriendsView(metrics: metrics);
       case HomeTab.allApps:

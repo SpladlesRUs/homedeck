@@ -9,6 +9,7 @@ import 'package:homedeck/core/icon_cache.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/preferences_repository.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/home_screen.dart';
 import 'package:homedeck/ui/jump_back_strip.dart';
 import 'package:homedeck/ui/tile_menu.dart';
@@ -466,5 +467,23 @@ void main() {
     expect(find.byKey(const Key('global-search')), findsNothing);
     expect(find.byKey(const Key('game-media-panel')), findsNothing);
     expect(harness.adapter.launchCount, 0);
+  });
+
+  testWidgets('M78: edit mode blocks the Trophies tab (C, dock) and the '
+      'detail page, so Achievements is unreachable', (tester) async {
+    final harness = await _home(tester);
+    await _enterEditOnTile1(tester, harness);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.pump();
+    expect(find.byKey(const Key('achievements-tab')), findsNothing);
+    expect(HomeScreen.achievementsPeerStatus, '');
+    expect(_state, startsWith('edit=on '));
+    await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+    await tester.pump();
+    WindowsNativeBridge.onGameDetailPeer?.call('open');
+    await tester.pump();
+    expect(find.byKey(const Key('game-detail-page')), findsNothing);
+    expect(HomeScreen.gameAchievementsPeerStatus, '');
+    expect(_state, startsWith('edit=on '));
   });
 }

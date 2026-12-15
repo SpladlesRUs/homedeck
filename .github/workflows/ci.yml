@@ -260,6 +260,17 @@ jobs:
           name: smoke-notifications
           path: smoke-notifications
           if-no-files-found: ignore
+      - name: Achievements smoke (fixture Steam stats cache; C opens the tab, D-pad walks both columns, Enter opens the game's section, Esc back to the same row; no launches; 0 hung probes)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_achievements_smoke.ps1
+      - name: Upload achievements screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-achievements
+          path: smoke-achievements
+          if-no-files-found: ignore
       - name: Autostart smoke (settings-autostart toggles HKCU Run key; --autostart launch)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
