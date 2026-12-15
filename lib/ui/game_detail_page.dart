@@ -14,11 +14,14 @@ import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Actions on the M68 game detail page, in D-pad order.
+/// M82 adds [settings] (per-game Game settings) after Manage Media; M78
+/// adds [achievements] (Steam games only) after Remove.
 enum GameDetailAction {
   play,
   pin,
   collection,
   media,
+  settings,
   remove,
   achievements,
   back,
@@ -352,6 +355,7 @@ class GameDetailPage extends StatelessWidget {
                     pinned ? 'Unpin from Home' : 'Pin to Home',
                   GameDetailAction.collection => 'Add to collection',
                   GameDetailAction.media => 'Manage Media',
+                  GameDetailAction.settings => 'Game settings',
                   GameDetailAction.remove => 'Remove from Library',
                   GameDetailAction.achievements => 'Achievements',
                   GameDetailAction.back => 'Back',
@@ -363,6 +367,7 @@ class GameDetailPage extends StatelessWidget {
                   GameDetailAction.collection =>
                     Icons.collections_bookmark_outlined,
                   GameDetailAction.media => Icons.image_outlined,
+                  GameDetailAction.settings => Icons.tune_rounded,
                   GameDetailAction.remove => Icons.delete_outline_rounded,
                   GameDetailAction.achievements => Icons.emoji_events_outlined,
                   GameDetailAction.back => Icons.arrow_back_rounded,

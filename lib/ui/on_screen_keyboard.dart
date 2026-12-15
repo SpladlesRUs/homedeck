@@ -13,6 +13,7 @@ class OnScreenKeyboard extends StatelessWidget {
     required this.scale,
     required this.onTap,
     this.doneLabel,
+    this.rows = SearchKeys.rows,
   });
 
   final String keyPrefix;
@@ -24,9 +25,11 @@ class OnScreenKeyboard extends StatelessWidget {
   /// Replaces "Done" on the Done key.
   final String? doneLabel;
 
+  /// Key rows; M82 game settings add a symbol row for paths / arguments.
+  final List<List<String>> rows;
+
   @override
   Widget build(BuildContext context) {
-    final rows = SearchKeys.rows;
     return Column(
       key: Key('$keyPrefix-keyboard'),
       mainAxisSize: MainAxisSize.min,
@@ -34,11 +37,17 @@ class OnScreenKeyboard extends StatelessWidget {
         for (var r = 0; r < rows.length; r++)
           Padding(
             padding: EdgeInsets.symmetric(vertical: 3 * scale),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var c = 0; c < rows[r].length; c++) _key(rows[r][c], r, c),
-              ],
+            // M80: the 12-key accent row shrinks to fit narrow sheets (the
+            // collection name sheet).
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var c = 0; c < rows[r].length; c++)
+                    _key(rows[r][c], r, c),
+                ],
+              ),
             ),
           ),
       ],
@@ -47,7 +56,7 @@ class OnScreenKeyboard extends StatelessWidget {
 
   Widget _key(String key, int r, int c) {
     final focused = row == r && col == c;
-    final wide = key.length > 1;
+    final wide = SearchKeys.isAction(key);
     final label = key == SearchKeys.done && doneLabel != null
         ? doneLabel!
         : SearchKeys.label(key);

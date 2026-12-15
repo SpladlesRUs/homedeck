@@ -170,6 +170,7 @@ class CarouselHome extends StatelessWidget {
           metrics: metrics,
           iconFile: controller.iconFile(app),
           coverFile: controller.artFor(app)?.artCover,
+          hidden: controller.isHidden(app.id),
           focused: isFocused && ringOnRow,
           hovered: hoveredId == app.id,
           moveMode: false,

@@ -382,8 +382,9 @@ try {
   [void](Wait-Name 'detail_remove_alpha_focus' 'library-folder-page' 'focused Detail Game Alpha')
   Check 'detail_remove_open' (Invoke-Id 'game-detail-open') 'InvokePattern'
   [void](Wait-State 'detail_remove_alpha_state' 'game=Detail Game Alpha')
-  # Play, Pin, Collection, Media, Remove. Navigation does not confirm.
-  Key '{RIGHT}{RIGHT}{RIGHT}{RIGHT}'
+  # Play, Pin, Collection, Media, Game settings (M82), Remove. Navigation
+  # does not confirm.
+  Key '{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}'
   $alphaBeforeRemove = Plays 'Alpha'
   $bravoBeforeRemove = Plays 'Bravo'
   $charlieBeforeRemove = Plays 'Charlie'

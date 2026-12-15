@@ -465,6 +465,22 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'notificationsPeer') {
+        final value = call.arguments;
+        final handler = onNotificationsPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
+      if (call.method == 'gameSettingsPeer') {
+        final value = call.arguments;
+        final handler = onGameSettingsPeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
       if (call.method == 'gameDetailPeer') {
         final value = call.arguments;
         final handler = onGameDetailPeer;
@@ -806,7 +822,8 @@ class WindowsNativeBridge {
   static void Function(String action)? onSearchPeer;
 
   /// M70: a key the runner hook took while Search is open — one lowercase
-  /// letter / digit / space, or `back` for Backspace.
+  /// letter (any script since M80) / digit / space, or `back` for
+  /// Backspace.
   static void Function(String key)? onSearchChar;
 
   static int _searchPeerSeq = 0;
@@ -816,9 +833,12 @@ class WindowsNativeBridge {
   /// (Name [status]) plus `search-result-activate` / `-next` / `-previous`
   /// / `-detail` and `search-back`. A non-empty [status] also routes the
   /// runner hook's letters, digits, space, Backspace and Enter to Search.
+  /// [recentVisible] (M80) shows `search-recent-run` / `-remove` / `-next`
+  /// / `-previous` while the recent-query list is up.
   static Future<void> setSearchPeers({
     required bool openVisible,
     required String status,
+    bool recentVisible = false,
   }) async {
     if (!Platform.isWindows) {
       return;
@@ -829,6 +849,7 @@ class WindowsNativeBridge {
       await _channel.invokeMethod<void>('setSearchPeers', <String, Object?>{
         'openVisible': openVisible,
         'status': status,
+        'recentVisible': recentVisible,
         'seq': seq,
       });
     } on MissingPluginException {
@@ -908,6 +929,91 @@ class WindowsNativeBridge {
         'status': status,
         'seq': seq,
       });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M83 Notifications peer Invoked: `open` / `activate` / `dismiss` /
+  /// `clear` / `close`.
+  static void Function(String action)? onNotificationsPeer;
+
+  static int _notificationsPeerSeq = 0;
+
+  /// M83 (x slots 170-175): `notifications-state` (Text, non-empty
+  /// [status], see `notificationsStatus`), `notifications-open` while [openVisible], and while
+  /// [panelOpen] `notifications-activate` (A on the focused row; Clear all
+  /// when that is focused), `notifications-clear` and `notifications-close`;
+  /// `notifications-dismiss` only while a notification row is focused
+  /// ([rowFocused]). While [panelOpen] the runner consumes Enter as one
+  /// confirm for Dart.
+  static Future<void> setNotificationsPeers({
+    required String status,
+    required bool openVisible,
+    required bool panelOpen,
+    required bool rowFocused,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_notificationsPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setNotificationsPeers',
+        <String, Object?>{
+          'status': status,
+          'openVisible': openVisible,
+          'panelOpen': panelOpen,
+          'rowFocused': rowFocused,
+          'seq': seq,
+        },
+      );
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M82 Game settings peer Invoked: `open` / `rename` / `hide` /
+  /// `folder` / `args` / `cwd` / `reset` / `done`, or `show-hidden`
+  /// (Settings → Show hidden games).
+  static void Function(String action)? onGameSettingsPeer;
+
+  static int _gameSettingsPeerSeq = 0;
+
+  /// M82: `game-settings-state` (non-empty [status] while the panel is
+  /// open) with its Invoke peers, `game-settings-open` while
+  /// [openVisible], `settings-show-hidden` while [showHiddenVisible].
+  /// [typing] marks the panel keyboard open: the runner's hook then types
+  /// letters, digits and symbols into it instead of bare-key actions.
+  static Future<void> setGameSettingsPeers({
+    required bool openVisible,
+    required String status,
+    required bool typing,
+    required bool showHiddenVisible,
+    required bool showHidden,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_gameSettingsPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setGameSettingsPeers',
+        <String, Object?>{
+          'openVisible': openVisible,
+          'status': status,
+          'typing': typing,
+          'showHiddenVisible': showHiddenVisible,
+          'showHidden': showHidden,
+          'seq': seq,
+        },
+      );
     } on MissingPluginException {
       // Tests / non-runner hosts.
     } on PlatformException {
@@ -1103,11 +1209,21 @@ class WindowsNativeBridge {
   /// `step=stores stores=3 pins=0`) plus the `setup-back` / `setup-skip` /
   /// `setup-next` buttons that apply on this step. Empty [status] hides all
   /// four. While setup shows, the runner also hides the Settings peers.
+  ///
+  /// M81: [look] shows `setup-theme-next` / `setup-layout-next`; [rom] shows
+  /// `setup-rom-yes` / `setup-rom-no`; a non-empty [browse] shows the
+  /// `setup-rom-browse` Text (Name [browse]) and the `setup-rom-down` /
+  /// `-open` / `-up` / `-use` buttons. Invoke posts `setupPeer` with
+  /// `theme` / `layout` / `rom-yes` / `rom-no` / `rom-down` / `rom-open` /
+  /// `rom-up` / `rom-use`.
   static Future<void> setSetupPeers({
     required String status,
     bool back = false,
     bool skip = false,
     bool next = false,
+    bool look = false,
+    bool rom = false,
+    String browse = '',
   }) async {
     if (!Platform.isWindows) {
       return;
@@ -1119,11 +1235,33 @@ class WindowsNativeBridge {
         'back': back,
         'skip': skip,
         'next': next,
+        'look': look,
+        'rom': rom,
+        'browse': browse,
       });
     } on MissingPluginException {
       // Tests / non-runner hosts.
     } on PlatformException {
       // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M81: a modal Windows dialog (the folder picker) is up. The runner
+  /// treats it like M61's classic Open: the low-level hook leaves every key
+  /// to the dialog (no Esc → back, no arrows → nudge, no Enter mirror) and
+  /// the per-message force-wake drain pauses, which otherwise keeps the
+  /// dialog's modal loop busy so it paints blank for a minute or more.
+  static Future<void> setModalDialog(bool open) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setModalDialog', open);
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Older runner: the dialog still works, with the old key leak.
     }
   }
 
@@ -1200,6 +1338,9 @@ class WindowsNativeBridge {
   static Future<bool> launch(
     String path, {
     List<String> arguments = const [],
+    String? workingDirectory,
+    bool maximized = false,
+    String? startIn,
   }) async {
     if (!Platform.isWindows) {
       return false;
@@ -1207,7 +1348,17 @@ class WindowsNativeBridge {
     try {
       final result = await _channel.invokeMethod<bool>(
         'launch',
-        <String, Object?>{'path': path, 'arguments': arguments},
+        <String, Object?>{
+          'path': path,
+          'arguments': arguments,
+          // M82 per-game working folder / maximized hint.
+          // A scanned "Start in" goes as an optional folder: missing, the
+          // runner uses the .exe's folder instead of failing.
+          'workingDirectory': ?(workingDirectory ?? startIn),
+          if (workingDirectory == null && startIn != null)
+            'workingDirectoryOptional': true,
+          if (maximized) 'maximized': true,
+        },
       );
       return result ?? false;
     } on MissingPluginException {
@@ -1224,6 +1375,9 @@ class WindowsNativeBridge {
   static Future<void> setFocusedLaunch(
     String? path, {
     List<String> arguments = const [],
+    String? workingDirectory,
+    bool maximized = false,
+    String? startIn,
   }) async {
     if (!Platform.isWindows) {
       return;
@@ -1233,6 +1387,9 @@ class WindowsNativeBridge {
       await _channel.invokeMethod<void>('setFocusedLaunch', <String, Object?>{
         'path': path ?? '',
         'arguments': arguments,
+        'workingDirectory': workingDirectory ?? startIn ?? '',
+        'workingDirectoryOptional': workingDirectory == null && startIn != null,
+        'maximized': maximized,
       });
     } on MissingPluginException {
       // Tests / non-runner.

@@ -15,11 +15,15 @@ class ResolvedShortcut {
   const ResolvedShortcut({
     this.targetPath,
     this.arguments = const [],
+    this.workingDirectory,
   });
 
   /// Absolute path or protocol URI from the shortcut, when available.
   final String? targetPath;
   final List<String> arguments;
+
+  /// The shortcut's "Start in" folder (M82 Ally fix), when set.
+  final String? workingDirectory;
 }
 
 typedef ShortcutResolver = Future<ResolvedShortcut?> Function(String lnkPath);
@@ -111,9 +115,11 @@ class StartMenuScanner {
     if ((target == null || target.isEmpty) && arguments.isEmpty) {
       return null;
     }
+    final startIn = (map['workingDirectory'] as String?)?.trim();
     return ResolvedShortcut(
       targetPath: (target == null || target.isEmpty) ? null : target,
       arguments: List<String>.unmodifiable(arguments),
+      workingDirectory: startIn == null || startIn.isEmpty ? null : startIn,
     );
   }
 
@@ -246,6 +252,10 @@ class StartMenuScanner {
             kind: LaunchTargetKind.windowsExecutable,
             value: normalizedTarget,
             arguments: resolved?.arguments ?? const [],
+            // M82 Ally fix: launching the .exe directly must still start
+            // in the shortcut's folder (the runner falls back to the
+            // .exe's folder when this is unset or missing).
+            startIn: resolved?.workingDirectory,
           ),
         );
       }

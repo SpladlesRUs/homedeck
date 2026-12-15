@@ -1,4 +1,5 @@
 import 'package:homedeck/core/art_file_image.dart';
+
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -32,12 +33,17 @@ class AppTile extends StatelessWidget {
     this.onDroppedOn,
     this.selectOnFocusGain = true,
     this.picked = false,
+    this.hidden = false,
   });
 
   final AppRecord app;
 
   /// M79: this tile is being carried in Home edit mode ([moveMode]).
   final bool picked;
+
+  /// M82: a hidden game shown because of "Show hidden games": dimmed, with
+  /// a hidden badge.
+  final bool hidden;
 
   /// False on M75 Carousel / XMB rows: a FocusNode that gains focus on its
   /// own (Flutter restoring focus to a node the same game shares with
@@ -66,58 +72,79 @@ class AppTile extends StatelessWidget {
       metrics: metrics,
       focused: focused,
       hovered: hovered,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          _InitialFace(name: app.displayName, color: colorForKey(app.id)),
-          if (coverFile != null)
-            Image(
-              key: const ValueKey('tile-cover-art'),
-              image: ResizeImage(
-                ArtFileImage(coverFile!),
-                width: tileCoverDecodeWidth,
-                policy: ResizeImagePolicy.fit,
+      child: Opacity(
+        opacity: hidden ? 0.5 : 1,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _InitialFace(name: app.displayName, color: colorForKey(app.id)),
+            if (coverFile != null)
+              Image(
+                key: const ValueKey('tile-cover-art'),
+                image: ResizeImage(
+                  ArtFileImage(coverFile!),
+                  width: tileCoverDecodeWidth,
+                  policy: ResizeImagePolicy.fit,
+                ),
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                frameBuilder: (context, child, frame, sync) {
+                  if (frame == null && !sync) {
+                    return const SizedBox.shrink();
+                  }
+                  return child;
+                },
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              )
+            else if (iconFile != null)
+              Image(
+                image: ArtFileImage(iconFile!),
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                frameBuilder: (context, child, frame, sync) {
+                  if (frame == null && !sync) {
+                    return const SizedBox.shrink();
+                  }
+                  return child;
+                },
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              frameBuilder: (context, child, frame, sync) {
-                if (frame == null && !sync) {
-                  return const SizedBox.shrink();
-                }
-                return child;
-              },
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
-            )
-          else if (iconFile != null)
-            Image(
-              image: ArtFileImage(iconFile!),
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              frameBuilder: (context, child, frame, sync) {
-                if (frame == null && !sync) {
-                  return const SizedBox.shrink();
-                }
-                return child;
-              },
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
-            ),
-          if (AppearanceScope.of(context).platformIcons)
-            Positioned(
-              left: 6,
-              bottom: 6,
-              child: PlatformBadge(label: platformBadgeLabel(app)),
-            ),
-          if (app.favorite)
-            const Positioned(
-              top: 6,
-              right: 6,
-              child: Icon(
-                Icons.star_rounded,
-                color: HomeDeckColors.gold,
-                size: 16,
+            if (AppearanceScope.of(context).platformIcons)
+              Positioned(
+                left: 6,
+                bottom: 6,
+                child: PlatformBadge(label: platformBadgeLabel(app)),
               ),
-            ),
-        ],
+            if (hidden)
+              Positioned(
+                key: const ValueKey('tile-hidden-badge'),
+                top: 6,
+                left: 6,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: HomeDeckColors.canvasDeep.withValues(alpha: 0.85),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.visibility_off_rounded,
+                    color: HomeDeckColors.ink,
+                    size: 16,
+                  ),
+                ),
+              ),
+            if (app.favorite)
+              const Positioned(
+                top: 6,
+                right: 6,
+                child: Icon(
+                  Icons.star_rounded,
+                  color: HomeDeckColors.gold,
+                  size: 16,
+                ),
+              ),
+          ],
+        ),
       ),
     );
     // M79 Home edit mode: every tile gets an outline; the carried one is
@@ -371,7 +398,8 @@ class TileFace extends StatefulWidget {
   State<TileFace> createState() => TileFaceState();
 }
 
-class TileFaceState extends State<TileFace> with SingleTickerProviderStateMixin {
+class TileFaceState extends State<TileFace>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _spin;
 
   @override

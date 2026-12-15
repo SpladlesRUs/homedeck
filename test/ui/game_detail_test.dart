@@ -316,7 +316,8 @@ void main() {
     await _openNativeFolder(tester);
     harness.gamepad.emit(GamepadButton.back);
     await tester.pump();
-    for (var i = 0; i < 4; i++) {
+    // Play, Pin, Collection, Media, Game settings (M82), Remove.
+    for (var i = 0; i < 5; i++) {
       harness.gamepad.emit(GamepadButton.dpadRight);
       await tester.pump();
     }

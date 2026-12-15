@@ -14,6 +14,7 @@ import 'package:homedeck/core/menu_music.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/models/launch_target.dart';
+import 'package:homedeck/core/notifications.dart';
 import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/recents.dart';
 import 'package:homedeck/core/window_mode.dart';
@@ -59,6 +60,7 @@ class MemoryWindowsIo implements WindowsIo {
   final Set<String> permissionDenied;
   final launches =
       <({String executable, List<String> arguments, bool shortcut})>[];
+  final launchDirectories = <String?>[];
 
   @override
   Future<bool> fileExists(String path) async =>
@@ -109,7 +111,11 @@ class MemoryWindowsIo implements WindowsIo {
     required String executable,
     required List<String> arguments,
     required bool shortcut,
+    String? workingDirectory,
+    bool maximized = false,
+    String? startIn,
   }) async {
+    launchDirectories.add(workingDirectory ?? startIn);
     launches.add((
       executable: executable,
       arguments: arguments,
@@ -149,9 +155,14 @@ Future<Harness> createHarness({
   SilentMenuMusicPlayer? musicPlayer,
   RecentsStore Function(AppPaths paths)? recents,
   CollectionsStore Function(AppPaths paths)? collections,
+  NotificationsStore Function(AppPaths paths)? notifications,
+  Directory? reuseDirectory,
 }) async {
-  final directory = Directory.systemTemp.createTempSync('homedeck_');
-  addTearDown(() => _tryDeleteTemp(directory));
+  final directory =
+      reuseDirectory ?? Directory.systemTemp.createTempSync('homedeck_');
+  if (reuseDirectory == null) {
+    addTearDown(() => _tryDeleteTemp(directory));
+  }
   final paths = AppPaths(directory);
   final fake = adapter ?? FakePlatformAdapter();
   final controller = LibraryController(
@@ -163,6 +174,7 @@ Future<Harness> createHarness({
     art: art,
     recents: recents?.call(paths),
     collections: collections?.call(paths),
+    notifications: notifications?.call(paths),
   );
   await controller.load();
   await controller.setAudioPrefs(
@@ -199,6 +211,8 @@ Future<Harness> createHarnessForWidgets(
   SilentMenuMusicPlayer? musicPlayer,
   RecentsStore Function(AppPaths paths)? recents,
   CollectionsStore Function(AppPaths paths)? collections,
+  NotificationsStore Function(AppPaths paths)? notifications,
+  Directory? reuseDirectory,
 }) async {
   final harness = await tester.runAsync(
     () => createHarness(
@@ -208,6 +222,8 @@ Future<Harness> createHarnessForWidgets(
       musicPlayer: musicPlayer,
       recents: recents,
       collections: collections,
+      notifications: notifications,
+      reuseDirectory: reuseDirectory,
     ),
   );
   return harness!;

@@ -252,8 +252,8 @@ void main() {
     );
     expect(find.byKey(const Key('game-detail-action-achievements')), findsOne);
 
-    // Play, Pin, Collection, Media, Remove, Achievements.
-    for (var i = 0; i < 5; i++) {
+    // Play, Pin, Collection, Media, Game settings, Remove, Achievements.
+    for (var i = 0; i < 6; i++) {
       await sendArrow(tester, LogicalKeyboardKey.arrowRight);
     }
     harness.gamepad.emit(GamepadButton.a);

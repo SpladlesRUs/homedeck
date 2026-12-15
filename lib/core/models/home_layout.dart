@@ -39,6 +39,32 @@ class HomeLayout {
     return _with(next);
   }
 
+  /// M82 hide: takes [id]'s slot out and shifts every later slot back one,
+  /// so Home closes up around a hidden game. See [inserting].
+  HomeLayout collapsing(String id) {
+    final index = slots.indexOf(id);
+    if (index < 0) {
+      return this;
+    }
+    final next = List<String?>.from(slots)..removeAt(index);
+    return _with(next);
+  }
+
+  /// M82 unhide: puts [id] back at [at], shifting every later slot forward
+  /// one (the inverse of [collapsing]). Already pinned: unchanged.
+  HomeLayout inserting(String id, int at) {
+    if (contains(id)) {
+      return this;
+    }
+    final next = List<String?>.from(slots);
+    final index = at < 0 ? 0 : at;
+    while (next.length < index) {
+      next.add(null);
+    }
+    next.insert(index, id);
+    return _with(next);
+  }
+
   int get length => slots.length;
 
   String? operator [](int index) {
@@ -96,9 +122,7 @@ class HomeLayout {
     if (!contains(id)) {
       return this;
     }
-    final next = [
-      for (final value in slots) value == id ? null : value,
-    ];
+    final next = [for (final value in slots) value == id ? null : value];
     return _with(next);
   }
 

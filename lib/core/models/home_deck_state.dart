@@ -2,6 +2,7 @@ import 'package:homedeck/core/home_layouts.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/appearance_prefs.dart';
 import 'package:homedeck/core/models/audio_prefs.dart';
+import 'package:homedeck/core/models/game_overrides.dart';
 import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/tile_layout.dart';
 
@@ -109,6 +110,8 @@ class HomeDeckState {
     this.backgroundOpacity = 25,
     this.appearance = const AppearancePrefs(),
     this.showJumpBack = true,
+    this.gameOverrides = const {},
+    this.showHiddenGames = false,
   });
 
   static const currentVersion = 1;
@@ -174,6 +177,14 @@ class HomeDeckState {
   /// strip of the last played games.
   final bool showJumpBack;
 
+  /// M82 per-game settings by game id (rename, hide, folder, launch
+  /// options). Never touched by a scan.
+  final Map<String, GameOverrides> gameOverrides;
+
+  /// Settings → "Show hidden games" (M82, default off): hidden games show
+  /// in Library and Search again so they can be found and unhidden.
+  final bool showHiddenGames;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -211,6 +222,8 @@ class HomeDeckState {
     int? backgroundOpacity,
     AppearancePrefs? appearance,
     bool? showJumpBack,
+    Map<String, GameOverrides>? gameOverrides,
+    bool? showHiddenGames,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -234,6 +247,8 @@ class HomeDeckState {
       backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
       appearance: appearance ?? this.appearance,
       showJumpBack: showJumpBack ?? this.showJumpBack,
+      gameOverrides: gameOverrides ?? this.gameOverrides,
+      showHiddenGames: showHiddenGames ?? this.showHiddenGames,
     );
   }
 
@@ -265,6 +280,12 @@ class HomeDeckState {
     'appearance': appearance.toJson(),
     // Persist even when true so Ally / reload can assert the default key.
     'showJumpBack': showJumpBack,
+    if (gameOverrides.isNotEmpty)
+      'gameOverrides': {
+        for (final entry in gameOverrides.entries)
+          if (!entry.value.isEmpty) entry.key: entry.value.toJson(),
+      },
+    if (showHiddenGames) 'showHiddenGames': true,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -361,6 +382,8 @@ class HomeDeckState {
           : const AppearancePrefs(),
       // Missing key → Jump back in shown (M76 default).
       showJumpBack: json['showJumpBack'] as bool? ?? true,
+      gameOverrides: _gameOverrides(json['gameOverrides']),
+      showHiddenGames: json['showHiddenGames'] as bool? ?? false,
     );
   }
 
@@ -386,6 +409,8 @@ class HomeDeckState {
         other.backgroundOpacity == backgroundOpacity &&
         other.appearance == appearance &&
         other.showJumpBack == showJumpBack &&
+        other.showHiddenGames == showHiddenGames &&
+        _overridesEqual(other.gameOverrides, gameOverrides) &&
         _appsEqual(other.apps, apps);
   }
 
@@ -409,7 +434,13 @@ class HomeDeckState {
     darkModePlatformIcons,
     backgroundOpacity,
     appearance,
-    showJumpBack,
+    Object.hash(
+      showJumpBack,
+      showHiddenGames,
+      Object.hashAll(
+        gameOverrides.entries.map((e) => Object.hash(e.key, e.value)),
+      ),
+    ),
     Object.hashAll(apps),
   );
 }
@@ -477,6 +508,39 @@ bool _appsEqual(List<AppRecord> a, List<AppRecord> b) {
   }
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+Map<String, GameOverrides> _gameOverrides(Object? raw) {
+  if (raw is! Map) {
+    return const {};
+  }
+  final out = <String, GameOverrides>{};
+  raw.forEach((key, value) {
+    if (value is Map) {
+      final overrides = GameOverrides.fromJson(
+        value.map((k, v) => MapEntry('$k', v)),
+      );
+      if (!overrides.isEmpty) {
+        out['$key'] = overrides;
+      }
+    }
+  });
+  return Map<String, GameOverrides>.unmodifiable(out);
+}
+
+bool _overridesEqual(
+  Map<String, GameOverrides> a,
+  Map<String, GameOverrides> b,
+) {
+  if (a.length != b.length) {
+    return false;
+  }
+  for (final entry in a.entries) {
+    if (b[entry.key] != entry.value) {
       return false;
     }
   }

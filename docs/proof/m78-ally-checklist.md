@@ -101,8 +101,8 @@ runs).
   focused row's section and does not launch the Home tile.
 - M68: View / `-` opens the correct game; B restores the same tile/page;
   Play, Pin and Remove still work without duplicate launches. On a
-  non-Steam game, four Rights from Play still select Remove; on a Steam
-  game, five Rights select Achievements.
+  non-Steam game, five Rights from Play select Remove (M82 added Game
+  settings before it); on a Steam game, six Rights select Achievements.
 - M77: Manage Media from the detail page: set a cover and reset it on a
   Steam game; `media-state` and `game-art-state` behave as in M77, and
   `game-achievements-state` is hidden while Manage Media is open and back

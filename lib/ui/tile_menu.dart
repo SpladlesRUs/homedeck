@@ -57,6 +57,7 @@ class TileMenu extends StatelessWidget {
     this.onRemoveFromHome,
     this.onMove,
     this.onDetails,
+    this.onGameSettings,
     this.onRemoveFromLibrary,
     this.selected = -1,
   });
@@ -145,6 +146,9 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onRemoveFromHome;
   final VoidCallback? onMove;
   final VoidCallback? onDetails;
+
+  /// M82: close menu and open the focused game's Game settings.
+  final VoidCallback? onGameSettings;
   final VoidCallback? onRemoveFromLibrary;
 
   /// D-pad row ([entries] index); -1 = none (a fresh open, A does nothing).
@@ -241,6 +245,12 @@ class TileMenu extends StatelessWidget {
         key: const Key('menu-details'),
         label: 'Details',
         onTap: onDetails!,
+      ),
+    if (app != null && onGameSettings != null)
+      TileMenuEntry(
+        key: const Key('menu-game-settings'),
+        label: 'Game settings',
+        onTap: onGameSettings!,
       ),
     if (app != null && onAddToCollection != null)
       TileMenuEntry(

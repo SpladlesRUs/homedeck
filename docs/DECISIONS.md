@@ -3986,7 +3986,6 @@ a help panel pointing to Details. B returns to the exact detail/tile context.
   CI; hardware checklist docs/proof/m77-ally-checklist.md. No launch or
   empty-rescan behavior is changed.
 
-<<<<<<< HEAD
 ### M78-core Steam achievements (offline)
 
 - What is read (all local, read-only, no network, no API key): for each
@@ -4027,9 +4026,9 @@ a help panel pointing to Details. B returns to the exact detail/tile context.
   games are not listed; with no Steam games the existing empty chrome
   ("No achievements yet") stays.
 - Detail page: Steam games show an Achievements fact (progress, bar, newest
-  unlock icons) and an Achievements action placed after Remove (the M68
-  Play / Pin / Collection / Media / Remove order is unchanged, so "four
-  Rights to Remove" still holds). The section lists unlocks newest first,
+  unlock icons) and an Achievements action placed after Remove, before
+  Back (the order before it is unchanged: Play / Pin / Collection / Media
+  / Game settings (M82) / Remove). The section lists unlocks newest first,
   then locked ones greyed (Steam's grey icon or a desaturated colour icon);
   locked hidden achievements read "Hidden achievement". B closes the
   section back to the page (or to the tab when opened from it). Non-Steam
@@ -4194,23 +4193,463 @@ zero `launch_dispatch` lines in edit mode; a relaunch keeps
 launches Bravo exactly once. Zero hung WM_NULL probes. Checklist:
 `docs/proof/m79-ally-checklist.md`. The empty-rescan, force-wake and launch
 paths are unchanged.
->>>>>>> origin/main
-- Ally re-smoke @ 3c0766c:
-  - Unlock times come from Steam's local cache (the library cache's
-    `rtUnlocked`, else the stats file) and are shown as Steam stored them.
-    They can differ from the time on the Steam client / store achievements
-    page when Steam re-syncs achievements with its servers: on the Ally,
-    Armello's local `rtUnlocked` reads Jul 27 22:15-22:16 for three
-    achievements whose Steam page shows Jul 30 19:48 (trace
-    `times_json=8 time_diff=0`). HomeDeck does not guess a correction.
-  - Minutes round to the nearest minute like the Steam client (Kingdom:
-    Classic "Day XX" was one minute early when seconds were truncated; the
-    two achievements that already matched are unchanged by rounding when
-    their seconds are under 30).
-  - Refresh on return: every successful launch (tile, Recents, Jump back
-    in, detail Play, or the runner's native Enter) arms a re-read. The
-    first time HomeDeck regains focus after losing it (window focus or
-    lifecycle inactive → resumed), or a tracked game exits, it refreshes
-    at once with no throttle (`achievements_return src=<focus|lifecycle|
-    game_exit|session_end>` then `achievements_refresh why=resume`). Other
-    resumes without a launch keep the 20 s throttle.
+
+### M80-core Global Search: fuzzy matching and recent searches
+
+Global search row of the parity gap: Search (M70) only found titles that
+started with or contained the query, forgot every query, and its on-screen
+keyboard had Latin letters and digits only.
+
+- Ranking (`lib/core/global_search.dart`). The index now keeps, per title,
+  its letters-and-digits key, the offsets where each word starts and the
+  initials. Case is ignored and common accented Latin letters are folded
+  (é → e, ñ → n, ß → ss, æ → ae, …) on both sides; other scripts are kept.
+  A hit's match kind, best first: exact, prefix, word start (a later word,
+  or every query word starts some title word in any order), initials
+  ("boi", "hl2"; two letters or more), contains, fuzzy. Each kind is a
+  strict tier, so an exact or prefix match is always above every fuzzy one;
+  inside a tier Library order is kept (the M70 order), and fuzzy hits sort
+  by typo count, then a match on the first title word, then shorter titles.
+- Fuzzy = the query, or each query word, within its typo budget of the
+  title at one of its word starts: an edit distance (insert, delete,
+  substitute, swap two neighbours) against the closest prefix there, so
+  "thronfall" matches Thronefall and "bindng isaac" The Binding of Isaac.
+  The budget is 0 up to 3 letters, 1 up to 8, then 2 — short words never
+  drift ("sun kart" does not list Moon Kart). The DP uses three reused
+  rows and stops a row as soon as it exceeds the budget. It runs on the UI
+  thread after the existing 120ms debounce: 1000 titles take well under
+  1ms per keystroke on a dev machine (the unit test fails at 50ms), so an
+  isolate hop would cost more than it saves.
+- Recent searches (`lib/core/search_history.dart`). The last 8 queries
+  that led to a launch, an opened folder or a detail page (`-`), newest
+  first; a repeat (any case / spacing / accents) moves to the top. Stored
+  in `<support>/search_history.json`, written atomically off the UI
+  isolate, with the same gate as Recents and collections: no disk IO while
+  the library is empty or a scan is busy, so the M60 empty rescan and the
+  scan / commit path never touch it. Changes made before the first read
+  are applied on top of the file.
+- `mode=recent`: while the query is empty and there is history, Search
+  lists the recent queries instead of the whole library. D-pad up / down
+  (keyboard hidden) or LB / RB (always) move, A / Enter re-runs the focused
+  query (results at once, nothing launches; the 450ms Search confirm guard
+  is stamped so a late copy of that Enter cannot also launch), X (keyboard
+  hidden) or the row's × removes it, `-` does nothing. With the keyboard
+  up, A still presses keys. Clearing the query returns to the list on its
+  first row. Settings → "Clear recent searches (n)" sits under Show Jump
+  back in and only appears while there is history, so the Settings D-pad
+  order and the Settings smokes are unchanged when it is empty.
+- Keyboard. `SearchKeys.rows` gains a sixth row of common accented letters
+  below Space / ⌫ / Clear / Done (so the action row stays one press below
+  the letters, and the M70 / M73 cursor paths are unchanged).
+  `SearchKeys.actionRow` names that row for the collection name entry,
+  which still starts on Done. Rows shrink to fit narrow sheets (the
+  collection name sheet). Physical typing accepts any letter or digit in
+  any script. While Search or the name keyboard is open the runner hook
+  translates every key with `ToUnicodeEx` in the foreground thread's
+  layout, with the live Shift / Caps Lock / Num Lock / AltGr (Right Alt)
+  state and wFlags bit 2, so the system dead-key buffer is never touched.
+  Letters and digits of any script (Spanish ñ on VK_OEM_3, French é on the
+  2 key and ç on the 9 key, Shift + 2 = 2 on AZERTY, Polish AltGr + a = ą)
+  and space type; symbols, control characters and plain Ctrl / Alt / Win
+  chords do not (their bare-key actions, such as `-` for details, still
+  run). A dead key is consumed and sent as `searchChar` `dead:<accent>`;
+  Dart (`DeadKeyComposer`) combines it with the next letter (`^` + `e` →
+  ê, `¨` + `u` → ü, `~` + `n` → ñ), Backspace cancels just the accent, and
+  any other key types itself. `VK_PACKET` (SendInput Unicode) types its
+  character. `searchChar` is UTF-8. Ally FAIL @ b44c6d7: the first version
+  mapped only A–Z / 0–9 through the layout and dropped OEM keys.
+- UIA. `search-state` keeps its M70 slots and appends ` recent=<n>
+  mode=<recent|results>`; in `mode=recent`, `focused=` is the focused
+  recent query. New Buttons at x 140–143, shown only in `mode=recent`:
+  `search-recent-run`, `search-recent-remove`, `search-recent-next`,
+  `search-recent-previous`. `search-result-activate` re-runs the focused
+  recent query in that mode.
+
+CI: `tool/windows_search_smoke.ps1` adds a Thronefall fixture and a step 7:
+`y` opens on the recent list (turbo, native, sun kart, moon from steps
+2–6), "trubo" and "thronfall" typed through the hook put Moon Kart Turbo /
+Thronefall first, `{ENTER}` launches Thronefall once, reopening shows
+"thronfall" first, `search-recent-remove` drops it from the list and the
+file, `{DOWN}{ENTER}` re-runs "native" without launching, and the peers
+re-run "sun kart". The M70 checks read `search-state` without the new
+tail. Bare `y` with a controller connected (the Ally) opens the on-screen
+keyboard, so the smoke's `Open-SearchY` hides it with {ESC} when
+`search-state` says `keyboard=on` and the same steps run on CI and on a
+handheld (Ally FAIL @ b44c6d7 typed into the keyboard instead). With
+`-Layouts` (CI passes it) a step 8 loads Spanish, French and Polish
+(programmer), switches HomeDeck's thread to each with
+`WM_INPUTLANGCHANGEREQUEST`, presses real VK codes with `keybd_event` and
+expects ñ, á (dead acute), é, `2` (Shift), ê (dead ^), ç and ą (AltGr),
+then restores the layout and unloads what it loaded. Zero hung probes. Checklist: `docs/proof/m80-ally-checklist.md`.
+The M60 empty-rescan and launch paths are unchanged.
+
+### M81-core First-run setup: look & layout and ROM folder steps
+
+The parity-gap first-run row still said "No theme or ROM-folder step yet".
+M81 adds both, so setup is welcome → look → stores → ROM folder → scan →
+pins → start at sign-in → Home.
+
+- Look & layout. Two rows: Theme (the five M71 presets; a saved custom
+  theme shows as "Custom (current)" until a preset is picked) and Home
+  layout (M75 Standard / Carousel / XMB). Left / Right step the focused row,
+  A steps it forward. The preview is local: the setup screen itself repaints
+  in the pending theme (backdrop, accent focus rings, readable text via
+  `readableOn`), and a sketch shows the layout. Nothing is written until
+  Next on this step, which applies the preset with `applyThemePreset`
+  through `LibraryController.updateAppearance` and the layout with
+  `setLayoutSelection`, the same edits Appearance makes, so Appearance and
+  Home show the same values afterwards. Skip before that Next leaves the
+  theme alone; Skip after it keeps it (like games a scan already imported).
+- ROM folder. "Do you keep emulator ROMs in a folder?" Rows: No (default),
+  Yes (opens the browser; with a saved folder it reads "Yes: <path>" and
+  starts there), and on Windows "Choose with the Windows folder dialog…"
+  (`getDirectoryPath`). The browser is a single D-pad list: the starting
+  places (`HOMEDECK_ROM_BROWSE_ROOTS` entries, then the drives from
+  `GetLogicalDrives` minus CD / DVD and rootless letters via `GetDriveTypeW`,
+  never probed, then home, Documents, Downloads). The first CI run probed
+  C:–Z: with `existsSync` and the list took 15s on the runner: an idle or
+  missing drive can block for seconds, so drives are not touched until
+  opened (opening one is off-thread with `busy=1` meanwhile). Even then
+  one of two CI jobs saw the starting list stay `busy=1` for 15s while the
+  window answered every WM_NULL probe, and it appeared at once after the
+  diagnostic UIA dump: the isolate result was not picked up (the starved
+  async completion pattern from M60). The starting list costs a bitmask
+  and a few local `existsSync` calls, so it is now read on the UI isolate.
+  After the M80 merge the ROM count hit the same stall (`roms=?` for 15s;
+  the stall watchdog saw no UI-thread stall in that window). The count now
+  walks up to 3000 entries on the UI isolate (`countRomFilesBudgetedSync`,
+  a few ms for a typical ROM folder) and only a bigger tree goes to the
+  worker. Opening a folder in the browser is still one worker listing per
+  folder (it passed every CI run); the Ally checklist watches it, and inside a folder "Use this folder",
+  "Up" and the subfolders (hidden / `$` names skipped, 400 at most). A opens,
+  B goes up (from a starting place or drive root back to the list, from the
+  list out of the browser). The M77 Manage Media browser was not reused: it
+  is an image grid tied to an art session and bumper-switched recent
+  folders, not a folder picker. Listing and the ROM count
+  (`countRomFilesSync`, the `kRomExtensions` list, capped at 20000) run off
+  the UI isolate. Picking a folder ticks the "ROM folder" store for the
+  scan; No unticks it but does not clear a folder saved earlier (that stays
+  a Settings action). Next saves the folder with `setRomRoot`, the same
+  value Settings shows, before the scan runs. `HOMEDECK_ROM_ROOT` still
+  overrides the saved folder for scans, as before.
+- Every step opens with Next focused (Up reaches the rows), so A / Enter
+  through setup and Start through setup both keep the defaults (HomeDeck
+  theme, Standard, the detected stores, no ROM folder, no pins, sign-in
+  off). Ally re-smoke @ 3c33064 gate 8: Stores, Pins and Autostart still
+  opened on their first row (as in M69), so a bare Enter ticked Epic,
+  pinned the first game or turned sign-in on. They now open on Next too. Next on these steps waits for its write before
+  moving on, and input is ignored meanwhile, so a double press cannot skip
+  a step. The stores step's Next label is now "Next"; "Scan" moved to the
+  ROM step.
+- Run setup again starts from the saved theme, layout and ROM folder (and
+  counts it).
+- `--skip-first-run` / `HOMEDECK_SKIP_FIRST_RUN=1` are unchanged: no setup,
+  no `setup.json`, nothing written. Home, the empty-rescan kick chain, the
+  force-wake drain and the launch path are untouched.
+- UIA. `setup-state` (x 20) Name is now `step=<welcome|look|stores|rom|
+  scan|pins|autostart> stores=<n> pins=<n> theme=<id> layout=<id>
+  roms=<n|?> rom=<path|none>` (`?` while counting; `rom` is last because
+  paths have spaces). New runner peers (x 150-158, 159 spare):
+  `setup-theme-next` (150) and `setup-layout-next` (151) on the look step;
+  `setup-rom-yes` (152) and `setup-rom-no` (153) on the ROM step;
+  while browsing, `setup-rom-browse` (Text, 154) Name `busy=<0|1>
+  items=<n> path=<roots|path> focus=<use|up|none|path>`, and
+  `setup-rom-down` (155, focus the next row), `-open` (156, open the
+  focused folder), `-up` (157) and `-use` (158, use the folder on screen).
+  Invoke posts `setupPeer` with `theme`, `layout`, `rom-yes`, `rom-no`,
+  `rom-down`, `rom-open`, `rom-up`, `rom-use`; Dart ignores each off its
+  step.
+
+CI extends `tool/windows_first_run_smoke.ps1`: on the fresh profile it
+picks Sunset and Carousel with the peers, checks Esc / Next keep them
+unsaved and Next saves them to `library.json`; on the ROM step it browses
+from `HOMEDECK_ROM_BROWSE_ROOTS` (the fixture root) to a fixture `Roms`
+folder with 3 ROMs, uses it (`roms=3`), and after the scan checks
+`romRoot`, 3 emulated apps, Carousel on Home (`home-layout-state`) and the
+first pin; Run setup again shows the saved theme and layout. Zero hung
+WM_NULL probes. Checklist: `docs/proof/m81-ally-checklist.md`.
+
+**Ally fixes @ 3c33064 (M81).**
+
+- Windows folder dialog. Escape did not close it and leaked to setup
+  (Back to Stores), and the first open painted blank and ignored input for
+  about 80s. Cause: the runner did not know a modal dialog was up. The
+  low-level hook still treated HomeDeck as foreground (same PID), consumed
+  Esc as `dismissOverlay` and arrows as `nudge`, and `FlutterWindow`'s
+  per-message force-wake drain kept the dialog's modal loop busy, the same
+  interaction M61 fixed for classic Open (~35s there). Fix: Dart wraps the
+  file_selector call (`pickFolderModal`, also used by Settings "Choose ROM
+  folder") in a new `setModalDialog(true/false)` runner method, which sets
+  M61's `picking_file_` gate: the hook passes every key to the dialog, the
+  drain and the empty-rescan kick drain pause, and bare-key actions are off
+  until it closes. Setup also ignores every input (D-pad, A/B/Start, keys,
+  peers) while the dialog is up. CI opens the real dialog in the first-run
+  smoke, checks it answers WM_NULL, closes it with Esc and checks setup is
+  still on the ROM step.
+- ROM extensions. `kRomExtensions` (`lib/platform/rom_library.dart`, the
+  one list, used by the scanner and the setup count through
+  `isRomFileName`) now covers nes, sfc, smc, snes, gb, gbc, gba, nds, 3ds,
+  cia, n64, z64, v64, wbfs, rvz, xci, nsp, md, gen, smd, sms, gg, pce, a26,
+  lnx, ngp, ws, iso, cue, bin, chd, cso, pbp and the archives zip (already
+  scanned) and 7z. A `.bin` in a folder that has a `.cue` sheet is a track,
+  not a game (the `.cue` is the game); a lone `.bin` still counts.
+
+
+### M82-core Per-game settings (game detail → Game settings)
+
+The parity-gap Game detail row still said "no achievements or per-game
+settings". M82 adds iiSU's per-game options as a controller panel, opened
+from the detail page (new "Game settings" action after Manage Media) or the
+Start / `+` tile menu ("Game settings" on a focused game).
+
+- Storage. `library.json` gets `gameOverrides: {<game id>: {name, hidden,
+  folder, args, workingDirectory, maximized, shortcutTarget,
+  shortcutArgs}}` (only set keys are written) and `showHiddenGames`. The
+  scanned `AppRecord` is never edited. Scans only ever append records and
+  dedupe against `LibraryController.rawApps` (what the scans found), so a
+  rescan cannot wipe or duplicate a renamed / relaunch-optioned game, and
+  Reset is "drop the entry". Removing a game drops its entry.
+- One effective record. `LibraryController.apps`, `byId`, `recentApps`,
+  `librarySections` / `libraryFolders` (and so Search, which indexes the
+  sections), collections and the Home slots all read
+  `applyGameOverrides(raw, overrides)`, cached per state. That is how a
+  change applies live everywhere (tiles, detail page, Search, Recents,
+  collections, Jump back in) without each screen knowing about it. Art and
+  the Steam detail facts stay keyed on the raw record, so a rename never
+  re-keys `art\<slug>\` overrides.
+- Hide. Hidden games drop out of Library folders, Search, collections,
+  Recents and Jump back in, and their Home slot reads empty (the pin stays,
+  so unhiding puts the tile back in place). `apps` (and so the empty
+  library / M60 empty-rescan path) still counts them: hiding every game
+  never shows the empty-library call to action. Settings → "Show hidden
+  games" (shown once any game is hidden, or while on, so the Settings rows
+  and their D-pad order are unchanged for everyone else) brings them back
+  to Library and Search only, to find and unhide them.
+- Folder override. Native games pick a store folder (`store:<wire>`, the
+  Storefront list; "Other / Standalone" is labelled "PC"), ROMs a console
+  (`console:<wire>`). It changes `store` / `console` on the effective
+  record, so it shows in "By app" for native games and "By console" for
+  ROMs; "By console" keeps every native game in Native, as before.
+- Launch options by kind (`gameLaunchKind`):
+  - local `.exe`: extra arguments (tokenised like ROM templates, quotes
+    honoured) appended to the target's own, a working folder, and a
+    "Start maximized" hint (ShellExecute `SW_SHOWMAXIMIZED`).
+  - `.lnk`: the same. The shell runs a shortcut in its own "Start in"
+    folder whatever lpDirectory says, so saving a working folder resolves
+    the shortcut once (the existing `resolveShortcut` runner method) and
+    the launch runs its target with the shortcut's arguments plus the
+    extra ones.
+  - ROM: the arguments replace the emulator template (`{rom}` is the ROM;
+    the default template is shown), plus working folder and maximized.
+  - Steam (`steam://rungameid/<id>` with a real 32-bit app id): one
+    "Steam launch options" text. Valve documents arguments only for
+    `steam://run/<id>//<args>/`; `rungameid` has no documented arguments
+    form, so a game with options launches through `steam://run/...` (spaces
+    and quotes percent-encoded) and one without keeps `rungameid`. Steam
+    may ask the user to confirm a launch with arguments; the Ally checklist
+    watches it. Non-Steam shortcuts (64-bit ids) are read-only.
+  - Other store URIs (Epic, GOG, Xbox, EA …): read-only, "Set in <store>".
+- Launch path. Nothing new: the effective target goes through the same
+  mirror (`setFocusedLaunch`, now with `workingDirectory` / `maximized`)
+  and channel `launch` into `HomedeckWin32::Launch`, whose worker thread
+  calls `RunShellExecute` with `lpDirectory` and `nShow`. The dispatch
+  trace adds ` cwd=<dir> max=<0|1>` only when either is set. A working
+  folder that does not exist: the adapter's validation reports it before
+  ShellExecute on the Dart path. On the mirrored Enter path the launch
+  worker checks the folder (`GetFileAttributesW`) before ShellExecuteExW,
+  which otherwise starts the game anyway from the default folder (the
+  first CI run saw exactly that), and reports `launch_result ok=false`;
+  the runner asks Dart, which validates and shows the launch error toast
+  (`launch_failure` is traced). A launch with a working folder or maximized hint never falls
+  back to the Dart FFI / `Process.start` paths, which would drop them.
+- Panel. Rows: Name, Hide, Library folder, launch arguments (labelled for
+  the kind), Working folder and Start maximized (local / shortcut / ROM
+  only), Reset all, Done. D-pad up / down pick a row; left / right step the
+  folder, toggle hide / maximized, and flip the working folder between
+  Default and the game's own folder; A opens the on-screen keyboard for
+  name / arguments / folder. The keyboard is M70's with, for arguments and
+  folders, a symbol row (`- _ . : \ / = " + , ( )`); physical typing works
+  too: while the panel keyboard is open the runner hook types letters,
+  digits, printable ASCII symbols, space and Backspace into it
+  (`TranslateSearchKey(..., symbols)`), and Enter is one consumed confirm.
+  Done saves; an empty name resets to the store name; B on the keyboard
+  cancels, B on the panel returns to the detail page (or the tile). When
+  the change moved the game out of the open folder (hidden, or moved to
+  another folder) focus goes to the game that took its cell.
+- UIA (x slots 160-169). `game-settings-state` (Text, 160) Name
+  `game=<id> ui=<open|keyboard> row=<name|hidden|folder|args|cwd|
+  maximized|reset|back> hidden=<0|1> max=<0|1> folder=<wire>
+  kind=<local|shortcut|rom|steam|store> field=<none|name|args|cwd>
+  text="<keyboard text>" cwd="<..>" name="<..>" args="<..>"` (quoted, `\`
+  and `"` escaped). Buttons `game-settings-open` (161: a focused game with
+  nothing open, or a detail page), `-rename` (162), `-hide` (163, toggles),
+  `-folder` (164, next folder), `-args` (165), `-cwd` (166), `-reset`
+  (167), `-done` (168: keyboard Done, else close the panel). Toggle
+  `settings-show-hidden` (169) while Settings is open. Invoke posts
+  `gameSettingsPeer`. An empty library never calls `setGameSettingsPeers`.
+
+CI adds `tool/windows_game_settings_smoke.ps1`: a Start Menu fixture with a
+compiled `ArgvFixture.exe` that appends its argv and current folder to a
+file. Rename, hide / Show hidden games / unhide, move to Steam, then
+arguments and a working folder typed through the hook (VK_PACKET) and one
+Enter: the fixture saw exactly those args and that folder, launched once on
+the worker thread. A missing working folder ends in the error toast with no
+run. A rescan and a relaunch keep `gameOverrides` byte-for-byte; reset
+clears one game. Zero hung WM_NULL probes. The game detail smoke now steps
+five actions to reach Remove. Checklist: `docs/proof/m82-ally-checklist.md`.
+
+**Ally fixes @ 369d55d (M82).**
+
+- G10, the working folder after Reset. A Start Menu shortcut the scan
+  resolves to its `.exe` launched with `lpDirectory` null, so the game
+  inherited HomeDeck's own current directory instead of the shortcut's
+  "Start in". This was already so on `main` @ 2bd1ca3 (`RunShellExecute`
+  never set `lpDirectory`); M82's Reset only made it visible. Now the
+  runner's `resolveShortcut` also returns the shortcut's working directory
+  (`IShellLinkW::GetWorkingDirectory`, environment variables expanded), the
+  Start Menu scan stores it as `LaunchTarget.startIn` (persisted), and a
+  launch passes it as an optional folder (`workingDirectoryOptional`). The
+  launch worker uses, in order: the Game settings working folder (strict:
+  missing fails the launch, as before), the scanned "Start in" (lenient:
+  missing is skipped), then the `.exe`'s own folder. A `.lnk` launch keeps
+  `lpDirectory` null so the shell applies the shortcut's own folder; a URI
+  has none. Games scanned before this fix have no `startIn` and start in
+  their `.exe`'s folder until a fresh scan adds them again.
+- Typing scope. The name keyboard now takes symbols too (`-`, `=`, `\`,
+  `:`, …; "Half-Life: Alyx"), on screen and through the hook. With the
+  panel up and no field open, the runner hook swallows the bare action keys
+  (letters, digits, OEM symbols, Delete, Backspace, Space; trace
+  `game_settings_key_blocked`) so `=` / `-` / `s` / `p` / `a` cannot act on
+  the screen behind it, and Start / `=` never open the tile menu over the
+  panel in Dart either. Confirm guard after opening the panel or a field:
+  150ms for the runner's consumed Enter (one confirm per press, so only a
+  duplicate delivery can be that close), 450ms for a Flutter key copy. The
+  Ally saw an Enter about 350ms after opening dropped by the old 450ms
+  guard.
+- Hidden pinned games. Hiding a pinned game now takes it off Home and
+  closes the page up (`HomeLayout.collapsing`) instead of leaving a blank
+  slot; `GameOverrides.homeSlot` remembers its slot in the "full" Home
+  (every hidden game put back), so unhiding, Reset, or "Show hidden games"
+  inserts it back exactly where it was whatever order games were hidden
+  in. While "Show hidden games" is on, hidden pinned games are on Home too,
+  dimmed with a hidden badge (the badge also marks them in Library);
+  turning it off takes them off again. Pinning a hidden game while hidden
+  games are not shown only records the slot; unpinning forgets it.
+- Steam's own "launch with arguments" confirmation cannot be answered
+  with Enter or the controller (it needs a click). The panel shows "Steam
+  asks to confirm launch options; use the touchscreen or mouse" for Steam
+  games. HomeDeck does not click or drive Steam's UI.
+
+### M83-core Local Notifications and the parity-gap refresh
+
+The bell opened an empty panel fed by Steam scan status lines only (kept in
+memory, lost on restart). M83 makes it list events HomeDeck itself saw, with
+no network: what iiSU's notification centre does for a local library.
+
+- Store. `NotificationsStore` (`lib/core/notifications.dart`), newest
+  first, at most 50, in `<support>/notifications.json` (version 1),
+  written atomically through the isolate runner. It follows the
+  `SearchHistoryStore` rules: no disk IO while `active` is false, and the
+  app keeps it false while any scan is busy and at cold empty rest (the
+  same scan gate as art, Recents, collections and search history), so no
+  notification IO starts on the M60 empty-rescan path or a scan commit.
+  Once loaded, or after a local event, it can write at empty rest so
+  removing the final game and scan errors are persisted too. Events posted
+  before the first read show at once and are merged on top of the file.
+  A corrupt file starts empty.
+- Kinds (`NotificationKind`, wire names in the file and the UIA state):
+  `games-added`, `game-removed`, `launch-failed`, `scan-error`,
+  `setup-error`, and `achievement` — a typed hook with an
+  `achievementUnlocked(gameId, name, count:)` poster and its row, icon and
+  A action, but no data source: Steam achievements are PR #85 (open,
+  pending the owner). When #85 lands its "unlocked since last check" calls
+  that poster.
+- Where events come from. All in `LibraryController`, so every caller is
+  covered without touching the screens:
+  - Scan batches. `importDiscovered` (every store scan, including Rescan
+    all, first-run setup, the M74 background rescan and the bare-key
+    scans) opens a batch; `_importFound` collects the ids it commits;
+    Rescan all, first-run setup and `backgroundRescan` wrap their whole
+    run in an outer `beginScanBatch` / `endScanBatch`. The outermost end
+    posts one "N new games added" (names: "A, B and 3 more") for the
+    games still in the library. No timer: nesting is explicit, so tests
+    and the Rescan all loop are deterministic. The M60 sync Epic fixture
+    import (`importEpicFixtureSync`) is deliberately untouched: it does
+    not post (its games then dedupe in the async Epic scan, which adds 0).
+  - Scan errors. A store whose discover throws posts "<Store> scan
+    failed" with the error text (trimmed to 200 characters) and rethrows
+    as before, so Rescan all still moves to the next store.
+  - Removal. `remove(id)` posts "Game removed" with the old name.
+  - Launch failures. `launch(id)` posts "Couldn't start <name>" with the
+    failure headline and detail on any `LaunchFailure`. The runner's
+    mirrored Enter asks Dart to validate on a failed ShellExecute
+    (`RequestDartLaunch`), which lands in `launch`, so native and Dart
+    launches are both covered. The same game failing again within a
+    minute replaces the newest entry instead of stacking.
+  - Setup errors. First-run `_advance` (the look / ROM steps' preference
+    writes) posts "Setup: <step> failed" instead of swallowing the error.
+- Never in the way. Posting only repaints the badge: the panel never opens
+  by itself, nothing requests focus, no toast. A game in front never sees
+  HomeDeck move (the widget test launches a game, posts two events and
+  checks the primary focus is the same node and the panel closed).
+- Panel. Slide-over as before, now with rows: an icon per kind, or the
+  first game's cover with a small kind badge; title, detail, relative time
+  ("Just now", "5 min ago", "3 h ago", "Yesterday", "Thu 09:05",
+  "11/02"); a dot and bold title on rows that were unread when it opened.
+  D-pad up / down walk the rows and then "Clear all" (stops at the ends);
+  A on a row goes to its place and closes the panel; X dismisses the
+  focused row; A on Clear all empties the list; B closes. Pointer: tap a
+  row, its ×, Clear all. Opening marks everything read (the badge clears
+  at once).
+- A goes to: games added → the Library tab, the folder holding most of
+  the new games, focused on the first of them (`_focusLibraryRecord`); a
+  removed game → the Library root; a launch failure or an achievement →
+  the game's detail page (Play / Game settings are one D-pad move away;
+  Achievements tab if the game is gone); scan / setup errors → Settings.
+- Badge. A red count (9+ above nine) on the bell in the top bar, on every
+  tab; the Semantics value reads "<n> unread".
+- Runner routing. While the panel is open `_overlayOpen` is true, so the
+  Enter mirror is cleared and the runner's Enter becomes `launchFocused`,
+  which now counts as a confirm for the panel (same as the Recents
+  drawer); the duplicate Flutter Enter is dropped by
+  `_isSecondConfirmOfPress`. Arrows reach `_onDirection` through the
+  hardware-key path while it is open.
+- UIA (x slots 170-175, 176-179 spare). `notifications-state` (Text, 170)
+  Name `open=<0|1> unread=<n> count=<n> focus=<id|clear|none>
+  kind=<wire|none> first=<wire|none>`, shown once the library has games
+  and the file has been read (never on the empty library, so the M60
+  dumps are unchanged). Buttons: `notifications-open` (171, panel closed
+  and no other overlay), `notifications-activate` (172, A on the focused
+  row), `notifications-dismiss` (173, a row focused), `notifications-clear`
+  (174), `notifications-close` (175). Invoke posts `notificationsPeer`.
+- Dropped: the old in-memory Steam status lines (`_rememberNotification`).
+  "Added N Steam games" is now the games-added entry; "No new Steam
+  games" was noise for a notification centre and stays in Settings.
+
+CI adds `tool/windows_notifications_smoke.ps1`: a Start Menu fixture
+populated through the M60 empty rescan shows `unread=1
+first=games-added`; `notifications-open` reads all; Enter opens the folder
+with a new game focused and launches nothing; a bare `p` scan that adds two
+more posts again; a shortcut whose exe was deleted fails on Enter
+(`launch_failure` traced, toast) and posts `launch-failed`;
+`notifications-dismiss` removes it; a kill + relaunch keeps two read
+entries; `notifications-clear` empties it and a relaunch stays empty; zero
+hung WM_NULL probes. Checklist: `docs/proof/m83-ally-checklist.md`.
+
+Windows validation: the notification widget tests use the existing
+`HomeScreen.confirmationClock` to advance between distinct gamepad presses.
+Pumping fake widget time does not advance the wall clock used by the echo
+guard; the second A in the scan-error → Settings → setup-error → Settings
+test could therefore be dropped on a fast Windows runner. Runtime guard
+durations and notification activation behavior are unchanged.
+
+Parity gap. `docs/parity-gap.md` is rewritten against `main` @ `becbf6c`
+plus M83: the feature table now matches main (folders page since M64,
+Carousel / XMB, Collections, Jump back in, Manage Media, Home edit mode,
+fuzzy search, first-run look / ROM steps, per-game settings, sleep /
+resume, CI fixes), each row with its milestones; the M64 ranked list is
+kept as "Closed gaps" with where each closed; what remains is ranked:
+achievements (#85, pending owner), physical controller checks (deferred
+by the owner), small offline polish, and the online-only features
+(Friends, online notifications, online art scraper, exact Steam
+achievement times).

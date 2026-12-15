@@ -243,4 +243,12 @@ class FakePlatformAdapter implements PlatformAdapter {
     validateCount++;
     return validation;
   }
+
+  /// M82: `.lnk` path → (target, arguments) for [resolveShortcut].
+  final shortcuts = <String, ({String target, String? arguments})>{};
+
+  @override
+  Future<({String target, String? arguments})?> resolveShortcut(
+    String path,
+  ) async => shortcuts[path];
 }

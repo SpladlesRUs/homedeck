@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/autostart.dart';
@@ -17,6 +16,7 @@ import 'package:homedeck/core/manage_media.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/ui/game_media_panel.dart';
 import 'package:homedeck/core/game_detail_info.dart';
+import 'package:homedeck/core/game_settings.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/global_search.dart';
 import 'package:homedeck/core/grid_pager.dart';
@@ -34,6 +34,7 @@ import 'package:homedeck/core/ui_clicks.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/platform/windows_adapter.dart';
+import 'package:homedeck/platform/modal_folder_picker.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/platform/windows_shell.dart';
 import 'package:homedeck/ui/add_tile_sheet.dart';
@@ -43,6 +44,7 @@ import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/carousel_home.dart';
 import 'package:homedeck/ui/collection_sheets.dart';
 import 'package:homedeck/ui/game_detail_page.dart';
+import 'package:homedeck/ui/game_settings_panel.dart';
 import 'package:homedeck/ui/home_edit_bar.dart';
 import 'package:homedeck/ui/home_grid.dart';
 import 'package:homedeck/ui/home_pager.dart';
@@ -57,6 +59,7 @@ import 'package:homedeck/ui/friends_view.dart';
 import 'package:homedeck/ui/games_view.dart';
 import 'package:homedeck/ui/home_empty_view.dart';
 import 'package:homedeck/ui/notifications_panel.dart';
+import 'package:homedeck/core/notifications.dart';
 import 'package:homedeck/ui/recents_panel.dart';
 import 'package:homedeck/ui/now_playing_tile.dart';
 import 'package:homedeck/ui/search_sheet.dart';
@@ -94,6 +97,12 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `search-state` Name computed (empty = Search closed); tests.
   static String searchPeerStatus = '';
+
+  /// Last `game-settings-state` Name computed (empty = closed); tests.
+  static String gameSettingsPeerStatus = '';
+
+  /// Last `notifications-state` Name computed (empty = hidden); tests.
+  static String notificationsPeerStatus = '';
 
   /// Last `collections-state` Name computed (empty = hidden); tests.
   static String collectionsPeerStatus = '';
@@ -248,6 +257,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// HomeDeck came back ([_achievementsLeft]: HomeDeck lost focus after it).
   bool _achievementsAwaitingReturn = false;
   bool _achievementsLeft = false;
+  /// M82 Game settings panel (over the detail page or a tile).
+  GameSettingsSession? _gameSettings;
+  DateTime _gameSettingsConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _addOpen = false;
   bool _menuOpen = false;
 
@@ -289,6 +301,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _collectionDeleteId != null ||
       _collectionRemove != null;
   bool _notificationsOpen = false;
+
+  /// M83: D-pad row in the Notifications panel (`entries.length` = Clear
+  /// all) and the ids that were unread when it opened (shown as new).
+  int _notificationsFocus = 0;
+  Set<String> _notificationsFresh = const {};
   bool _friendsOpen = false;
   bool _recentsOpen = false;
 
@@ -309,7 +326,6 @@ class _HomeScreenState extends State<HomeScreen> {
   AppearancePanelKind? _appearancePanel;
   int _appearanceRow = 0;
   DateTime _appearanceConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
-  final List<String> _notificationLines = <String>[];
   bool _dockForced = false;
   bool _dockIdleHidden = false;
 
@@ -363,6 +379,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.art.addListener(_onArt);
     _library.recents.addListener(_onRecents);
     _library.collections.addListener(_onCollections);
+    _library.searchHistory.addListener(_onSearchHistory);
+    _library.notifications.addListener(_onNotifications);
     _detailInfo.addListener(_onDetailInfo);
     _achievements.addListener(_onAchievements);
     // M78: Steam writes new unlocks while a game runs; Steam launches are
@@ -434,6 +452,8 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.onHomeEditPeer = _homeEditPeerFromNative;
       WindowsNativeBridge.onMediaPeer = _mediaPeerFromNative;
       WindowsNativeBridge.onGameDetailPeer = _gameDetailPeerFromNative;
+      WindowsNativeBridge.onGameSettingsPeer = _gameSettingsPeerFromNative;
+      WindowsNativeBridge.onNotificationsPeer = _notificationsPeerFromNative;
       WindowsNativeBridge.onAppearancePeer = _appearancePeerFromNative;
       final startAtSignIn = _library.state.window.startAtSignIn;
       unawaited(
@@ -713,6 +733,23 @@ class _HomeScreenState extends State<HomeScreen> {
       )) {
         WindowsNativeBridge.onGameDetailPeer = null;
       }
+      if (identical(
+        WindowsNativeBridge.onGameSettingsPeer,
+        _gameSettingsPeerFromNative,
+      )) {
+        WindowsNativeBridge.onGameSettingsPeer = null;
+      }
+      if (_sentGameSettingsPeers.isNotEmpty) {
+        unawaited(
+          WindowsNativeBridge.setGameSettingsPeers(
+            openVisible: false,
+            status: '',
+            typing: false,
+            showHiddenVisible: false,
+            showHidden: false,
+          ),
+        );
+      }
       if (_sentGameDetailPeers != _noGameDetailPeers) {
         unawaited(
           WindowsNativeBridge.setGameDetailPeers(
@@ -738,6 +775,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.art.removeListener(_onArt);
     _library.recents.removeListener(_onRecents);
     _library.collections.removeListener(_onCollections);
+    _library.searchHistory.removeListener(_onSearchHistory);
+    _library.notifications.removeListener(_onNotifications);
     _borderColors
       ..removeListener(_onBorderColor)
       ..dispose();
@@ -773,6 +812,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _pendingRemoveId != null ||
         _failure != null ||
         _recentsOpen ||
+        _notificationsOpen ||
         _detailGameId != null ||
         _appearancePanel != null ||
         _menuOpen ||
@@ -1442,6 +1482,12 @@ class _HomeScreenState extends State<HomeScreen> {
               setState(() => _markMenuClosed());
               _openGameDetail(focused);
             },
+      onGameSettings: focused == null || _media != null
+          ? null
+          : () {
+              setState(() => _markMenuClosed());
+              _openGameSettings(focused);
+            },
       onRemoveFromLibrary: focused == null
           ? null
           : () {
@@ -1527,6 +1573,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// re-asserts open across one frame + brief delay so Ally UIA does not soft
   /// miss the title under contested FG.
   Future<void> _openMenu() async {
+    if (_gameSettings != null) {
+      // M82: Start / `=` never opens the tile menu behind the panel.
+      return;
+    }
     if (_naming != null && _failure == null) {
       // Start on the name keyboard saves.
       _saveCollectionName();
@@ -1855,7 +1905,6 @@ class _HomeScreenState extends State<HomeScreen> {
           _steamScanMessage =
               'Added $added Steam games to Library. Open Library → By app → Steam.';
         }
-        _rememberNotification(_steamScanMessage);
       });
       _maybeFocusFirstPinnableAfterImport(added: added);
     } catch (error) {
@@ -1865,7 +1914,6 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _steamScanBusy = false;
         _steamScanMessage = 'Steam scan failed: $error';
-        _rememberNotification(_steamScanMessage);
       });
     }
   }
@@ -1908,7 +1956,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _pickRomRoot() async {
-    final path = await getDirectoryPath(confirmButtonText: 'Use ROM folder');
+    final path = await pickFolderModal(confirmButtonText: 'Use ROM folder');
     if (path == null || path.trim().isEmpty || !mounted) {
       return;
     }
@@ -2309,6 +2357,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// the same manifests. Start Menu / ROM stay last (huge Programs walk).
   Future<void> _runRescanAllDiscovery({required Future<void> holdBusy}) async {
     final trace = ScanTrace.begin('rescan_all');
+    // M83: one "N new games added" for the whole Rescan all.
+    _library.beginScanBatch();
     try {
       final scans = <Future<void> Function()>[
         _scanEpicLibrary,
@@ -2332,6 +2382,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }
     } finally {
+      _library.endScanBatch();
       trace.phase('scans');
       await holdBusy;
       trace.end(added: _library.apps.length);
@@ -2360,7 +2411,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openMedia(AppRecord app) {
-    if (_media != null || _anyScanBusy) return;
+    if (_media != null || _anyScanBusy || _gameSettings != null) return;
     final root = _library.art.customRoot;
     if (root == null) return;
     late final MediaSession session;
@@ -2460,6 +2511,15 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(
       WindowsNativeBridge.setMediaPeers(openVisible: canOpen, status: status),
     );
+  }
+
+  /// M80: a recent search was recorded, removed or cleared.
+  void _onSearchHistory() {
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
+    _search?.setRecent(_library.searchHistory.entries);
   }
 
   void _onRecents() {
@@ -2588,6 +2648,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _settingsOpen ||
       _detailsOpen ||
       _detailGameId != null ||
+      _gameSettings != null ||
       _addOpen ||
       _menuOpen ||
       _searchOpen ||
@@ -2606,6 +2667,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _failure == null &&
       !_settingsOpen &&
       _detailGameId == null &&
+      _gameSettings == null &&
       !_addOpen &&
       !_searchOpen &&
       !_collectionOverlayOpen &&
@@ -3021,6 +3083,11 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_naming != null && _failure == null && _onNamingKey(event)) {
       return true;
     }
+    if (_gameSettings?.entry != null &&
+        _failure == null &&
+        _onGameSettingsKey(event)) {
+      return true;
+    }
     if (_searchTakesInput && _onSearchKey(event)) {
       return true;
     }
@@ -3064,8 +3131,10 @@ class _HomeScreenState extends State<HomeScreen> {
             _menuOpen ||
             _collectionOverlayOpen ||
             _recentsOpen ||
+            _notificationsOpen ||
             _settingsOpen ||
             _detailGameId != null ||
+            _gameSettings != null ||
             _searchOpen ||
             _appearancePanel != null) &&
         mounted) {
@@ -3265,6 +3334,15 @@ class _HomeScreenState extends State<HomeScreen> {
       ScanTrace.write('home_edit search_blocked');
       return;
     }
+    if (_gameSettings?.entry case final entry? when _failure == null) {
+      _click(UiClick.select);
+      setState(() => entry.type(' '));
+      _syncGameSettingsPeers();
+      return;
+    }
+    if (_gameSettings != null) {
+      return;
+    }
     if (_naming case final naming? when _failure == null) {
       // Y on the name keyboard types a space.
       _click(UiClick.select);
@@ -3293,6 +3371,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final session = SearchSession(
       buildIndex: () => buildSearchIndex(_library.librarySections(mode)),
       keyboardVisible: keyboard || _gamepad.isConnected,
+      recent: _library.searchHistory.entries,
     )..addListener(_onSearch);
     setState(() => _search = session);
     _syncNativeFocusedLaunch();
@@ -3322,6 +3401,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     session.removeListener(_onSearch);
+    _deadKeys.reset();
     setState(() => _search = null);
     WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());
     final focused = _focusedId;
@@ -3351,8 +3431,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return true;
     }
     final keyboard = HardwareKeyboard.instance;
-    if (!keyboard.isControlPressed &&
-        !keyboard.isAltPressed &&
+    // M80: AltGr (Ctrl + Alt on Windows) types letters on many layouts.
+    final altGr = keyboard.isControlPressed && keyboard.isAltPressed;
+    if ((altGr || (!keyboard.isControlPressed && !keyboard.isAltPressed)) &&
         !keyboard.isMetaPressed &&
         isSearchTypeable(event.character)) {
       search.type(event.character!);
@@ -3361,8 +3442,19 @@ class _HomeScreenState extends State<HomeScreen> {
     return false;
   }
 
+  /// M80: runner dead keys (`dead:^`) waiting for their letter.
+  final _deadKeys = DeadKeyComposer();
+
   /// Runner hook letter / digit / space / Backspace while Search is open.
-  void _searchCharFromNative(String key) {
+  void _searchCharFromNative(String raw) {
+    final key = _deadKeys.feed(raw);
+    if (key == null) {
+      return;
+    }
+    if (mounted && _gameSettings?.entry != null && _failure == null) {
+      _gameSettingsCharFromNative(key);
+      return;
+    }
     if (mounted && _naming != null && _failure == null) {
       _namingCharFromNative(key);
       return;
@@ -3410,10 +3502,58 @@ class _HomeScreenState extends State<HomeScreen> {
       search.pressKey();
       return;
     }
+    _searchActivateFocused();
+  }
+
+  /// A with the keyboard hidden (or `search-result-activate`): re-run the
+  /// focused recent query, or open the focused result.
+  void _searchActivateFocused() {
+    final search = _search!;
+    if (search.recentMode) {
+      _runRecentSearch();
+      return;
+    }
     search.flush();
     final hit = search.focusedHit;
     if (hit != null) {
       _activateSearchHit(hit);
+    }
+  }
+
+  /// M80: A on a recent row types that query; the results show at once.
+  void _runRecentSearch() {
+    final search = _search!;
+    if (search.runRecent() != null) {
+      // A late copy of this A must not also launch the first result.
+      _searchConfirmedAt = HomeScreen.confirmationClock();
+      _click(UiClick.select);
+      ScanTrace.write('search_recent_run');
+    }
+  }
+
+  /// M80: X (or the row's remove button) on a recent row.
+  void _removeRecentSearch([int? index]) {
+    final search = _search!;
+    if (!search.recentMode) {
+      return;
+    }
+    if (index != null) {
+      search.focusRecent(index);
+    }
+    final query = search.focusedRecent;
+    if (query == null) {
+      return;
+    }
+    _click(UiClick.back);
+    ScanTrace.write('search_recent_remove');
+    _library.searchHistory.remove(query);
+  }
+
+  /// M80: the query that led to a launch, folder or detail page.
+  void _recordSearch() {
+    final query = _search?.query ?? '';
+    if (query.trim().isNotEmpty) {
+      _library.searchHistory.record(query);
     }
   }
 
@@ -3434,6 +3574,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final id = search.focusedHit?.app?.id;
     final app = id == null ? null : _library.byId(id);
     if (app != null) {
+      _recordSearch();
       _openGameDetail(app);
     }
   }
@@ -3443,6 +3584,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _activateSearchHit(SearchHit hit) {
     _searchConfirmedAt = HomeScreen.confirmationClock();
     if (hit.isFolder) {
+      _recordSearch();
       _click(UiClick.select);
       // Library folder selection replaces _focusedId. Retain this Search
       // origin until Home is explicitly revisited, without changing ordinary
@@ -3466,6 +3608,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (app == null) {
       return;
     }
+    _recordSearch();
     _click(UiClick.select);
     _closeSearch();
     unawaited(_launch(app));
@@ -3488,10 +3631,20 @@ class _HomeScreenState extends State<HomeScreen> {
     final search = _search!;
     switch (action) {
       case 'activate':
-        search.flush();
-        final hit = search.focusedHit;
-        if (hit != null) {
-          _activateSearchHit(hit);
+        _searchActivateFocused();
+      case 'recent-run':
+        if (search.recentMode) {
+          _runRecentSearch();
+        }
+      case 'recent-remove':
+        _removeRecentSearch();
+      case 'recent-next':
+        if (search.recentMode) {
+          _moveSearchResult(1);
+        }
+      case 'recent-previous':
+        if (search.recentMode) {
+          _moveSearchResult(-1);
         }
       case 'next':
         _moveSearchResult(1);
@@ -3504,17 +3657,21 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  static const _noSearchPeers = (open: false, status: '');
+  static const _noSearchPeers = (open: false, status: '', recent: false);
 
   /// Starts hidden; the first build shows `search-open`.
-  ({bool open, String status}) _sentSearchPeers = _noSearchPeers;
+  ({bool open, String status, bool recent}) _sentSearchPeers = _noSearchPeers;
 
   /// `search-open` while nothing is open; `search-state` (+ activate /
   /// next / previous / detail / back) while Search is open and on top.
   void _syncSearchPeers() {
     final search = _search;
     final status = search == null || _detailGameId != null ? '' : search.status;
-    final next = (open: search == null && !_overlayOpen, status: status);
+    final next = (
+      open: search == null && !_overlayOpen,
+      status: status,
+      recent: status.isNotEmpty && search!.recentMode,
+    );
     HomeScreen.searchPeerStatus = status;
     if (!Platform.isWindows || next == _sentSearchPeers) {
       return;
@@ -3524,6 +3681,7 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.setSearchPeers(
         openVisible: next.open,
         status: next.status,
+        recentVisible: next.recent,
       ),
     );
   }
@@ -3532,7 +3690,249 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_failure != null || _pendingRemoveId != null || _detailGameId != null) {
       return;
     }
-    setState(() => _notificationsOpen = true);
+    if (_notificationsOpen) {
+      return;
+    }
+    final store = _library.notifications;
+    setState(() {
+      _notificationsOpen = true;
+      _notificationsFocus = 0;
+      _notificationsFresh = {
+        for (final entry in store.entries)
+          if (!entry.read) entry.id,
+      };
+    });
+    // Opening reads everything (the badge clears); rows that were unread
+    // keep their "new" styling until the panel closes.
+    store.markAllRead();
+    ScanTrace.write('notifications_open count=${store.entries.length}');
+    // Enter belongs to the panel, never to the focused tile.
+    _syncNativeFocusedLaunch();
+    _syncNotificationsPeers();
+  }
+
+  void _closeNotifications() {
+    if (!_notificationsOpen) {
+      return;
+    }
+    setState(() {
+      _notificationsOpen = false;
+      _notificationsFresh = const {};
+    });
+    _syncNativeFocusedLaunch();
+    _syncNotificationsPeers();
+  }
+
+  /// A notification arrived, was dismissed or the list was read from disk.
+  /// Only the badge / list repaint: nothing opens and focus never moves (a
+  /// game may be in front).
+  void _onNotifications() {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      final count = _library.notifications.entries.length;
+      if (_notificationsFocus > count) {
+        _notificationsFocus = count;
+      }
+    });
+    _syncNotificationsPeers();
+  }
+
+  void _moveNotificationsFocus(TraversalDirection direction) {
+    final count = _library.notifications.entries.length;
+    if (count == 0) {
+      return;
+    }
+    final delta = switch (direction) {
+      TraversalDirection.up => -1,
+      TraversalDirection.down => 1,
+      _ => 0,
+    };
+    final next = (_notificationsFocus + delta).clamp(0, count);
+    if (next == _notificationsFocus) {
+      return;
+    }
+    _click(UiClick.move);
+    setState(() => _notificationsFocus = next);
+    _syncNotificationsPeers();
+  }
+
+  /// A on a row: go to the place it is about. A on Clear all clears.
+  void _activateNotification(int index) {
+    final store = _library.notifications;
+    final entries = store.entries;
+    if (index == entries.length && entries.isNotEmpty) {
+      _clearNotifications();
+      return;
+    }
+    if (index < 0 || index >= entries.length) {
+      return;
+    }
+    final entry = entries[index];
+    _click(UiClick.select);
+    ScanTrace.write(
+      'notification_activate kind=${entry.kind.wire} id=${entry.id}',
+    );
+    _closeNotifications();
+    switch (entry.kind) {
+      case NotificationKind.gamesAdded:
+        _revealGamesInLibrary(entry.gameIds);
+      case NotificationKind.gameRemoved:
+        _showLibraryRoot();
+      case NotificationKind.launchFailed:
+      case NotificationKind.achievementUnlocked:
+        final app = entry.gameIds.isEmpty
+            ? null
+            : _library.byId(entry.gameIds.first);
+        if (app != null) {
+          _openGameDetail(app);
+        } else if (entry.kind == NotificationKind.achievementUnlocked) {
+          _gotoAchievements();
+        }
+      case NotificationKind.scanError:
+      case NotificationKind.setupError:
+        unawaited(_openSettingsFromNative());
+    }
+  }
+
+  /// "N new games added": the Library folder holding most of them, focused
+  /// on the first one in it. Games that left the library are skipped.
+  void _revealGamesInLibrary(List<String> ids) {
+    final wanted = ids.toSet();
+    LibrarySection? best;
+    var bestCount = 0;
+    for (final section in _library.librarySections(_libraryMode)) {
+      final count = section.apps.where((app) => wanted.contains(app.id)).length;
+      if (count > bestCount) {
+        best = section;
+        bestCount = count;
+      }
+    }
+    if (best == null) {
+      _showLibraryRoot();
+      return;
+    }
+    final first = ids.firstWhere((id) => best!.apps.any((app) => app.id == id));
+    _dockShowEpoch++;
+    setState(() {
+      _tab = HomeTab.allApps;
+      _chromeIndex = null;
+      _jumpBackId = null;
+    });
+    ScanTrace.write('notification_reveal folder=${best.title} id=$first');
+    _focusLibraryRecord(first);
+  }
+
+  void _showLibraryRoot() {
+    _dockShowEpoch++;
+    setState(() {
+      _tab = HomeTab.allApps;
+      _folderTitle = null;
+      _chromeIndex = null;
+      _jumpBackId = null;
+      _focusedId = null;
+    });
+    _focusFirstForTab();
+  }
+
+  /// X on a row.
+  void _dismissNotification(int index) {
+    final entries = _library.notifications.entries;
+    if (index < 0 || index >= entries.length) {
+      return;
+    }
+    _click(UiClick.back);
+    ScanTrace.write('notification_dismiss id=${entries[index].id}');
+    _library.notifications.dismiss(entries[index].id);
+  }
+
+  void _clearNotifications() {
+    _click(UiClick.select);
+    ScanTrace.write('notifications_clear');
+    _library.notifications.clear();
+    setState(() => _notificationsFocus = 0);
+    _syncNotificationsPeers();
+  }
+
+  /// `notifications-*` UIA peer Invoked (M83).
+  void _notificationsPeerFromNative(String action) {
+    if (!mounted) {
+      return;
+    }
+    switch (action) {
+      case 'open':
+        if (!_overlayOpen) {
+          _openNotifications();
+        }
+      case 'activate' when _notificationsOpen && _failure == null:
+        _activateNotification(_notificationsFocus);
+      case 'dismiss' when _notificationsOpen && _failure == null:
+        _dismissNotification(_notificationsFocus);
+      case 'clear' when _notificationsOpen && _failure == null:
+        _clearNotifications();
+      case 'close':
+        _closeNotifications();
+    }
+  }
+
+  String _notificationsPeerStatusNow() {
+    // Hidden on an empty library (M60 empty-rescan gates stay as quiet as
+    // before M83) and until the file has been read.
+    final store = _library.notifications;
+    if (_library.apps.isEmpty || !store.loaded) {
+      return '';
+    }
+    return notificationsStatus(
+      open: _notificationsOpen,
+      entries: store.entries,
+      unread: store.unreadCount,
+      focus: _notificationsFocus,
+    );
+  }
+
+  String _sentNotificationsPeers = '';
+
+  void _syncNotificationsPeers() {
+    final status = _notificationsPeerStatusNow();
+    HomeScreen.notificationsPeerStatus = status;
+    final openVisible = status.isNotEmpty && !_overlayOpen;
+    final panel = status.isNotEmpty && _notificationsOpen;
+    final hasRow =
+        panel && _notificationsFocus < _library.notifications.entries.length;
+    final signature = '$status|$openVisible|$panel|$hasRow';
+    if (!Platform.isWindows || signature == _sentNotificationsPeers) {
+      return;
+    }
+    if (_sentNotificationsPeers.isEmpty && status.isEmpty) {
+      // Never shown and nothing to show: do not call the runner.
+      return;
+    }
+    _sentNotificationsPeers = signature;
+    ScanTrace.write('notifications_peer status=$status');
+    unawaited(
+      WindowsNativeBridge.setNotificationsPeers(
+        status: status,
+        openVisible: openVisible,
+        panelOpen: panel,
+        rowFocused: hasRow,
+      ),
+    );
+  }
+
+  /// Cover art of the first game a notification is about that has art.
+  File? _notificationArt(HomeDeckNotification entry) {
+    for (final id in entry.gameIds) {
+      final app = _library.byId(id);
+      if (app == null) {
+        continue;
+      }
+      final cover = _library.artFor(app)?.artCover;
+      if (cover != null) {
+        return cover;
+      }
+    }
+    return null;
   }
 
   void _openFriends() {
@@ -4142,17 +4542,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _focusFirstForTab();
   }
 
-  void _rememberNotification(String? line) {
-    final trimmed = line?.trim() ?? '';
-    if (trimmed.isEmpty) {
-      return;
-    }
-    _notificationLines.insert(0, trimmed);
-    if (_notificationLines.length > 40) {
-      _notificationLines.removeRange(40, _notificationLines.length);
-    }
-  }
-
   Future<void> _toggleFullscreen() async {
     await _window.toggleFullscreen();
     await _library.setWindowPrefs(_chromeWindowPrefs());
@@ -4434,6 +4823,34 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final bothFromRunner = fromRunner && _lastConfirmFromRunner;
+    if (_gameSettings case final settings?
+        when _failure == null && _pendingRemoveId == null) {
+      // No copy of the press that opened the panel / keyboard may act. The
+      // runner's Enter is consumed (one confirm per press), so after it a
+      // short guard is enough and a quick next press acts (M82 Ally: an
+      // Enter ~350ms after opening was dropped by the old 450ms guard).
+      // Flutter key copies (no runner) keep the long echo guard.
+      final guard = fromRunner
+          ? const Duration(milliseconds: 150)
+          : const Duration(milliseconds: 450);
+      if (now.difference(_gameSettingsConfirmedAt) < guard) {
+        return;
+      }
+      if (settings.entry != null) {
+        // Keyboard: quick repeats are real presses, echoes are not.
+        if (!bothFromRunner &&
+            now.difference(_lastConfirm) < const Duration(milliseconds: 80)) {
+          return;
+        }
+      } else if (!fromRunner &&
+          now.difference(_lastConfirm) < const Duration(milliseconds: 220)) {
+        return;
+      }
+      _lastConfirm = now;
+      _lastConfirmFromRunner = fromRunner;
+      _gameSettingsConfirm();
+      return;
+    }
     if (_naming != null && _failure == null) {
       // Same echo rule as the Search keyboard, and no copy of the press
       // that opened the keyboard may type on it.
@@ -4521,6 +4938,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_notificationsOpen) {
+      if (_failure == null && _pendingRemoveId == null) {
+        _activateNotification(_notificationsFocus);
+      }
       return;
     }
     if (_friendsOpen) {
@@ -4684,6 +5104,11 @@ class _HomeScreenState extends State<HomeScreen> {
       unawaited(_clearRemoveArmedAndSyncLaunch());
       return;
     }
+    if (_gameSettings != null) {
+      _click(UiClick.back);
+      _gameSettingsBack();
+      return;
+    }
     if (_collectionOverlayOpen) {
       _collectionBack();
       return;
@@ -4705,7 +5130,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_notificationsOpen) {
       _click(UiClick.back);
-      setState(() => _notificationsOpen = false);
+      _closeNotifications();
       return;
     }
     if (_friendsOpen) {
@@ -4788,7 +5213,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openDetails() {
-    if (_collectionOverlayOpen) {
+    if (_collectionOverlayOpen || _gameSettings != null) {
       return;
     }
     if (_tab == HomeTab.home &&
@@ -4844,6 +5269,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _click(UiClick.select);
     final section = achievements && steamAppIdOf(app) != null;
+    _snapshotGameFolder();
     setState(() {
       _detailGameId = app.id;
       _detailAction = section
@@ -4873,6 +5299,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _detailAchievementsOpen = false;
       _detailFromAchievements = false;
     });
+    if (_healFocusAfterGameSettings(id)) {
+      _syncGameDetailPeers();
+      _syncAchievementsPeers();
+      return;
+    }
     final focused = _focusedId;
     if (_tab == HomeTab.achievements) {
       // Opened from the Achievements tab: back to the same row.
@@ -4952,6 +5383,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _openCollectionPicker(app);
       case GameDetailAction.media:
         _openMedia(app);
+      case GameDetailAction.settings:
+        _openGameSettings(app, fromDetail: true);
       case GameDetailAction.remove:
         _click(UiClick.select);
         // Keep confirmation active while detail teardown restores tile focus.
@@ -5029,7 +5462,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// M68 game detail UIA peer Invoked (`open` / `play` / `pin` / `back`).
   void _gameDetailPeerFromNative(String action) {
-    if (!mounted|| _media != null) {
+    if (!mounted || _media != null || _gameSettings != null) {
       return;
     }
     if (action == 'open') {
@@ -5050,6 +5483,537 @@ class _HomeScreenState extends State<HomeScreen> {
       case 'back':
         _runGameDetailAction(GameDetailAction.back);
     }
+  }
+
+  // -------------------------------------------------------------------
+  // M82 Game settings.
+
+  /// Opens the Game settings panel for [app] ([fromDetail]: over its
+  /// detail page, B returns there; else over the tile, B returns to it).
+  void _openGameSettings(AppRecord app, {bool fromDetail = false}) {
+    if (_gameSettings != null || _media != null || _library.byId(app.id) == null) {
+      return;
+    }
+    _gameSettingsConfirmedAt = HomeScreen.confirmationClock();
+    _click(UiClick.select);
+    if (_detailGameId == null) {
+      _snapshotGameFolder();
+    }
+    setState(() {
+      _markMenuClosed();
+      _gameSettings = GameSettingsSession(
+        gameId: app.id,
+        fromDetail: fromDetail && _detailGameId == app.id,
+      );
+    });
+    ScanTrace.write('game_settings_open id=${app.id}');
+    _afterGameSettings();
+  }
+
+  void _afterGameSettings() {
+    _syncNativeFocusedLaunch();
+    _syncGameSettingsPeers();
+    _syncGameDetailPeers();
+    _syncMediaPeers();
+  }
+
+  /// B: closes the keyboard (nothing saved), else the panel.
+  void _gameSettingsBack() {
+    final settings = _gameSettings;
+    if (settings == null) {
+      return;
+    }
+    if (settings.entry != null) {
+      setState(() => settings.entry = null);
+      _syncGameSettingsPeers();
+      return;
+    }
+    _closeGameSettings();
+  }
+
+  void _closeGameSettings() {
+    final settings = _gameSettings;
+    if (settings == null) {
+      return;
+    }
+    setState(() => _gameSettings = null);
+    ScanTrace.write('game_settings_close id=${settings.gameId}');
+    if (_detailGameId == null || !settings.fromDetail) {
+      if (!_healFocusAfterGameSettings(settings.gameId)) {
+        final id = _focusedId;
+        if (id != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _focusedId == id && !_overlayOpen) {
+              _nodeFor(id).requestFocus();
+            }
+          });
+        }
+      }
+    }
+    _afterGameSettings();
+  }
+
+  /// After a game's settings changed under the focus (hidden, or moved to
+  /// another folder): move focus to what is now on screen. True when focus
+  /// moved.
+  bool _healFocusAfterGameSettings(String id) {
+    if (_jumpBackRecord != null) {
+      return false;
+    }
+    final hidden = _library.isHidden(id) && !_library.state.showHiddenGames;
+    if (_tab == HomeTab.home) {
+      if (!hidden || _focusedId != id) {
+        return false;
+      }
+      setState(() => _focusedId = null);
+      _focusFirstForTab();
+      return true;
+    }
+    final before = _gameFolderSnapshot;
+    if (_tab != HomeTab.allApps ||
+        !_insideFolder ||
+        before == null ||
+        !before.contains(id)) {
+      return false;
+    }
+    final section = _sectionByTitle(_folderTitle!);
+    if (section != null && section.apps.any((app) => app.id == id)) {
+      return false;
+    }
+    if (section == null || section.apps.isEmpty) {
+      _closeFolder();
+      _focusFirstForTab();
+      return true;
+    }
+    // The game that now holds its cell (the one before it at the end).
+    final index = before.indexOf(id).clamp(0, section.apps.length - 1);
+    final next = section.apps[index].id;
+    // As Remove from collection: the cell's tile is rebuilt this frame, so
+    // focus it once it is laid out.
+    setState(() => _focusedId = next);
+    _syncNativeFocusedLaunch();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _focusedId == next) {
+        _focusId(next, click: false);
+      }
+    });
+    return true;
+  }
+
+  /// Game ids of the open Library folder, taken when a detail page or the
+  /// Game settings panel opens.
+  List<String>? _gameFolderSnapshot;
+
+  void _snapshotGameFolder() {
+    final folder = _insideFolder ? _folderTitle : null;
+    final section = folder == null ? null : _sectionByTitle(folder);
+    _gameFolderSnapshot = section == null
+        ? null
+        : [for (final app in section.apps) app.id];
+  }
+
+  void _gameSettingsDirection(TraversalDirection direction) {
+    final settings = _gameSettings!;
+    final entry = settings.entry;
+    if (entry != null) {
+      if (entry.moveKey(direction)) {
+        _click(UiClick.move);
+        setState(() {});
+        _syncGameSettingsPeers();
+      }
+      return;
+    }
+    final raw = _library.rawById(settings.gameId);
+    if (raw == null) {
+      _closeGameSettings();
+      return;
+    }
+    final rows = gameSettingsRows(raw);
+    final from = rows.indexOf(settings.row).clamp(0, rows.length - 1);
+    switch (direction) {
+      case TraversalDirection.up:
+      case TraversalDirection.down:
+        final next = (from + (direction == TraversalDirection.up ? -1 : 1))
+            .clamp(0, rows.length - 1);
+        if (next != from) {
+          _click(UiClick.move);
+          setState(() {
+            settings.row = rows[next];
+            settings.message = '';
+          });
+          _syncGameSettingsPeers();
+        }
+      case TraversalDirection.left:
+      case TraversalDirection.right:
+        _changeGameSettingsRow(
+          settings.row,
+          direction == TraversalDirection.left ? -1 : 1,
+        );
+    }
+  }
+
+  /// Left / Right on a row: folder steps, hide / maximized toggle, the
+  /// working folder steps Default ↔ the game's own folder.
+  void _changeGameSettingsRow(GameSettingsRow row, int delta) {
+    final settings = _gameSettings;
+    final app = settings == null ? null : _library.byId(settings.gameId);
+    if (settings == null || app == null) {
+      return;
+    }
+    final id = settings.gameId;
+    switch (row) {
+      case GameSettingsRow.folder:
+        _click(UiClick.select);
+        unawaited(
+          _library.setGameFolder(
+            id,
+            nextGameFolder(app, gameFolderWire(app), delta),
+          ),
+        );
+      case GameSettingsRow.hidden:
+        _click(UiClick.select);
+        unawaited(_library.setGameHidden(id, !_library.isHidden(id)));
+      case GameSettingsRow.maximized:
+        _click(UiClick.select);
+        unawaited(
+          _library.setGameMaximized(id, !_library.overridesFor(id).maximized),
+        );
+      case GameSettingsRow.workingDirectory:
+        final own = _gameOwnFolder(id);
+        if (own == null) {
+          return;
+        }
+        _click(UiClick.select);
+        final current = _library.overridesFor(id).workingDirectory;
+        unawaited(
+          _library.setGameWorkingDirectory(id, current == null ? own : null),
+        );
+      case GameSettingsRow.name:
+      case GameSettingsRow.args:
+      case GameSettingsRow.reset:
+      case GameSettingsRow.back:
+        return;
+    }
+    setState(() => settings.message = '');
+    _syncGameSettingsPeers();
+  }
+
+  /// Folder of the game's exe / shortcut / ROM (the Right-on-row preset).
+  String? _gameOwnFolder(String id) {
+    final raw = _library.rawById(id);
+    final target = raw?.targets[AppPlatform.windows];
+    if (target == null) {
+      return null;
+    }
+    final path = target.isEmulated
+        ? (target.romPath ?? '')
+        : target.value;
+    final slash = path.lastIndexOf(RegExp(r'[\\/]'));
+    return slash <= 0 ? null : path.substring(0, slash);
+  }
+
+  /// A on the panel: runs the row, or presses the keyboard key.
+  void _gameSettingsConfirm() {
+    final settings = _gameSettings;
+    if (settings == null) {
+      return;
+    }
+    final entry = settings.entry;
+    if (entry != null) {
+      _click(UiClick.select);
+      if (entry.pressKey()) {
+        _saveGameSettingsEntry();
+      } else {
+        setState(() {});
+        _syncGameSettingsPeers();
+      }
+      return;
+    }
+    _runGameSettingsRow(settings.row);
+  }
+
+  void _runGameSettingsRow(GameSettingsRow row) {
+    final settings = _gameSettings;
+    final raw = settings == null ? null : _library.rawById(settings.gameId);
+    if (settings == null || raw == null) {
+      _closeGameSettings();
+      return;
+    }
+    if (settings.row != row) {
+      setState(() => settings.row = row);
+    }
+    final id = settings.gameId;
+    final overrides = _library.overridesFor(id);
+    switch (row) {
+      case GameSettingsRow.name:
+        _openGameSettingsEntry(
+          GameTextField.name,
+          _library.byId(id)?.displayName ?? raw.displayName,
+        );
+      case GameSettingsRow.args:
+        if (gameLaunchKind(raw) == GameLaunchKind.store) {
+          _click(UiClick.back);
+          setState(() => settings.message = storeLaunchOptionsHint(raw));
+          _syncGameSettingsPeers();
+          return;
+        }
+        _openGameSettingsEntry(GameTextField.args, overrides.args ?? '');
+      case GameSettingsRow.workingDirectory:
+        _openGameSettingsEntry(
+          GameTextField.workingDirectory,
+          overrides.workingDirectory ?? '',
+        );
+      case GameSettingsRow.hidden:
+      case GameSettingsRow.folder:
+      case GameSettingsRow.maximized:
+        _changeGameSettingsRow(row, 1);
+      case GameSettingsRow.reset:
+        _click(UiClick.select);
+        unawaited(_library.resetGameSettings(id));
+        setState(() => settings.message = 'Game settings reset');
+        _syncGameSettingsPeers();
+      case GameSettingsRow.back:
+        _click(UiClick.back);
+        _closeGameSettings();
+    }
+  }
+
+  void _openGameSettingsEntry(GameTextField field, String text) {
+    final settings = _gameSettings;
+    if (settings == null) {
+      return;
+    }
+    _gameSettingsConfirmedAt = HomeScreen.confirmationClock();
+    _click(UiClick.select);
+    setState(() {
+      settings.entry = GameTextEntry(field: field, text: text);
+      settings.message = '';
+    });
+    _syncGameSettingsPeers();
+  }
+
+  /// Done: saves the keyboard text into its setting (empty resets it).
+  void _saveGameSettingsEntry() {
+    final settings = _gameSettings;
+    final entry = settings?.entry;
+    if (settings == null || entry == null) {
+      return;
+    }
+    _gameSettingsConfirmedAt = HomeScreen.confirmationClock();
+    final id = settings.gameId;
+    final text = entry.text.trim();
+    switch (entry.field) {
+      case GameTextField.name:
+        unawaited(_library.setGameName(id, text));
+      case GameTextField.args:
+        unawaited(_library.setGameArgs(id, text));
+      case GameTextField.workingDirectory:
+        unawaited(_library.setGameWorkingDirectory(id, text));
+    }
+    ScanTrace.write('game_settings_saved field=${entry.field.name}');
+    setState(() => settings.entry = null);
+    _syncGameSettingsPeers();
+    // The search index holds names / folders.
+    _search?.reindex();
+  }
+
+  /// Physical keys while the panel keyboard is open.
+  bool _onGameSettingsKey(KeyEvent event) {
+    final entry = _gameSettings!.entry!;
+    if (event.logicalKey == LogicalKeyboardKey.backspace) {
+      setState(entry.backspace);
+      _syncGameSettingsPeers();
+      return true;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    final altGr = keyboard.isControlPressed && keyboard.isAltPressed;
+    final character = event.character;
+    if ((altGr || (!keyboard.isControlPressed && !keyboard.isAltPressed)) &&
+        !keyboard.isMetaPressed &&
+        character != null &&
+        entry.accepts(character)) {
+      setState(() => entry.type(character));
+      _syncGameSettingsPeers();
+      return true;
+    }
+    return false;
+  }
+
+  /// Runner hook letter / digit / symbol / Backspace while the panel
+  /// keyboard is open.
+  void _gameSettingsCharFromNative(String key) {
+    final entry = _gameSettings!.entry!;
+    if (key == 'back') {
+      entry.backspace();
+    } else if (entry.accepts(key)) {
+      entry.type(key);
+    } else {
+      return;
+    }
+    setState(() {});
+    _syncGameSettingsPeers();
+  }
+
+  void _gameSettingsKeyTap(int row, int col) {
+    final entry = _gameSettings?.entry;
+    if (entry == null) {
+      return;
+    }
+    _click(UiClick.select);
+    if (entry.pressAt(row, col)) {
+      _saveGameSettingsEntry();
+    } else {
+      setState(() {});
+      _syncGameSettingsPeers();
+    }
+  }
+
+  /// M82 `game-settings-*` UIA peer Invoked.
+  void _gameSettingsPeerFromNative(String action) {
+    if (!mounted || _media != null) {
+      return;
+    }
+    if (action == 'show-hidden') {
+      unawaited(
+        _library.setShowHiddenGames(!_library.state.showHiddenGames),
+      );
+      return;
+    }
+    if (action == 'open') {
+      if (_gameSettings != null || _failure != null || _pendingRemoveId != null) {
+        return;
+      }
+      final detail = _detailGameId == null ? null : _library.byId(_detailGameId!);
+      if (detail != null && !_collectionOverlayOpen) {
+        _openGameSettings(detail, fromDetail: true);
+        return;
+      }
+      final game = _focusedRecord;
+      if (game != null && !_overlayOpen) {
+        _openGameSettings(game);
+      }
+      return;
+    }
+    final settings = _gameSettings;
+    if (settings == null || _failure != null || _pendingRemoveId != null) {
+      return;
+    }
+    if (action == 'done') {
+      if (settings.entry != null) {
+        _click(UiClick.select);
+        _saveGameSettingsEntry();
+      } else {
+        _click(UiClick.back);
+        _closeGameSettings();
+      }
+      return;
+    }
+    if (settings.entry != null) {
+      return;
+    }
+    final row = switch (action) {
+      'rename' => GameSettingsRow.name,
+      'hide' => GameSettingsRow.hidden,
+      'folder' => GameSettingsRow.folder,
+      'args' => GameSettingsRow.args,
+      'cwd' => GameSettingsRow.workingDirectory,
+      'reset' => GameSettingsRow.reset,
+      _ => null,
+    };
+    if (row == null) {
+      return;
+    }
+    final raw = _library.rawById(settings.gameId);
+    if (raw == null || !gameSettingsRows(raw).contains(row)) {
+      return;
+    }
+    _runGameSettingsRow(row);
+  }
+
+  String _sentGameSettingsPeers = '';
+
+  void _syncGameSettingsPeers() {
+    final settings = _gameSettings;
+    final raw = settings == null ? null : _library.rawById(settings.gameId);
+    if (settings != null && raw == null) {
+      // Removed while the panel was open.
+      _closeGameSettings();
+      return;
+    }
+    final effective = settings == null ? null : _library.byId(settings.gameId);
+    final status = settings == null || raw == null || effective == null
+        ? ''
+        : gameSettingsStatus(
+            session: settings,
+            raw: raw,
+            effective: effective,
+            overrides: _library.overridesFor(settings.gameId),
+          );
+    HomeScreen.gameSettingsPeerStatus = status;
+    final openVisible =
+        settings == null &&
+        _media == null &&
+        _failure == null &&
+        _pendingRemoveId == null &&
+        ((_detailGameId != null && !_collectionOverlayOpen) ||
+            (!_overlayOpen && _focusedRecord != null));
+    final typing = settings?.entry != null;
+    final showHiddenVisible = _settingsOpen && settings == null;
+    final showHidden = _library.state.showHiddenGames;
+    final signature =
+        '$status|$openVisible|$typing|$showHiddenVisible|$showHidden';
+    if (!Platform.isWindows || signature == _sentGameSettingsPeers) {
+      return;
+    }
+    if (_sentGameSettingsPeers.isEmpty &&
+        status.isEmpty &&
+        !openVisible &&
+        !showHiddenVisible) {
+      // Nothing shown yet and nothing to show: never call the runner (an
+      // empty library stays as quiet as before M82).
+      return;
+    }
+    _sentGameSettingsPeers = signature;
+    unawaited(
+      WindowsNativeBridge.setGameSettingsPeers(
+        openVisible: openVisible,
+        status: status,
+        typing: typing,
+        showHiddenVisible: showHiddenVisible,
+        showHidden: showHidden,
+      ),
+    );
+  }
+
+  Widget? _gameSettingsPanel(HomeDeckMetrics metrics) {
+    final settings = _gameSettings;
+    if (settings == null) {
+      return null;
+    }
+    final raw = _library.rawById(settings.gameId);
+    final effective = _library.byId(settings.gameId);
+    if (raw == null || effective == null) {
+      return null;
+    }
+    return GameSettingsPanel(
+      session: settings,
+      raw: raw,
+      effective: effective,
+      overrides: _library.overridesFor(settings.gameId),
+      scale: metrics.scale,
+      onRow: (row) {
+        if (settings.row == row ||
+            row == GameSettingsRow.reset ||
+            row == GameSettingsRow.back) {
+          _runGameSettingsRow(row);
+        } else {
+          _click(UiClick.move);
+          setState(() => settings.row = row);
+          _runGameSettingsRow(row);
+        }
+      },
+      onKey: _gameSettingsKeyTap,
+    );
   }
 
   void _onDetailInfo() {
@@ -5193,7 +6157,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _closeGameDetail();
       return;
     }
-    final status = app == null || _media != null
+    final status = app == null || _media != null || _gameSettings != null
         ? ''
         : gameDetailStatus(app, pinned: _library.isOnHome(app.id));
     final next = (
@@ -5355,6 +6319,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (outcome is LaunchFailure) {
+      // M82: the Game settings smoke asserts a bad working folder lands
+      // here (an error toast), never a crash or hang.
+      ScanTrace.write('launch_failure kind=${outcome.kind.name} id=${app.id}');
       setState(() {
         _failure = outcome;
         _failureApp = app.displayName;
@@ -5601,6 +6568,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Add to collection for [app]: the detail page's game or the focused
   /// tile. Row 0 is New collection.
   void _openCollectionPicker([AppRecord? app]) {
+    if (_gameSettings != null) {
+      return;
+    }
     final id = _detailGameId;
     final game =
         app ??
@@ -6223,6 +7193,13 @@ class _HomeScreenState extends State<HomeScreen> {
       _editRemoveFocused();
       return;
     }
+    if (_gameSettings?.entry case final entry? when _failure == null) {
+      // X on the Game settings keyboard deletes a character.
+      _click(UiClick.back);
+      setState(entry.backspace);
+      _syncGameSettingsPeers();
+      return;
+    }
     if (_naming case final naming? when _failure == null) {
       // X on the name keyboard deletes a character.
       _click(UiClick.back);
@@ -6230,10 +7207,21 @@ class _HomeScreenState extends State<HomeScreen> {
       _syncCollectionPeers();
       return;
     }
+    if (_notificationsOpen && _failure == null && _pendingRemoveId == null) {
+      // M83: X dismisses the focused notification.
+      _dismissNotification(_notificationsFocus);
+      return;
+    }
     if (_searchTakesInput) {
+      final search = _search!;
+      if (search.recentMode && !search.keyboardVisible) {
+        // M80: X on a recent row removes it.
+        _removeRecentSearch();
+        return;
+      }
       // X in Search deletes a character.
       _click(UiClick.back);
-      _search!.backspace();
+      search.backspace();
       return;
     }
     if (_overlayOpen || _tab != HomeTab.allApps || _insideFolder) {
@@ -6250,6 +7238,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onDirection(TraversalDirection direction, HomeDeckMetrics metrics) {
     _bumpDockActivity();
+    if (_gameSettings != null &&
+        _media == null &&
+        _failure == null &&
+        _pendingRemoveId == null) {
+      _gameSettingsDirection(direction);
+      return;
+    }
     if (_media case final media?) {
       media.move(
         direction == TraversalDirection.left
@@ -6285,6 +7280,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_recentsOpen && _failure == null && _pendingRemoveId == null) {
       _moveRecentsSelection(direction);
+      return;
+    }
+    if (_notificationsOpen && _failure == null && _pendingRemoveId == null) {
+      _moveNotificationsFocus(direction);
       return;
     }
     if (_settingsOpen && _failure == null) {
@@ -6530,6 +7529,9 @@ class _HomeScreenState extends State<HomeScreen> {
       WindowsNativeBridge.setFocusedLaunch(
         target.value,
         arguments: target.resolvedArguments,
+        workingDirectory: target.workingDirectory,
+        maximized: target.maximized,
+        startIn: target.startIn,
       ),
     );
   }
@@ -6556,6 +7558,9 @@ class _HomeScreenState extends State<HomeScreen> {
     await WindowsNativeBridge.setFocusedLaunch(
       target.value,
       arguments: target.resolvedArguments,
+      workingDirectory: target.workingDirectory,
+      maximized: target.maximized,
+      startIn: target.startIn,
     );
   }
 
@@ -7864,6 +8869,15 @@ class _HomeScreenState extends State<HomeScreen> {
     // Recents IO uses the same gate: never during a scan or on empty.
     _library.recents.active = artActive;
     _library.collections.active = artActive;
+    _library.searchHistory.active = artActive;
+    // Keep a previously loaded store writable after the final game leaves.
+    // A cold empty library still does no notification IO unless an event occurs.
+    final notifications = _library.notifications;
+    notifications.active =
+        !_anyScanBusy &&
+        (_library.apps.isNotEmpty ||
+            notifications.loaded ||
+            notifications.entries.isNotEmpty);
     final focused = _focusedRecord;
     final focusedArt = focused == null ? null : _library.artFor(focused);
     final File? artFile = focused == null
@@ -7889,6 +8903,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _healHomeEdit();
         _syncHomeEditPeers();
         _syncGameDetailPeers();
+        _syncGameSettingsPeers();
+        _syncNotificationsPeers();
         _syncMediaPeers();
         _syncSearchPeers();
         _syncCollectionPeers();
@@ -7902,7 +8918,9 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     return Shortcuts(
-      shortcuts: _searchOpen || _naming != null ? _searchShortcuts : _shortcuts,
+      shortcuts: _searchOpen || _naming != null || _gameSettings?.entry != null
+          ? _searchShortcuts
+          : _shortcuts,
       child: Actions(
         actions: _actions(metrics),
         child: FocusTraversalGroup(
@@ -7957,6 +8975,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           page: _homePaged ? page : null,
                           onSelectPage: _homePaged ? _goToPage : null,
                           onNotifications: _openNotifications,
+                          unreadNotifications:
+                              _library.notifications.unreadCount,
                           onFriends: _openFriends,
                           // M79: pencil (edit Home) next to the bell.
                           onEdit: _homeChromeAvailable
@@ -8114,18 +9134,27 @@ class _HomeScreenState extends State<HomeScreen> {
                           _closeSearch();
                         },
                         onActivate: _activateSearchHit,
+                        onRunRecent: (index) {
+                          search.focusRecent(index);
+                          _runRecentSearch();
+                        },
+                        onRemoveRecent: _removeRecentSearch,
                       ),
                     if (_notificationsOpen)
                       NotificationsPanel(
                         scale: metrics.scale,
-                            lines: List<String>.unmodifiable(
-                              _notificationLines,
-                            ),
-                        onClear: () {
-                          setState(() => _notificationLines.clear());
+                        entries: _library.notifications.entries,
+                        focus: _notificationsFocus,
+                        fresh: _notificationsFresh,
+                        now: _now,
+                        artFor: _notificationArt,
+                        onActivate: (index) {
+                          setState(() => _notificationsFocus = index);
+                          _activateNotification(index);
                         },
-                        onClose: () =>
-                            setState(() => _notificationsOpen = false),
+                        onDismiss: _dismissNotification,
+                        onClear: _clearNotifications,
+                        onClose: _closeNotifications,
                       ),
                     if (_friendsOpen)
                       FriendsPanel(
@@ -8190,6 +9219,16 @@ class _HomeScreenState extends State<HomeScreen> {
                         onShowJumpBack: (enabled) {
                           unawaited(_library.setShowJumpBack(enabled));
                         },
+                        showHiddenGames: _library.state.showHiddenGames,
+                        hiddenGamesCount: _library.state.gameOverrides.values
+                            .where((o) => o.hidden)
+                            .length,
+                        onShowHiddenGames: (enabled) {
+                          unawaited(_library.setShowHiddenGames(enabled));
+                        },
+                        searchHistoryCount:
+                            _library.searchHistory.entries.length,
+                        onClearSearchHistory: _library.searchHistory.clear,
                         fullscreenOnLaunch:
                             _library.state.window.fullscreenOnLaunch,
                         onFullscreenOnLaunch: (enabled) {
@@ -8331,6 +9370,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               },
                       ),
                     ?_gameDetailPage(metrics),
+                    ?_gameSettingsPanel(metrics),
                     if (_media case final media?)
                       GameMediaPanel(
                         session: media,

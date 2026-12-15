@@ -128,7 +128,7 @@ jobs:
       - name: Search smoke (on-screen keyboard via D-pad keys, second result launches once, folder open, B order, - detail)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_search_smoke.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_search_smoke.ps1 -Layouts
       - name: Upload search screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -213,7 +213,30 @@ jobs:
           name: smoke-collections
           path: smoke-collections
           if-no-files-found: ignore
+      - name: Game settings smoke (rename, hide / Show hidden games / unhide, move folder, args + working folder launch once on the worker thread with the fixture's argv / cwd checked, bad working folder is an error toast, rescan + relaunch keep everything, reset; 0 hung probes)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_game_settings_smoke.ps1
+      - name: Upload game settings screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-game-settings
+          path: smoke-game-settings
+          if-no-files-found: ignore
+      - name: Notifications smoke (a scan that adds games shows unread=1; open reads all; A opens the folder; a missing-file launch posts a failure; dismiss; relaunch keeps the list; clear; 0 hung probes)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_notifications_smoke.ps1
+      - name: Upload notifications screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-notifications
+          path: smoke-notifications
+          if-no-files-found: ignore
       - name: Achievements smoke (fixture Steam stats cache; C opens the tab, D-pad walks both columns, Enter opens the game's section, Esc back to the same row; no launches; 0 hung probes)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_achievements_smoke.ps1
       - name: Upload achievements screenshots

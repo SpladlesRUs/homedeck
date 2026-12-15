@@ -341,15 +341,24 @@ class HomedeckWin32 {
   // flight, or for the same path again within kLaunchDedupMs of its
   // dispatch (a second delivery of one press): one confirm, one launch.
   // |source| labels the drop trace.
+  // M82: |cwd| (non-empty) is ShellExecute's lpDirectory and |maximized|
+  // starts the game with SW_SHOWMAXIMIZED (per-game Game settings). A
+  // missing |cwd| fails the launch unless |cwd_optional| (a scanned
+  // shortcut's "Start in"). With no usable |cwd| an .exe starts in its own
+  // folder, never HomeDeck's current directory.
   bool Launch(const std::wstring& path, const std::wstring& args,
-              std::function<void(bool ok)> done, const char* source);
+              std::function<void(bool ok)> done, const char* source,
+              const std::wstring& cwd = std::wstring(),
+              bool maximized = false, bool cwd_optional = false);
 
   // In flight or a same-path duplicate: traces the drop and returns true.
   bool DropLaunch(const std::wstring& path, const char* source);
 
   // Mirrored-tile Enter (hook post or window procedure): launch on the
   // worker, then Recents notify and fullscreen on launch.
-  void LaunchMirrored(const std::wstring& path, const std::wstring& args);
+  void LaunchMirrored(const std::wstring& path, const std::wstring& args,
+                      const std::wstring& cwd = std::wstring(),
+                      bool maximized = false, bool cwd_optional = false);
 
   // True while a dispatched launch has not reported back.
   bool LaunchInFlight() const;
@@ -363,7 +372,9 @@ class HomedeckWin32 {
   bool LaunchFocused();
 
   // Remember the focused tile launch target for the keyboard hook.
-  void SetFocusedLaunch(const std::wstring& path, const std::wstring& args);
+  void SetFocusedLaunch(const std::wstring& path, const std::wstring& args,
+                        const std::wstring& cwd = std::wstring(),
+                        bool maximized = false, bool cwd_optional = false);
 
   // Mirror Dart WindowPrefs.fullscreenOnLaunch (default true).
   void SetFullscreenOnLaunch(bool enabled);
@@ -584,8 +595,10 @@ class HomedeckWin32 {
   // `search-back`. Invoke posts `searchPeer` to Dart. While open, the hook
   // sends letters / digits / space / Backspace to Dart `searchChar` and
   // Enter posts one WM_HOMEDECK_CONFIRM. Stale |seq| is ignored.
+  // M80: |recent_visible| shows `search-recent-run` / `-remove` / `-next`
+  // / `-previous` (x slots 140-143) while the recent-query list is up.
   void SetSearchPeers(int64_t seq, bool open_visible,
-                      const std::wstring& status);
+                      const std::wstring& status, bool recent_visible);
 
   bool SearchOpen() const { return search_open_; }
 
@@ -624,15 +637,67 @@ class HomedeckWin32 {
                           bool create, bool overlay, bool manage, bool remove,
                           bool typing);
 
-  // Search or the collection name keyboard takes typed keys.
-  bool TextEntryOpen() const { return search_open_ || collection_typing_; }
+  // M82 Game settings (x slots 160-169). Non-empty |status| shows
+  // `game-settings-state` (Text) and the rename / hide / folder / args /
+  // cwd / reset / done Buttons, and makes Enter one consumed
+  // WM_HOMEDECK_CONFIRM. |open_visible| shows `game-settings-open`;
+  // |show_hidden_visible| shows the `settings-show-hidden` Toggle (Settings
+  // open, state |show_hidden|). While |typing|, the hook types letters,
+  // digits, symbols, space and Backspace into the panel keyboard (Dart
+  // `searchChar`). Invoke posts `gameSettingsPeer` to Dart. Stale |seq| is
+  // ignored.
+  void SetGameSettingsPeers(int64_t seq, const std::wstring& status,
+                            bool open_visible, bool typing,
+                            bool show_hidden_visible, bool show_hidden);
+  void NotifyGameSettingsPeer(const char* action);
 
-  // Search key for |vk| (lowercase ASCII, or VK_BACK), 0 when |vk| does
-  // not type into Search.
-  static wchar_t SearchCharForKey(DWORD vk);
+  // M83 Notifications (x slots 170-175). Non-empty |status| shows
+  // `notifications-state` (Text). |open_visible| shows `notifications-open`;
+  // |panel_open| shows `notifications-activate` / `-clear` / `-close`, and
+  // `notifications-dismiss` while |row_focused|. Invoke posts
+  // `notificationsPeer` to Dart. Stale |seq| is ignored.
+  void SetNotificationsPeers(int64_t seq, const std::wstring& status,
+                             bool open_visible, bool panel_open,
+                             bool row_focused);
+  void NotifyNotificationsPeer(const char* action);
 
-  // UI-thread handler for WM_HOMEDECK_SEARCH_CHAR.
-  void HandleSearchChar(WPARAM ch);
+  // Search, the collection name keyboard or the M82 Game settings keyboard
+  // takes typed keys.
+  bool TextEntryOpen() const {
+    return search_open_ || collection_typing_ || game_settings_typing_;
+  }
+
+  // What a key press types into Search / the name keyboard (M80).
+  struct SearchKey {
+    enum class Kind { kNone, kChar, kDead, kBack };
+    Kind kind = Kind::kNone;
+    // kChar: the letter / digit / space; kDead: the dead key's spacing
+    // accent (`^`, `¨`, `´`, …), composed with the next letter in Dart.
+    wchar_t ch = 0;
+  };
+
+  // Translates |vk| / |scan| with ToUnicodeEx in the foreground thread's
+  // keyboard layout and the live Shift / Caps Lock / AltGr state, without
+  // touching the system's dead-key buffer (wFlags bit 2). Only letters and
+  // digits in any script, space and Backspace type; plain Ctrl / Alt / Win
+  // chords, control characters and symbols are kNone (their bare-key
+  // actions still run). Dead keys are kDead.
+  // M82: |symbols| also types printable ASCII punctuation (Game settings
+  // arguments and working folder).
+  static SearchKey TranslateSearchKey(DWORD vk, DWORD scan,
+                                      bool symbols = false);
+
+  // Pure part of TranslateSearchKey: the ToUnicodeEx result |rc| / |buf|
+  // for |vk| → a SearchKey (exposed for the debug self-check).
+  static SearchKey ClassifySearchKey(DWORD vk, int rc, const wchar_t* buf,
+                                     bool symbols = false);
+
+  // UI-thread handler for WM_HOMEDECK_SEARCH_CHAR: |ch| is a character
+  // or VK_BACK; |dead| marks a dead-key accent.
+  void HandleSearchChar(WPARAM ch, bool dead = false);
+
+  // Posts |key| to Dart (WM_HOMEDECK_SEARCH_CHAR); false for kNone.
+  bool PostSearchKey(const SearchKey& key);
 
   // M71: `appearance-state` Text peer (Name = |status|, e.g.
   // `accent=#7AE7FF font=system blur=10 gradient=sweep bgopacity=25
@@ -662,8 +727,13 @@ class HomedeckWin32 {
   // `setup-back` / `setup-skip` / `setup-next` buttons that apply on this
   // step. Empty |status| hides all four. While setup shows, the Settings
   // peers are hidden. Invoke posts `setupPeer` (back/skip/next) to Dart.
+  // M81: |look| shows `setup-theme-next` / `setup-layout-next` (x 150-151);
+  // |rom| shows `setup-rom-yes` / `setup-rom-no` (152-153); non-empty
+  // |browse| shows the `setup-rom-browse` Text (Name |browse|, 154) and the
+  // `setup-rom-down` / `-open` / `-up` / `-use` buttons (155-158).
   void SetSetupPeers(const std::wstring& status, bool back, bool skip,
-                     bool next);
+                     bool next, bool look, bool rom,
+                     const std::wstring& browse);
 
   // M69: `settings-run-setup` button (Settings open). Invoke posts
   // `setupPeer` "run" to Dart.
@@ -751,6 +821,9 @@ class HomedeckWin32 {
   void BringHomeDeckToForeground();
   // MSVC is case-sensitive: definition + hook calls must match this name.
   static bool ModifierHeld();
+  // M82: letter / digit / OEM symbol / Delete / Backspace / Space (keys
+  // with bare-key actions), blocked while the Game settings panel is up.
+  static bool IsBareActionKey(DWORD vk);
   // File-scope lowercase alias in .cpp — workers keep typing modifierHeld.
   friend bool modifierHeld();
 
@@ -765,9 +838,16 @@ class HomedeckWin32 {
   bool has_restore_ = false;
   std::wstring focused_path_;
   std::wstring focused_args_;
+  // M82 per-game working folder / maximized hint of the focused tile.
+  std::wstring focused_cwd_;
+  bool focused_maximized_ = false;
+  bool focused_cwd_optional_ = false;
   // Mirror snapshot the hook posted with WM_HOMEDECK_LAUNCH_FOCUSED.
   std::wstring posted_launch_path_;
   std::wstring posted_launch_args_;
+  std::wstring posted_launch_cwd_;
+  bool posted_launch_maximized_ = false;
+  bool posted_launch_cwd_optional_ = false;
   // Launch() dispatch: a second launch of the same path within
   // kLaunchDedupMs is dropped (one confirm, one ShellExecute).
   ULONGLONG last_launch_tick_ = 0;
@@ -869,6 +949,38 @@ class HomedeckWin32 {
   SettingsUiaPeer setup_next_peer_{SettingsUiaPeer::Kind::kButton,
                                    L"HomeDeckSetupNextUiaPeer", L"setup-next",
                                    L"Next", 23};
+  SettingsUiaPeer setup_theme_peer_{SettingsUiaPeer::Kind::kButton,
+                                    L"HomeDeckSetupThemeUiaPeer",
+                                    L"setup-theme-next", L"Next theme", 150};
+  SettingsUiaPeer setup_layout_peer_{SettingsUiaPeer::Kind::kButton,
+                                     L"HomeDeckSetupLayoutUiaPeer",
+                                     L"setup-layout-next", L"Next layout",
+                                     151};
+  SettingsUiaPeer setup_rom_yes_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckSetupRomYesUiaPeer",
+                                      L"setup-rom-yes",
+                                      L"Choose ROM folder", 152};
+  SettingsUiaPeer setup_rom_no_peer_{SettingsUiaPeer::Kind::kButton,
+                                     L"HomeDeckSetupRomNoUiaPeer",
+                                     L"setup-rom-no", L"Skip ROMs", 153};
+  SettingsUiaPeer setup_rom_browse_peer_{SettingsUiaPeer::Kind::kText,
+                                         L"HomeDeckSetupRomBrowseUiaPeer",
+                                         L"setup-rom-browse", L"", 154};
+  SettingsUiaPeer setup_rom_down_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckSetupRomDownUiaPeer",
+                                       L"setup-rom-down", L"Next folder",
+                                       155};
+  SettingsUiaPeer setup_rom_open_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckSetupRomOpenUiaPeer",
+                                       L"setup-rom-open", L"Open folder",
+                                       156};
+  SettingsUiaPeer setup_rom_up_peer_{SettingsUiaPeer::Kind::kButton,
+                                     L"HomeDeckSetupRomUpUiaPeer",
+                                     L"setup-rom-up", L"Up", 157};
+  SettingsUiaPeer setup_rom_use_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckSetupRomUseUiaPeer",
+                                      L"setup-rom-use", L"Use this folder",
+                                      158};
   SettingsUiaPeer run_setup_peer_{SettingsUiaPeer::Kind::kButton,
                                   L"HomeDeckRunSetupUiaPeer",
                                   L"settings-run-setup", L"Run setup again",
@@ -890,6 +1002,60 @@ class HomedeckWin32 {
                                          L"HomeDeckGameDetailBackUiaPeer",
                                          L"game-detail-back", L"Back", 34};
   int64_t game_detail_seq_ = 0;
+  // M82 Game settings (x slots 160-169).
+  SettingsUiaPeer game_settings_state_peer_{SettingsUiaPeer::Kind::kText,
+                                            L"HomeDeckGameSettingsStateUiaPeer",
+                                            L"game-settings-state", L"", 160};
+  SettingsUiaPeer game_settings_open_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckGameSettingsOpenUiaPeer",
+      L"game-settings-open", L"Game settings", 161};
+  SettingsUiaPeer game_settings_rename_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckGameSettingsRenameUiaPeer",
+      L"game-settings-rename", L"Rename", 162};
+  SettingsUiaPeer game_settings_hide_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckGameSettingsHideUiaPeer",
+      L"game-settings-hide", L"Hide or show", 163};
+  SettingsUiaPeer game_settings_folder_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckGameSettingsFolderUiaPeer",
+      L"game-settings-folder", L"Next folder", 164};
+  SettingsUiaPeer game_settings_args_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckGameSettingsArgsUiaPeer",
+      L"game-settings-args", L"Launch arguments", 165};
+  SettingsUiaPeer game_settings_cwd_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckGameSettingsCwdUiaPeer",
+      L"game-settings-cwd", L"Working folder", 166};
+  SettingsUiaPeer game_settings_reset_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckGameSettingsResetUiaPeer",
+      L"game-settings-reset", L"Reset game settings", 167};
+  SettingsUiaPeer game_settings_done_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckGameSettingsDoneUiaPeer",
+      L"game-settings-done", L"Done", 168};
+  SettingsUiaPeer settings_show_hidden_peer_{
+      SettingsUiaPeer::Kind::kToggle, L"HomeDeckSettingsShowHiddenUiaPeer",
+      L"settings-show-hidden", L"Show hidden games", 169};
+  int64_t game_settings_seq_ = 0;
+  bool game_settings_open_ = false;
+  bool game_settings_typing_ = false;
+  // M83 Notifications (x slots 170-175; 176-179 spare).
+  SettingsUiaPeer notifications_state_peer_{
+      SettingsUiaPeer::Kind::kText, L"HomeDeckNotificationsStateUiaPeer",
+      L"notifications-state", L"", 170};
+  SettingsUiaPeer notifications_open_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckNotificationsOpenUiaPeer",
+      L"notifications-open", L"Open notifications", 171};
+  SettingsUiaPeer notifications_activate_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckNotificationsActivateUiaPeer",
+      L"notifications-activate", L"Open notification", 172};
+  SettingsUiaPeer notifications_dismiss_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckNotificationsDismissUiaPeer",
+      L"notifications-dismiss", L"Dismiss notification", 173};
+  SettingsUiaPeer notifications_clear_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckNotificationsClearUiaPeer",
+      L"notifications-clear", L"Clear all notifications", 174};
+  SettingsUiaPeer notifications_close_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckNotificationsCloseUiaPeer",
+      L"notifications-close", L"Close notifications", 175};
+  int64_t notifications_seq_ = 0;
   SettingsUiaPeer appearance_state_peer_{SettingsUiaPeer::Kind::kText,
                                          L"HomeDeckAppearanceStateUiaPeer",
                                          L"appearance-state", L"", 60};
@@ -960,6 +1126,20 @@ class HomedeckWin32 {
   SettingsUiaPeer search_back_peer_{SettingsUiaPeer::Kind::kButton,
                                     L"HomeDeckSearchBackUiaPeer",
                                     L"search-back", L"Back", 56};
+  SettingsUiaPeer search_recent_run_peer_{SettingsUiaPeer::Kind::kButton,
+                                         L"HomeDeckSearchRecentRunUiaPeer",
+                                         L"search-recent-run",
+                                         L"Search again", 140};
+  SettingsUiaPeer search_recent_remove_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckSearchRecentRemoveUiaPeer",
+      L"search-recent-remove", L"Remove recent search", 141};
+  SettingsUiaPeer search_recent_next_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckSearchRecentNextUiaPeer",
+                                          L"search-recent-next",
+                                          L"Next recent search", 142};
+  SettingsUiaPeer search_recent_previous_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckSearchRecentPreviousUiaPeer",
+      L"search-recent-previous", L"Previous recent search", 143};
   int64_t search_seq_ = 0;
   bool search_open_ = false;
   SettingsUiaPeer collections_state_peer_{SettingsUiaPeer::Kind::kText,
