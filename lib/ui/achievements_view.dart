@@ -433,7 +433,7 @@ class _GameRow extends StatelessWidget {
                           ),
                         )
                       : Image(
-                          image: ResizeImage(ArtFileImage(icon!), width: 96),
+                          image: artImage(icon!, width: 96, height: 96),
                           fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => const SizedBox.shrink(),
                         ),
@@ -558,7 +558,7 @@ class AchievementIcon extends StatelessWidget {
     Widget child = path == null || achievement.secret
         ? fallback
         : Image(
-            image: ResizeImage(ArtFileImage(File(path)), width: 128),
+            image: artImage(File(path), width: 128, height: 128),
             fit: BoxFit.cover,
             errorBuilder: (_, _, _) => fallback,
           );

@@ -4762,3 +4762,8 @@ focus. A copy of the same profile with 10 pins, six recents and heroes on
 had already passed all six phases over 25 minutes. Checklist:
 `docs/proof/m84-ally-checklist.md`. Empty-rescan, launch and M60 paths
 are untouched.
+
+M78 follow-up for M84: the Achievements tab's game icons and every
+achievement icon decode through `artImage()` (bounded width and height,
+96 / 128 px), like all other art; no achievements surface creates its own
+`ResizeImage` / `FileImage`.
