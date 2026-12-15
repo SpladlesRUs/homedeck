@@ -87,8 +87,13 @@ New trace lines: `achievement_notify_seed app=<id>`,
    it. `{ENTER}`: the panel closes and `game-achievements-state` reads
    `game=368230 unlocked=<u+1> total=<t> state=ready section=open`. The
    newly unlocked achievement is the first row, with the overlay time.
-   There is no `launch_dispatch`. B goes back to the page and B again to
-   where you were.
+   There is no `launch_dispatch`. The first B closes the section onto
+   the game's page (`section=closed`, Achievements action selected,
+   `game-detail-state` still present). The second B closes the page and
+   returns to where the bell was opened, with the same tile focused. Run
+   it once from Home and once from inside a Library folder (the folder
+   stays open, its tile focused). Gate 4 FAILed @ 55321d9 when one B
+   skipped the page.
 5. **A restart does not repost.** Wait for `notifications_saved` in the
    trace, kill HomeDeck and relaunch it with the same variable and file.
    Launch and exit Kingdom: Classic once and run bare `s`: no

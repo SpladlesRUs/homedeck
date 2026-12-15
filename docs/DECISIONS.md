@@ -4868,7 +4868,14 @@ no API key.
   The snapshot already dedups them.
 - A on the entry opens the game's detail page with the achievements
   (Trophies) section open (`_openGameDetail(app, achievements: true)`).
-  If the game has left the library, it opens the Trophies tab. Row art is
+  If the game has left the library, it opens the Trophies tab.
+  Back (fix after Ally gate 4 FAIL @ 55321d9, where one B skipped the page
+  and went straight back to Library): from a notification the first B
+  closes the section onto the game's page with the Achievements action
+  selected, and the second B returns to where the bell was opened (the
+  Home tile, or the Library folder and tile, focus restored). Entering
+  the section from the Trophies tab still goes straight back to the tab
+  on one B (M78). `_openGameDetail(..., sectionBackToPage: true)`. Row art is
   the game's cover through M83's existing `artImage()` path. No
   achievement icon is decoded for a notification, so nothing adds image
   work when many games arrive (the Ally AMD crash after a 57-game Rescan

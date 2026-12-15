@@ -11,6 +11,7 @@ import 'package:homedeck/core/notifications.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/steam_achievements.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
+import 'package:homedeck/ui/game_detail_page.dart';
 import 'package:homedeck/ui/home_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -236,6 +237,91 @@ void main() {
     expect(
       HomeScreen.achievementNotifyPeerStatus,
       'snapshot=2 seeded=0 posted=0 last=none why=resume save=ok',
+    );
+  });
+
+  /// M85 Ally gate 4: B from a notification-opened Trophies section closes
+  /// it onto the page (Achievements action), B again returns to where the
+  /// bell was opened.
+  Future<void> notificationBackPaths(
+    WidgetTester tester,
+    Harness harness, {
+    required Key returnTile,
+    required bool inFolder,
+  }) async {
+    harness.controller.notifications.achievementUnlocked(
+      'app-1',
+      'Achievement Alpha',
+      count: 1,
+      newest: 'The Secret',
+    );
+    await _settle(tester);
+    // (A tap on a tile in the harness launches it; count from here.)
+    final launches = harness.adapter.launched.length;
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+    await _settle(tester);
+    await _press(tester, harness, GamepadButton.a);
+    expect(find.byKey(const Key('game-detail-page')), findsOneWidget);
+    expect(HomeScreen.gameAchievementsPeerStatus, endsWith('section=open'));
+    expect(harness.adapter.launched, hasLength(launches));
+
+    await _press(tester, harness, GamepadButton.b);
+    expect(
+      find.byKey(const Key('game-detail-page')),
+      findsOneWidget,
+      reason: 'first B closes the section onto the page',
+    );
+    expect(HomeScreen.gameAchievementsPeerStatus, endsWith('section=closed'));
+    expect(
+      tester.widget<GameDetailPage>(find.byType(GameDetailPage)).selected,
+      GameDetailAction.achievements,
+    );
+
+    await _press(tester, harness, GamepadButton.b);
+    await tester.pump();
+    expect(find.byKey(const Key('game-detail-page')), findsNothing);
+    expect(
+      find.byKey(const Key('folder-interior')),
+      inFolder ? findsOneWidget : findsNothing,
+    );
+    expect(focusOn(tester, returnTile), isTrue);
+    expect(harness.adapter.launched, hasLength(launches));
+  }
+
+  testWidgets('from Home: B closes the notification-opened section onto the '
+      'page, B again returns to the focused Home tile', (tester) async {
+    _setUp(tester);
+    final harness = await _library(tester);
+    await pumpHomeDeck(tester, harness);
+    await tester.tap(find.byKey(const ValueKey('tile-app-1')));
+    await tester.pump();
+    expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
+    await notificationBackPaths(
+      tester,
+      harness,
+      returnTile: const ValueKey('tile-app-1'),
+      inFolder: false,
+    );
+  });
+
+  testWidgets('from a Library folder: B closes the section onto the page, B '
+      'again returns to the same folder and tile', (tester) async {
+    _setUp(tester);
+    final harness = await _library(tester);
+    await pumpHomeDeck(tester, harness);
+    await tester.tap(find.byKey(const Key('tab-allApps')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('folder-native')));
+    await _settle(tester);
+    expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tile-app-2')));
+    await tester.pump();
+    expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+    await notificationBackPaths(
+      tester,
+      harness,
+      returnTile: const ValueKey('tile-app-2'),
+      inFolder: true,
     );
   });
 

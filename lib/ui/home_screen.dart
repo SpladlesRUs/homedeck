@@ -3824,10 +3824,13 @@ class _HomeScreenState extends State<HomeScreen> {
             ? null
             : _library.byId(entry.gameIds.first);
         if (app != null) {
-          // M85: an achievement opens the game's Trophies section.
+          // M85: an achievement opens the game's Trophies section; B
+          // closes it onto the page, B again returns to where you were.
+          final trophies = entry.kind == NotificationKind.achievementUnlocked;
           _openGameDetail(
             app,
-            achievements: entry.kind == NotificationKind.achievementUnlocked,
+            achievements: trophies,
+            sectionBackToPage: trophies,
           );
         } else if (entry.kind == NotificationKind.achievementUnlocked) {
           _gotoAchievements();
@@ -5428,7 +5431,17 @@ class _HomeScreenState extends State<HomeScreen> {
   /// M68: full-screen detail page for [app] over the current tab. Tab,
   /// Home page, open folder and focused tile are left as they are, so B
   /// returns to the exact tile and page.
-  void _openGameDetail(AppRecord app, {bool achievements = false}) {
+  ///
+  /// [achievements] opens the page in its achievements section. From the
+  /// Trophies tab ([sectionBackToPage] false) B goes straight back to the
+  /// tab; from a notification (M85, true) the first B closes the section
+  /// onto the page (Achievements action focused) and the second B returns
+  /// to where the bell was opened.
+  void _openGameDetail(
+    AppRecord app, {
+    bool achievements = false,
+    bool sectionBackToPage = false,
+  }) {
     if (_homeEditBlocks) {
       // M79: no detail page (Play, Achievements) while Home is in edit mode.
       ScanTrace.write('home_edit detail_blocked id=${app.id}');
@@ -5443,7 +5456,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ? GameDetailAction.achievements
           : GameDetailAction.play;
       _detailAchievementsOpen = section;
-      _detailFromAchievements = section;
+      _detailFromAchievements = section && !sectionBackToPage;
       _detailAchIndex = 0;
     });
     // Store facts are read off-thread, and never while a scan is running.
