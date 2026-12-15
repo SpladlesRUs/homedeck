@@ -24,6 +24,22 @@ add_executable(${BINARY_NAME} WIN32
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
+# M88 crash diagnostics: emit a full PDB for the Release runner so minidumps
+# from the Ally can be symbolized. /Zi only adds debug info to the objects and
+# /DEBUG makes the linker write homedeck.pdb; /DEBUG would otherwise turn off
+# /OPT:REF and /OPT:ICF, so they are restated to keep the shipped binary's
+# optimization unchanged. The PDB goes to a separate folder
+# (build/windows/x64/symbols/Release) so the release bundle stays PDB-free.
+target_compile_options(${BINARY_NAME} PRIVATE "$<$<CONFIG:Release>:/Zi>")
+target_link_options(${BINARY_NAME} PRIVATE
+  "$<$<CONFIG:Release>:/DEBUG:FULL>"
+  "$<$<CONFIG:Release>:/OPT:REF>"
+  "$<$<CONFIG:Release>:/OPT:ICF>"
+)
+set_target_properties(${BINARY_NAME} PROPERTIES
+  PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/symbols"
+)
+
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")
