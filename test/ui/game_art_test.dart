@@ -8,6 +8,7 @@ import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/placeholder_png.dart';
 import 'package:homedeck/ui/home_screen.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
+import 'package:homedeck/ui/settled_art.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -39,6 +40,13 @@ Future<void> _deleteArtFixture(WidgetTester tester, Directory directory) async {
       () => Future<void>.delayed(const Duration(milliseconds: 25)),
     );
   }
+}
+
+/// M84: hero / backdrop / portrait swaps wait for focus to settle, then
+/// crossfade.
+Future<void> _settleArt(WidgetTester tester, Duration fade) async {
+  await tester.pump(artSettleDelay);
+  await tester.pump(fade);
 }
 
 LaunchTarget _steam(String appId) => LaunchTarget(
@@ -110,7 +118,7 @@ void main() {
       ),
       findsNothing,
     );
-    await tester.pump(const Duration(milliseconds: 400));
+    await _settleArt(tester, const Duration(milliseconds: 400));
     expect(find.byKey(const Key('backdrop-hero-art')), findsOneWidget);
     final backdrop = tester.widget<ArtBackdrop>(find.byType(ArtBackdrop));
     expect(backdrop.heroFile!.path, p.join(cache, '620_library_hero.jpg'));
@@ -118,7 +126,9 @@ void main() {
     // Focus the art-less game: the hero crossfades out to the placeholder.
     await tester.tap(find.byKey(const ValueKey('tile-app-2')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    // Still the settled hero until focus has rested artSettleDelay.
+    expect(find.byKey(const Key('backdrop-hero-art')), findsOneWidget);
+    await _settleArt(tester, const Duration(milliseconds: 400));
     expect(find.byKey(const Key('backdrop-hero-art')), findsNothing);
   });
 
@@ -182,7 +192,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tile-app-2')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await _settleArt(tester, const Duration(milliseconds: 500));
     expect(find.byKey(const Key('folder-hero-cover-art')), findsNothing);
   });
 }

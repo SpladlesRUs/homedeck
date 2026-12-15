@@ -122,7 +122,16 @@ Future<Uint8List> generateInitialIcon({
 
   final picture = recorder.endRecording();
   final image = await picture.toImage(size, size);
-  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  picture.dispose();
+  final ByteData? bytes;
+  try {
+    bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  } finally {
+    // M84: release the GPU texture once the PNG bytes are read (awaited, so
+    // no frame or readback can still be using it) instead of leaving it to
+    // the GC during a later burst of art uploads.
+    image.dispose();
+  }
   if (bytes == null) {
     throw StateError('Failed to encode generated HomeDeck icon');
   }

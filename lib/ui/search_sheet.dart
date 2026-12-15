@@ -1,4 +1,6 @@
+import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/core/art_file_image.dart';
+
 import 'dart:io';
 
 import 'package:homedeck/core/global_search.dart';
@@ -412,7 +414,9 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
       return placeholder();
     }
     return Image(
-      image: ResizeImage(ArtFileImage(cover), width: 96),
+      // Same bounds as the Library tile (M84): results reuse the tile's
+      // decode instead of starting a second one per focus change.
+      image: artImage(cover, width: tileCoverDecodeWidth),
       key: Key('search-thumb-${hit.id}'),
       fit: BoxFit.cover,
       gaplessPlayback: true,

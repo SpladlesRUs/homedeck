@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
+import 'package:homedeck/core/art_file_image.dart';
 
 /// Reads one image file and returns its border colour, or null.
 typedef ArtColorReader = Future<Color?> Function(String path);
@@ -78,7 +79,13 @@ const _sampleSize = 16;
 /// Average the saturated pixels of [path] and lift the result into a
 /// readable ring colour. The file read, decode and downscale run on the
 /// engine's IO / raster threads; the UI isolate only sums 16×N pixels.
-Future<Color?> sampleArtColor(String path) async {
+///
+/// M84: runs inside the shared art decode slot so sampling never adds a
+/// third concurrent decode + GPU readback during a fast focus sweep.
+Future<Color?> sampleArtColor(String path) =>
+    ArtFileImage.withDecodeSlot(() => _sampleArtColor(path));
+
+Future<Color?> _sampleArtColor(String path) async {
   final buffer = await ui.ImmutableBuffer.fromFilePath(path);
   ui.ImageDescriptor? descriptor;
   ui.Codec? codec;

@@ -2,8 +2,54 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <algorithm>
+#include <cctype>
+#include <string>
+
 #include "flutter_window.h"
 #include "utils.h"
+
+namespace {
+
+std::string Lower(std::string value) {
+  std::transform(value.begin(), value.end(), value.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return value;
+}
+
+// M84: opt-in renderer override. The stock engine renders with Impeller
+// (OpenGL ES through ANGLE's D3D11 backend) and picks the D3D11 device
+// itself: hardware, then feature level 9_3, then WARP only if hardware
+// fails. There is no runtime switch for WARP, so the only lever without
+// shipping a custom engine is Impeller vs Skia (both on ANGLE D3D11).
+// `--renderer=skia|impeller` wins over HOMEDECK_RENDERER; anything else
+// (including nothing) keeps the engine default. lib/core/renderer_choice.dart
+// parses the same inputs to trace which one ran.
+flutter::ImpellerSwitch RendererChoice(
+    const std::vector<std::string>& arguments) {
+  std::string choice;
+  char env[32] = {};
+  const DWORD length =
+      ::GetEnvironmentVariableA("HOMEDECK_RENDERER", env, sizeof(env));
+  if (length > 0 && length < sizeof(env)) {
+    choice = Lower(std::string(env, length));
+  }
+  const std::string flag = "--renderer=";
+  for (const auto& argument : arguments) {
+    if (argument.rfind(flag, 0) == 0) {
+      choice = Lower(argument.substr(flag.size()));
+    }
+  }
+  if (choice == "skia") {
+    return flutter::ImpellerSwitch::Disabled;
+  }
+  if (choice == "impeller") {
+    return flutter::ImpellerSwitch::Enabled;
+  }
+  return flutter::ImpellerSwitch::Default;
+}
+
+}  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -28,6 +74,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
+
+  project.set_impeller_switch(RendererChoice(command_line_arguments));
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
