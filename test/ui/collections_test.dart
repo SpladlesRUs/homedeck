@@ -353,7 +353,11 @@ void main() {
     expect(focusOn(tester, const Key('folder-racing')), isTrue);
 
     await _press(harness, tester, GamepadButton.back);
-    await _press(harness, tester, GamepadButton.dpadDown);
+    // M86: Rename, Pin to Home, Delete (Reorder needs two games); the
+    // last Down stops on Delete.
+    for (var i = 0; i < 3; i++) {
+      await _press(harness, tester, GamepadButton.dpadDown);
+    }
     expect(HomeScreen.collectionsPeerStatus, endsWith('ui=options row=delete'));
     await _afterConfirm(tester);
     await _enterThreeTimes(tester, slowDelivery: true);

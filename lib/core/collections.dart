@@ -281,6 +281,25 @@ class CollectionsStore extends ChangeNotifier {
     return true;
   }
 
+  /// M86: puts collection [id]'s games in [order]. [order] must hold
+  /// exactly the games already in it (any order); anything else is
+  /// ignored. False when nothing changed.
+  bool reorder(String id, List<String> order) {
+    final collection = byId(id);
+    if (!_loaded || collection == null) {
+      return false;
+    }
+    final current = collection.gameIds;
+    if (order.length != current.length ||
+        order.toSet().length != order.length ||
+        !order.every(current.contains) ||
+        listEquals(order, current)) {
+      return false;
+    }
+    _replace(collection.copyWith(gameIds: List<String>.unmodifiable(order)));
+    return true;
+  }
+
   /// The game left the library (Library → Remove): drop it everywhere.
   void forget(String gameId) {
     if (!_loaded) {
@@ -440,6 +459,34 @@ class CollectionsStore extends ChangeNotifier {
   };
 }
 
+/// M86: [order] (a collection's stored games) with [gameId] moved to
+/// position [to] among [shown], the games its folder lists (hidden and
+/// removed games are stored but not shown). Shown games are laid back
+/// into the positions shown games held, so every game that is not shown
+/// keeps its exact position. [to] is clamped; unchanged when [gameId] is
+/// not shown.
+List<String> movedInCollection(
+  List<String> order,
+  List<String> shown,
+  String gameId,
+  int to,
+) {
+  final from = shown.indexOf(gameId);
+  if (from < 0 || shown.isEmpty) {
+    return order;
+  }
+  final target = to.clamp(0, shown.length - 1);
+  if (target == from) {
+    return order;
+  }
+  final next = [...shown]
+    ..removeAt(from)
+    ..insert(target, gameId);
+  final shownSet = shown.toSet();
+  var i = 0;
+  return [for (final id in order) shownSet.contains(id) ? next[i++] : id];
+}
+
 /// A name in `collections-state`: always in double quotes, which (like
 /// `|`) can never appear inside one.
 String quoteCollectionName(String name) => '"$name"';
@@ -468,4 +515,42 @@ String collectionsStatus(
     buffer.write(' $detail');
   }
   return buffer.toString();
+}
+
+/// M86 `collection-home-state` UIA Name, e.g.
+/// `pins=1 slots=3:c1 focus=c1 where=home pinned=yes reorder=off
+/// last=pin order="Alpha"|"Bravo"` (`reorder=2/5` while the second of five
+/// games is carried).
+/// [slots] are Home slots (only collection slots are listed); [focusId] is
+/// the collection Home or Library focus is on; [movingIndex] the carried
+/// game's 1-based place while reordering; [order] its shown game names
+/// (last, since a game name may hold a space).
+String collectionHomeStatus({
+  required List<String?> slots,
+  String? focusId,
+  String where = 'none',
+  bool? pinned,
+  int? movingIndex,
+  List<String> order = const [],
+  String last = 'none',
+}) {
+  final pins = [
+    for (var i = 0; i < slots.length; i++)
+      if (slots[i] case final id? when id.startsWith('collection:'))
+        '$i:${id.substring('collection:'.length)}',
+  ];
+  return [
+    'pins=${pins.length}',
+    'slots=${pins.join(',')}',
+    'focus=${focusId ?? 'none'}',
+    'where=$where',
+    'pinned=${pinned == null
+        ? '-'
+        : pinned
+        ? 'yes'
+        : 'no'}',
+    'reorder=${movingIndex == null ? 'off' : '$movingIndex/${order.length}'}',
+    'last=$last',
+    'order=${[for (final name in order) '"$name"'].join('|')}',
+  ].join(' ');
 }

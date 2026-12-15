@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -62,6 +63,7 @@ class LibraryController extends ChangeNotifier {
        _idFactory = idFactory ?? const Uuid().v4 {
     this.recents.libraryIds = () => {for (final app in _state.apps) app.id};
     this.collections.libraryIds = () => {for (final app in _state.apps) app.id};
+    this.collections.addListener(_dropDeletedCollectionSlots);
   }
 
   /// Tiles per scan-import commit (M63). Small enough that each UI-isolate
@@ -231,13 +233,94 @@ class LibraryController extends ChangeNotifier {
   /// Home slots. A hidden game is taken off Home when it is hidden (the
   /// page closes up; its slot is kept in [GameOverrides.homeSlot]) and put
   /// back while "Show hidden games" is on. Any hidden id still in the
-  /// layout without that setting reads empty.
+  /// layout without that setting reads empty. M86: a collection slot reads
+  /// empty until the collections file is read, and when its collection is
+  /// gone.
   List<String?> homeSlots({required int minLength}) {
     final slots = _state.home.padded(minLength);
-    if (_state.gameOverrides.isEmpty || _state.showHiddenGames) {
+    final hides = _state.gameOverrides.isNotEmpty && !_state.showHiddenGames;
+    if (!hides && !slots.any(isCollectionSlotId)) {
       return slots;
     }
-    return [for (final id in slots) id != null && isHidden(id) ? null : id];
+    return [
+      for (final id in slots)
+        id == null
+            ? null
+            : isCollectionSlotId(id)
+            ? (homeCollection(id) == null ? null : id)
+            : hides && isHidden(id)
+            ? null
+            : id,
+    ];
+  }
+
+  /// M86: the collection folder a Home collection slot shows (its games
+  /// as the Library folder lists them), or null when the slot is not a
+  /// collection slot, the collections file is not read yet or the
+  /// collection is gone.
+  LibrarySection? homeCollection(String slotId) {
+    final id = collectionIdOfSlot(slotId);
+    if (id == null || !collections.loaded || collections.byId(id) == null) {
+      return null;
+    }
+    for (final section in collectionSections()) {
+      if (section.collectionId == id) {
+        return section;
+      }
+    }
+    return null;
+  }
+
+  /// M86: collection [collectionId] has a Home slot.
+  bool isCollectionOnHome(String collectionId) =>
+      _state.home.contains(collectionSlotId(collectionId));
+
+  /// M86: pin collection [collectionId] to Home (first empty slot, or
+  /// [at]). No-op until the collections file is read or when it is gone.
+  Future<void> pinCollectionToHome(String collectionId, {int? at}) async {
+    if (!collections.loaded || collections.byId(collectionId) == null) {
+      return;
+    }
+    final slot = collectionSlotId(collectionId);
+    await _commit(
+      (state) => state.copyWith(home: state.home.pinning(slot, at: at)),
+    );
+  }
+
+  /// M86: take collection [collectionId]'s slot off Home.
+  Future<void> unpinCollectionFromHome(String collectionId) async {
+    final slot = collectionSlotId(collectionId);
+    if (!_state.home.contains(slot)) {
+      return;
+    }
+    await _commit((state) => state.copyWith(home: state.home.unpinning(slot)));
+  }
+
+  /// M86: a deleted collection leaves Home (its slot empties). Runs on
+  /// every collections change once the file is read; only writes when a
+  /// slot points at a collection that is gone.
+  void _dropDeletedCollectionSlots() {
+    if (!_loaded || !collections.loaded) {
+      return;
+    }
+    final gone = [
+      for (final id in _state.home.slots)
+        if (collectionIdOfSlot(id) case final c?
+            when collections.byId(c) == null)
+          id!,
+    ];
+    if (gone.isEmpty) {
+      return;
+    }
+    unawaited(
+      _commit((state) {
+        var home = state.home;
+        for (final id in gone) {
+          home = home.unpinning(id);
+        }
+        return state.copyWith(home: home);
+      }).catchError((_) {}),
+    );
   }
 
   /// Pinned to Home. A hidden game that was pinned still counts (it goes
@@ -266,8 +349,18 @@ class LibraryController extends ChangeNotifier {
     if (!collections.loaded || all.isEmpty) {
       return const [];
     }
+    // M86: Home reads this per collection slot on every frame; rebuild
+    // only when the library state or the collections changed.
+    final cached = _collectionSectionsCache;
+    if (cached != null &&
+        identical(_collectionSectionsFor, _state) &&
+        identical(_collectionSectionsOf, all)) {
+      return cached;
+    }
+    _collectionSectionsFor = _state;
+    _collectionSectionsOf = all;
     final byId = {for (final app in visibleApps) app.id: app};
-    return [
+    return _collectionSectionsCache = [
       for (final collection in all)
         LibrarySection(
           title: collection.name,
@@ -278,6 +371,10 @@ class LibraryController extends ChangeNotifier {
         ),
     ];
   }
+
+  List<LibrarySection>? _collectionSectionsCache;
+  HomeDeckState? _collectionSectionsFor;
+  List<GameCollection>? _collectionSectionsOf;
 
   /// Library root folders: [librarySections] then [collectionSections].
   List<LibrarySection> libraryFolders(LibraryGroupMode mode) {
@@ -1134,11 +1231,14 @@ class LibraryController extends ChangeNotifier {
   Future<void> restoreHomeSlots(List<String?> slots) async {
     await _commit((state) {
       final known = {for (final app in state.apps) app.id};
+      // M86: a collection slot comes back while its collection exists.
+      bool keep(String id) => isCollectionSlotId(id)
+          ? collections.byId(collectionIdOfSlot(id) ?? '') != null
+          : known.contains(id);
       return state.copyWith(
         home: HomeLayout(
           slots: List<String?>.unmodifiable([
-            for (final id in slots)
-              id != null && known.contains(id) ? id : null,
+            for (final id in slots) id != null && keep(id) ? id : null,
           ]),
           extraPages: state.home.extraPages,
         ),

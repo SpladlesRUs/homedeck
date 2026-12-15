@@ -665,6 +665,19 @@ class HomedeckWin32 {
   // |status| shows `achievement-notify-state` (Text). Stale |seq| ignored.
   void SetAchievementNotifyPeer(int64_t seq, const std::wstring& status);
 
+  // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
+  // Non-empty |status| shows `collection-home-state` (Text). Buttons:
+  // |pin| `collection-home-pin`, |unpin| `collection-home-unpin`, |open|
+  // `collection-home-open`, |reorder| `collection-reorder`, and while
+  // |reordering| `collection-reorder-drop` + `collection-reorder-cancel`.
+  // Invoke posts `collectionHomePeer` to Dart. While |open| (a Home
+  // collection tile is focused) or |reordering|, Enter posts one
+  // WM_HOMEDECK_CONFIRM (consumed, never a launch). Stale |seq| ignored.
+  void SetCollectionHomePeers(int64_t seq, const std::wstring& status,
+                              bool pin, bool unpin, bool open, bool reorder,
+                              bool reordering);
+  void NotifyCollectionHomePeer(const char* action);
+
   // Search, the collection name keyboard or the M82 Game settings keyboard
   // takes typed keys.
   bool TextEntryOpen() const {
@@ -1065,6 +1078,34 @@ class HomedeckWin32 {
       SettingsUiaPeer::Kind::kText, L"HomeDeckAchievementNotifyStateUiaPeer",
       L"achievement-notify-state", L"", 180};
   int64_t achievement_notify_seq_ = 0;
+  // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
+  SettingsUiaPeer collection_home_state_peer_{
+      SettingsUiaPeer::Kind::kText, L"HomeDeckCollectionHomeStateUiaPeer",
+      L"collection-home-state", L"", 190};
+  SettingsUiaPeer collection_home_pin_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckCollectionHomePinUiaPeer",
+      L"collection-home-pin", L"Pin collection to Home", 191};
+  SettingsUiaPeer collection_home_unpin_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckCollectionHomeUnpinUiaPeer",
+      L"collection-home-unpin", L"Unpin collection from Home", 192};
+  SettingsUiaPeer collection_home_open_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckCollectionHomeOpenUiaPeer",
+      L"collection-home-open", L"Open collection", 193};
+  SettingsUiaPeer collection_reorder_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckCollectionReorderUiaPeer",
+      L"collection-reorder", L"Reorder games", 194};
+  SettingsUiaPeer collection_reorder_drop_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckCollectionReorderDropUiaPeer",
+      L"collection-reorder-drop", L"Drop game", 195};
+  SettingsUiaPeer collection_reorder_cancel_peer_{
+      SettingsUiaPeer::Kind::kButton,
+      L"HomeDeckCollectionReorderCancelUiaPeer", L"collection-reorder-cancel",
+      L"Cancel reorder", 196};
+  int64_t collection_home_seq_ = 0;
+  // A Home collection tile is focused, or a collection is being reordered:
+  // Enter is one consumed WM_HOMEDECK_CONFIRM.
+  bool collection_home_focus_ = false;
+  bool collection_reordering_ = false;
   SettingsUiaPeer appearance_state_peer_{SettingsUiaPeer::Kind::kText,
                                          L"HomeDeckAppearanceStateUiaPeer",
                                          L"appearance-state", L"", 60};
