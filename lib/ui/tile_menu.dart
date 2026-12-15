@@ -53,6 +53,9 @@ class TileMenu extends StatelessWidget {
     this.onRemoveFromCollection,
     this.onRenameCollection,
     this.onDeleteCollection,
+    this.onPinCollection,
+    this.onUnpinCollection,
+    this.onReorderCollection,
     this.onAddToHome,
     this.onRemoveFromHome,
     this.onMove,
@@ -142,6 +145,12 @@ class TileMenu extends StatelessWidget {
   final VoidCallback? onRemoveFromCollection;
   final VoidCallback? onRenameCollection;
   final VoidCallback? onDeleteCollection;
+
+  /// M86: pin / unpin the focused collection on Home, and reorder its
+  /// games.
+  final VoidCallback? onPinCollection;
+  final VoidCallback? onUnpinCollection;
+  final VoidCallback? onReorderCollection;
   final VoidCallback? onAddToHome;
   final VoidCallback? onRemoveFromHome;
   final VoidCallback? onMove;
@@ -269,6 +278,24 @@ class TileMenu extends StatelessWidget {
         key: const Key('menu-rename-collection'),
         label: 'Rename collection',
         onTap: onRenameCollection!,
+      ),
+    if (onPinCollection != null)
+      TileMenuEntry(
+        key: const Key('menu-pin-collection'),
+        label: 'Pin collection to Home',
+        onTap: onPinCollection!,
+      ),
+    if (onUnpinCollection != null)
+      TileMenuEntry(
+        key: const Key('menu-unpin-collection'),
+        label: 'Unpin collection from Home',
+        onTap: onUnpinCollection!,
+      ),
+    if (onReorderCollection != null)
+      TileMenuEntry(
+        key: const Key('menu-reorder-collection'),
+        label: 'Reorder games',
+        onTap: onReorderCollection!,
       ),
     if (onDeleteCollection != null)
       TileMenuEntry(

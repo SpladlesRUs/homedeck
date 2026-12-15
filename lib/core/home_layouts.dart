@@ -1,4 +1,6 @@
+import 'package:homedeck/core/library_groups.dart';
 import 'package:homedeck/core/models/app_record.dart';
+import 'package:homedeck/core/models/home_layout.dart';
 
 /// M75: the Home layouts Appearance > Layout can pick. The Library tab
 /// never changes with the layout; only Home does.
@@ -32,8 +34,23 @@ int? carouselStep(int index, int count, int delta) {
   return to == from ? null : to;
 }
 
+/// M86: one Home pin as Carousel and the XMB Home column show it: a game,
+/// or a collection (its Library folder) pinned to Home.
+class HomePin {
+  const HomePin.game(AppRecord this.app) : collection = null;
+  const HomePin.collection(LibrarySection this.collection) : app = null;
+
+  final AppRecord? app;
+  final LibrarySection? collection;
+
+  /// The Home slot / focus id: the game id or `collection:<id>`.
+  String get id => app?.id ?? collectionSlotId(collection!.collectionId!);
+
+  String get title => app?.displayName ?? collection!.title;
+}
+
 /// What an XMB item does on A.
-enum XmbItemKind { game, action }
+enum XmbItemKind { game, action, collection }
 
 /// One row in an XMB column.
 class XmbItem {
@@ -45,6 +62,11 @@ class XmbItem {
   const XmbItem.action(String this.focusId, String this.label)
     : app = null,
       kind = XmbItemKind.action;
+
+  /// M86: a collection pinned to Home; [focusId] is its slot id.
+  const XmbItem.collection(String this.focusId, String this.label)
+    : app = null,
+      kind = XmbItemKind.collection;
 
   final XmbItemKind kind;
   final AppRecord? app;
@@ -99,19 +121,25 @@ class XmbCategory {
 /// The XMB categories, left to right: Home pins (if any), Recents (if
 /// any), one per Library folder ([sections], as the Library tab groups
 /// them) and Settings (always). Empty categories are left out.
+/// [homePins] (M86: games and collections in slot order) replaces [pins]
+/// for the Home column when given.
 List<XmbCategory> buildXmbCategories({
   required List<AppRecord> pins,
   required List<AppRecord> recents,
   required List<(String, List<AppRecord>)> sections,
+  List<HomePin>? homePins,
 }) {
+  final home = homePins == null
+      ? [for (final app in pins) XmbItem.game(app)]
+      : [
+          for (final pin in homePins)
+            pin.app != null
+                ? XmbItem.game(pin.app!)
+                : XmbItem.collection(pin.id, pin.title),
+        ];
   return [
-    if (pins.isNotEmpty)
-      XmbCategory(
-        id: 'home',
-        label: 'Home',
-        glyph: XmbGlyph.home,
-        items: [for (final app in pins) XmbItem.game(app)],
-      ),
+    if (home.isNotEmpty)
+      XmbCategory(id: 'home', label: 'Home', glyph: XmbGlyph.home, items: home),
     if (recents.isNotEmpty)
       XmbCategory(
         id: 'recents',

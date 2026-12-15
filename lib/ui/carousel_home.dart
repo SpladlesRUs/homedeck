@@ -1,11 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:homedeck/core/appearance.dart';
+import 'package:homedeck/core/home_layouts.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/library_view.dart';
+import 'package:homedeck/ui/platform_folder.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// M75 Carousel Home: the pinned games as one row of large box-art tiles.
@@ -17,7 +20,7 @@ class CarouselHome extends StatelessWidget {
     super.key,
     required this.controller,
     required this.metrics,
-    required this.apps,
+    required this.pins,
     required this.focusedId,
     required this.hoveredId,
     required this.focusNodeFor,
@@ -26,11 +29,17 @@ class CarouselHome extends StatelessWidget {
     required this.onLaunch,
     this.header,
     this.ringOnRow = true,
+    this.onOpenCollection,
   });
 
   final LibraryController controller;
   final HomeDeckMetrics metrics;
-  final List<AppRecord> apps;
+
+  /// Home pins in slot order: games and (M86) collections.
+  final List<HomePin> pins;
+
+  /// M86: A / a tap on a collection (its slot id).
+  final ValueChanged<String>? onOpenCollection;
   final String? focusedId;
   final String? hoveredId;
   final FocusNode Function(String id) focusNodeFor;
@@ -54,8 +63,9 @@ class CarouselHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appearance = AppearanceScope.of(context);
-    final focused = math.max(0, apps.indexWhere((app) => app.id == focusedId));
-    final app = apps.isEmpty ? null : apps[focused];
+    final apps = pins;
+    final focused = math.max(0, apps.indexWhere((pin) => pin.id == focusedId));
+    final pin = apps.isEmpty ? null : apps[focused];
     final scale = metrics.scale;
     return Column(
       key: const Key('carousel-home'),
@@ -92,9 +102,9 @@ class CarouselHome extends StatelessWidget {
           ),
         ),
         SizedBox(height: 10 * scale),
-        if (app != null) ...[
+        if (pin != null) ...[
           Text(
-            app.displayName,
+            pin.title,
             key: const Key('carousel-title'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -107,7 +117,8 @@ class CarouselHome extends StatelessWidget {
           ),
           SizedBox(height: 4 * scale),
           Text(
-            '${platformBadgeLabel(app)}  ·  ${focused + 1} / ${apps.length}',
+            '${pin.app != null ? platformBadgeLabel(pin.app!) : 'Collection  ·  ${pin.collection!.apps.length} games'}'
+            '  ·  ${focused + 1} / ${apps.length}',
             key: const Key('carousel-subtitle'),
             style: TextStyle(
               color: HomeDeckColors.muted,
@@ -139,7 +150,7 @@ class CarouselHome extends StatelessWidget {
     required double centerX,
     required double centerY,
   }) {
-    final app = apps[index];
+    final pin = pins[index];
     final isFocused = index == focused;
     final offset = index - focused;
     final size = isFocused ? big : base;
@@ -153,8 +164,45 @@ class CarouselHome extends StatelessWidget {
       left = centerX - big / 2 + offset * (base + gap);
     }
     final distance = offset.abs();
+    final app = pin.app;
+    final collection = pin.collection;
+    final Widget tile;
+    if (app == null) {
+      tile = HomeCollectionTile(
+        key: ValueKey('carousel-tile-${pin.id}'),
+        title: collection!.title,
+        count: collection.apps.length,
+        covers: collectionCoverFiles(controller, collection),
+        metrics: metrics,
+        focused: isFocused && ringOnRow,
+        hovered: hoveredId == pin.id,
+        selectOnFocusGain: false,
+        showName: false,
+        focusNode: focusNodeFor(pin.id),
+        onActivate: () => onOpenCollection?.call(pin.id),
+        onFocus: () => onFocus(pin.id),
+        onHover: (hover) => onHover(hover ? pin.id : null),
+      );
+    } else {
+      tile = AppTile(
+        key: ValueKey('carousel-tile-${app.id}'),
+        app: app,
+        metrics: metrics,
+        iconFile: controller.iconFile(app),
+        coverFile: controller.artFor(app)?.artCover,
+        hidden: controller.isHidden(app.id),
+        focused: isFocused && ringOnRow,
+        hovered: hoveredId == app.id,
+        moveMode: false,
+        selectOnFocusGain: false,
+        focusNode: focusNodeFor(app.id),
+        onActivate: () => onLaunch(app),
+        onFocus: () => onFocus(app.id),
+        onHover: (hover) => onHover(hover ? app.id : null),
+      );
+    }
     return AnimatedPositioned(
-      key: ValueKey('carousel-slot-${app.id}'),
+      key: ValueKey('carousel-slot-${pin.id}'),
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOutCubic,
       left: left,
@@ -164,22 +212,7 @@ class CarouselHome extends StatelessWidget {
       child: AnimatedOpacity(
         duration: const Duration(milliseconds: 180),
         opacity: distance <= 1 ? 1 : (distance == 2 ? 0.8 : 0.55),
-        child: AppTile(
-          key: ValueKey('carousel-tile-${app.id}'),
-          app: app,
-          metrics: metrics,
-          iconFile: controller.iconFile(app),
-          coverFile: controller.artFor(app)?.artCover,
-          hidden: controller.isHidden(app.id),
-          focused: isFocused && ringOnRow,
-          hovered: hoveredId == app.id,
-          moveMode: false,
-          selectOnFocusGain: false,
-          focusNode: focusNodeFor(app.id),
-          onActivate: () => onLaunch(app),
-          onFocus: () => onFocus(app.id),
-          onHover: (hover) => onHover(hover ? app.id : null),
-        ),
+        child: tile,
       ),
     );
   }

@@ -28,6 +28,7 @@ import 'package:homedeck/core/menu_music.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/core/models/home_deck_state.dart';
+import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/power_resume.dart';
 import 'package:homedeck/core/scan_trace.dart';
@@ -115,6 +116,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `tile-menu-state` Name computed (empty = menu closed); tests.
   static String tileMenuPeerStatus = '';
+
+  /// Last `collection-home-state` Name computed (M86; empty = hidden).
+  static String collectionHomePeerStatus = '';
 
   /// Last `appearance-state` Name computed; read by tests.
   static String appearancePeerStatus = '';
@@ -326,6 +330,17 @@ class _HomeScreenState extends State<HomeScreen> {
   /// collection).
   ({String collectionId, String gameId})? _collectionRemove;
   DateTime _collectionConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  /// M86: the Home collection tile A opened (its slot, and the XMB column
+  /// it was in); B / Back from that collection's folder returns to it.
+  ({String slotId, String xmbCategory})? _collectionHomeReturn;
+
+  /// M86: reorder mode inside a collection folder: the carried game and
+  /// the stored order B restores.
+  ({String collectionId, String gameId, List<String> before})?
+  _collectionReorder;
+
+  /// M86 `collection-home-state` last action (session).
+  String _collectionHomeLast = 'none';
   bool get _collectionOverlayOpen =>
       _collectionPicker != null ||
       _collectionOptions != null ||
@@ -436,6 +451,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onSearchPeer = _searchPeerFromNative;
     WindowsNativeBridge.onSearchChar = _searchCharFromNative;
     WindowsNativeBridge.onCollectionsPeer = _collectionsPeerFromNative;
+    WindowsNativeBridge.onCollectionHomePeer = _collectionHomePeerFromNative;
     WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
@@ -564,6 +580,15 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (Platform.isWindows && _sentCollectionPeers != null) {
       unawaited(WindowsNativeBridge.setCollectionPeers(status: ''));
+    }
+    if (identical(
+      WindowsNativeBridge.onCollectionHomePeer,
+      _collectionHomePeerFromNative,
+    )) {
+      WindowsNativeBridge.onCollectionHomePeer = null;
+    }
+    if (Platform.isWindows && _sentCollectionHomePeers != null) {
+      unawaited(WindowsNativeBridge.setCollectionHomePeers(status: ''));
     }
     if (identical(
       WindowsNativeBridge.onConfirmFocused,
@@ -1405,6 +1430,9 @@ class _HomeScreenState extends State<HomeScreen> {
           : () => _askDeleteCollection(
               _focusedCollectionSection!.collectionId!,
             ),
+      onPinCollection: _menuCollectionPin(pin: true),
+      onUnpinCollection: _menuCollectionPin(pin: false),
+      onReorderCollection: _menuCollectionReorder(),
       onNewPage: !_homeIsStandard
           ? null
           : () {
@@ -1624,6 +1652,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_homeEditing && _tab == HomeTab.home && !_overlayOpen) {
       // M79: the edit bar replaces the tile menu while editing.
+      return;
+    }
+    if (_collectionReorder != null) {
+      // M86: A drops / B cancels first.
       return;
     }
     final epoch = ++_menuOpenEpoch;
@@ -3274,6 +3306,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _revealDock(forceInsideFolder: true);
       return;
     }
+    if (_collectionReorder != null) {
+      // M86: LB / RB never leave a collection while its games are moved.
+      return;
+    }
+    _collectionHomeReturn = null;
     // Invalidate any pending idle-hide so it cannot race this force-show.
     _dockShowEpoch++;
     _cancelDockIdleTimer();
@@ -3297,6 +3334,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (tab == HomeTab.achievements && _homeEditBlocks) {
       return;
     }
+    if (_collectionReorder != null) {
+      _cancelCollectionReorder();
+    }
+    _collectionHomeReturn = null;
     _dockShowEpoch++;
     setState(() {
       _tab = tab;
@@ -5155,6 +5196,10 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _moveMode = false);
       return;
     }
+    if (_collectionReorder != null) {
+      _dropCollectionReorder();
+      return;
+    }
     if (_tab == HomeTab.home && _chromeIndex != null) {
       _activateChrome();
       return;
@@ -5193,6 +5238,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (isNowPlayingId(_focusedId ?? '')) {
       _click(UiClick.select);
       unawaited(widget.music?.togglePause());
+      return;
+    }
+    if (_tab == HomeTab.home && isCollectionSlotId(_focusedId)) {
+      _openCollectionFromHome(_focusedId!);
       return;
     }
     if (isFolderFocusId(_focusedId ?? '')) {
@@ -5372,6 +5421,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _exitJumpBack();
       return;
     }
+    if (_collectionReorder != null) {
+      _click(UiClick.back);
+      _cancelCollectionReorder();
+      return;
+    }
     if (_insideFolder) {
       _click(UiClick.back);
       _closeFolder();
@@ -5383,7 +5437,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openDetails() {
-    if (_collectionOverlayOpen || _gameSettings != null) {
+    if (_collectionOverlayOpen ||
+        _gameSettings != null ||
+        _collectionReorder != null) {
       return;
     }
     if (_tab == HomeTab.home &&
@@ -5414,6 +5470,9 @@ class _HomeScreenState extends State<HomeScreen> {
       _openGameDetail(game);
       return;
     }
+    if (_openHomeCollectionOptions()) {
+      return;
+    }
     if (_focusedRecord == null &&
         !isNowPlayingId(_focusedId ?? '') &&
         !isFolderFocusId(_focusedId ?? '') &&
@@ -5426,6 +5485,16 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     setState(() => _detailsOpen = true);
+  }
+
+  /// M86: `-` / View on a Home collection tile opens its options.
+  bool _openHomeCollectionOptions() {
+    final id = _tab == HomeTab.home ? collectionIdOfSlot(_focusedId) : null;
+    if (id == null || _library.homeCollection(_focusedId!) == null) {
+      return false;
+    }
+    _openCollectionOptions(id);
+    return true;
   }
 
   /// M68: full-screen detail page for [app] over the current tab. Tab,
@@ -6574,6 +6643,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openFolder(String title) {
     final section = _sectionByTitle(title);
     _cancelDockIdleTimer();
+    _collectionHomeReturn = null;
     setState(() {
       _folderTitle = title;
       _dockForced = false;
@@ -6666,6 +6736,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _closeFolder() {
+    final back = _collectionHomeReturn;
+    if (back != null &&
+        _openCollection?.collectionId == collectionIdOfSlot(back.slotId)) {
+      _returnHomeFromCollection(back);
+      return;
+    }
+    _collectionHomeReturn = null;
     final title = _folderTitle;
     setState(() {
       _folderTitle = null;
@@ -6852,10 +6929,18 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_collectionPicker != null) {
       _pickCollection();
     } else if (_collectionOptions case final options?) {
-      if (options.row == 0) {
-        _openRename(options.id);
-      } else {
-        _askDeleteCollection(options.id);
+      final rows = _collectionOptionRows(options.id);
+      switch (rows[options.row.clamp(0, rows.length - 1)]) {
+        case 'rename':
+          _openRename(options.id);
+        case 'pin':
+          _pinCollectionToHome(options.id);
+        case 'unpin':
+          _unpinCollectionFromHome(options.id);
+        case 'reorder':
+          _startCollectionReorder(options.id);
+        default:
+          _askDeleteCollection(options.id);
       }
     } else if (_naming case final naming?) {
       if (save) {
@@ -6907,7 +6992,10 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncCollectionPeers();
       }
     } else if (_collectionOptions case final options?) {
-      final next = (options.row + delta).clamp(0, 1);
+      final next = (options.row + delta).clamp(
+        0,
+        _collectionOptionRows(options.id).length - 1,
+      );
       if (next != options.row) {
         _click(UiClick.move);
         setState(() => _collectionOptions = (id: options.id, row: next));
@@ -7007,11 +7095,21 @@ class _HomeScreenState extends State<HomeScreen> {
     final index = _tab == HomeTab.allApps && wasFocused
         ? _rootFolderIds().indexOf(folderId)
         : -1;
+    // M86: its Home slot goes with it (LibraryController drops it).
+    final slotId = collectionSlotId(collection.id);
+    final slot = _library.home.indexOf(slotId);
     _collections.delete(collection.id);
     if (_folderTitle == collection.name) {
       _folderTitle = null;
     }
+    if (collectionIdOfSlot(_collectionHomeReturn?.slotId) == collection.id) {
+      _collectionHomeReturn = null;
+    }
     _closeCollectionOverlay();
+    if (slot != null) {
+      _collectionHomeTrace('unpin', 'id=${collection.id} from=delete slot=$slot');
+      _afterHomeCollectionGone(slotId, slot);
+    }
     if (index >= 0) {
       final ids = _rootFolderIds();
       if (ids.isNotEmpty) {
@@ -7024,6 +7122,491 @@ class _HomeScreenState extends State<HomeScreen> {
         });
       }
     }
+  }
+
+  // ---- M86: collections on Home, and reorder inside a collection ----
+
+  /// The Library folder of collection [id] (its shown games), or null.
+  LibrarySection? _collectionSection(String id) {
+    for (final section in _library.collectionSections()) {
+      if (section.collectionId == id) {
+        return section;
+      }
+    }
+    return null;
+  }
+
+  /// Options sheet rows for collection [id]: Rename, Pin / Unpin, Reorder
+  /// (two or more games), Delete.
+  List<String> _collectionOptionRows(String id) => [
+    'rename',
+    _library.isCollectionOnHome(id) ? 'unpin' : 'pin',
+    if ((_collectionSection(id)?.apps.length ?? 0) > 1) 'reorder',
+    'delete',
+  ];
+
+  /// The collection Home focus or Library focus is on: a Home collection
+  /// tile, or a collection folder focused on the Library root / open.
+  String? get _focusedCollectionId {
+    if (_tab == HomeTab.home) {
+      final id = _focusedId;
+      if (_jumpBackRecord != null ||
+          _chromeIndex != null ||
+          _editBarIndex != null ||
+          id == null ||
+          _library.homeCollection(id) == null) {
+        return null;
+      }
+      return collectionIdOfSlot(id);
+    }
+    return _focusedCollectionSection?.collectionId;
+  }
+
+  /// Tile menu Pin / Unpin for the focused collection, or null.
+  VoidCallback? _menuCollectionPin({required bool pin}) {
+    final id = _focusedCollectionId;
+    if (id == null || !_collections.loaded) {
+      return null;
+    }
+    final on = _library.isCollectionOnHome(id);
+    if (pin && !on) {
+      return () => _pinCollectionToHome(id);
+    }
+    if (!pin && on) {
+      return () => _unpinCollectionFromHome(id);
+    }
+    return null;
+  }
+
+  /// Tile menu Reorder games (Library, two or more games), or null.
+  VoidCallback? _menuCollectionReorder() {
+    final section = _focusedCollectionSection;
+    if (section == null || section.apps.length < 2) {
+      return null;
+    }
+    return () => _startCollectionReorder(section.collectionId!);
+  }
+
+  void _collectionHomeTrace(String action, String detail) {
+    _collectionHomeLast = action;
+    final event = action.startsWith('reorder')
+        ? 'collection_$action'
+        : 'collection_home_$action';
+    ScanTrace.write('$event $detail');
+  }
+
+  /// Closes the tile menu / options sheet a collection action ran from.
+  void _closeForCollectionAction() {
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
+    _click(UiClick.select);
+    setState(() {
+      _markMenuClosed();
+      _collectionOptions = null;
+    });
+    _afterCollectionOverlay();
+  }
+
+  /// Pin collection [id] to Home (first empty slot). Focus stays where it
+  /// was (the folder in the Library).
+  void _pinCollectionToHome(String id) {
+    if (_collections.byId(id) == null || _library.isCollectionOnHome(id)) {
+      return;
+    }
+    _closeForCollectionAction();
+    unawaited(_library.pinCollectionToHome(id));
+    final slot = _library.home.indexOf(collectionSlotId(id));
+    _collectionHomeTrace('pin', 'id=$id slot=${slot ?? -1}');
+    _syncCollectionHomePeers();
+  }
+
+  /// Unpin collection [id] from Home (the collection stays in the
+  /// Library).
+  void _unpinCollectionFromHome(String id) {
+    final slotId = collectionSlotId(id);
+    final slot = _library.home.indexOf(slotId);
+    if (slot == null) {
+      return;
+    }
+    _closeForCollectionAction();
+    unawaited(_library.unpinCollectionFromHome(id));
+    _collectionHomeTrace(
+      'unpin',
+      'id=$id from=${_tab == HomeTab.home ? 'home' : 'library'} slot=$slot',
+    );
+    _afterHomeCollectionGone(slotId, slot);
+    _syncCollectionHomePeers();
+  }
+
+  /// A collection tile left Home (unpin, delete): Home focus moves to the
+  /// emptied cell (Standard) or a neighbour (Carousel / XMB).
+  void _afterHomeCollectionGone(String slotId, int? slot) {
+    if (_homeGameFocus == slotId) {
+      _homeGameFocus = null;
+    }
+    if (_tab != HomeTab.home || _focusedId != slotId) {
+      return;
+    }
+    if (!_homeLayoutHasContent) {
+      setState(() => _focusedId = null);
+      _syncNativeFocusedLaunch();
+      return;
+    }
+    if (_homeLayout == 'standard') {
+      if (slot != null) {
+        _focusId(emptySlotId(slot), click: false);
+      }
+    } else {
+      _healHomeLayoutFocus(click: false);
+    }
+  }
+
+  /// A on a Home collection tile: open its folder in the Library. B (or
+  /// the breadcrumb) from that folder comes back to this tile.
+  void _openCollectionFromHome(String slotId) {
+    final section = _library.homeCollection(slotId);
+    if (section == null || _overlayOpen || _tab != HomeTab.home) {
+      return;
+    }
+    // A late copy of this Enter must not launch the folder's first game.
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
+    _click(UiClick.select);
+    _homeGameFocus = slotId;
+    final back = (slotId: slotId, xmbCategory: _xmbCategoryId);
+    setState(() {
+      _tab = HomeTab.allApps;
+      _chipsFocused = false;
+      _focusedId = null;
+      _jumpBackId = null;
+    });
+    _openFolder(section.title);
+    _collectionHomeReturn = back;
+    _collectionHomeTrace(
+      'open',
+      'id=${section.collectionId} games=${section.apps.length} '
+          'layout=$_homeLayout',
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final id = _focusedId;
+      if (mounted && id != null && _insideFolder) {
+        _focusId(id, click: false);
+      }
+    });
+    _syncNativeFocusedLaunch();
+    _syncCollectionHomePeers();
+  }
+
+  /// B from a collection opened on Home: back to the same Home tile.
+  void _returnHomeFromCollection(({String slotId, String xmbCategory}) back) {
+    _collectionHomeReturn = null;
+    final onHome = _library.home.contains(back.slotId);
+    _collectionHomeTrace(
+      'back',
+      'id=${collectionIdOfSlot(back.slotId)} on_home=${onHome ? 'yes' : 'no'}',
+    );
+    _dockShowEpoch++;
+    setState(() {
+      _tab = HomeTab.home;
+      _folderTitle = null;
+      _dockForced = false;
+      _dockIdleHidden = false;
+      _chipsFocused = false;
+      _focusedId = onHome ? back.slotId : null;
+      if (_homeLayout == 'xmb' && _xmbCategoryId != back.xmbCategory) {
+        _xmbCategoryId = back.xmbCategory;
+        _xmbFocusEpoch++;
+      }
+    });
+    _scheduleDockIdleHide();
+    if (onHome) {
+      _homeGameFocus = back.slotId;
+    }
+    void land() {
+      if (!mounted || _tab != HomeTab.home) {
+        return;
+      }
+      if (!onHome) {
+        _focusFirstForTab();
+      } else if (_homeLayout == 'standard') {
+        _focusId(back.slotId, click: false);
+      } else {
+        _healHomeLayoutFocus(prefer: back.slotId);
+      }
+    }
+
+    land();
+    // Home's grid mounts in the next frame; focus its node once it has.
+    WidgetsBinding.instance.addPostFrameCallback((_) => land());
+    _syncNativeFocusedLaunch();
+    _syncCollectionHomePeers();
+  }
+
+  /// Reorder collection [id]: opens its folder (when not open) and carries
+  /// the focused game (else the first). D-pad moves it, A drops, B puts
+  /// the old order back.
+  void _startCollectionReorder(String id) {
+    final section = _collectionSection(id);
+    final collection = _collections.byId(id);
+    if (section == null || collection == null || section.apps.length < 2) {
+      return;
+    }
+    final inside = _openCollection?.collectionId == id;
+    final game = inside && section.apps.any((app) => app.id == _focusedId)
+        ? _focusedId!
+        : section.apps.first.id;
+    final fromHome = _tab == HomeTab.home && _focusedId == collectionSlotId(id)
+        ? (slotId: collectionSlotId(id), xmbCategory: _xmbCategoryId)
+        : null;
+    _closeForCollectionAction();
+    if (!inside) {
+      setState(() {
+        _tab = HomeTab.allApps;
+        _chipsFocused = false;
+      });
+      _openFolder(section.title);
+      _collectionHomeReturn = fromHome;
+    }
+    setState(() {
+      _focusedId = game;
+      _collectionReorder = (
+        collectionId: id,
+        gameId: game,
+        before: List<String>.of(collection.gameIds),
+      );
+    });
+    final at = section.apps.indexWhere((app) => app.id == game);
+    _collectionHomeTrace(
+      'reorder_start',
+      'id=$id at=${at + 1}/${section.apps.length}',
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _collectionReorder != null && _focusedId == game) {
+        _nodeFor(game).requestFocus();
+      }
+    });
+    _syncNativeFocusedLaunch();
+    _syncCollectionHomePeers();
+  }
+
+  /// D-pad while reordering: the carried game moves one place (a row with
+  /// Up / Down) and the folder shows the new order.
+  void _moveCollectionReorder(
+    TraversalDirection direction,
+    HomeDeckMetrics metrics,
+  ) {
+    final reorder = _collectionReorder!;
+    final open = _openCollection;
+    final collection = _collections.byId(reorder.collectionId);
+    if (open == null ||
+        open.collectionId != reorder.collectionId ||
+        collection == null) {
+      _cancelCollectionReorder();
+      return;
+    }
+    final shown = [for (final app in open.apps) app.id];
+    final from = shown.indexOf(reorder.gameId);
+    if (from < 0) {
+      _cancelCollectionReorder();
+      return;
+    }
+    final columns = metrics.insideFolderColumns;
+    final to = switch (direction) {
+      TraversalDirection.left => from - 1,
+      TraversalDirection.right => from + 1,
+      TraversalDirection.up => from - columns,
+      TraversalDirection.down => from + columns,
+    };
+    if (to < 0 || to >= shown.length) {
+      return;
+    }
+    _collections.reorder(
+      reorder.collectionId,
+      movedInCollection(collection.gameIds, shown, reorder.gameId, to),
+    );
+    _click(UiClick.move);
+    _collectionHomeTrace(
+      'reorder_move',
+      'id=${reorder.collectionId} from=${from + 1} to=${to + 1}',
+    );
+    setState(() => _focusedId = reorder.gameId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _focusedId == reorder.gameId) {
+        _nodeFor(reorder.gameId).requestFocus();
+      }
+    });
+    _syncCollectionHomePeers();
+  }
+
+  /// A / Enter while reordering: keep the new order.
+  void _dropCollectionReorder() {
+    final reorder = _collectionReorder;
+    if (reorder == null) {
+      return;
+    }
+    // A late copy of this Enter must not launch the game under focus.
+    _collectionConfirmedAt = HomeScreen.confirmationClock();
+    _click(UiClick.select);
+    setState(() => _collectionReorder = null);
+    final order = _collections.byId(reorder.collectionId)?.gameIds;
+    final shown = [for (final app in _openCollection?.apps ?? const []) app.id];
+    final changed =
+        order != null && order.join('\n') != reorder.before.join('\n');
+    _collectionHomeTrace(
+      'reorder_drop',
+      'id=${reorder.collectionId} '
+          'at=${shown.indexOf(reorder.gameId) + 1}/${shown.length} '
+          'changed=${changed ? 'yes' : 'no'}',
+    );
+    _syncNativeFocusedLaunch();
+    _syncCollectionHomePeers();
+  }
+
+  /// B while reordering (or leaving the collection): the order from
+  /// before the Reorder comes back.
+  void _cancelCollectionReorder() {
+    final reorder = _collectionReorder;
+    if (reorder == null) {
+      return;
+    }
+    setState(() => _collectionReorder = null);
+    final current = _collections.byId(reorder.collectionId)?.gameIds;
+    if (current != null) {
+      _collections.reorder(reorder.collectionId, [
+        for (final id in reorder.before)
+          if (current.contains(id)) id,
+        for (final id in current)
+          if (!reorder.before.contains(id)) id,
+      ]);
+    }
+    _collectionHomeTrace('reorder_cancel', 'id=${reorder.collectionId}');
+    _syncNativeFocusedLaunch();
+    _syncCollectionHomePeers();
+  }
+
+  /// `collection-home-*` UIA peer Invoked.
+  void _collectionHomePeerFromNative(String action) {
+    if (!mounted || !_collections.loaded || _media != null) {
+      return;
+    }
+    final blocked = _failure != null || _pendingRemoveId != null;
+    switch (action) {
+      case 'drop':
+        if (_collectionReorder != null && !_overlayOpen) {
+          _dropCollectionReorder();
+        }
+        return;
+      case 'cancel':
+        if (_collectionReorder != null && !_overlayOpen) {
+          _cancelCollectionReorder();
+        }
+        return;
+    }
+    if (blocked ||
+        _collectionReorder != null ||
+        (_overlayOpen && _collectionOptions == null && !_menuOpen)) {
+      return;
+    }
+    final id = _collectionOptions?.id ?? _focusedCollectionId;
+    if (id == null) {
+      return;
+    }
+    switch (action) {
+      case 'pin':
+        _pinCollectionToHome(id);
+      case 'unpin':
+        _unpinCollectionFromHome(id);
+      case 'open':
+        if (!_overlayOpen && !_homeEditing && _tab == HomeTab.home) {
+          _openCollectionFromHome(collectionSlotId(id));
+        }
+      case 'reorder':
+        _startCollectionReorder(id);
+    }
+  }
+
+  /// `collection-home-state` Name, or empty while the collections file is
+  /// not read (cold empty library, scans) or a full-screen page hides
+  /// collection peers.
+  String _collectionHomeStatusNow() {
+    if (!_collections.active || !_collections.loaded || _collectionPeersHidden) {
+      return '';
+    }
+    final id = _focusedCollectionId;
+    final reorder = _collectionReorder;
+    final open = _openCollection;
+    final section = reorder != null
+        ? open
+        : id == null
+        ? null
+        : _collectionSection(id);
+    final shown = [for (final app in section?.apps ?? const []) app.id];
+    return collectionHomeStatus(
+      slots: _library.home.slots,
+      focusId: reorder?.collectionId ?? id,
+      where: _tab == HomeTab.home
+          ? 'home'
+          : _insideFolder
+          ? 'folder'
+          : _tab == HomeTab.allApps
+          ? 'library'
+          : 'none',
+      pinned: (reorder?.collectionId ?? id) == null
+          ? null
+          : _library.isCollectionOnHome(reorder?.collectionId ?? id!),
+      movingIndex: reorder == null ? null : shown.indexOf(reorder.gameId) + 1,
+      order: [for (final app in section?.apps ?? const []) app.displayName],
+      last: _collectionHomeLast,
+    );
+  }
+
+  ({
+    String status,
+    bool pin,
+    bool unpin,
+    bool open,
+    bool reorder,
+    bool reordering,
+  })?
+  _sentCollectionHomePeers;
+
+  void _syncCollectionHomePeers() {
+    if (!mounted) {
+      return;
+    }
+    final status = _collectionHomeStatusNow();
+    HomeScreen.collectionHomePeerStatus = status;
+    final on = status.isNotEmpty;
+    final reordering = on && _collectionReorder != null;
+    final free = on && !reordering && !_overlayOpen;
+    final id = _focusedCollectionId;
+    final pinned = id != null && _library.isCollectionOnHome(id);
+    final next = (
+      status: status,
+      pin: free && id != null && !pinned,
+      unpin: free && id != null && pinned,
+      open: free && !_homeEditing && _tab == HomeTab.home && id != null,
+      reorder:
+          free &&
+          _tab == HomeTab.allApps &&
+          (_focusedCollectionSection?.apps.length ?? 0) > 1,
+      reordering: reordering,
+    );
+    if (!Platform.isWindows || next == _sentCollectionHomePeers) {
+      return;
+    }
+    if (_sentCollectionHomePeers == null && status.isEmpty) {
+      return;
+    }
+    _sentCollectionHomePeers = next;
+    unawaited(
+      WindowsNativeBridge.setCollectionHomePeers(
+        status: next.status,
+        pin: next.pin,
+        unpin: next.unpin,
+        open: next.open,
+        reorder: next.reorder,
+        reordering: next.reordering,
+      ),
+    );
   }
 
   List<String> _rootFolderIds() => [
@@ -7191,7 +7774,8 @@ class _HomeScreenState extends State<HomeScreen> {
           : 'row=${quoteCollectionName(all[picker.row - 1].name)}';
     } else if (_collectionOptions case final options?) {
       ui = 'options';
-      detail = options.row == 0 ? 'row=rename' : 'row=delete';
+      final rows = _collectionOptionRows(options.id);
+      detail = 'row=${rows[options.row.clamp(0, rows.length - 1)]}';
     } else if (_naming case final naming?) {
       ui = 'name';
       detail = naming.status;
@@ -7310,13 +7894,31 @@ class _HomeScreenState extends State<HomeScreen> {
         title: 'Collection',
         rowKeyPrefix: 'collection-option',
         gameName: collection?.name ?? '',
-        rows: const [
-          CollectionPickRow(label: 'Rename', icon: Icons.edit_rounded),
-          CollectionPickRow(
-            label: 'Delete collection',
-            icon: Icons.delete_outline_rounded,
-            danger: true,
-          ),
+        rows: [
+          for (final row in _collectionOptionRows(options.id))
+            switch (row) {
+              'rename' => const CollectionPickRow(
+                label: 'Rename',
+                icon: Icons.edit_rounded,
+              ),
+              'pin' => const CollectionPickRow(
+                label: 'Pin to Home',
+                icon: Icons.push_pin_outlined,
+              ),
+              'unpin' => const CollectionPickRow(
+                label: 'Unpin from Home',
+                icon: Icons.push_pin_rounded,
+              ),
+              'reorder' => const CollectionPickRow(
+                label: 'Reorder games',
+                icon: Icons.swap_vert_rounded,
+              ),
+              _ => const CollectionPickRow(
+                label: 'Delete collection',
+                icon: Icons.delete_outline_rounded,
+                danger: true,
+              ),
+            },
         ],
         selected: options.row,
         scale: scale,
@@ -7418,6 +8020,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onDirection(TraversalDirection direction, HomeDeckMetrics metrics) {
     _bumpDockActivity();
+    if (_collectionReorder != null && !_overlayOpen) {
+      _moveCollectionReorder(direction, metrics);
+      return;
+    }
     if (_gameSettings != null &&
         _media == null &&
         _failure == null &&
@@ -7650,7 +8256,8 @@ class _HomeScreenState extends State<HomeScreen> {
     if (click && id != _focusedId) {
       _click(UiClick.move);
     }
-    if (_tab == HomeTab.home && _library.byId(id) != null) {
+    if (_tab == HomeTab.home &&
+        (_library.byId(id) != null || _library.homeCollection(id) != null)) {
       _homeGameFocus = id;
     }
     setState(() {
@@ -7917,8 +8524,12 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Enter must not launch: edit mode, or focus on the Home chrome / edit
   /// bar (the grid tile is only remembered there).
   bool get _homeFocusOffLaunch =>
-      _tab == HomeTab.home &&
-      (_homeEditing || _chromeIndex != null || _editBarIndex != null);
+      _collectionReorder != null ||
+      (_tab == HomeTab.home &&
+          (_homeEditing ||
+              _chromeIndex != null ||
+              _editBarIndex != null ||
+              isCollectionSlotId(_focusedId)));
 
   /// The pencil shows on Home with content (not over the empty-Home call
   /// to action, which has nothing to edit).
@@ -8174,17 +8785,32 @@ class _HomeScreenState extends State<HomeScreen> {
       _dropPicked();
       return;
     }
-    final focused = _focusedRecord;
-    if (focused != null && _library.isOnHome(focused.id)) {
+    final focused = _focusedHomeItemId;
+    if (focused != null) {
       _click(UiClick.select);
       setState(() {
-        _editPickedId = focused.id;
+        _editPickedId = focused;
         _editPickedFrom = List<String?>.of(_library.home.slots);
         _editMessage = null;
       });
-      ScanTrace.write('home_edit pick id=${focused.id}');
+      ScanTrace.write('home_edit pick id=$focused');
       _syncHomeEditPeers();
     }
+  }
+
+  /// The focused Home tile edit mode can carry or remove: a pinned game,
+  /// or (M86) a pinned collection.
+  String? get _focusedHomeItemId {
+    final id = _focusedId;
+    if (id == null) {
+      return null;
+    }
+    if (isCollectionSlotId(id)) {
+      return _library.home.contains(id) && _library.homeCollection(id) != null
+          ? id
+          : null;
+    }
+    return _library.byId(id) != null && _library.isOnHome(id) ? id : null;
   }
 
   void _dropPicked() {
@@ -8334,6 +8960,11 @@ class _HomeScreenState extends State<HomeScreen> {
   /// X / Delete / the bar's Remove: take the tile off Home (the game stays
   /// in the Library).
   void _editRemoveFocused() {
+    final slotId = _editPickedId ?? _focusedId;
+    if (isCollectionSlotId(slotId) && _library.home.contains(slotId!)) {
+      _editRemoveCollection(slotId);
+      return;
+    }
     final app = _editTarget;
     if (app == null || !_library.isOnHome(app.id)) {
       setState(() => _editMessage = 'Pick a game tile to remove.');
@@ -8351,6 +8982,38 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     unawaited(_library.unpinFromHome(app.id));
     ScanTrace.write('home_edit remove id=${app.id} slot=${slot ?? -1}');
+    if (!_homeLayoutHasContent) {
+      _exitHomeEdit();
+      return;
+    }
+    if (_homeLayout == 'standard') {
+      if (slot != null && _editBarIndex == null && _chromeIndex == null) {
+        _focusId(emptySlotId(slot), click: false);
+      }
+    } else if (_editBarIndex == null && _chromeIndex == null) {
+      _healHomeLayoutFocus(prefer: null, click: false);
+    }
+    _syncHomeEditPeers();
+  }
+
+  /// M86: X / Remove on a collection tile takes it off Home (the
+  /// collection stays in the Library).
+  void _editRemoveCollection(String slotId) {
+    final slot = _library.home.indexOf(slotId);
+    _click(UiClick.select);
+    setState(() {
+      if (_editPickedId == slotId) {
+        _editPickedId = null;
+        _editPickedFrom = null;
+      }
+      _editMessage = null;
+    });
+    unawaited(
+      _library.unpinCollectionFromHome(collectionIdOfSlot(slotId) ?? ''),
+    );
+    _collectionHomeTrace('unpin', 'id=${collectionIdOfSlot(slotId)} '
+        'from=home_edit slot=${slot ?? -1}');
+    ScanTrace.write('home_edit remove id=$slotId slot=${slot ?? -1}');
     if (!_homeLayoutHasContent) {
       _exitHomeEdit();
       return;
@@ -8430,19 +9093,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Mouse / touch on a tile in edit mode: pick it up, drop it, or drop the
   /// carried tile onto it (they swap).
-  void _editTapApp(AppRecord app) {
+  void _editTapApp(AppRecord app) => _editTapId(app.id);
+
+  void _editTapId(String id) {
     if (_homeLayout != 'standard') {
       return;
     }
     final picked = _editPickedId;
     if (picked == null) {
       _homeEditToggledAt = DateTime.fromMillisecondsSinceEpoch(0);
-      _focusId(app.id, click: false);
+      _focusId(id, click: false);
       _editConfirm();
       return;
     }
-    if (picked != app.id) {
-      final to = _library.home.indexOf(app.id);
+    if (picked != id) {
+      final to = _library.home.indexOf(id);
       if (to != null) {
         _movePickedTo(picked, to);
       }
@@ -8622,10 +9287,15 @@ class _HomeScreenState extends State<HomeScreen> {
   /// `standard`, `carousel` or `xmb` (Home only; Library never changes).
   String get _homeLayout => _library.state.layoutSelection;
 
-  /// Pinned games in Home slot order (Carousel row, XMB Home column).
-  List<AppRecord> get _pinnedApps => [
+  /// Home pins in slot order (Carousel row, XMB Home column): games and
+  /// (M86) collections. Jump back in and Recents never read this.
+  List<HomePin> get _homePins => [
     for (final id in _library.home.slots)
-      if (id != null) ?_library.byId(id),
+      if (id != null)
+        if (_library.homeCollection(id) case final section?)
+          HomePin.collection(section)
+        else if (_library.byId(id) case final app?)
+          HomePin.game(app),
   ];
 
   Object? _xmbCacheState;
@@ -8652,7 +9322,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _xmbCacheMode = _libraryMode;
     _xmbCacheRecents = recentsKey;
     return _xmbCache = buildXmbCategories(
-      pins: _pinnedApps,
+      pins: const [],
+      homePins: _homePins,
       recents: recents,
       // Store / console folders, then M73 collections (as Library shows).
       sections: [
@@ -8681,7 +9352,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     switch (_homeLayout) {
       case 'carousel':
-        return _library.isOnHome(id) && _library.byId(id) != null;
+        return _homePins.any((pin) => pin.id == id);
       case 'xmb':
         final categories = _xmbCategories();
         return categories[_xmbCategoryIndexIn(categories)].indexOfId(id) >= 0;
@@ -8699,7 +9370,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     switch (_homeLayout) {
       case 'carousel':
-        final apps = _pinnedApps;
+        final apps = _homePins;
         if (apps.isEmpty) {
           return;
         }
@@ -8744,7 +9415,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _moveCarousel(TraversalDirection direction) {
-    final apps = _pinnedApps;
+    final apps = _homePins;
     if (apps.isEmpty) {
       return;
     }
@@ -8776,7 +9447,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_tab != HomeTab.home || _homeLayout != 'carousel') {
       return false;
     }
-    final apps = _pinnedApps;
+    final apps = _homePins;
     final index = apps.indexWhere((app) => app.id == _focusedId);
     if (index < 0) {
       return false;
@@ -8902,6 +9573,10 @@ class _HomeScreenState extends State<HomeScreen> {
       // M79: edit mode never launches or runs an XMB action.
       return;
     }
+    if (item.kind == XmbItemKind.collection) {
+      _openCollectionFromHome(item.id);
+      return;
+    }
     final app = item.app;
     _click(UiClick.select);
     if (app != null) {
@@ -8931,7 +9606,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: index < 0 ? null : category.items[index].title,
       );
     }
-    final apps = _pinnedApps;
+    final apps = _homePins;
     final index = apps.indexWhere((app) => app.id == id);
     if (layout == 'carousel' && index >= 0) {
       _carouselIndex = index;
@@ -8941,7 +9616,7 @@ class _HomeScreenState extends State<HomeScreen> {
       focusId: id != null && isNowPlayingId(id) ? 'now-playing' : id,
       index: index + 1,
       total: apps.length,
-      title: index < 0 ? null : apps[index].displayName,
+      title: index < 0 ? null : apps[index].title,
     );
   }
 
@@ -8967,12 +9642,17 @@ class _HomeScreenState extends State<HomeScreen> {
         // row instead of a game passed on the way to the Layout action.
         final id = _focusedId;
         final homeRow = _xmbItemIndex['home'];
-        final pins = _pinnedApps;
+        final pins = _homePins;
         final homeGame = homeRow != null && homeRow < pins.length
             ? pins[homeRow].id
             : _homeGameFocus;
         _healHomeLayoutFocus(
-          prefer: id != null && _library.byId(id) != null ? id : homeGame,
+          prefer:
+              id != null &&
+                  (_library.byId(id) != null ||
+                      _library.homeCollection(id) != null)
+              ? id
+              : homeGame,
         );
       } else if (_homeLayout != 'standard' &&
           _homeLayoutHasContent &&
@@ -9088,6 +9768,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncMediaPeers();
         _syncSearchPeers();
         _syncCollectionPeers();
+        _syncCollectionHomePeers();
         _syncTileMenuPeer();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
@@ -9654,7 +10335,12 @@ class _HomeScreenState extends State<HomeScreen> {
             }
           },
           onHover: (id) => setState(() => _hoveredId = id),
-          onLaunch: _launch,
+          onLaunch: (app) {
+            // M86: a tap while reordering never launches.
+            if (_collectionReorder == null) {
+              _launch(app);
+            }
+          },
           onAdd: _addApp,
           // Empty CTA → same Add sheet as menu Add game (not Windows OFN).
           onEmptyAddGame: () {
@@ -9667,6 +10353,7 @@ class _HomeScreenState extends State<HomeScreen> {
           onMode: (mode) => setState(() => _libraryMode = mode),
           focusNodeFor: _nodeFor,
           rescanning: _libraryRescanning,
+          reorderPickedId: _collectionReorder?.gameId,
         );
       case HomeTab.home:
         if (!_homeLayoutHasContent) {
@@ -9684,7 +10371,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 _jumpBackRecord == null &&
                 _chromeIndex == null &&
                 _editBarIndex == null,
-            apps: _pinnedApps,
+            pins: _homePins,
             focusedId: _focusedId,
             hoveredId: _hoveredId,
             focusNodeFor: _nodeFor,
@@ -9695,6 +10382,14 @@ class _HomeScreenState extends State<HomeScreen> {
             },
             onHover: (id) => setState(() => _hoveredId = id),
             onLaunch: _launch,
+            onOpenCollection: (id) {
+              if (_focusedId != id) {
+                _focusId(id, click: false);
+              }
+              if (!_homeEditing) {
+                _openCollectionFromHome(id);
+              }
+            },
           ));
         }
         if (_homeLayout == 'xmb') {
@@ -9776,6 +10471,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 onReorderDrop: _onReorderDrop,
                 onPage: _goToPage,
                 focusNodeFor: _nodeFor,
+                onOpenCollection: (id) => _homeEditing
+                    ? _editTapId(id)
+                    : _openCollectionFromHome(id),
               ),
             ),
             // Page dots live in the centered TitlePill on Home (not a second row).

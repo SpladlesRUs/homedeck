@@ -505,6 +505,14 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'collectionHomePeer') {
+        final value = call.arguments;
+        final handler = onCollectionHomePeer;
+        if (handler != null && value is String) {
+          handler(value);
+        }
+        return;
+      }
       if (call.method == 'searchChar') {
         final value = call.arguments;
         final handler = onSearchChar;
@@ -918,6 +926,53 @@ class WindowsNativeBridge {
         'typing': typing,
         'seq': seq,
       });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M86 collection Home / reorder peer Invoked: `pin`, `unpin`, `open`,
+  /// `reorder`, `drop` or `cancel`.
+  static void Function(String action)? onCollectionHomePeer;
+
+  static int _collectionHomePeerSeq = 0;
+
+  /// M86 (x slots 190-196; 197-199 spare): `collection-home-state` (Text,
+  /// non-empty [status], see `collectionHomeStatus`) and the Invoke peers
+  /// `collection-home-pin` ([pin]), `collection-home-unpin` ([unpin]),
+  /// `collection-home-open` ([open]: a Home collection tile is focused;
+  /// the runner then takes Enter as one confirm for Dart),
+  /// `collection-reorder` ([reorder]) and, while [reordering],
+  /// `collection-reorder-drop` / `collection-reorder-cancel` (the runner
+  /// takes Enter as one confirm, never a launch).
+  static Future<void> setCollectionHomePeers({
+    required String status,
+    bool pin = false,
+    bool unpin = false,
+    bool open = false,
+    bool reorder = false,
+    bool reordering = false,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_collectionHomePeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setCollectionHomePeers',
+        <String, Object?>{
+          'status': status,
+          'pin': pin,
+          'unpin': unpin,
+          'open': open,
+          'reorder': reorder,
+          'reordering': reordering,
+          'seq': seq,
+        },
+      );
     } on MissingPluginException {
       // Tests / non-runner hosts.
     } on PlatformException {

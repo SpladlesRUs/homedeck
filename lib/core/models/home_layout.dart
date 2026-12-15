@@ -1,7 +1,51 @@
 import 'package:flutter/widgets.dart';
 
+/// M86: a Home slot holding a collection is stored as
+/// `collection:<collection id>`. Game ids are UUIDs, so the prefix never
+/// collides with one, and a profile without collection slots loads and
+/// saves byte for byte as before. An older build reads the string as an
+/// unknown game id (an empty cell) and writes it back unchanged.
+const collectionSlotPrefix = 'collection:';
+
+/// The Home slot id for collection [collectionId].
+String collectionSlotId(String collectionId) =>
+    '$collectionSlotPrefix$collectionId';
+
+bool isCollectionSlotId(String? id) =>
+    id != null && id.startsWith(collectionSlotPrefix);
+
+/// The collection id in a collection slot id, else null.
+String? collectionIdOfSlot(String? id) {
+  if (!isCollectionSlotId(id)) {
+    return null;
+  }
+  final rest = id!.substring(collectionSlotPrefix.length);
+  return rest.isEmpty ? null : rest;
+}
+
+/// One stored slot entry → slot id (null = empty). Strings are kept as
+/// they are (game ids, `collection:<id>`); `{"collection": "<id>"}` maps
+/// read as a collection slot; a `collection:` with no id reads empty.
+String? _slotFromJson(Object? entry) {
+  if (entry == null) {
+    return null;
+  }
+  if (entry is Map) {
+    final id = entry['collection'];
+    if (id is String && id.isNotEmpty) {
+      return collectionSlotId(id);
+    }
+  }
+  final value = '$entry';
+  if (isCollectionSlotId(value) && collectionIdOfSlot(value) == null) {
+    return null;
+  }
+  return value;
+}
+
 /// Sparse desktop-style Home grid. Null slots stay empty; unpinning does
-/// not compact neighbors.
+/// not compact neighbors. A slot holds a game id or (M86) a collection
+/// slot id ([collectionSlotId]).
 class HomeLayout {
   const HomeLayout({this.slots = const [], this.extraPages = 0});
 
@@ -167,7 +211,7 @@ class HomeLayout {
     final extra = json['extraPages'];
     return HomeLayout(
       slots: List<String?>.unmodifiable([
-        for (final entry in raw) entry == null ? null : '$entry',
+        for (final entry in raw) _slotFromJson(entry),
       ]),
       extraPages: extra is int && extra > 0 ? extra : 0,
     );

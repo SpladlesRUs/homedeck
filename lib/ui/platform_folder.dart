@@ -228,3 +228,163 @@ class _CoverMosaic extends StatelessWidget {
     );
   }
 }
+
+/// M86: a collection pinned to Home (Standard grid, Carousel row, XMB Home
+/// column). The same face as the Library folder tile, square like a game
+/// tile: its games' box art (one cover, or a 2×2 mosaic of the first
+/// four, all through the bounded `artImage()` path), the collection badge
+/// and its name on a band at the bottom.
+class HomeCollectionTile extends StatelessWidget {
+  const HomeCollectionTile({
+    super.key,
+    required this.title,
+    required this.count,
+    required this.covers,
+    required this.metrics,
+    required this.focused,
+    required this.hovered,
+    required this.onActivate,
+    required this.onFocus,
+    required this.onHover,
+    this.focusNode,
+    this.moveMode = false,
+    this.picked = false,
+    this.selectOnFocusGain = true,
+    this.showName = true,
+  });
+
+  final String title;
+  final int count;
+  final List<File> covers;
+  final HomeDeckMetrics metrics;
+  final bool focused;
+  final bool hovered;
+  final FocusNode? focusNode;
+  final VoidCallback onActivate;
+  final VoidCallback onFocus;
+  final ValueChanged<bool> onHover;
+
+  /// M79 Home edit mode outline; [picked]: the tile being carried.
+  final bool moveMode;
+  final bool picked;
+
+  /// As [AppTile.selectOnFocusGain] (false on Carousel / XMB rows).
+  final bool selectOnFocusGain;
+
+  /// The name band (off where the layout prints the name beside it).
+  final bool showName;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = colorForKey('collection:$title');
+    final base = TileFace(
+      metrics: metrics,
+      focused: focused,
+      hovered: hovered,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [color, Color.lerp(color, Colors.black, 0.35)!],
+              ),
+            ),
+          ),
+          if (covers.isNotEmpty)
+            _CoverMosaic(covers: covers)
+          else
+            Center(
+              child: Icon(
+                Icons.collections_bookmark_rounded,
+                color: Colors.white70,
+                size: 36 * metrics.scale,
+              ),
+            ),
+          Positioned(
+            key: const Key('home-collection-badge'),
+            right: 6 * metrics.scale,
+            top: 6 * metrics.scale,
+            child: Icon(
+              Icons.collections_bookmark_rounded,
+              color: HomeDeckColors.cyan,
+              size: 20 * metrics.scale,
+              shadows: const [Shadow(color: Color(0xAA000000), blurRadius: 6)],
+            ),
+          ),
+          if (showName)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: 8 * metrics.scale,
+                  vertical: 5 * metrics.scale,
+                ),
+                color: const Color(0xB0000000),
+                child: Text(
+                  '$title  ·  $count',
+                  key: const Key('home-collection-name'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12 * metrics.scale,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    final Widget visual = !moveMode
+        ? base
+        : Transform.scale(
+            scale: picked ? 1.06 : 1,
+            child: Container(
+              key: Key(picked ? 'tile-picked' : 'tile-edit-outline'),
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14 * metrics.scale),
+                border: Border.all(
+                  color: picked ? HomeDeckColors.cyan : Colors.white54,
+                  width: picked ? 4 : 1.5,
+                ),
+              ),
+              child: base,
+            ),
+          );
+    return Focus(
+      focusNode: focusNode,
+      onFocusChange: (hasFocus) {
+        if (hasFocus && !focused && selectOnFocusGain) {
+          onFocus();
+        }
+      },
+      child: Builder(
+        builder: (context) => MouseRegion(
+          onEnter: (_) => onHover(true),
+          onExit: (_) => onHover(false),
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: () {
+              Focus.of(context).requestFocus();
+              onFocus();
+              onActivate();
+            },
+            child: Semantics(
+              label: 'Collection $title',
+              button: true,
+              onDidGainAccessibilityFocus: onFocus,
+              child: visual,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
