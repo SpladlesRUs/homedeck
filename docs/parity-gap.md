@@ -112,6 +112,15 @@ of the restored selection and a fresh intentional accessibility selection,
 using only the fake adapter. The root Add regression now checks the fake
 picker on Windows and the Add sheet on other hosts.
 
+A recheck also reproduced B then A before the next rendered frame: the
+same folder subtree could survive and its retained callback could revive.
+Library navigation now invalidates a callback generation synchronously on
+tab / folder / grouping assignments and page transitions, including
+same-value origin restores. Permanent controls cover no callback, stale
+callbacks before and after redraw, fresh intentional focus and fake launch
+targets, plus a same-frame page round trip. A rendered subtree replacement
+is no longer required to invalidate the previous navigation lifetime.
+
 ## Remaining gaps (ranked)
 
 Ranked by how much each one blocks "feels like iiSU on an Ally X". All of

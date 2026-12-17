@@ -395,13 +395,32 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Bumped on every force-show / tab shift so a stale idle timer cannot
   /// hide the dock during an in-progress reveal or PageDown/LB cycle.
   int _dockShowEpoch = 0;
-  LibraryGroupMode _libraryMode = LibraryGroupMode.console;
-  String? _folderTitle;
+  // Invalidate at navigation time, not only when Flutter reconciles the
+  // subtree. Even a same-value restore starts a new callback lifetime.
+  int _libraryFocusEpoch = 0;
+  LibraryGroupMode _currentLibraryMode = LibraryGroupMode.console;
+  LibraryGroupMode get _libraryMode => _currentLibraryMode;
+  set _libraryMode(LibraryGroupMode value) {
+    _libraryFocusEpoch++;
+    _currentLibraryMode = value;
+  }
+
+  String? _currentFolderTitle;
+  String? get _folderTitle => _currentFolderTitle;
+  set _folderTitle(String? value) {
+    _libraryFocusEpoch++;
+    _currentFolderTitle = value;
+  }
   LaunchFailure? _failure;
   String? _failureApp;
   String? _pendingRemoveId;
   int _page = 0;
-  HomeTab _tab = HomeTab.home;
+  HomeTab _currentTab = HomeTab.home;
+  HomeTab get _tab => _currentTab;
+  set _tab(HomeTab value) {
+    _libraryFocusEpoch++;
+    _currentTab = value;
+  }
   Timer? _clock;
   Timer? _dockIdleTimer;
   DateTime _now = HomeScreen.clock();
@@ -8490,6 +8509,14 @@ class _HomeScreenState extends State<HomeScreen> {
           'category=$_xmbCategoryId id=$id');
     }
     final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    if (_tab == HomeTab.allApps) {
+      final ids = _gridFocusableIds(metrics);
+      final pager = _libraryPager(metrics, ids.length)!;
+      if (pager.pageOf(ids.indexOf(id)) !=
+          pager.pageOf(ids.indexOf(_focusedId ?? ''))) {
+        _libraryFocusEpoch++;
+      }
+    }
     if (click && id != _focusedId) {
       _click(UiClick.move);
     }
@@ -10551,6 +10578,7 @@ class _HomeScreenState extends State<HomeScreen> {
       case HomeTab.allApps:
         final focusFolder = _folderTitle;
         final focusMode = _libraryMode;
+        final focusEpoch = _libraryFocusEpoch;
         return LibraryView(
           controller: _library,
           metrics: metrics,
@@ -10571,6 +10599,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 _tab != HomeTab.allApps ||
                 _folderTitle != focusFolder ||
                 _libraryMode != focusMode ||
+                _libraryFocusEpoch != focusEpoch ||
                 _overlayOpen) {
               return;
             }
