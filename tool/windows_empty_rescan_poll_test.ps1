@@ -9,7 +9,11 @@ $fn = $ast.Find({ param($node)
   $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-EmptyRescan'
 }, $true)
 if (-not $fn) { throw 'Invoke-EmptyRescan was not found' }
-Invoke-Expression $fn.Extent.Text
+# Adapt only the clock construction in this test's extracted copy. The
+# production body, 50ms cadence and 12s/90s acceptance windows stay intact.
+$clockStart = '[Diagnostics.Stopwatch]::StartNew()'
+if (-not $fn.Extent.Text.Contains($clockStart)) { throw 'Stress clock construction changed' }
+Invoke-Expression ($fn.Extent.Text.Replace($clockStart, '(New-TestClock)'))
 $ast = [System.Management.Automation.Language.Parser]::ParseFile(
   (Join-Path $PSScriptRoot 'windows_recents_smoke.ps1'), [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw ($errors -join "`n") }
@@ -17,7 +21,22 @@ $fn = $ast.Find({ param($node)
   $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Wait-EmptyRescanObservation'
 }, $true)
 if (-not $fn) { throw 'Wait-EmptyRescanObservation was not found' }
-Invoke-Expression $fn.Extent.Text
+$clockParameter = '[Diagnostics.Stopwatch]$clock'
+if (-not $fn.Extent.Text.Contains($clockParameter)) { throw 'Recents clock parameter changed' }
+Invoke-Expression ($fn.Extent.Text.Replace($clockParameter, '$clock'))
+
+# Scheduling/JIT pauses must not consume a fixture deadline before its
+# third busy poll. Advance logical time only when the real body sleeps;
+# neither a longer timeout nor a stubbed polling algorithm hides a failure.
+function New-TestClock() {
+  $script:testClock = [pscustomobject]@{ Elapsed = [TimeSpan]::Zero; ElapsedMilliseconds = [long]0 }
+  return $script:testClock
+}
+function Start-Sleep([int]$Milliseconds) {
+  if ($Milliseconds -ne 50) { throw "Unexpected polling cadence: $Milliseconds" }
+  $script:testClock.ElapsedMilliseconds += $Milliseconds
+  $script:testClock.Elapsed = [TimeSpan]::FromMilliseconds($script:testClock.ElapsedMilliseconds)
+}
 
 function Log($m) {}
 function Check($name, [bool]$ok, $detail) { $script:checks[$name] = $ok }
@@ -54,14 +73,15 @@ function Reset-Scenario([int]$appCount, [int]$busyAfterPoll) {
   $script:appReads = @(); $script:appReadIndex = 0
 }
 
-# A short populate deadline keeps negative cases quick. This does not alter
-# the production defaults or the independent 12s busy window in the smoke.
-$PopulateTimeoutSec = 0.4
+# Use the production deadline. Virtual sleep makes negative cases quick
+# without truncating the independent 12s busy observation window.
+$PopulateTimeoutSec = 90
 Reset-Scenario 2 3
 $result = Invoke-EmptyRescan 'late_busy' 'rescan peer' $false
 Assert ($result.ok -and $checks['stress_late_busy_saw_busy']) 'Must observe busy even when populate precedes the first successful UIA lookup'
 Assert ($busyPolls -ge 3) 'Must continue busy polling after library.json is populated'
 Assert ($result.ms -lt 100) 'Populate time must measure first population, excluding later busy polling'
+Assert ($testClock.ElapsedMilliseconds -eq 100) 'Late busy must be observed on the third 50ms poll'
 
 Reset-Scenario 2 -1
 $result = Invoke-EmptyRescan 'missing_busy' 'rescan peer' $false
@@ -86,11 +106,18 @@ Assert ($result.ok -and $checks['stress_transient_read_saw_busy']) 'A later inco
 
 Reset-Scenario 0 3
 $script:appReads = @(2, 0, 0)
-$seen = Wait-EmptyRescanObservation ([Diagnostics.Stopwatch]::StartNew())
+$seen = Wait-EmptyRescanObservation (New-TestClock)
 Assert ($seen.apps -eq 2 -and $seen.sawBusy) 'Recents must retain first valid count while independently observing busy'
+Assert ($seen.ms -eq 0 -and $seen.busyMs -eq 100) 'Recents population time must exclude the later busy observation'
 Assert ((AppCount) -eq 0 -and $seen.apps -eq 2) 'A concurrent overwrite after the observation must not change its retained count'
 
 Reset-Scenario 0 1
-$seen = Wait-EmptyRescanObservation ([Diagnostics.Stopwatch]::StartNew())
+$seen = Wait-EmptyRescanObservation (New-TestClock)
 Assert ($seen.apps -eq 0) 'Recents must fail population when no complete file with apps was observed'
-Write-Host 'EMPTY_RESCAN_POLL_TEST PASS (8 scenarios)'
+Assert ($seen.sawBusy -and $seen.ms -eq 90000) 'Busy alone must not terminate the 90s population window'
+
+Reset-Scenario 2 -1
+$seen = Wait-EmptyRescanObservation (New-TestClock)
+Assert ($seen.apps -eq 2 -and -not $seen.sawBusy -and $seen.busyMs -eq -1) 'Recents must not invent a busy observation when population succeeds'
+Assert ($seen.ms -eq 0 -and $testClock.ElapsedMilliseconds -eq 12000) 'Missing busy must poll the full independent 12s window without changing population time'
+Write-Host 'EMPTY_RESCAN_POLL_TEST PASS (9 scenarios)'
