@@ -33,6 +33,24 @@ the shared fake game. Its old element is detached on return. Combined
 analysis has the same seven infos. All temporary Search changes and review
 fixtures were removed; no Search implementation is included in this fix.
 
+The same-frame recheck on `1fb55bb` passed its no-callback and fresh-focus
+controls but failed both stale-callback cases (before and after redraw):
+expected `app-1`, actual `app-4`. Navigation now advances a focus generation
+synchronously when tab, folder, grouping, or page changes, including
+same-value restores. This rejects callbacks even if B then A reopens the
+same folder before Flutter renders any root transition. Fresh callbacks
+from the new rendered state remain valid.
+
+Synchronous-generation validation: 13 focused Library tests and the full
+727-test suite pass (five existing skips). Combining current Search #94 at
+`10831792e2fcc2d303960aea4bccc5ddf60571d9` passes 43 focused tests and
+757 full-suite tests (five skips), including the independent fast-reentry,
+ordinary Search return, and standalone stale / no-callback / fresh controls.
+Analysis of #98 and the combined source after removing external review
+fixtures passes with the same seven existing infos. The temporary Search
+patch and fixtures were removed and the remaining diff byte-compared with
+the saved #98-only patch before committing.
+
 Record the PR head SHA and executable SHA256 before a future authorized
 device pass. Use a disposable profile and restore the existing profile and
 autostart state afterward. Leave the M60 harness and its gates unchanged.
@@ -46,6 +64,12 @@ harmless fixture executable to count launches.
   callback before the transition frame and after the row detaches. A must
   still reopen the folder, with zero launches. Reopen the same folder and
   deliver the old callback again: selection stays on its first game.
+- Repeat B then A before a rendered frame, first without a retained
+  callback, then delivering it before redraw and after redraw. Both stale
+  cases preserve the first game; deliberate A launches only that game.
+  A fresh post-redraw focus may intentionally select another game. Also
+  repeat Next page then Previous page within one frame; old page callbacks
+  must remain invalid after returning to the original page.
 - In the folder, Down three rows reaches page two and game 10. Deliver a
   delayed page-one game callback. The page and selection stay on game 10;
   A launches only game 10 once. Return to page one; old callbacks remain

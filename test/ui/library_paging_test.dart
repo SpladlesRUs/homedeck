@@ -57,6 +57,79 @@ VoidCallback _accessFocus(WidgetTester tester, Key key, String label) => tester
     .onDidGainAccessibilityFocus!;
 
 void main() {
+  for (final delivery in ['none', 'before redraw', 'after redraw', 'fresh']) {
+    testWidgets('same-frame B then A: $delivery focus callback', (
+      tester,
+    ) async {
+      _setView(tester);
+      final harness = await _libraryOnly(tester, 4);
+      await pumpHomeDeck(tester, harness);
+      await _openNativeFolder(tester);
+      final oldFocus = _accessFocus(
+        tester,
+        const ValueKey('tile-app-4'),
+        'Game 04',
+      );
+      harness.gamepad.emit(GamepadButton.b);
+      harness.gamepad.emit(GamepadButton.a);
+      if (delivery == 'before redraw') oldFocus();
+      await tester.pump();
+      if (delivery == 'after redraw') oldFocus();
+      if (delivery == 'fresh') {
+        _accessFocus(tester, const ValueKey('tile-app-4'), 'Game 04')();
+      }
+      await tester.pump();
+      final library = tester.widget<LibraryView>(find.byType(LibraryView));
+      expect(library.openFolderTitle, 'Native');
+      expect(library.focusedId, delivery == 'fresh' ? 'app-4' : 'app-1');
+      expect(harness.adapter.launchCount, 0);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 600)),
+      );
+      harness.gamepad.emit(GamepadButton.a);
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(harness.adapter.launchCount, 1);
+      expect(
+        harness.adapter.launched.single.value,
+        endsWith(delivery == 'fresh' ? 'Game 04.exe' : 'Game 01.exe'),
+      );
+    });
+  }
+
+  testWidgets('same-frame page round trip invalidates old focus', (
+    tester,
+  ) async {
+    _setView(tester);
+    final harness = await _libraryOnly(tester, 14);
+    await pumpHomeDeck(tester, harness);
+    await _openNativeFolder(tester);
+    final oldFocus = _accessFocus(
+      tester,
+      const ValueKey('tile-app-4'),
+      'Game 04',
+    );
+    final library = tester.widget<LibraryView>(find.byType(LibraryView));
+    library.onPage!(1);
+    library.onPage!(-1);
+    oldFocus();
+    await tester.pump();
+    oldFocus();
+    await tester.pump();
+    expect(
+      tester.widget<LibraryView>(find.byType(LibraryView)).focusedId,
+      'app-1',
+    );
+    expect(harness.adapter.launchCount, 0);
+    _accessFocus(tester, const ValueKey('tile-app-4'), 'Game 04')();
+    await tester.pump();
+    expect(
+      tester.widget<LibraryView>(find.byType(LibraryView)).focusedId,
+      'app-4',
+    );
+  });
+
   testWidgets('Back ignores delayed focus from a departed folder game', (
     tester,
   ) async {
