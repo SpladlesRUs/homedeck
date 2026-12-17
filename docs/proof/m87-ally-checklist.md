@@ -141,6 +141,17 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
   native UIA delivery timing. Retain before/after focus, query and folder
   state, dispatch counts and fixture target evidence. See also
   `docs/proof/library-focus-checklist.md` for Library Back/page checks.
+- **Same-frame close/reopen and page round trips.** With harmless fixture
+  targets, retain a game accessibility-focus callback, then close and
+  reopen the same folder before a redraw. Deliver the old callback before
+  or after the redraw: the reopened first selection must survive and a
+  deliberate A dispatches it once. The no-callback control does the same;
+  a fresh callback may intentionally select and launch the other fixture.
+  Repeat the old-callback check across a page-away/page-back pair before
+  redraw. The committed widget cases in `test/ui/library_paging_test.dart`
+  simulate this ordering with fake adapters; native delivery timing needs
+  a separately authorized device timing fixture. Preserve the existing
+  probe, crash and evidence requirements for any such device run.
 
 ## Regression gates (must still pass, all with the bypass)
 
