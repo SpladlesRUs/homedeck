@@ -358,33 +358,44 @@ class _FolderGrid extends StatelessWidget {
           10 * metrics.scale,
           34 * metrics.scale,
         ),
-        child: AddTile(
-          key: const ValueKey('tile-add'),
-          metrics: metrics,
-          focused: focusedId == addTileId,
-          hovered: hoveredId == addTileId,
-          focusNode: focusNodeFor(addTileId),
-          onActivate: onAdd,
-          onFocus: () => onFocus(addTileId),
-          onHover: (hover) => onHover(hover ? addTileId : null),
+        child: Builder(
+          builder: (context) => AddTile(
+            key: const ValueKey('tile-add'),
+            metrics: metrics,
+            focused: focusedId == addTileId,
+            hovered: hoveredId == addTileId,
+            focusNode: focusNodeFor(addTileId),
+            onActivate: onAdd,
+            onFocus: () {
+              if (context.mounted) onFocus(addTileId);
+            },
+            onHover: (hover) => onHover(hover ? addTileId : null),
+          ),
         ),
       );
     }
     final id = folderFocusId(section.title);
-    return FolderTile(
-      key: Key('folder-${slugForGroupTitle(section.title)}'),
-      title: section.title,
-      slug: slugForGroupTitle(section.title),
-      count: section.apps.length,
-      metrics: metrics,
-      focused: focusedId == id,
-      moveMode: moveMode,
-      collection: section.isCollection,
-      covers: section.isCollection ? coversFor(section) : const [],
-      focusNode: focusNodeFor(id),
-      onFocus: () => onFocus(id),
-      onHover: (hover) => onHover(hover ? id : null),
-      onOpen: () => onOpen(section.title),
+    // Keep the callback tied to this tile's lifetime, even if a later
+    // root page or grouping has a folder with the same id.
+    return Builder(
+      key: ValueKey(id),
+      builder: (context) => FolderTile(
+        key: Key('folder-${slugForGroupTitle(section.title)}'),
+        title: section.title,
+        slug: slugForGroupTitle(section.title),
+        count: section.apps.length,
+        metrics: metrics,
+        focused: focusedId == id,
+        moveMode: moveMode,
+        collection: section.isCollection,
+        covers: section.isCollection ? coversFor(section) : const [],
+        focusNode: focusNodeFor(id),
+        onFocus: () {
+          if (context.mounted) onFocus(id);
+        },
+        onHover: (hover) => onHover(hover ? id : null),
+        onOpen: () => onOpen(section.title),
+      ),
     );
   }
 }
@@ -596,23 +607,31 @@ class _FolderInteriorState extends State<FolderInterior> {
       return const SizedBox.expand();
     }
     final app = apps[index];
+    // Capture the source surface; State.widget can already refer to a
+    // different folder when a queued callback from this tile arrives.
+    final onFocus = widget.onFocus;
     return Padding(
       padding: EdgeInsets.all(6 * widget.metrics.scale),
-      child: AppTile(
-        key: ValueKey('tile-${app.id}'),
-        app: app,
-        metrics: widget.metrics,
-        iconFile: widget.controller.iconFile(app),
-        coverFile: widget.controller.artFor(app)?.artCover,
-        hidden: widget.controller.isHidden(app.id),
-        focused: widget.focusedId == app.id,
-        hovered: widget.hoveredId == app.id,
-        moveMode: widget.pickedId != null,
-        picked: widget.pickedId == app.id,
-        focusNode: widget.focusNodeFor(app.id),
-        onActivate: () => widget.onLaunch(app),
-        onFocus: () => widget.onFocus(app.id),
-        onHover: (hover) => widget.onHover(hover ? app.id : null),
+      child: Builder(
+        key: ValueKey(app.id),
+        builder: (context) => AppTile(
+          key: ValueKey('tile-${app.id}'),
+          app: app,
+          metrics: widget.metrics,
+          iconFile: widget.controller.iconFile(app),
+          coverFile: widget.controller.artFor(app)?.artCover,
+          hidden: widget.controller.isHidden(app.id),
+          focused: widget.focusedId == app.id,
+          hovered: widget.hoveredId == app.id,
+          moveMode: widget.pickedId != null,
+          picked: widget.pickedId == app.id,
+          focusNode: widget.focusNodeFor(app.id),
+          onActivate: () => widget.onLaunch(app),
+          onFocus: () {
+            if (context.mounted) onFocus(app.id);
+          },
+          onHover: (hover) => widget.onHover(hover ? app.id : null),
+        ),
       ),
     );
   }

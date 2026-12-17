@@ -4,6 +4,7 @@ import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/ui/platform_folder.dart';
+import 'package:homedeck/ui/library_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -41,7 +42,130 @@ Future<void> _openNativeFolder(WidgetTester tester) async {
   expect(find.byKey(const Key('folder-interior')), findsOneWidget);
 }
 
+VoidCallback _accessFocus(WidgetTester tester, Key key, String label) => tester
+    .widget<Semantics>(
+      find.descendant(
+        of: find.byKey(key),
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == label,
+        ),
+      ),
+    )
+    .properties
+    .onDidGainAccessibilityFocus!;
+
 void main() {
+  testWidgets('Back ignores delayed focus from a departed folder game', (
+    tester,
+  ) async {
+    _setView(tester);
+    final harness = await _libraryOnly(tester, 14);
+    await pumpHomeDeck(tester, harness);
+    await _openNativeFolder(tester);
+    final oldFocus = _accessFocus(
+      tester,
+      const ValueKey('tile-app-4'),
+      'Game 04',
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    // The old row is still attached until the next frame.
+    oldFocus();
+    await tester.pump();
+    oldFocus();
+    await tester.pump();
+    expect(find.byKey(const Key('folder-interior')), findsNothing);
+    expect(focusOn(tester, const Key('folder-native')), isTrue);
+    harness.gamepad.emit(GamepadButton.a);
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(harness.adapter.launchCount, 0);
+    expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+
+    // Reopening the same folder must not revive its departed callback.
+    oldFocus();
+    await tester.pump();
+    expect(focusOn(tester, const ValueKey('tile-app-1')), isTrue);
+    _accessFocus(tester, const ValueKey('tile-app-4'), 'Game 04')();
+    await tester.pump();
+    expect(
+      tester.widget<FolderInterior>(find.byType(FolderInterior)).focusedId,
+      'app-4',
+    );
+  });
+
+  testWidgets(
+    'a delayed page-one focus cannot page back or launch a hidden game',
+    (tester) async {
+      _setView(tester);
+      final harness = await _libraryOnly(tester, 14);
+      await pumpHomeDeck(tester, harness);
+      await _openNativeFolder(tester);
+      final oldFocus = _accessFocus(
+        tester,
+        const ValueKey('tile-app-4'),
+        'Game 04',
+      );
+      for (var i = 0; i < 2; i++) {
+        await sendArrow(tester, LogicalKeyboardKey.arrowDown);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      oldFocus();
+      await tester.pump();
+      oldFocus();
+      await tester.pump();
+      expect(_pageLabel(tester, 'folder'), startsWith('Page 2 of 2'));
+      expect(focusOn(tester, const ValueKey('tile-app-10')), isTrue);
+      harness.gamepad.emit(GamepadButton.a);
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(harness.adapter.launched.single.value, endsWith('Game 10.exe'));
+
+      // Revisiting page one must not revive its old tile callbacks.
+      await sendArrow(tester, LogicalKeyboardKey.arrowUp);
+      oldFocus();
+      await tester.pump();
+      expect(
+        tester.widget<FolderInterior>(find.byType(FolderInterior)).focusedId,
+        'app-7',
+      );
+      _accessFocus(tester, const ValueKey('tile-app-4'), 'Game 04')();
+      await tester.pump();
+      expect(
+        tester.widget<FolderInterior>(find.byType(FolderInterior)).focusedId,
+        'app-4',
+      );
+    },
+  );
+
+  testWidgets('departed root focus stays stale after reopening Library', (
+    tester,
+  ) async {
+    _setView(tester);
+    final harness = await _libraryOnly(tester, 1);
+    await pumpHomeDeck(tester, harness);
+    await tester.tap(find.byKey(const Key('tab-allApps')));
+    await tester.pump();
+    final oldFocus = _accessFocus(tester, const Key('folder-native'), 'Native');
+    await tester.tap(find.byKey(const Key('tab-home')));
+    oldFocus();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tab-allApps')));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(focusOn(tester, const ValueKey('tile-add')), isTrue);
+    oldFocus();
+    await tester.pump();
+    harness.gamepad.emit(GamepadButton.a);
+    await tester.pump();
+    expect(find.byKey(const Key('add-tile-sheet')), findsOneWidget);
+    expect(find.byKey(const Key('folder-interior')), findsNothing);
+    expect(harness.adapter.launchCount, 0);
+  });
+
   testWidgets('a 14-game folder pages with the D-pad: every game reachable '
       'and focus never lands on a hidden tile', (tester) async {
     _setView(tester);
