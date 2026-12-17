@@ -101,3 +101,25 @@ class Client extends Fake implements HttpClient {
     ]),
   );
 }
+
+class SlowClient extends Client {
+  final started = Completer<void>();
+  final result = Completer<HttpClientRequest>();
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) {
+    started.complete();
+    return result.future;
+  }
+
+  void fail() =>
+      result.completeError(SocketException('synthetic failure $synthetic'));
+  void completeBytes(List<int> bytes) =>
+      result.complete(Request(Response([bytes])));
+  void complete(List<Object> data) => result.complete(
+    Request(
+      Response([
+        utf8.encode(jsonEncode({'success': true, 'data': data})),
+      ]),
+    ),
+  );
+}

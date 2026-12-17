@@ -5054,3 +5054,25 @@ then 17 focused security/media tests passed after final keyboard-bridge
 changes. `flutter analyze --no-fatal-infos` passed with 7 existing infos.
 Official contracts consulted: [SteamGridDB API v2](https://www.steamgriddb.com/api/v2)
 and [Windows CREDENTIALW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw).
+
+
+### SteamGridDB review follow-up: empty focus and cancellable reads
+
+Independent review of PR #97 at 863a8ee found two controller usability gaps:
+empty game/cover results selected a nonexistent row, and the write guard also
+blocked Back for read-only requests. Regression tests reproduced both on the
+original archive before fixing them. Empty results now focus the visible,
+actionable Search row. Lookup, cover-list and preview operations have a
+separate generation guard: Back immediately returns to local slots, while
+late results, errors and busy cleanup cannot affect a departed or newer flow.
+Explicit credential writes/deletion and cover saves retain their persistence
+and refresh dismissal guards. Bounded abandoned HTTP may finish in the
+background; no late result is published.
+
+Tests cover empty game and cover paths, visible selected Search, stalled HTTP,
+late success/error after Back and newer requests, preview invalidation,
+genuine cover persistence/refresh and synthetic credential save/removal guards.
+The Windows same-name image replacement test now runs persistence on the real
+worker and pumps fake-async image read/close callbacks concurrently, preventing
+its own synchronous retry loop from starving handle cleanup under CI load.
+Product local-file replacement and all M60 code/harness paths are unchanged.

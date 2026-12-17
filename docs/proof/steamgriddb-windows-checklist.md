@@ -9,7 +9,8 @@ remove another profile's credentials; never capture entered secrets. The online
 network flow is verified exclusively with mocked HTTP in Flutter tests.
 
 - Run `flutter analyze --no-fatal-infos` and `flutter test` on Windows, including
-  `test/core/steamgriddb_test.dart` and `test/ui/manage_media_test.dart`. The
+  `test/core/steamgriddb_test.dart`, `test/core/online_media_lifecycle_test.dart`
+  and `test/ui/manage_media_test.dart`. The
   latter traverses the real HomeScreen keyboard/controller route with an
   injected in-memory credential store and mocked HTTP.
 - Open a game's existing Manage Media panel from Details and the Library tile
@@ -31,6 +32,17 @@ network flow is verified exclusively with mocked HTTP in Flutter tests.
   preview, explicit save, offline local override, API-key removal preserving
   artwork, and cover reset. Exercise no matches, rejected key, 429, redirect,
   malformed JSON, oversized download, invalid/huge image and retry behavior.
+- With mocked empty game results and empty cover results, Search must remain
+  visibly selected and pressing A/Enter must search again without a recovery
+  arrow press. During a stalled mocked search, cover lookup or preview, Back/B
+  must immediately return to local slots; an abandoned success or failure must
+  not change feedback, choices, preview or busy state after returning or
+  starting a newer search. The underlying bounded HTTP request may finish in
+  the background; its result must be ignored.
+- While a genuine cover save or credential save/deletion is pending, Back/B
+  remains guarded until persistence and refresh finish. Verify synthetic key
+  deletion succeeds again when already absent, preserves downloaded art and
+  never exposes the key through status, accessibility, screenshots or logs.
 - Verify >1 screen of results scrolls with D-pad, long labels fit, and focus
   remains visible at 1280×800 and narrower layouts. Repeated same-path cover
   replacement should refresh art without launching a game or opening another

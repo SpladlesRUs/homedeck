@@ -320,7 +320,7 @@ void main() {
         title: 'Epic Game',
         root: root,
         folders: [images.path],
-        offThread: runInline,
+        offThread: runInIsolate,
         onChanged: () async {
           changes++;
           for (final slot in ArtSlot.values) {
@@ -343,14 +343,34 @@ void main() {
       }
 
       Future<void> overwrite(int round) async {
+        var complete = false;
+        Object? failure;
         await tester.runAsync(() async {
-          source.writeAsBytesSync(
-            img.encodePng(img.Image(width: 20 + round, height: 30)),
-          );
-          await session.choose(ArtSlot.cover);
-          session.move(1, 0); // parent folder → a.png
-          await session.confirm();
+          unawaited(() async {
+            try {
+              source.writeAsBytesSync(
+                img.encodePng(img.Image(width: 20 + round, height: 30)),
+              );
+              await session.choose(ArtSlot.cover);
+              session.move(1, 0);
+              await session.confirm();
+            } catch (error) {
+              failure = error;
+            } finally {
+              complete = true;
+            }
+          }());
         });
+        // A read opened in the widget's fake-async zone needs pumps to close
+        // its Windows handle while the real persistence worker retries.
+        for (var attempt = 0; !complete && attempt < 400; attempt++) {
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
+        expect(complete, true, reason: 'replace worker did not finish');
+        if (failure != null) throw failure!;
       }
 
       await overwrite(0);
@@ -509,4 +529,115 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets(
+    'empty games and covers leave a visible selected actionable Search',
+    (tester) async {
+      final client = sgdb.Client();
+      final session = MediaSession(
+        gameId: 'a',
+        title: 'Game',
+        root: 'unused',
+        onChanged: () async {},
+        onlineService: SteamGridDb(
+          credentials: sgdb.MemoryCredentials(),
+          client: () => client,
+        ),
+      )..openOnline();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ListenableBuilder(
+            listenable: session,
+            builder: (_, _) => GameMediaPanel(
+              session: session,
+              art: null,
+              onClose: session.back,
+            ),
+          ),
+        ),
+      );
+      Future<void> expectSearch() async {
+        await tester.pump();
+        await tester.pump();
+        final search = find.byKey(const Key('media-online-search'));
+        expect(tester.widget<OutlinedButton>(search).onPressed, isNotNull);
+        expect(
+          find
+              .ancestor(of: search, matching: find.byType(Semantics))
+              .evaluate()
+              .any(
+                (element) =>
+                    (element.widget as Semantics).properties.selected == true,
+              ),
+          true,
+        );
+        final rect = tester.getRect(search);
+        expect(rect.top, greaterThanOrEqualTo(0));
+        expect(rect.bottom, lessThan(tester.view.physicalSize.height));
+      }
+
+      client.json([]);
+      await session.searchOnline();
+      await expectSearch();
+      client.json([
+        {'id': 1, 'name': 'Game'},
+      ]);
+      await session.confirm();
+      client.json([]);
+      await session.selectOnline(0);
+      await expectSearch();
+      client.json([]);
+      await session.confirm();
+      expect(client.requests.length, 4);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'Back button immediately returns to local slots during a slow lookup',
+    (tester) async {
+      final client = sgdb.SlowClient();
+      final session = MediaSession(
+        gameId: 'a',
+        title: 'Game',
+        root: 'unused',
+        onChanged: () async {},
+        onlineService: SteamGridDb(
+          credentials: sgdb.MemoryCredentials(),
+          client: () => client,
+        ),
+      )..openOnline();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ListenableBuilder(
+            listenable: session,
+            builder: (_, _) => GameMediaPanel(
+              session: session,
+              art: null,
+              onClose: session.back,
+            ),
+          ),
+        ),
+      );
+      final lookup = session.searchOnline();
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Back · B'))
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.text('Back · B'));
+      await tester.pump();
+      expect(session.online, false);
+      expect(find.byKey(const Key('media-slot-cover')), findsOneWidget);
+      client.fail();
+      await lookup;
+      await tester.pump();
+      expect(session.message, '');
+      expect(session.busy, false);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

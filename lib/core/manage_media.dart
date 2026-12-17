@@ -89,7 +89,7 @@ class MediaSession extends ChangeNotifier {
         notifyListeners();
         return;
       }
-      await _onlineAction(() async {
+      await _onlineWrite(() async {
         await onlineService.credentials.write(_keyDraft);
         _keyDraft = '';
         enteringKey = false;
@@ -100,45 +100,88 @@ class MediaSession extends ChangeNotifier {
     }
   }
 
-  Future<void> removeKey() => _onlineAction(() async {
+  Future<void> removeKey() => _onlineWrite(() async {
     await onlineService.credentials.remove();
     _keyDraft = '';
     message =
         'API key removed. Downloaded and local artwork remains available.';
   });
-  Future<void> searchOnline() => _onlineAction(() async {
-    onlineChoices = await onlineService.search(title);
-    choosingCovers = false;
-    preview = null;
-    previewChoice = null;
-    onlineRow = 4;
-    message = onlineChoices.isEmpty
-        ? 'No matching games. Local artwork is still available.'
-        : 'Choose the matching game.';
-  });
-  Future<void> selectOnline(int index) => _onlineAction(() async {
+  Future<void> searchOnline() =>
+      _onlineLookup(() => onlineService.search(title), (choices) {
+        onlineChoices = choices;
+        choosingCovers = false;
+        preview = null;
+        previewChoice = null;
+        onlineRow = choices.isEmpty ? 1 : 4;
+        message = choices.isEmpty
+            ? 'No matching games. Local artwork is still available.'
+            : 'Choose the matching game.';
+      });
+
+  Future<void> selectOnline(int index) async {
+    if (index < 0 || index >= onlineChoices.length) return;
     final choice = onlineChoices[index];
     if (!choosingCovers) {
-      onlineChoices = await onlineService.covers(choice.id);
-      choosingCovers = true;
-      onlineRow = 4;
-      preview = null;
-      previewChoice = null;
-      message = onlineChoices.isEmpty
-          ? 'No static portrait covers found.'
-          : 'Choose a cover to preview. Saving is a separate action.';
+      await _onlineLookup(() => onlineService.covers(choice.id), (choices) {
+        onlineChoices = choices;
+        choosingCovers = true;
+        onlineRow = choices.isEmpty ? 1 : 4;
+        preview = null;
+        previewChoice = null;
+        message = choices.isEmpty
+            ? 'No static portrait covers found.'
+            : 'Choose a cover to preview. Saving is a separate action.';
+      });
     } else {
-      final bytes = await onlineService.download(choice);
-      final normalized = await offThread(_normalizeCover(bytes));
-      if (_disposed) return;
-      preview = normalized;
-      previewChoice = choice;
-      onlineRow = 0;
-      message =
-          'Preview ready. Select Save cover to replace the cover override.';
+      await _onlineLookup(
+        () async {
+          final bytes = await onlineService.download(choice);
+          return offThread(_normalizeCover(bytes));
+        },
+        (normalized) {
+          preview = normalized;
+          previewChoice = choice;
+          onlineRow = 0;
+          message =
+              'Preview ready. Select Save cover to replace the cover override.';
+        },
+      );
     }
-  });
-  Future<void> saveOnline() => _onlineAction(() async {
+  }
+
+  int _onlineGeneration = 0;
+  bool get canGoBack => !_saving;
+
+  /// Read-only requests may be abandoned or superseded. Only the current
+  /// generation may publish data, errors or busy state; writes keep their
+  /// separate dismissal guard until persistence and refresh finish.
+  Future<void> _onlineLookup<T>(
+    Future<T> Function() lookup,
+    void Function(T) apply,
+  ) async {
+    if (_saving || _disposed || !online) return;
+    final generation = ++_onlineGeneration;
+    bool current() => !_disposed && online && generation == _onlineGeneration;
+    busy = true;
+    notifyListeners();
+    try {
+      final result = await lookup();
+      if (current()) apply(result);
+    } on CoverFailure catch (error) {
+      if (current()) message = error.message;
+    } catch (_) {
+      if (current()) {
+        message = 'Could not complete this action. Check the key, connection or file permissions and retry.';
+      }
+    } finally {
+      if (current()) {
+        busy = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> saveOnline() => _onlineWrite(() async {
     final bytes = preview;
     if (bytes == null) {
       message = 'Choose a cover to preview first.';
@@ -150,8 +193,9 @@ class MediaSession extends ChangeNotifier {
     message =
         'Cover saved. Available offline; Reset cover removes this override.';
   });
-  Future<void> _onlineAction(Future<void> Function() action) async {
+  Future<void> _onlineWrite(Future<void> Function() action) async {
     if (busy) return;
+    ++_onlineGeneration;
     busy = true;
     _saving = true;
     notifyListeners();
@@ -375,6 +419,8 @@ class MediaSession extends ChangeNotifier {
   bool back() {
     if (_saving) return false;
     if (online) {
+      ++_onlineGeneration;
+      busy = false;
       if (enteringKey) {
         enteringKey = false;
         _keyDraft = '';
@@ -383,6 +429,8 @@ class MediaSession extends ChangeNotifier {
         preview = null;
         previewChoice = null;
         onlineChoices = [];
+        choosingCovers = false;
+        message = '';
       }
       notifyListeners();
       return false;
@@ -402,6 +450,7 @@ class MediaSession extends ChangeNotifier {
     _keyDraft = '';
     preview = null;
     _disposed = true;
+    ++_onlineGeneration;
     ++_listing;
     super.dispose();
   }

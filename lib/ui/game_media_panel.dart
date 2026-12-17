@@ -47,7 +47,7 @@ class GameMediaPanel extends StatelessWidget {
                     ),
                   ),
                   TextButton(
-                    onPressed: s.busy ? null : onClose,
+                    onPressed: s.canGoBack ? onClose : null,
                     child: const Text('Back · B'),
                   ),
                 ],
