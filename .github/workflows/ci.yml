@@ -18,6 +18,9 @@ jobs:
       - name: Empty-rescan harness regression checks
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_empty_rescan_poll_test.ps1
+      - name: Launch fullscreen fixture regression checks
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_launch_chrome_test.ps1
       - name: Set up Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:

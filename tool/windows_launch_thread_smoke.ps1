@@ -34,6 +34,7 @@ param(
   [switch]$FastExitOnly
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows_launch_chrome.ps1')
 $env:HOMEDECK_SKIP_FIRST_RUN = '1'
 Add-Type @"
 using System;
@@ -166,6 +167,13 @@ function Dump-Diag([string]$label) {
 function Key([string]$keys) {
   $shell.SendKeys($keys)
   Start-Sleep -Milliseconds 400
+}
+function Write-LaunchChromeEvidence([string]$phase, $state) {
+  $details = @("chrome phase=$phase state=$($state | ConvertTo-Json -Compress)")
+  $details += 'Available fullscreen/session trace history (may include prior fixture processes):'
+  $details += @(TraceLines 0 | Where-Object { $_ -match '^(fullscreen_|launch_session_)' } | Select-Object -Last 30)
+  foreach ($line in $details) { Log $line }
+  try { $details | Add-Content (Join-Path $shots 'launch_enter_chrome.txt') } catch { Log "chrome evidence save failed: $_" }
 }
 function Start-HomeDeck([hashtable]$envs) {
   foreach ($k in $envs.Keys) { Set-Item -Path "Env:$k" -Value $envs[$k] }
@@ -462,9 +470,26 @@ public static class SlowSteamHandlerMain {
   # UI-thread step (up to ~250ms on this runner) after the result, not the
   # ShellExecute stall this measures. Step 4 covers fullscreen on launch.
   Open-SteamGame 'launch_enter' $steamEnv
-  Focus-HomeDeck
-  Key '{F11}'
-  Check 'launch_enter_fullscreen_first' (WaitFor { [HdLaunch]::IsPopup($hwnd) } 5) 'F11 before the Steam launches'
+  $chrome = Test-LaunchFullscreenPrecondition -ReadState {
+    [pscustomobject]@{
+      Native = [HdLaunch]::IsPopup($hwnd); Saved = FullscreenSaved
+      Foreground = [HdLaunch]::GetForegroundWindow() -eq $hwnd
+      Hwnd = $hwnd.ToInt64(); Pid = $proc.Id
+      ForegroundHwnd = [HdLaunch]::GetForegroundWindow().ToInt64()
+      ForegroundPid = [HdLaunch]::ForegroundPid()
+    }
+  } -ReadNative { [HdLaunch]::IsPopup($hwnd) } -SetWindowed {
+    # Normalize only the fixture through its real HWND handler. The
+    # transition under test still comes from one global SendKeys F11.
+    [void][HdLaunch]::PostMessage($hwnd, 0x0100, [IntPtr]0x7A, [IntPtr]0x00570001)
+  } -Focus { Focus-HomeDeck } -SendGlobalF11 { Key '{F11}' } -Wait {
+    param($condition, $seconds) WaitFor $condition $seconds
+  } -Record { param($phase, $state) Write-LaunchChromeEvidence $phase $state } -Diagnose {
+    param($label)
+    try { Dump-Diag $label } catch { Log "chrome failure diagnostic failed: $_" }
+  }
+  Check 'launch_enter_windowed_foreground_setup' $chrome.SetupOk 'native and saved windowed, HomeDeck foreground before global F11'
+  Check 'launch_enter_fullscreen_first' $chrome.TransitionOk 'one global F11 before the Steam launches (5s)'
   Focus-HomeDeck
   Start-Sleep -Milliseconds 800
   $mark = TraceCount
