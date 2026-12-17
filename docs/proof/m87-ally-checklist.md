@@ -125,6 +125,22 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
   Apply a store filter to the restored query and clear it: results still
   use the updated membership and cover. Collections appear only under
   All; selecting a store or platform excludes collection results.
+- **Shared-game focus lifetime (Search origin).** With disposable fixture
+  games First Pilot and Shared Pilot, create Alpha and Beta with both
+  games in the same order. Open Alpha on First Pilot and retain/queue the
+  Shared Pilot accessibility-focus notification. Search for Beta, open
+  it, then B back to held Search and B back to Alpha. Deliver the old
+  notification after this round trip: selection must remain First Pilot,
+  with no launch until a deliberate A, which dispatches First Pilot once.
+  Run the same route without a delayed notification (First Pilot once),
+  then with a fresh Shared Pilot focus notification (Shared Pilot once).
+  Use harmless fixture counters for any authorized device execution, not
+  real games or credentials. Widget proof uses FakePlatformAdapter and
+  nonexistent executable paths in
+  `test/ui/search_collection_focus_lifetime_test.dart`; it does not prove
+  native UIA delivery timing. Retain before/after focus, query and folder
+  state, dispatch counts and fixture target evidence. See also
+  `docs/proof/library-focus-checklist.md` for Library Back/page checks.
 
 ## Regression gates (must still pass, all with the bypass)
 
