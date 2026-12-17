@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:homedeck/ui/on_screen_keyboard.dart';
+
 import 'package:homedeck/core/art_file_image.dart';
 import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/manage_media.dart';
@@ -51,14 +53,24 @@ class GameMediaPanel extends StatelessWidget {
                 ],
               ),
               Text(
-                s.browser ? s.path : 'Choose an image or reset a slot to its resolved default.',
+                s.online
+                    ? 'SteamGridDB · Optional online covers. Search sends this game title only when selected.'
+                    : s.browser
+                    ? s.path
+                    : 'Choose an image or reset a slot to its resolved default.',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: HomeDeckColors.muted),
               ),
               const SizedBox(height: 12),
               if (s.busy) const LinearProgressIndicator(),
-              Expanded(child: s.browser ? _browser(context) : _slots()),
+              Expanded(
+                child: s.online
+                    ? _online()
+                    : s.browser
+                    ? _browser(context)
+                    : _slots(),
+              ),
               Text(
                 s.message,
                 key: const Key('media-feedback'),
@@ -132,8 +144,108 @@ class GameMediaPanel extends StatelessWidget {
           ),
         ),
       _button('Close', 'media-close', session.row == 4, onClose),
+      _button(
+        'SteamGridDB covers…',
+        'media-online',
+        session.row == 5,
+        session.openOnline,
+      ),
     ],
   );
+
+  Widget _online() {
+    final s = session;
+    if (s.enteringKey) {
+      return ListView(
+        children: [
+          const Text(
+            'SteamGridDB API key · 32 hexadecimal characters',
+            style: TextStyle(color: Colors.white),
+          ),
+          const Text(
+            'Stored in Windows Credential Manager for this user. Type on your keyboard or use D-pad and A. B cancels.',
+            style: TextStyle(color: HomeDeckColors.muted),
+          ),
+          Text(
+            s.maskedKey,
+            key: const Key('media-key-masked'),
+            style: const TextStyle(color: Colors.white, fontSize: 24),
+          ),
+          OnScreenKeyboard(
+            keyPrefix: 'media-key',
+            row: s.keyFocus ~/ 8,
+            col: s.keyFocus % 8,
+            scale: 0.8,
+            rows: MediaSession.keyRows,
+            onTap: (r, c) => s.pressKey(r, c),
+          ),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _button(
+                  'Save cover',
+                  'media-online-save',
+                  s.onlineRow == 0,
+                  s.saveOnline,
+                ),
+                _button(
+                  'Search: ${s.title}',
+                  'media-online-search',
+                  s.onlineRow == 1,
+                  s.searchOnline,
+                ),
+                _button(
+                  'Add / replace API key',
+                  'media-online-key',
+                  s.onlineRow == 2,
+                  s.editKey,
+                ),
+                _button(
+                  'Remove API key',
+                  'media-online-remove-key',
+                  s.onlineRow == 3,
+                  s.removeKey,
+                ),
+                for (var i = 0; i < s.onlineChoices.length; i++)
+                  _button(
+                    s.onlineChoices[i].label,
+                    'media-online-choice-$i',
+                    s.onlineRow == i + 4,
+                    () => s.selectOnline(i),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: s.preview == null
+              ? const Text(
+                  'Create your own API key at steamgriddb.com/profile/preferences. Choose a matching game, then a cover. A downloads a preview. Save cover replaces the cover override; Reset to default removes it.',
+                  style: TextStyle(color: HomeDeckColors.muted),
+                )
+              : Column(
+                  children: [
+                    Expanded(
+                      child: Image.memory(s.preview!, fit: BoxFit.contain),
+                    ),
+                    Text(
+                      s.previewChoice?.label ?? '',
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
 
   String _source(ArtSlot slot) {
     final source = art?.sourceFor(slot) ?? ArtSource.placeholder;
@@ -153,20 +265,31 @@ class GameMediaPanel extends StatelessWidget {
     VoidCallback action,
   ) => Semantics(
     selected: selected,
-    child: OutlinedButton(
-      key: Key(key),
-      onPressed: session.busy ? null : action,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: Colors.white,
-        backgroundColor: selected
-            ? HomeDeckColors.deepIndigo
-            : Colors.transparent,
-        side: BorderSide(
-          color: selected ? HomeDeckColors.cyan : HomeDeckColors.muted,
-          width: selected ? 3 : 1,
-        ),
-      ),
-      child: Text(label),
+    child: Builder(
+      builder: (context) {
+        if (selected && session.online && !session.enteringKey) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) {
+              Scrollable.ensureVisible(context, alignment: 0.5);
+            }
+          });
+        }
+        return OutlinedButton(
+          key: Key(key),
+          onPressed: session.busy ? null : action,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white,
+            backgroundColor: selected
+                ? HomeDeckColors.deepIndigo
+                : Colors.transparent,
+            side: BorderSide(
+              color: selected ? HomeDeckColors.cyan : HomeDeckColors.muted,
+              width: selected ? 3 : 1,
+            ),
+          ),
+          child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+        );
+      },
     ),
   );
 

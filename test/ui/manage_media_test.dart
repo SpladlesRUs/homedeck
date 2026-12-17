@@ -18,6 +18,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../helpers/test_harness.dart';
+import '../helpers/steamgriddb.dart' as sgdb;
+
+import 'package:homedeck/core/steamgriddb.dart';
 
 Future<void> _mediaAction(
   WidgetTester tester,
@@ -100,6 +103,13 @@ void main() {
           /* Windows image handle. */
         }
       });
+      final onlineCredentials = sgdb.MemoryCredentials();
+      final onlineClient = sgdb.Client();
+      HomeScreen.coverService = () => SteamGridDb(
+        credentials: onlineCredentials,
+        client: () => onlineClient,
+      );
+      addTearDown(() => HomeScreen.coverService = null);
       final cache = GameArtCache(
         customRoot: root,
         discoverRoots: () => ArtRoots(customRoot: root),
@@ -202,6 +212,81 @@ void main() {
       expect(find.byKey(const Key('media-browser')), findsNothing);
       expect(find.byKey(const Key('game-media-panel')), findsOneWidget);
       expect(first.existsSync(), isTrue);
+      // The same controller route reaches the optional source. Opening it
+      // neither reads the credential nor sends network requests.
+      for (var i = 0; i < 5; i++) {
+        harness.gamepad.emit(GamepadButton.dpadDown);
+      }
+      await tester.pump();
+      await _mediaAction(tester, () => harness.gamepad.emit(GamepadButton.a));
+      expect(find.byKey(const Key('media-online-search')), findsOneWidget);
+      expect(onlineCredentials.reads, 0);
+      harness.gamepad.emit(GamepadButton.dpadDown);
+      harness.gamepad.emit(GamepadButton.dpadDown);
+      await tester.pump();
+      await _mediaAction(tester, () async {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        harness.gamepad.emit(GamepadButton.a);
+      });
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit1, character: '1');
+      await tester.pump();
+      expect(
+        tester.widget<Text>(find.byKey(const Key('media-key-masked'))).data,
+        '•',
+      );
+      expect(HomeScreen.mediaPeerStatus, isNot(contains(sgdb.synthetic)));
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+      // Keyboard arrows/Enter search, then controller A selects a game and
+      // cover; Save remains a separate explicit controller action.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      onlineClient.json([
+        {'id': 10, 'name': 'Epic Game'},
+      ]);
+      await _mediaAction(tester, () async {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      });
+      expect(find.byKey(const Key('media-online-choice-0')), findsOneWidget);
+      onlineClient.json([
+        {'id': 20, 'url': 'https://cdn2.steamgriddb.com/grid/synthetic.png'},
+      ]);
+      await _mediaAction(tester, () async {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        harness.gamepad.emit(GamepadButton.a);
+      });
+      onlineClient.responses.add(
+        sgdb.Response([img.encodePng(img.Image(width: 12, height: 18))]),
+      );
+      await _mediaAction(tester, () async {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        harness.gamepad.emit(GamepadButton.a);
+      });
+      expect(harness.controller.artFor(app)!.cover, isNull);
+      await _mediaAction(tester, () async {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        harness.gamepad.emit(GamepadButton.a);
+      });
+      expect(File(cover).existsSync(), true);
+      for (var i = 0; i < 3; i++) {
+        harness.gamepad.emit(GamepadButton.dpadDown);
+      }
+      await _mediaAction(tester, () async {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        harness.gamepad.emit(GamepadButton.a);
+      });
+      expect(onlineCredentials.value, isNull);
+      expect(File(cover).existsSync(), true);
+      harness.gamepad.emit(GamepadButton.b);
+      await tester.pump();
+      await _mediaAction(
+        tester,
+        () => tester.tap(find.byKey(const Key('media-reset-cover'))),
+      );
+      expect(File(cover).existsSync(), false);
+      expect(harness.adapter.launched.length, launchesBefore);
+      expect(onlineClient.requests.length, 3);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     },
@@ -385,5 +470,43 @@ void main() {
     expect(rect.bottom, lessThan(800));
     await tester.pumpWidget(const SizedBox.shrink());
     session.dispose();
+  });
+  testWidgets('online controller choices keep the last result visible', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(960, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = MediaSession(
+      gameId: 'a',
+      title: 'Game',
+      root: 'unused',
+      onChanged: () async {},
+    );
+    addTearDown(session.dispose);
+    session.openOnline();
+    session.onlineChoices = [
+      for (var i = 0; i < 30; i++) CoverChoice(i, 'Game $i'),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ListenableBuilder(
+          listenable: session,
+          builder: (_, _) =>
+              GameMediaPanel(session: session, art: null, onClose: () {}),
+        ),
+      ),
+    );
+    session.move(0, 33);
+    await tester.pump();
+    await tester.pump();
+    final rect = tester.getRect(
+      find.byKey(const Key('media-online-choice-29')),
+    );
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThan(600));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

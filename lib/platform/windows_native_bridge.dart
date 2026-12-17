@@ -668,6 +668,8 @@ class WindowsNativeBridge {
   static Future<void> setMediaPeers({
     required bool openVisible,
     required String status,
+    bool typing = false,
+    bool online = false,
   }) async {
     if (!Platform.isWindows) return;
     _ensureListening();
@@ -676,6 +678,8 @@ class WindowsNativeBridge {
         'seq': ++_mediaPeerSeq,
         'openVisible': openVisible,
         'status': status,
+        'typing': typing,
+        'online': online,
       });
     } on MissingPluginException {
       /* Non-runner hosts. */

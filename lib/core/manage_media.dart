@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:homedeck/core/steamgriddb.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/off_thread.dart';
@@ -26,7 +28,153 @@ class MediaSession extends ChangeNotifier {
     required this.onChanged,
     this.offThread = runInIsolate,
     List<String>? folders,
-  }) : folders = folders ?? defaultMediaFolders();
+    SteamGridDb? onlineService,
+  }) : onlineService = onlineService ?? SteamGridDb(),
+       folders = folders ?? defaultMediaFolders();
+  final SteamGridDb onlineService;
+  bool online = false;
+  bool enteringKey = false;
+  String _keyDraft = '';
+  int keyFocus = 0;
+  static const keyRows = <List<String>>[
+    ['0', '1', '2', '3', '4', '5', '6', '7'],
+    ['8', '9', 'a', 'b', 'c', 'd', 'e', 'f'],
+    ['Delete', 'Clear', 'Save'],
+  ];
+  String get maskedKey => '•' * _keyDraft.length;
+  int onlineRow = 0;
+  List<CoverChoice> onlineChoices = [];
+  bool choosingCovers = false;
+  Uint8List? preview;
+  CoverChoice? previewChoice;
+  bool get closeSelected => !online && !browser && row == 4;
+
+  void openOnline() {
+    if (busy) return;
+    online = true;
+    onlineRow = 0;
+    message = '';
+    notifyListeners();
+  }
+
+  void editKey() {
+    if (busy) return;
+    enteringKey = true;
+    _keyDraft = '';
+    keyFocus = 0;
+    notifyListeners();
+  }
+
+  void typeKey(String value) {
+    if (!enteringKey || busy) return;
+    if (value == 'Delete') {
+      if (_keyDraft.isNotEmpty) {
+        _keyDraft = _keyDraft.substring(0, _keyDraft.length - 1);
+      }
+    } else if (value == 'Clear') {
+      _keyDraft = '';
+    } else if (RegExp(r'^[a-fA-F0-9]$').hasMatch(value) &&
+        _keyDraft.length < 32) {
+      _keyDraft += value;
+    }
+    notifyListeners();
+  }
+
+  Future<void> pressKey(int r, int c) async {
+    keyFocus = r * 8 + c;
+    final key = keyRows[r][c];
+    if (key == 'Save') {
+      if (_keyDraft.length != 32) {
+        message = 'Enter all 32 hexadecimal characters before saving.';
+        notifyListeners();
+        return;
+      }
+      await _onlineAction(() async {
+        await onlineService.credentials.write(_keyDraft);
+        _keyDraft = '';
+        enteringKey = false;
+        message = 'API key saved for this Windows user.';
+      });
+    } else {
+      typeKey(key);
+    }
+  }
+
+  Future<void> removeKey() => _onlineAction(() async {
+    await onlineService.credentials.remove();
+    _keyDraft = '';
+    message =
+        'API key removed. Downloaded and local artwork remains available.';
+  });
+  Future<void> searchOnline() => _onlineAction(() async {
+    onlineChoices = await onlineService.search(title);
+    choosingCovers = false;
+    preview = null;
+    previewChoice = null;
+    onlineRow = 4;
+    message = onlineChoices.isEmpty
+        ? 'No matching games. Local artwork is still available.'
+        : 'Choose the matching game.';
+  });
+  Future<void> selectOnline(int index) => _onlineAction(() async {
+    final choice = onlineChoices[index];
+    if (!choosingCovers) {
+      onlineChoices = await onlineService.covers(choice.id);
+      choosingCovers = true;
+      onlineRow = 4;
+      preview = null;
+      previewChoice = null;
+      message = onlineChoices.isEmpty
+          ? 'No static portrait covers found.'
+          : 'Choose a cover to preview. Saving is a separate action.';
+    } else {
+      final bytes = await onlineService.download(choice);
+      final normalized = await offThread(_normalizeCover(bytes));
+      if (_disposed) return;
+      preview = normalized;
+      previewChoice = choice;
+      onlineRow = 0;
+      message =
+          'Preview ready. Select Save cover to replace the cover override.';
+    }
+  });
+  Future<void> saveOnline() => _onlineAction(() async {
+    final bytes = preview;
+    if (bytes == null) {
+      message = 'Choose a cover to preview first.';
+      return;
+    }
+    await offThread(_writeCover(directory, bytes));
+    if (_disposed) return;
+    await onChanged();
+    message =
+        'Cover saved. Available offline; Reset cover removes this override.';
+  });
+  Future<void> _onlineAction(Future<void> Function() action) async {
+    if (busy) return;
+    busy = true;
+    _saving = true;
+    notifyListeners();
+    try {
+      await action();
+    } on CoverFailure catch (error) {
+      message = error.message;
+    } catch (_) {
+      message = 'Could not complete this action. Check the key, connection or file permissions and retry.';
+    } finally {
+      _saving = false;
+      if (!_disposed) {
+        busy = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  static Uint8List Function() _normalizeCover(Uint8List bytes) =>
+      () => normalizeOnlineCover(bytes);
+  static void Function() _writeCover(String dir, Uint8List bytes) =>
+      () => _persistPng(dir, ArtSlot.cover, bytes);
+
   final String gameId;
   final String title;
   final String root;
@@ -94,13 +242,23 @@ class MediaSession extends ChangeNotifier {
 
   void move(int dx, int dy) {
     if (busy) return;
-    if (browser) {
+    if (online) {
+      if (enteringKey) {
+        var r = keyFocus ~/ 8;
+        var c = keyFocus % 8;
+        r = (r + dy).clamp(0, keyRows.length - 1);
+        c = (c + dx).clamp(0, keyRows[r].length - 1);
+        keyFocus = r * 8 + c;
+      } else {
+        onlineRow = (onlineRow + dy).clamp(0, 3 + onlineChoices.length);
+      }
+    } else if (browser) {
       focus = (focus + dx + dy * 4).clamp(
         0,
         entries.isEmpty ? 0 : entries.length - 1,
       );
     } else {
-      row = (row + dy).clamp(0, 4);
+      row = (row + dy).clamp(0, 5);
       column = (column + dx).clamp(0, 1);
       if (row < 4) slot = ArtSlot.values[row];
     }
@@ -115,7 +273,32 @@ class MediaSession extends ChangeNotifier {
 
   Future<void> confirm() async {
     if (busy) return;
+    if (online) {
+      if (enteringKey) {
+        await pressKey(keyFocus ~/ 8, keyFocus % 8);
+        return;
+      }
+      switch (onlineRow) {
+        case 0:
+          await saveOnline();
+        case 1:
+          await searchOnline();
+        case 2:
+          editKey();
+        case 3:
+          await removeKey();
+        default:
+          if (onlineRow - 4 < onlineChoices.length) {
+            await selectOnline(onlineRow - 4);
+          }
+      }
+      return;
+    }
     if (!browser) {
+      if (row == 5) {
+        openOnline();
+        return;
+      }
       if (row < 4) {
         if (column == 0) {
           await choose(slot);
@@ -191,6 +374,19 @@ class MediaSession extends ChangeNotifier {
   /// B cancels browsing, never mutates art. Saving cannot be dismissed midway.
   bool back() {
     if (_saving) return false;
+    if (online) {
+      if (enteringKey) {
+        enteringKey = false;
+        _keyDraft = '';
+      } else {
+        online = false;
+        preview = null;
+        previewChoice = null;
+        onlineChoices = [];
+      }
+      notifyListeners();
+      return false;
+    }
     if (browser) {
       browser = false;
       ++_listing;
@@ -203,6 +399,8 @@ class MediaSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _keyDraft = '';
+    preview = null;
     _disposed = true;
     ++_listing;
     super.dispose();
@@ -237,32 +435,33 @@ class MediaSession extends ChangeNotifier {
     ];
   };
 
-  static void Function() _import(
-    String source,
-    String dir,
-    ArtSlot slot,
-  ) => () {
-    final file = File(source);
-    if (!mediaExtensions.contains(p.extension(source).toLowerCase()) ||
-        file.lengthSync() > 128 * 1024 * 1024) {
-      throw const FormatException('Unsupported image');
-    }
-    final decoded = img.decodeImage(file.readAsBytesSync());
-    if (decoded == null) throw const FormatException('Invalid image');
-    final maxSize = slot == ArtSlot.hero
-        ? 1920
-        : slot == ArtSlot.icon
-        ? 512
-        : 1200;
-    final oriented = img.bakeOrientation(decoded);
-    final resized = oriented.width > maxSize || oriented.height > maxSize
-        ? img.copyResize(
-            oriented,
-            width: oriented.width >= oriented.height ? maxSize : null,
-            height: oriented.height > oriented.width ? maxSize : null,
-          )
-        : oriented;
-    final bytes = img.encodePng(resized);
+  static void Function() _import(String source, String dir, ArtSlot slot) =>
+      () {
+        final file = File(source);
+        if (!mediaExtensions.contains(p.extension(source).toLowerCase()) ||
+            file.lengthSync() > 128 * 1024 * 1024) {
+          throw const FormatException('Unsupported image');
+        }
+        final decoded = img.decodeImage(file.readAsBytesSync());
+        if (decoded == null) throw const FormatException('Invalid image');
+        final maxSize = slot == ArtSlot.hero
+            ? 1920
+            : slot == ArtSlot.icon
+            ? 512
+            : 1200;
+        final oriented = img.bakeOrientation(decoded);
+        final resized = oriented.width > maxSize || oriented.height > maxSize
+            ? img.copyResize(
+                oriented,
+                width: oriented.width >= oriented.height ? maxSize : null,
+                height: oriented.height > oriented.width ? maxSize : null,
+              )
+            : oriented;
+        final bytes = img.encodePng(resized);
+        _persistPng(dir, slot, bytes);
+      };
+
+  static void _persistPng(String dir, ArtSlot slot, List<int> bytes) {
     Directory(dir).createSync(recursive: true);
     final destination = p.join(dir, '${slot.name}.png');
     // Atomic same-name replace: the complete PNG is made durable under a
@@ -289,7 +488,7 @@ class MediaSession extends ChangeNotifier {
     }
     // Delete alternative extensions only after a valid replacement is durable.
     _removeAlternates(dir, slot, keep: destination);
-  };
+  }
 
   static void _removeAlternates(String dir, ArtSlot slot, {String? keep}) {
     if (!Directory(dir).existsSync()) return;

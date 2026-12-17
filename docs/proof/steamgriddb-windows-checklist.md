@@ -1,0 +1,42 @@
+# Optional SteamGridDB covers — Windows device checklist
+
+Status: implementation and mocked tests run on Orca Mac; device checks below
+are pending. No Ally access or live API key/network test is authorized.
+
+Use a disposable Windows user/profile with no pre-existing HomeDeck credential.
+Use only a synthetic 32-character hexadecimal value. Never inspect, replace or
+remove another profile's credentials; never capture entered secrets. The online
+network flow is verified exclusively with mocked HTTP in Flutter tests.
+
+- Run `flutter analyze --no-fatal-infos` and `flutter test` on Windows, including
+  `test/core/steamgriddb_test.dart` and `test/ui/manage_media_test.dart`. The
+  latter traverses the real HomeScreen keyboard/controller route with an
+  injected in-memory credential store and mocked HTTP.
+- Open a game's existing Manage Media panel from Details and the Library tile
+  menu. Check Close remains reachable. D-pad down past Close reaches
+  SteamGridDB covers; A opens it, B returns to the slot panel, then Details.
+- In that empty disposable profile, enter a synthetic key with physical
+  hexadecimal keys and the D-pad keyboard, delete/clear it, cancel with B,
+  then save a full synthetic value. Input must remain masked, including
+  accessibility text; no raw key may appear in media-state or trace output.
+  Do not choose Search against the live API with this value.
+- Restart HomeDeck and use Remove API key. Verify only HomeDeck's dedicated
+  Credential Manager target is removed for this disposable Windows user.
+  Credential Manager/native ABI behavior is pending real Windows validation;
+  Mac and mocked tests do not prove it.
+- With network disabled, choose local PNG/JPEG/WebP overrides for all four
+  slots; relaunch and verify art still resolves. Reset cover and ensure hero,
+  logo and icon survive; local Steam/GOG/exe fallbacks remain intact.
+- In mocked widget tests verify game choice, artist/id cover choice, explicit
+  preview, explicit save, offline local override, API-key removal preserving
+  artwork, and cover reset. Exercise no matches, rejected key, 429, redirect,
+  malformed JSON, oversized download, invalid/huge image and retry behavior.
+- Verify >1 screen of results scrolls with D-pad, long labels fit, and focus
+  remains visible at 1280×800 and narrower layouts. Repeated same-path cover
+  replacement should refresh art without launching a game or opening another
+  screen. Use existing media/art stress tests.
+- Run existing Windows CI smokes, including the unchanged M60 harness and
+  local-media smoke. M60 source, force-wake/empty-rescan paths and harness
+  must remain unchanged by this feature.
+
+Do not merge, release, access Ally, modify PR #94, or test live credentials.

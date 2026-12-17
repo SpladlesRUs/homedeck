@@ -14,6 +14,7 @@ import 'package:homedeck/core/empty_rescan_requests.dart';
 import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/art_file_image.dart';
 import 'package:homedeck/core/manage_media.dart';
+import 'package:homedeck/core/steamgriddb.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/ui/game_media_panel.dart';
 import 'package:homedeck/core/game_detail_info.dart';
@@ -89,6 +90,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Widget tests disable the clock so `pumpAndSettle` can finish.
   static bool tickClock = true;
+
+  /// Tests supply synthetic credentials and mocked HTTP only.
+  static SteamGridDb Function()? coverService;
 
   /// Last `game-art-state` Name computed (empty = hidden); read by tests.
   static String gameArtPeerStatus = '';
@@ -2490,6 +2494,7 @@ class _HomeScreenState extends State<HomeScreen> {
       title: app.displayName,
       root: root,
       offThread: HomeScreen.mediaRunner,
+      onlineService: HomeScreen.coverService?.call(),
       folders: HomeScreen.mediaFolders,
       onChanged: () async {
         for (final slot in ArtSlot.values) {
@@ -2547,7 +2552,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final media = _media;
-    if (media == null || _failure != null || _settingsOpen) return;
+    if (media == null || media.online || _failure != null || _settingsOpen) return;
     final parts = action.split('-');
     if (parts.length != 2) return;
     final slot = ArtSlot.values.where((s) => s.name == parts[1]).firstOrNull;
@@ -2566,7 +2571,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ? ''
         : 'game=${media.gameId} slot=${media.slot.name} '
               'source=${source == ArtSource.custom ? 'override' : source?.name ?? 'pending'} '
-              'ui=${media.browser ? 'browser' : 'panel'} busy=${media.busy} path=${media.path} '
+              'ui=${media.online ? 'online' : media.browser ? 'browser' : 'panel'} busy=${media.busy} typing=${media.enteringKey} path=${media.path} '
               'focus=${media.selected?.name ?? 'none'} message=${media.message}';
     HomeScreen.mediaPeerStatus = status;
     final canOpen =
@@ -2579,7 +2584,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_sentMediaPeers == signature) return;
     _sentMediaPeers = signature;
     unawaited(
-      WindowsNativeBridge.setMediaPeers(openVisible: canOpen, status: status),
+      WindowsNativeBridge.setMediaPeers(
+        openVisible: canOpen,
+        status: status,
+        typing: media?.enteringKey ?? false,
+        online: media?.online ?? false,
+      ),
     );
   }
 
@@ -3150,6 +3160,21 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_gamepad.isConnected && _isGamepadKey(event.logicalKey)) {
       return true;
     }
+    if (_media?.enteringKey == true) {
+      if (event.logicalKey == LogicalKeyboardKey.backspace) {
+        _media!.typeKey('Delete');
+        return true;
+      }
+      final character = event.character;
+      if (character != null &&
+          !HardwareKeyboard.instance.isControlPressed &&
+          !HardwareKeyboard.instance.isAltPressed &&
+          !HardwareKeyboard.instance.isMetaPressed &&
+          RegExp(r'^[a-fA-F0-9]$').hasMatch(character)) {
+        _media!.typeKey(character);
+        return true;
+      }
+    }
     if (_naming != null && _failure == null && _onNamingKey(event)) {
       return true;
     }
@@ -3526,6 +3551,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Runner hook letter / digit / space / Backspace while Search is open.
   void _searchCharFromNative(String raw) {
+    if (mounted && _media?.enteringKey == true) {
+      _media!.typeKey(raw == 'back' ? 'Delete' : raw);
+      return;
+    }
     final key = _deadKeys.feed(raw);
     if (key == null) {
       return;
@@ -5026,7 +5055,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
       _lastConfirm = now;
-      if (media.row == 4 && !media.browser) {
+      if (media.closeSelected) {
         _closeMedia();
       } else {
         media.confirm();

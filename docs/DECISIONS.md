@@ -5003,3 +5003,54 @@ edit-mode remove, rename / delete propagation, reorder drop / cancel and
 Carousel / XMB.
 
 Checklist: `docs/proof/m86-ally-checklist.md`.
+
+
+### Optional SteamGridDB covers (opt-in follow-up to M65/M77)
+
+M65/M77 deliberately left online covers for a later opt-in; no implementation
+or overlapping open PR existed when this slice began from origin/main.
+Manage Media now adds a separate SteamGridDB entry after the existing Close
+row. It searches only on explicit action using the displayed game title,
+requires a matching game selection, lists static portrait covers with their
+artist/id, downloads only the chosen preview, then requires explicit Save.
+Reset cover removes the resulting local override using the existing slot flow.
+B cancels key entry or returns to local slots without changing art.
+
+- Local resolution, local import/reset, offline startup, art priority and all
+  four existing slots remain intact. Saved covers are normalized PNG files in
+  the existing art/<title-slug>/cover.png location and refresh through the
+  existing art cache invalidation. No key, remote URL or API response is
+  persisted in preferences, recent folders, artwork indexes or exports.
+- A dedicated generic Windows Credential Manager target,
+  HortonPress/HomeDeck/SteamGridDB, stores the per-user API key with
+  CRED_PERSIST_LOCAL_MACHINE (same Windows user on this computer only).
+  Masked physical/controller entry supports replacement, cancellation and
+  explicit removal. No bundled key, environment key, Keychain access or
+  fallback plaintext storage exists. Vault errors fail closed. The native
+  keyboard hook forwards characters only while this masked entry is open;
+  status exposes a typing boolean, never input content.
+- Bearer authorization is restricted to https://www.steamgriddb.com:443
+  under /api/v2/. Every redirect is rejected. Cover bytes come only from
+  https://cdn2.steamgriddb.com/grid/ without authorization, credentials,
+  query strings or redirects. Identity encoding, 1 MiB API / 12 MiB image
+  limits (declared and streamed), 10-second connection and 25-second whole
+  request limits bound transfers. Failures expose fixed messages only.
+- Only static PNG/JPEG downloads are accepted; worker-isolate decoding
+  checks metadata before pixels, caps dimensions at 4096 and allocation at
+  8 million pixels, rejects animations and resizes to 1200 px. Existing
+  atomic same-name replacement is reused after validation; failure preserves
+  prior artwork. Remote metadata never drives an automatic preview or save.
+- Tests use synthetic credentials, an in-memory vault and mocked HTTP only.
+  Security tests cover origin tricks, redirects, auth/rate failures, byte
+  limits, malformed data and decode limits. Widget coverage exercises the
+  keyboard/controller route through preview/save/removal. Windows credential
+  ABI and physical-device behavior remain pending; checklist:
+  docs/proof/steamgriddb-windows-checklist.md.
+- The M60 paths, peers, force-wake drain and harness are unchanged. No Ally
+  access, release, merge or changes to PR #94 are part of this work.
+
+Validation on Orca Mac: `flutter test` passed 726 tests (5 existing skips),
+then 17 focused security/media tests passed after final keyboard-bridge
+changes. `flutter analyze --no-fatal-infos` passed with 7 existing infos.
+Official contracts consulted: [SteamGridDB API v2](https://www.steamgriddb.com/api/v2)
+and [Windows CREDENTIALW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw).

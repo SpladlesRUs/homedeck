@@ -622,7 +622,8 @@ class HomedeckWin32 {
   // ignored.
   void SetAchievementsPeers(int64_t seq, const std::wstring& tab,
                             const std::wstring& game);
-  void SetMediaPeers(int64_t seq, bool open_visible, const std::wstring& status);
+  void SetMediaPeers(int64_t seq, bool open_visible, const std::wstring& status,
+                     bool typing = false, bool online = false);
   void NotifyMediaPeer(const char* action);
   // M79 Home edit mode (x slots 130-139). Non-empty |status| shows
   // `home-edit-state` (e.g. `edit=on picked=none focus=app-1 page=0`);
@@ -681,7 +682,7 @@ class HomedeckWin32 {
   // Search, the collection name keyboard or the M82 Game settings keyboard
   // takes typed keys.
   bool TextEntryOpen() const {
-    return search_open_ || collection_typing_ || game_settings_typing_;
+    return search_open_ || collection_typing_ || game_settings_typing_ || media_typing_;
   }
 
   // What a key press types into Search / the name keyboard (M80).
@@ -1356,6 +1357,7 @@ class HomedeckWin32 {
   // `achievements-state` shown: Enter is one WM_HOMEDECK_CONFIRM.
   bool achievements_open_ = false;
   bool media_open_ = false;
+  bool media_typing_ = false;
   bool media_opening_ = false;
   bool media_invoke_now_installed_ = false;
   DWORD media_opening_tick_ = 0;
