@@ -10549,6 +10549,8 @@ class _HomeScreenState extends State<HomeScreen> {
       case HomeTab.friends:
         return FriendsView(metrics: metrics);
       case HomeTab.allApps:
+        final focusFolder = _folderTitle;
+        final focusMode = _libraryMode;
         return LibraryView(
           controller: _library,
           metrics: metrics,
@@ -10562,7 +10564,22 @@ class _HomeScreenState extends State<HomeScreen> {
           onCloseFolder: _closeFolder,
           onPage: _pageLibraryGrid,
           onFocus: (id) {
-            if (_insideFolder && isFolderFocusId(id)) {
+            // A queued focus notification still belongs to the surface
+            // that produced it. After Back it must not select an unseen
+            // game under the root folders (A would launch that game).
+            if (!mounted ||
+                _tab != HomeTab.allApps ||
+                _folderTitle != focusFolder ||
+                _libraryMode != focusMode ||
+                _overlayOpen) {
+              return;
+            }
+            final currentMetrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+            final ids = _gridFocusableIds(currentMetrics);
+            final pager = _libraryPager(currentMetrics, ids.length)!;
+            final index = ids.indexOf(id);
+            final page = pager.pageOf(ids.indexOf(_focusedId ?? ''));
+            if (index < pager.firstOn(page) || index >= pager.endOf(page)) {
               return;
             }
             if (_focusedId != id) {

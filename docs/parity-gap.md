@@ -81,6 +81,37 @@ The M64 ranked list, with where each one closed:
     notifications). Achievement unlocks did not reach the bell: **M85**.
     Collections could not be pinned to Home or reordered: **M86**.
 
+### Library focus follow-up (December 2026)
+
+The offline navigation audit on `origin/main` at `ca89408` reproduced a
+launch-safety gap despite the feature-level completion above: open a
+Library folder, press Back, deliver a delayed accessibility-focus callback
+from a departed game, then press A. The root folder kept Flutter focus,
+but its model selection became the unseen game and A launched it. A widget
+regression failed with one launch instead of zero. A late page-one callback
+could also undo paging, and departed root callbacks could overwrite a new
+root selection after a tab round trip.
+
+The follow-up scopes Library focus to its source folder / grouping, checks
+that the target belongs to the currently visible page, and ignores callbacks
+whose source tile has detached. Widget coverage includes events before the
+transition frame, after detachment, after reopening the same folder / page,
+and fresh accessibility focus that must still select normally. Physical
+device validation remains deferred; use
+[`proof/library-focus-checklist.md`](proof/library-focus-checklist.md).
+Search #94, SteamGridDB #97, delivered Pencil work, and network features
+were excluded from this audit.
+
+Independent review found a further shared-game case: Alpha and Beta
+collections with the same games in the same cells could keep an old Alpha
+tile alive through Alpha → Beta → Alpha. The original callback then became
+valid again and could select the wrong game. A regression reproduced
+`app-4` selected instead of `app-1`; each folder / grouping now owns a
+separate interior lifetime. The regression also checks deliberate launches
+of the restored selection and a fresh intentional accessibility selection,
+using only the fake adapter. The root Add regression now checks the fake
+picker on Windows and the Add sheet on other hosts.
+
 ## Remaining gaps (ranked)
 
 Ranked by how much each one blocks "feels like iiSU on an Ally X". All of
