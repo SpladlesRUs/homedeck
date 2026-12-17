@@ -23,7 +23,6 @@ class WindowsCoverCredentials implements CoverCredentials {
   Future<String?> read() async {
     final dll = _dll;
     final getLastError = _bindLastError();
-    final getLastError = _bindLastError();
     final name = target.toNativeUtf16();
     final out = calloc<Pointer<_Credential>>();
     try {
@@ -100,6 +99,7 @@ class WindowsCoverCredentials implements CoverCredentials {
   @override
   Future<void> remove() async {
     final dll = _dll;
+    final getLastError = _bindLastError();
     final name = target.toNativeUtf16();
     try {
       final remove = dll
