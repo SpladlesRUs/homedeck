@@ -25,6 +25,23 @@ network flow is verified exclusively with mocked HTTP in Flutter tests.
   Credential Manager target is removed for this disposable Windows user.
   Credential Manager/native ABI behavior is pending real Windows validation;
   Mac and mocked tests do not prove it.
+- In a disposable profile, create two different game records with exactly the
+  same title, and another pair named Pilot: One / Pilot One. Import different
+  local images and verify each game owns its own art/games/<ID hash>/ PNG.
+  Replacing or resetting one must preserve the other's file and display.
+  Repeat through mocked downloads, never the live API.
+- Seed legacy art/<title-slug>/ cover, box/grid aliases, hero, logo and icon.
+  Verify initial reads still work with no migration. Replace one game's cover;
+  shared legacy files must be byte-identical. Reset only that game's cover:
+  its cover.default marker must survive restart, bypass all legacy cover
+  aliases and show the store/icon/placeholder default, while the other game
+  and other slots retain their legacy art. Rename the edited game and verify
+  owned paths remain stable. A later explicit import must display normally.
+- Verify a failed marker write leaves the prior owned image and sanitized
+  feedback. Preserve an old custom-art index before reset, restore it only
+  inside the disposable profile, then relaunch: the reset legacy cover must
+  never flash back while the resolver refreshes. Run repeated atomic overwrite
+  and reset checks under Windows sharing load; do not weaken their assertions.
 - With network disabled, choose local PNG/JPEG/WebP overrides for all four
   slots; relaunch and verify art still resolves. Reset cover and ensure hero,
   logo and icon survive; local Steam/GOG/exe fallbacks remain intact.

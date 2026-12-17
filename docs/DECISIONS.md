@@ -5076,3 +5076,44 @@ The Windows same-name image replacement test now runs persistence on the real
 worker and pumps fake-async image read/close callbacks concurrently, preventing
 its own synchronous retry loop from starving handle cleanup under CI load.
 Product local-file replacement and all M60 code/harness paths are unchanged.
+
+### Per-game artwork ownership (SteamGridDB follow-up)
+
+The temporary #94/#97 combination reproduced a pre-existing offline gap:
+distinct game IDs named "Pilot: One" and "Pilot One" shared the same title
+slug and editing one overwrote the other's cover. Four lasting regressions
+failed on 5ecf270 for same-title and punctuation collisions with both local
+imports and mocked SteamGridDB downloads.
+
+New media writes use art/games/<sha256(UTF-8 stable HomeDeck game ID)>/
+<slot>.png. The fixed lowercase hex namespace is bounded, filesystem-safe
+and case-sensitive by identity even on Windows; it never includes a title
+or launch path. Existing stable record IDs survive rename and persistence.
+The existing atomic replacement and image revision invalidation are reused
+for local and downloaded art. Legacy art/<title-slug>/ files remain read-only
+per-slot fallbacks when no owned override or reset marker exists; there is
+no automatic move, copy, rename or deletion of shared legacy files.
+
+Reset first durably writes the game's <slot>.default marker, then removes
+only that game's owned slot aliases. The marker suppresses legacy art for
+that slot and ID, so reset means resolved Steam/GOG/icon/placeholder default
+rather than silently resurrecting the old shared image. Other slots and
+games retain their art. A new explicitly chosen override takes precedence
+over a marker; subsequent reset keeps suppression. Marker-write failure
+leaves the old image intact. To deliberately opt back into legacy fallback,
+a user can remove that game's marker manually; no automatic migration or
+restore action changes shared files.
+
+The resolver fingerprint is versioned for the new precedence. A custom-art
+disk-index entry is validated off-thread before it may paint in a new
+session: an index saved before a reset must not resurrect a still-existing
+legacy cover. Store-default index entries retain their existing fast path.
+The lazy/scan gates and M60 code paths are unchanged. Media smoke resolves
+the stable fixture ID to the same SHA-256 directory.
+
+Coverage includes safe/long/case-varied IDs, same-title and punctuation
+collisions, local/downloaded writes, non-destructive legacy reads, per-slot
+reset markers, alias suppression, ordinary Steam fallback, rename,
+reopen/persistence, reset failure, image refresh and stale index handling.
+Device checks remain in docs/proof/steamgriddb-windows-checklist.md; Mac
+mocks do not prove Windows file sharing or native credential behavior.

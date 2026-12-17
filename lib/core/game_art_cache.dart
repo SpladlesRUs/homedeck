@@ -153,7 +153,12 @@ class GameArtCache extends ChangeNotifier {
             );
             _roots = first.roots;
             first.index.forEach((id, value) {
-              _memory.putIfAbsent(id, () => _Entry(value.fingerprint, value.art));
+              // Never paint indexed custom art before validating reset markers.
+              // Store defaults retain their existing stale-while-revalidate path.
+              if (value.art.source != ArtSource.custom &&
+                  value.art.overrides.isEmpty) {
+                _memory.putIfAbsent(id, () => _Entry(value.fingerprint, value.art));
+              }
             });
             results = first.results;
           } else {

@@ -239,7 +239,7 @@ class MediaSession extends ChangeNotifier {
   bool _disposed = false;
   int _listing = 0;
   String get _recentPath => p.join(p.dirname(root), 'media_folders.json');
-  String get directory => p.join(root, artSlugFor(title));
+  String get directory => gameArtDirectory(root, gameId);
   MediaEntry? get selected =>
       entries.isEmpty ? null : entries[focus.clamp(0, entries.length - 1)];
 
@@ -511,16 +511,23 @@ class MediaSession extends ChangeNotifier {
       };
 
   static void _persistPng(String dir, ArtSlot slot, List<int> bytes) {
-    Directory(dir).createSync(recursive: true);
     final destination = p.join(dir, '${slot.name}.png');
-    // Atomic same-name replace: the complete PNG is made durable under a
+    _writeAtomic(destination, bytes);
+    // Delete alternatives only after a valid replacement is durable.
+    _removeAlternates(dir, slot, keep: destination);
+  }
+
+  static void _writeAtomic(String destination, List<int> bytes) {
+    final dir = p.dirname(destination);
+    Directory(dir).createSync(recursive: true);
+    // Atomic same-name replace: the complete payload is made durable under a
     // unique name, then MoveFileEx swaps it in. Readers see either the old
     // or the new file, never a truncated one, and a leftover temp from an
     // earlier failure can never be renamed over the override.
     final temp = File(
       p.join(
         dir,
-        '.${slot.name}.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
+        '.${p.basename(destination)}.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
       ),
     );
     try {
@@ -535,8 +542,6 @@ class MediaSession extends ChangeNotifier {
         }
       }
     }
-    // Delete alternative extensions only after a valid replacement is durable.
-    _removeAlternates(dir, slot, keep: destination);
   }
 
   static void _removeAlternates(String dir, ArtSlot slot, {String? keep}) {
@@ -575,8 +580,12 @@ class MediaSession extends ChangeNotifier {
     }
   }
 
-  static void Function() _reset(String dir, ArtSlot slot) =>
-      () => _removeAlternates(dir, slot);
+  static void Function() _reset(String dir, ArtSlot slot) => () {
+    // Record the reset before removing owned art. A failed write leaves the
+    // image intact; a completed reset can never fall back to shared legacy art.
+    _writeAtomic(gameArtResetPath(dir, slot), utf8.encode('reset-v1\n'));
+    _removeAlternates(dir, slot);
+  };
   static List<String> Function() _readRecent(String path) => () {
     try {
       return (jsonDecode(File(path).readAsStringSync()) as List)
