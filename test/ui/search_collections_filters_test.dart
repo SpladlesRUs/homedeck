@@ -8,6 +8,7 @@ import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/home_screen.dart';
+import 'package:homedeck/ui/search_sheet.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -107,6 +108,113 @@ Future<void> _openSearch(WidgetTester tester, Harness harness) async {
 }
 
 void main() {
+  testWidgets('empty collection from Home has no stale launch target; '
+      'B restores Search and then the original tile', (tester) async {
+    final harness = await _harness(tester);
+    await sendArrow(tester, LogicalKeyboardKey.arrowRight);
+    final home = [
+      for (final id in ['app-1', 'app-2', 'app-3'])
+        if (focusOn(tester, ValueKey('tile-$id'))) id,
+    ].single;
+    harness.controller.collections.create('Vacant');
+    await tester.runAsync(() => harness.controller.collections.idle);
+    await tester.pump();
+    await _openSearch(tester, harness);
+    await _typeKeys(tester, 'vacant');
+    WindowsNativeBridge.onSearchPeer!('activate');
+    await tester.pump();
+    await tester.pump();
+    expect(_sheet, findsNothing);
+    expect(_interior, findsOneWidget);
+    expect(harness.adapter.launchCount, 0);
+
+    // Past both confirmation echo guards: this is a deliberate new press.
+    await _gap(tester, 600);
+    await _pad(tester, harness, GamepadButton.a);
+    await _gap(tester);
+    await tester.pump();
+    expect(harness.adapter.launchCount, 0);
+    expect(_interior, findsOneWidget);
+
+    await _pad(tester, harness, GamepadButton.b);
+    await tester.pump();
+    expect(
+      _state,
+      'query=vacant results=1 focused=Vacant keyboard=off '
+      'recent=1 mode=results',
+    );
+    expect(_interior, findsNothing);
+    await _pad(tester, harness, GamepadButton.b);
+    await tester.pump();
+    expect(_sheet, findsNothing);
+    expect(focusOn(tester, ValueKey('tile-$home')), isTrue);
+    expect(harness.adapter.launchCount, 0);
+  });
+
+  testWidgets('held Search refreshes collection count and cover after removal '
+      'without losing query or focused result', (tester) async {
+    final harness = await _harness(tester);
+    await _openSearch(tester, harness);
+    await _typeKeys(tester, 'picks');
+    final collection = harness.controller.collections.collections.single;
+    final removed = collection.gameIds.first;
+    final remaining = collection.gameIds.last;
+    final before = tester
+        .widget<GlobalSearchSheet>(find.byType(GlobalSearchSheet))
+        .session;
+    expect(before.focusedHit?.coverApp?.id, removed);
+    final filter = before.filter;
+    // Filters exclude collections; the round trip must preserve All.
+    expect(filter, isNull);
+    WindowsNativeBridge.onSearchPeer!('activate');
+    await tester.pump();
+    await tester.pump();
+    expect(_interior, findsOneWidget);
+    harness.controller.collections.remove(collection.id, removed);
+    await tester.runAsync(() => harness.controller.collections.idle);
+    await tester.pump();
+    await _pad(tester, harness, GamepadButton.b);
+    await tester.pump();
+    final after = tester
+        .widget<GlobalSearchSheet>(find.byType(GlobalSearchSheet))
+        .session;
+    expect(identical(after, before), isTrue);
+    expect(after.filter, filter);
+    expect(
+      _state,
+      'query=picks results=1 focused=Moon Picks keyboard=off '
+      'recent=1 mode=results',
+    );
+    expect(find.text('Collection · 1 game'), findsOneWidget);
+    expect(find.text('Collection · 2 games'), findsNothing);
+    expect(after.focusedHit?.coverApp?.id, remaining);
+    final thumb = tester.widget<Image>(
+      find.byKey(const Key('search-thumb-__homedeck_folder_moon-picks')),
+    );
+    final provider = (thumb.image as ResizeImage).imageProvider as FileImage;
+    expect(
+      provider.file.path,
+      harness.controller.iconFile(harness.controller.byId(remaining)!)!.path,
+    );
+    expect(harness.adapter.launchCount, 0);
+    // The existing filter/query interaction still works on the refreshed session.
+    WindowsNativeBridge.onSearchPeer!('filter-next');
+    await tester.pump();
+    expect(
+      _state,
+      'query=picks results=0 focused= keyboard=off '
+      'recent=1 mode=results filter=Steam',
+    );
+    WindowsNativeBridge.onSearchPeer!('filter-clear');
+    await tester.pump();
+    expect(after.focusedHit?.collectionId, collection.id);
+    expect(after.focusedHit?.coverApp?.id, remaining);
+    await _pad(tester, harness, GamepadButton.b);
+    await tester.pump();
+    expect(_sheet, findsNothing);
+    expect(harness.adapter.launchCount, 0);
+  });
+
   testWidgets('a collection is a result: A opens its folder, B brings Search '
       'back with the query and the focused row', (tester) async {
     final harness = await _harness(tester);

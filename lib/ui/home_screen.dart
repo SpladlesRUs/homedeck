@@ -3542,10 +3542,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _focusedId = held.focusedId;
       _search = session;
     });
-    if (!identical(_searchIndexedState, _library.state)) {
-      _searchIndexedState = _library.state;
-      session.reindex();
-    }
+    // Collection edits do not change library.state, and the held session
+    // misses _onCollections while Search is set aside. Refresh its count
+    // and cover too, preserving the query, filter and focused hit.
+    _searchIndexedState = _library.state;
+    session.reindex();
     ScanTrace.write('search_collection_back query=${session.query}');
     _syncNativeFocusedLaunch();
     _syncSearchPeers();
@@ -3878,9 +3879,14 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _search = null;
       _tab = HomeTab.allApps;
+      // The origin is retained in held. An empty collection has no game
+      // to replace it, so never leave the old Home launch target active.
+      _focusedId = null;
+      _jumpBackId = null;
     });
     _openFolder(hit.title);
     _searchCollectionReturn = held;
+    _syncNativeFocusedLaunch();
     ScanTrace.write(
       'search_collection_open id=${hit.collectionId} '
       'games=${_sectionByTitle(hit.title)?.apps.length ?? 0}',

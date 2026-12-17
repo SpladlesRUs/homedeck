@@ -112,6 +112,20 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
    0 hung probes. Result rows decode covers through the same bounded
    `artImage()` path as Library tiles (M84).
 
+### Collection regression cases
+
+- From a focused Home game, search for an **empty** collection and open
+  it. After waiting at least 600 ms, press A again: no game launches and
+  `launch_dispatch` stays unchanged. B restores the same query and focused
+  collection; the next B closes Search onto the original Home tile.
+- Search for a collection containing two games with distinct covers,
+  open it and remove its first game from the collection (not the Library).
+  B restores the same query and focused collection, now showing
+  `Collection · 1 game` and the remaining game's cover. No game launches.
+  Apply a store filter to the restored query and clear it: results still
+  use the updated membership and cover. Collections appear only under
+  All; selecting a store or platform excludes collection results.
+
 ## Regression gates (must still pass, all with the bypass)
 
 ### M60 four gates (empty-rescan populate), run twice
