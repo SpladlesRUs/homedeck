@@ -127,6 +127,10 @@ class LibraryView extends StatelessWidget {
     final Widget body;
     if (open != null) {
       body = FolderInterior(
+        // Shared games can occupy the same cell in two collections. Their
+        // old callbacks must detach when the source folder/grouping changes,
+        // rather than becoming live again on a return to that folder.
+        key: ValueKey((mode, open.title)),
         section: open,
         controller: controller,
         metrics: metrics,

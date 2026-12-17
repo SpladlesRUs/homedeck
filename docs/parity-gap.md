@@ -100,6 +100,16 @@ device validation remains deferred; use
 Search #94, SteamGridDB #97, delivered Pencil work, and network features
 were excluded from this audit.
 
+Independent review found a further shared-game case: Alpha and Beta
+collections with the same games in the same cells could keep an old Alpha
+tile alive through Alpha → Beta → Alpha. The original callback then became
+valid again and could select the wrong game. A regression reproduced
+`app-4` selected instead of `app-1`; each folder / grouping now owns a
+separate interior lifetime. The regression also checks deliberate launches
+of the restored selection and a fresh intentional accessibility selection,
+using only the fake adapter. The root Add regression now checks the fake
+picker on Windows and the Add sheet on other hosts.
+
 ## Remaining gaps (ranked)
 
 Ranked by how much each one blocks "feels like iiSU on an Ally X". All of

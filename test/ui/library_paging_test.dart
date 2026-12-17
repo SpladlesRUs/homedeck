@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/gamepad.dart';
@@ -161,9 +163,72 @@ void main() {
     await tester.pump();
     harness.gamepad.emit(GamepadButton.a);
     await tester.pump();
-    expect(find.byKey(const Key('add-tile-sheet')), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    if (Platform.isWindows) {
+      expect(harness.adapter.pickCount, 1);
+    } else {
+      expect(find.byKey(const Key('add-tile-sheet')), findsOneWidget);
+    }
     expect(find.byKey(const Key('folder-interior')), findsNothing);
     expect(harness.adapter.launchCount, 0);
+  });
+
+  testWidgets('shared game focus stays stale across Alpha to Beta to Alpha', (
+    tester,
+  ) async {
+    _setView(tester);
+    final harness = await _libraryOnly(tester, 4);
+    await pumpHomeDeck(tester, harness);
+    await tester.pump();
+    await tester.pump();
+    final collections = harness.controller.collections;
+    for (final name in ['Alpha', 'Beta']) {
+      final collection = collections.create(name, gameId: 'app-1')!;
+      collections.add(collection.id, 'app-4');
+    }
+    await tester.tap(find.byKey(const Key('tab-allApps')));
+    await tester.pump();
+    LibraryView library() =>
+        tester.widget<LibraryView>(find.byType(LibraryView));
+    library().onOpenFolder!('Alpha');
+    await tester.pump();
+    final oldFocus = _accessFocus(
+      tester,
+      const ValueKey('tile-app-4'),
+      'Game 04',
+    );
+    library().onOpenFolder!('Beta');
+    oldFocus();
+    await tester.pump();
+    oldFocus();
+    await tester.pump();
+    expect(library().focusedId, 'app-1');
+    library().onOpenFolder!('Alpha');
+    await tester.pump();
+    oldFocus();
+    await tester.pump();
+    expect(library().focusedId, 'app-1');
+    expect(harness.adapter.launchCount, 0);
+
+    // A still launches the restored selection, then a fresh focus event
+    // can deliberately select and launch the other shared game.
+    harness.gamepad.emit(GamepadButton.a);
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 600)),
+    );
+    await tester.pump();
+    expect(harness.adapter.launched.single.value, endsWith('Game 01.exe'));
+    _accessFocus(tester, const ValueKey('tile-app-4'), 'Game 04')();
+    await tester.pump();
+    expect(library().focusedId, 'app-4');
+    harness.gamepad.emit(GamepadButton.a);
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(harness.adapter.launchCount, 2);
+    expect(harness.adapter.launched.last.value, endsWith('Game 04.exe'));
   });
 
   testWidgets('a 14-game folder pages with the D-pad: every game reachable '
