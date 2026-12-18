@@ -5004,6 +5004,150 @@ Carousel / XMB.
 
 Checklist: `docs/proof/m86-ally-checklist.md`.
 
+
+### Optional SteamGridDB covers (opt-in follow-up to M65/M77)
+
+M65/M77 deliberately left online covers for a later opt-in; no implementation
+or overlapping open PR existed when this slice began from origin/main.
+Manage Media now adds a separate SteamGridDB entry after the existing Close
+row. It searches only on explicit action using the displayed game title,
+requires a matching game selection, lists static portrait covers with their
+artist/id, downloads only the chosen preview, then requires explicit Save.
+Reset cover removes the resulting local override using the existing slot flow.
+B cancels key entry or returns to local slots without changing art.
+
+- Local resolution, local import/reset, offline startup, art priority and all
+  four existing slots remain intact. Saved covers are normalized PNG files in
+  the existing art/<title-slug>/cover.png location and refresh through the
+  existing art cache invalidation. No key, remote URL or API response is
+  persisted in preferences, recent folders, artwork indexes or exports.
+- A dedicated generic Windows Credential Manager target,
+  HortonPress/HomeDeck/SteamGridDB, stores the per-user API key with
+  CRED_PERSIST_LOCAL_MACHINE (same Windows user on this computer only).
+  Masked physical/controller entry supports replacement, cancellation and
+  explicit removal. No bundled key, environment key, Keychain access or
+  fallback plaintext storage exists. Vault errors fail closed. The native
+  keyboard hook forwards characters only while this masked entry is open;
+  status exposes a typing boolean, never input content.
+- Bearer authorization is restricted to https://www.steamgriddb.com:443
+  under /api/v2/. Every redirect is rejected. Cover bytes come only from
+  https://cdn2.steamgriddb.com/grid/ without authorization, credentials,
+  query strings or redirects. Identity encoding, 1 MiB API / 12 MiB image
+  limits (declared and streamed), 10-second connection and 25-second whole
+  request limits bound transfers. Failures expose fixed messages only.
+- Only static PNG/JPEG downloads are accepted; worker-isolate decoding
+  checks metadata before pixels, caps dimensions at 4096 and allocation at
+  8 million pixels, rejects animations and resizes to 1200 px. Existing
+  atomic same-name replacement is reused after validation; failure preserves
+  prior artwork. Remote metadata never drives an automatic preview or save.
+- Tests use synthetic credentials, an in-memory vault and mocked HTTP only.
+  Security tests cover origin tricks, redirects, auth/rate failures, byte
+  limits, malformed data and decode limits. Widget coverage exercises the
+  keyboard/controller route through preview/save/removal. Windows credential
+  ABI and physical-device behavior remain pending; checklist:
+  docs/proof/steamgriddb-windows-checklist.md.
+- The M60 paths, peers, force-wake drain and harness are unchanged. No Ally
+  access, release, merge or changes to PR #94 are part of this work.
+
+Validation on Orca Mac: `flutter test` passed 726 tests (5 existing skips),
+then 17 focused security/media tests passed after final keyboard-bridge
+changes. `flutter analyze --no-fatal-infos` passed with 7 existing infos.
+Official contracts consulted: [SteamGridDB API v2](https://www.steamgriddb.com/api/v2)
+and [Windows CREDENTIALW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw).
+
+
+### SteamGridDB review follow-up: empty focus and cancellable reads
+
+Independent review of PR #97 at 863a8ee found two controller usability gaps:
+empty game/cover results selected a nonexistent row, and the write guard also
+blocked Back for read-only requests. Regression tests reproduced both on the
+original archive before fixing them. Empty results now focus the visible,
+actionable Search row. Lookup, cover-list and preview operations have a
+separate generation guard: Back immediately returns to local slots, while
+late results, errors and busy cleanup cannot affect a departed or newer flow.
+Explicit credential writes/deletion and cover saves retain their persistence
+and refresh dismissal guards. Bounded abandoned HTTP may finish in the
+background; no late result is published.
+
+Tests cover empty game and cover paths, visible selected Search, stalled HTTP,
+late success/error after Back and newer requests, preview invalidation,
+genuine cover persistence/refresh and synthetic credential save/removal guards.
+The Windows same-name image replacement test now runs persistence on the real
+worker and pumps fake-async image read/close callbacks concurrently, preventing
+its own synchronous retry loop from starving handle cleanup under CI load.
+Product local-file replacement and all M60 code/harness paths are unchanged.
+
+### Per-game artwork ownership (SteamGridDB follow-up)
+
+The temporary #94/#97 combination reproduced a pre-existing offline gap:
+distinct game IDs named "Pilot: One" and "Pilot One" shared the same title
+slug and editing one overwrote the other's cover. Four lasting regressions
+failed on 5ecf270 for same-title and punctuation collisions with both local
+imports and mocked SteamGridDB downloads.
+
+New media writes use art/games/<sha256(UTF-8 stable HomeDeck game ID)>/
+<slot>.png. The fixed lowercase hex namespace is bounded, filesystem-safe
+and case-sensitive by identity even on Windows; it never includes a title
+or launch path. Existing stable record IDs survive rename and persistence.
+The existing atomic replacement and image revision invalidation are reused
+for local and downloaded art. Legacy art/<title-slug>/ files remain read-only
+per-slot fallbacks when no owned override or reset marker exists; there is
+no automatic move, copy, rename or deletion of shared legacy files.
+
+Reset first durably writes the game's <slot>.default marker, then removes
+only that game's owned slot aliases. The marker suppresses legacy art for
+that slot and ID, so reset means resolved Steam/GOG/icon/placeholder default
+rather than silently resurrecting the old shared image. Other slots and
+games retain their art. A new explicitly chosen override takes precedence
+over a marker; subsequent reset keeps suppression. Marker-write failure
+leaves the old image intact. To deliberately opt back into legacy fallback,
+a user can remove that game's marker manually; no automatic migration or
+restore action changes shared files.
+
+The resolver fingerprint is versioned for the new precedence. A custom-art
+disk-index entry is validated off-thread before it may paint in a new
+session: an index saved before a reset must not resurrect a still-existing
+legacy cover. Store-default index entries retain their existing fast path.
+The lazy/scan gates and M60 code paths are unchanged. Media smoke resolves
+the stable fixture ID to the same SHA-256 directory.
+
+Coverage includes safe/long/case-varied IDs, same-title and punctuation
+collisions, local/downloaded writes, non-destructive legacy reads, per-slot
+reset markers, alias suppression, ordinary Steam fallback, rename,
+reopen/persistence, reset failure, image refresh and stale index handling.
+Device checks remain in docs/proof/steamgriddb-windows-checklist.md; Mac
+mocks do not prove Windows file sharing or native credential behavior.
+
+### Artwork identity review: malformed strings and file candidates
+
+Two independent controls reproduced failures on 9d4ba2e: imported JSON IDs
+containing distinct lone surrogates aliased through UTF-8 replacement, and
+a directory named cover.png shadowed a surviving box.jpg after a failed
+replacement. Lasting regression tests now cover both failure paths.
+
+Every well-formed UTF-16 string still uses the exact prior UTF-8 SHA-256
+directory, including literal U+FFFD, composed/decomposed text and valid
+surrogate pairs. No valid-ID path is migrated or reinterpreted. An ID with
+any unpaired surrogate instead uses art/games/utf16/<sha256(UTF-16BE code
+units)>/. All original code units are retained without replacement, and
+the namespace is disjoint from every valid-ID digest directory. Former
+lossy malformed-ID folders are left untouched and are not read as owned
+art for a malformed ID: they may belong to a legitimate U+FFFD-containing
+ID, so automatic assignment or migration would be unsafe. A user may
+explicitly reselect an old image; legacy title-folder fallback otherwise
+keeps its established read-only behavior.
+
+Image candidates now require a non-empty real file. A directory (or empty
+file) named as an image cannot suppress a valid owned alias or legacy
+fallback after import/download failure. Reset suppression and non-destructive
+legacy handling are unchanged.
+
+Frozen cross-language path vectors cover valid UTF-8 and malformed UTF-16
+identities, and the Windows media smoke extracts/tests its pure path helper
+against those same vectors before normal Flutter tests in CI. No M60 polling,
+Search, Library or credential code is changed. Windows runtime and device
+checks remain deferred; the path helper contract is tested on Mac PowerShell.
+
 ### M87 Search: collections as results, store / platform filters
 
 `docs/parity-gap.md` listed two small Search gaps (Global search row,

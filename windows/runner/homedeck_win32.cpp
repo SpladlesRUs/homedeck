@@ -1796,6 +1796,8 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           std::string status;
           int64_t seq = 0;
           bool open_visible = false;
+          bool typing = false;
+          bool online = false;
           if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
             auto it = args->find(flutter::EncodableValue("status"));
             if (it != args->end()) if (const auto* v = std::get_if<std::string>(&it->second)) status = *v;
@@ -1806,8 +1808,12 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
             }
             it = args->find(flutter::EncodableValue("openVisible"));
             if (it != args->end()) if (const auto* v = std::get_if<bool>(&it->second)) open_visible = *v;
+            it = args->find(flutter::EncodableValue("typing"));
+            if (it != args->end()) if (const auto* v = std::get_if<bool>(&it->second)) typing = *v;
+            it = args->find(flutter::EncodableValue("online"));
+            if (it != args->end()) if (const auto* v = std::get_if<bool>(&it->second)) online = *v;
           }
-          SetMediaPeers(seq, open_visible, Utf8ToWide(status));
+          SetMediaPeers(seq, open_visible, Utf8ToWide(status), typing, online);
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -3302,6 +3308,11 @@ void HomedeckWin32::NotifyLibraryPeer(const char* action, bool prearmed) {
 }
 
 void HomedeckWin32::HandleSettingsOpenInvoke() {
+  // Native peer publication may pump messages. Enqueue the destination first
+  // so immediate/reentrant Down+Enter cannot precede Settings in Dart.
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod("openSettings", nullptr);
+  }
   // Publish the toggle now so the harness does not wait on a Dart round-trip;
   // Dart's setSettingsPeers(settingsOpen: true) then hides settings-open.
   // Runs from the peer's posted activation, outside the UIA Invoke call.
@@ -3310,9 +3321,6 @@ void HomedeckWin32::HandleSettingsOpenInvoke() {
                              [this]() { HandleAutostartToggle(); });
   clear_recents_peer_.SetVisible(parent, true,
                                  [this]() { NotifyRecentsPeer("clear"); });
-  if (channel_ != nullptr) {
-    channel_->InvokeMethod("openSettings", nullptr);
-  }
 }
 
 void HomedeckWin32::HandleAutostartToggle() {
@@ -3382,11 +3390,14 @@ void HomedeckWin32::NotifySetupPeer(const char* action) {
 }
 
 void HomedeckWin32::SetMediaPeers(int64_t seq, bool open_visible,
-                                 const std::wstring& status) {
+                                 const std::wstring& status,
+                                 bool typing, bool online) {
   if (seq <= media_seq_) return;
   media_seq_ = seq;
   const bool visible = !status.empty();
+  const bool slots_visible = visible && !online;
   media_open_ = visible;
+  media_typing_ = visible && online && typing;
   if (visible) media_opening_ = false;
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   if (visible) media_state_peer_.SetName(status);
@@ -3408,21 +3419,21 @@ void HomedeckWin32::SetMediaPeers(int64_t seq, bool open_visible,
   media_open_peer_.SetVisible(parent, open_visible,
       [this]() { NotifyMediaPeer("open"); });
   if (seq != media_seq_) return;
-  media_choose_cover_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("choose-cover"); });
+  media_choose_cover_peer_.SetVisible(parent, slots_visible, [this]() { NotifyMediaPeer("choose-cover"); });
   if (seq != media_seq_) return;
-  media_reset_cover_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("reset-cover"); });
+  media_reset_cover_peer_.SetVisible(parent, slots_visible, [this]() { NotifyMediaPeer("reset-cover"); });
   if (seq != media_seq_) return;
-  media_choose_hero_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("choose-hero"); });
+  media_choose_hero_peer_.SetVisible(parent, slots_visible, [this]() { NotifyMediaPeer("choose-hero"); });
   if (seq != media_seq_) return;
-  media_reset_hero_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("reset-hero"); });
+  media_reset_hero_peer_.SetVisible(parent, slots_visible, [this]() { NotifyMediaPeer("reset-hero"); });
   if (seq != media_seq_) return;
-  media_choose_logo_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("choose-logo"); });
+  media_choose_logo_peer_.SetVisible(parent, slots_visible, [this]() { NotifyMediaPeer("choose-logo"); });
   if (seq != media_seq_) return;
-  media_reset_logo_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("reset-logo"); });
+  media_reset_logo_peer_.SetVisible(parent, slots_visible, [this]() { NotifyMediaPeer("reset-logo"); });
   if (seq != media_seq_) return;
-  media_choose_icon_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("choose-icon"); });
+  media_choose_icon_peer_.SetVisible(parent, slots_visible, [this]() { NotifyMediaPeer("choose-icon"); });
   if (seq != media_seq_) return;
-  media_reset_icon_peer_.SetVisible(parent, visible, [this]() { NotifyMediaPeer("reset-icon"); });
+  media_reset_icon_peer_.SetVisible(parent, slots_visible, [this]() { NotifyMediaPeer("reset-icon"); });
   if (seq != media_seq_) return;
 }
 

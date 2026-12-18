@@ -46,7 +46,7 @@ void main() {
       await session.import(input.path);
       final art = resolveGameArtSync(query, roots);
       expect(art.sourceFor(slot), ArtSource.custom);
-      expect(art.pathFor(slot), p.join(root, 'epic-a', '${slot.name}.png'));
+      expect(art.pathFor(slot), p.join(session.directory, '${slot.name}.png'));
       expect(gameArtStatus('Epic A', art), contains('source=override'));
     }
     final full = resolveGameArtSync(query, roots);
