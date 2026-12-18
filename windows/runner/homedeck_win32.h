@@ -1319,6 +1319,8 @@ class HomedeckWin32 {
                                         L"Jump back in 5", 105};
   int64_t jump_back_seq_ = 0;
   // M77 reserved range 110-119. Do not reuse other milestone slots.
+  SettingsUiaPeer trace_state_peer_{SettingsUiaPeer::Kind::kText,
+      L"HomeDeckNativeTraceState", L"native-trace-state", L"", 240};
   SettingsUiaPeer media_state_peer_{SettingsUiaPeer::Kind::kText,
       L"HomeDeckMediaStateUiaPeer", L"media-state", L"", 110};
   SettingsUiaPeer media_open_peer_{SettingsUiaPeer::Kind::kButton,

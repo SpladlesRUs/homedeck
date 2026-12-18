@@ -404,4 +404,203 @@ void main() {
       expect(HomeScreen.homeLayoutPeerStatus, contains('focus=$slot'));
     });
   }
+
+  for (final slot in [0, 3, 4, 14, 15, 21, 35]) {
+    testWidgets('Remove remembers collection cell $slot', (tester) async {
+      final harness = await _setUp(tester);
+      final id = _racing();
+      await tester.runAsync(() => harness.controller.pinCollectionToHome(id));
+      if (slot != 3) {
+        await tester.runAsync(() => harness.controller.swapHomeSlots(3, slot));
+      }
+      await _settle(tester);
+      await _press(tester, GamepadButton.dpadUp);
+      await _a(tester);
+      final later = slot >= 15;
+      final local = later ? slot - 15 : slot;
+      final columns = later ? 7 : 5;
+      await _press(tester, later ? GamepadButton.rb : GamepadButton.dpadRight);
+      for (var i = 0; i < local % columns; i++) {
+        await _press(tester, GamepadButton.dpadRight);
+      }
+      for (var i = 0; i < local ~/ columns; i++) {
+        await _press(tester, GamepadButton.dpadDown);
+      }
+      expect(_edit, contains('focus=collection:$id'));
+      if (local < columns) {
+        await _press(tester, GamepadButton.dpadUp);
+        await _press(tester, GamepadButton.dpadRight);
+        await _a(tester);
+        await _settle(tester);
+        expect(_edit, contains('focus=bar:remove'));
+        expect(
+          tester
+              .widget<Focus>(
+                find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Focus &&
+                      widget.key == const Key('home-edit-bar-focus'),
+                ),
+              )
+              .focusNode!
+              .hasPrimaryFocus,
+          isTrue,
+        );
+      } else {
+        await tester.tap(find.byKey(const Key('home-edit-remove')));
+        await _settle(tester);
+      }
+      expect(harness.controller.home[slot], isNull);
+      expect(_store.byId(id), isNotNull);
+      if (local < columns) {
+        await _press(tester, GamepadButton.dpadDown);
+      }
+      expect(_edit, contains('focus=__homedeck_empty_$slot '));
+      await _press(tester, GamepadButton.b);
+      expect(_edit, startsWith('edit=off '));
+      expect(_edit, contains('focus=__homedeck_empty_$slot '));
+      expect(harness.adapter.launchCount, 0);
+      final saved = await tester.runAsync(
+        () => File(harness.paths.libraryFile).readAsString(),
+      );
+      expect(
+        ((jsonDecode(saved!) as Map)['home'] as Map)['slots'],
+        isNot(contains('collection:$id')),
+      );
+    });
+  }
+  // Deliberately replay saved production callbacks; this is not device/UIA acceptance.
+  for (final stale in [false, true]) {
+    testWidgets(
+      'injected retained accessibility: removed collection delayed focus stale=$stale',
+      (tester) async {
+        final h = await _setUp(tester);
+        final id = _racing();
+        await tester.runAsync(() => h.controller.pinCollectionToHome(id));
+        await _settle(tester);
+        await _press(tester, GamepadButton.dpadUp);
+        await _a(tester);
+        for (var i = 0; i < 4; i++) {
+          await _press(tester, GamepadButton.dpadRight);
+        }
+        expect(_edit, contains('focus=collection:$id'));
+        final semantics = tester.widget<Semantics>(
+          find
+              .descendant(
+                of: find.byKey(ValueKey('tile-collection:$id')),
+                matching: find.byWidgetPredicate(
+                  (w) =>
+                      w is Semantics &&
+                      w.properties.onDidGainAccessibilityFocus != null,
+                ),
+              )
+              .first,
+        );
+        final delayed = semantics.properties.onDidGainAccessibilityFocus!;
+        await _press(tester, GamepadButton.dpadUp);
+        await _press(tester, GamepadButton.dpadRight);
+        await _a(tester);
+        expect(_edit, contains('focus=bar:remove'));
+        expect(h.controller.home[3], isNull);
+        if (stale) {
+          delayed();
+          await tester.pump();
+          await tester.pump();
+        }
+        final after = _edit;
+        await _press(tester, GamepadButton.dpadDown);
+        final down = _edit;
+        await _press(tester, GamepadButton.b);
+        expect(_edit, startsWith('edit=off '));
+        expect(h.adapter.launchCount, 0);
+        expect(_store.byId(id), isNotNull);
+        expect(after, contains('focus=bar:remove'));
+        expect(down, contains('focus=__homedeck_empty_3 '));
+      },
+    );
+  }
+
+  testWidgets(
+    'fresh collection accessibility focus after game Remove still picks and cancels',
+    (tester) async {
+      final h = await _setUp(tester);
+      final id = _racing();
+      await tester.runAsync(() => h.controller.pinCollectionToHome(id));
+      await _settle(tester);
+      await _press(tester, GamepadButton.dpadUp);
+      await _a(tester);
+      await _press(tester, GamepadButton.dpadRight);
+      await _press(tester, GamepadButton.dpadUp);
+      await _press(tester, GamepadButton.dpadRight);
+      await _a(tester);
+      expect(_edit, contains('focus=bar:remove'));
+      final fresh = tester
+          .widget<Semantics>(
+            find
+                .descendant(
+                  of: find.byKey(ValueKey('tile-collection:$id')),
+                  matching: find.byWidgetPredicate(
+                    (w) =>
+                        w is Semantics &&
+                        w.properties.onDidGainAccessibilityFocus != null,
+                  ),
+                )
+                .first,
+          )
+          .properties
+          .onDidGainAccessibilityFocus!;
+      fresh();
+      await _settle(tester);
+      expect(_edit, contains('focus=collection:$id'));
+      await _a(tester);
+      expect(_edit, contains('picked=collection:$id'));
+      await _press(tester, GamepadButton.dpadLeft);
+      await _press(tester, GamepadButton.b);
+      expect(h.controller.home[3], 'collection:$id');
+      expect(h.adapter.launchCount, 0);
+    },
+  );
+
+  // Inject current callbacks separately from native/device acceptance.
+  for (final remembered in [true, false]) {
+    testWidgets(
+      'fresh focus surface: fresh collection focus remembered=$remembered',
+      (t) async {
+        final h = await _setUp(t);
+        final id = _racing();
+        await t.runAsync(() => h.controller.pinCollectionToHome(id));
+        await _settle(t);
+        await _press(t, GamepadButton.dpadUp);
+        await _a(t);
+        for (var i = 0; i < (remembered ? 4 : 1); i++) {
+          await _press(t, GamepadButton.dpadRight);
+        }
+        await _press(t, GamepadButton.dpadUp);
+        expect(_edit, contains('focus=bar:done'));
+        final fresh = t
+            .widget<Semantics>(
+              find
+                  .descendant(
+                    of: find.byKey(ValueKey('tile-collection:$id')),
+                    matching: find.byWidgetPredicate(
+                      (w) =>
+                          w is Semantics &&
+                          w.properties.onDidGainAccessibilityFocus != null,
+                    ),
+                  )
+                  .first,
+            )
+            .properties
+            .onDidGainAccessibilityFocus!;
+        fresh();
+        await _settle(t);
+        expect(h.adapter.launchCount, 0);
+        expect(_edit, contains('focus=collection:$id '));
+        await _a(t);
+        expect(_edit, contains('picked=collection:$id '));
+        await _press(t, GamepadButton.b);
+        expect(h.adapter.launchCount, 0);
+      },
+    );
+  }
 }

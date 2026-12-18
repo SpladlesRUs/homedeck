@@ -23,6 +23,7 @@ param(
   [int]$PopulateTimeoutSec = 90
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
 . (Join-Path $PSScriptRoot 'windows_layout_timing.ps1')
 Add-Type @"
 using System;
@@ -170,8 +171,7 @@ function Launches() {
 }
 # Runner ShellExecute dispatches (Launch() traces each one).
 function Dispatches() {
-  if (-not (Test-Path $trace)) { return 0 }
-  return @(Select-String -Path $trace -SimpleMatch 'launch_dispatch ').Count
+  return @((Get-HdCompleteTrace -Path $trace -Window $hwnd) | Select-String -SimpleMatch 'launch_dispatch ').Count
 }
 function Start-HomeDeck() {
   foreach ($k in $roots.Keys) { Set-Item -Path "Env:$k" -Value $roots[$k] }
@@ -316,7 +316,7 @@ try {
   Check 'layout_all_pinned' (WaitFor { (PinCount) -eq $Games } 10) ("home pins={0} of {1}" -f (PinCount), $Games)
 
   # 2: relaunch on Home (Standard).
-  Stop-Process -Id $proc.Id -Force
+  Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force
   Start-Sleep -Seconds 1
   Start-HomeDeck
   [void](Wait-Uia 'appearance-state' 30)
@@ -385,7 +385,7 @@ try {
 
   # 4: XMB survives a relaunch.
   Switch-Layout 'xmb'
-  Stop-Process -Id $proc.Id -Force
+  Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force
   Start-Sleep -Seconds 1
   Start-HomeDeck
   [void](Wait-Uia 'appearance-state' 30)
@@ -397,7 +397,7 @@ try {
   Check 'layout_launches_total' ((Launches) -eq 3) ("launches={0} (one per layout)" -f (Launches))
   Check 'layout_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
-  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   foreach ($k in $roots.Keys) { Remove-Item -Path "Env:$k" -ErrorAction SilentlyContinue }
   Get-Process | Where-Object { $_.ProcessName -like 'LayoutGame*' } | Stop-Process -Force -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $fixRoot -ErrorAction SilentlyContinue
@@ -407,5 +407,6 @@ if ($failures.Count -gt 0) {
   Write-Host ("LAYOUT_SMOKE FAIL: {0}" -f ($failures -join ', '))
   exit 1
 }
+if ($script:HdNativeTraceFailed) { exit 1 }
 Write-Host 'LAYOUT_SMOKE PASS'
 exit 0

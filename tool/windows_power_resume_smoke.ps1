@@ -31,6 +31,7 @@ param(
   [int]$RescanAfterSec = 45
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
 $env:HOMEDECK_SKIP_FIRST_RUN = '1'
 Add-Type @"
 using System;
@@ -169,15 +170,14 @@ function Start-HomeDeck([hashtable]$envs) {
   if ($script:hwnd -eq [IntPtr]::Zero) { throw 'HomeDeck window never appeared' }
 }
 function Stop-HomeDeck() {
-  if ($script:proc) { Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($script:proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Seconds 1
   $script:hwnd = [IntPtr]::Zero
 }
-function TraceLines([int]$skip) {
-  if (-not (Test-Path $trace)) { return @() }
-  return @(Get-Content $trace | Select-Object -Skip $skip | ForEach-Object { ($_ -split ' ', 2)[1] })
+function TraceLines($skip) {
+  return @((Get-HdTraceSince -Lines @(Get-HdCompleteTrace -Path $trace -Window $hwnd) -Mark $skip) | ForEach-Object { ($_ -split ' ', 2)[1] })
 }
-function TraceCount() { if (Test-Path $trace) { return @(Get-Content $trace).Count } else { return 0 } }
+function TraceCount() { return New-HdTraceMark -Lines @(Get-HdCompleteTrace -Path $trace -Window $hwnd) }
 function PowerTest([int]$kind) {
   [void][HdPower]::PostMessage($hwnd, $WM_POWER_TEST, [IntPtr]$kind, [IntPtr]::Zero)
   Probe
@@ -238,7 +238,8 @@ public static class PowerFixtureMain {
 
   # 1: fixture library, folder page 2, second tile.
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
-  $startMark = TraceCount
+  # This is a pre-start prefix, not an acceptance count.
+  $startMark = New-HdTraceMark -Lines @(if (Test-Path $trace) { Get-Content $trace -Encoding UTF8 })
   Start-HomeDeck $powerEnv
   [void](Wait-Uia 'library-open' 30)
   Check 'power_registered' (WaitFor { @(TraceLines $startMark | Where-Object { $_ -match '^power_register display=1' }).Count -ge 1 } 10) 'RegisterPowerSettingNotification(GUID_CONSOLE_DISPLAY_STATE)'
@@ -372,7 +373,7 @@ public static class PowerFixtureMain {
 
   Check 'power_no_hung_probes' ($script:hung -eq 0) ("probes={0} hung={1} max={2}ms" -f $script:probes, $script:hung, $script:maxProbeMs)
 } finally {
-  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   FixtureProcs | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 500
   Remove-Item -Recurse -Force $fixRoot -ErrorAction SilentlyContinue
@@ -382,5 +383,6 @@ if ($failures.Count -gt 0) {
   Log ("POWER_SMOKE FAIL: {0}" -f ($failures -join ', '))
   exit 1
 }
+if ($script:HdNativeTraceFailed) { exit 1 }
 Log 'POWER_SMOKE PASS'
 exit 0

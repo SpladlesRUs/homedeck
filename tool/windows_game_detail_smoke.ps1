@@ -29,6 +29,8 @@ param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
+$trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
 # M69: fresh profiles must land on the empty Library, not first-run setup.
 $env:HOMEDECK_SKIP_FIRST_RUN = '1'
 Add-Type @"
@@ -213,8 +215,7 @@ function Quiet-Launch() { $script:probeQuietUntil = (Get-Date).AddSeconds(4) }
 # App trace lines (`<epochMs> <event>`), e.g. detail_play_begin / _end.
 function TraceCount([string]$traceEvent) {
   $trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
-  if (-not (Test-Path $trace)) { return 0 }
-  return @(Get-Content $trace | Where-Object { $_ -match " $traceEvent\b" }).Count
+  return @((Get-HdCompleteTrace -Path $trace -Window $hwnd) | Where-Object { $_ -match " $traceEvent\b" }).Count
 }
 function Plays([string]$game) {
   $marker = Join-Path $markers "$game.txt"
@@ -352,7 +353,7 @@ try {
   [void](Wait-Name 'detail_native_music_back' 'music-state' $nativeMusicBefore 15)
 
   # 6: Home — relaunch (Home is the start tab), D-pad onto the Bravo pin.
-  Stop-Process -Id $proc.Id -Force
+  Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force
   Start-Sleep -Seconds 1
   Start-HomeDeck
   [void](Wait-Uia 'library-open' 30)
@@ -407,7 +408,7 @@ try {
   # 7: Steam games (steam://rungameid) through a fake `steam:` protocol
   # handler under HKCU that logs each URI. UIA Play, Enter on the page and
   # Enter on the tile must each launch exactly that game once.
-  Stop-Process -Id $proc.Id -Force
+  Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force
   Start-Sleep -Seconds 1
   $steam = Join-Path $fixtureRoot 'Steam'
   $steamapps = Join-Path $steam 'steamapps'
@@ -529,7 +530,7 @@ try {
 
   Check 'detail_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
-  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   if ($script:steamKeyCreated) { Remove-Item -Recurse -Force 'HKCU:\Software\Classes\steam' -ErrorAction SilentlyContinue }
   Remove-Item -Recurse -Force $fixtureRoot -ErrorAction SilentlyContinue
 }
@@ -538,5 +539,6 @@ if ($failures.Count -gt 0) {
   Log ("DETAIL_SMOKE FAIL: {0}" -f ($failures -join ', '))
   exit 1
 }
+if ($script:HdNativeTraceFailed) { exit 1 }
 Log 'DETAIL_SMOKE PASS'
 exit 0

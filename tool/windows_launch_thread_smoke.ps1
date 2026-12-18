@@ -34,6 +34,7 @@ param(
   [switch]$FastExitOnly
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
 . (Join-Path $PSScriptRoot 'windows_launch_chrome.ps1')
 $env:HOMEDECK_SKIP_FIRST_RUN = '1'
 Add-Type @"
@@ -189,14 +190,13 @@ function Start-HomeDeck([hashtable]$envs) {
   if ($script:hwnd -eq [IntPtr]::Zero) { throw 'HomeDeck window never appeared' }
 }
 function Stop-HomeDeck() {
-  if ($script:proc) { Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($script:proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Seconds 1
 }
-function TraceLines([int]$skip) {
-  if (-not (Test-Path $trace)) { return @() }
-  return @(Get-Content $trace | Select-Object -Skip $skip | ForEach-Object { ($_ -split ' ', 2)[1] })
+function TraceLines($skip) {
+  return @((Get-HdTraceSince -Lines @(Get-HdCompleteTrace -Path $trace -Window $hwnd) -Mark $skip) | ForEach-Object { ($_ -split ' ', 2)[1] })
 }
-function TraceCount() { if (Test-Path $trace) { return @(Get-Content $trace).Count } else { return 0 } }
+function TraceCount() { return New-HdTraceMark -Lines @(Get-HdCompleteTrace -Path $trace -Window $hwnd) }
 function FixtureStarts() {
   if (-not (Test-Path $fixtureLog)) { return 0 }
   return @(Get-Content $fixtureLog | Where-Object { $_ -match '^started' }).Count
@@ -620,7 +620,7 @@ public static class SlowSteamHandlerMain {
   Check 'launch_guard_expires' ($launchedB -and @($lines | Where-Object { $_ -match '^launch_dispatch .*LaunchFixtureB\.exe' }).Count -eq 1 -and @($lines | Where-Object { $_ -match '^launch_dispatch path=exe thread=worker ' }).Count -eq 2 -and @($lines | Where-Object { $_ -match '^launch_focused_guard_dropped' }).Count -eq 1) ("starts={0} | {1}" -f (FixtureStarts), (($lines | Where-Object { $_ -match '^launch_' }) -join ' | '))
   Stop-Fixtures
 } finally {
-  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   Get-Process LaunchFixture, LaunchFixtureB, SlowSteamHandler -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   if ($script:steamKeyCreated) { Remove-Item -Recurse -Force 'HKCU:\Software\Classes\steam' -ErrorAction SilentlyContinue }
   Start-Sleep -Milliseconds 500
@@ -631,5 +631,6 @@ if ($failures.Count -gt 0) {
   Log ("LAUNCH_SMOKE FAIL: {0}" -f ($failures -join ', '))
   exit 1
 }
+if ($script:HdNativeTraceFailed) { exit 1 }
 Log 'LAUNCH_SMOKE PASS'
 exit 0

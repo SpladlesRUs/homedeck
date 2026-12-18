@@ -439,6 +439,8 @@ class _HomeScreenState extends State<HomeScreen> {
   DateTime _lastConfirm = DateTime.fromMillisecondsSinceEpoch(0);
   bool _lastConfirmFromRunner = false;
   final _focusNodes = <String, FocusNode>{};
+  // Chrome selection must not leave real focus on a tile that can unmount.
+  final _homeEditBarFocus = FocusNode(debugLabel: 'Home edit bar');
   final _clicks = UiClickPlayer();
 
   /// M75 XMB: focused category id and the last item index per category.
@@ -909,6 +911,7 @@ class _HomeScreenState extends State<HomeScreen> {
       node.dispose();
     }
     _settingsFocus.dispose();
+    _homeEditBarFocus.dispose();
     super.dispose();
   }
 
@@ -8951,6 +8954,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _chromeIndex = null;
         _editBarIndex = 0;
       });
+      _homeEditBarFocus.requestFocus();
       _syncHomeEditPeers();
       return;
     }
@@ -9090,6 +9094,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _editBarIndex = 0;
       _chromeIndex = null;
     });
+    _homeEditBarFocus.requestFocus();
     _syncHomeEditPeers();
   }
 
@@ -9357,8 +9362,13 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_homeLayout == 'standard') {
-      if (slot != null && _editBarIndex == null && _chromeIndex == null) {
-        _focusId(emptySlotId(slot), click: false);
+      if (slot != null) {
+        if (_editBarIndex != null || _chromeIndex != null) {
+          // Remember the edited cell without moving focus off the bar.
+          setState(() => _focusedId = emptySlotId(slot));
+        } else {
+          _focusId(emptySlotId(slot), click: false);
+        }
       }
     } else if (_editBarIndex == null && _chromeIndex == null) {
       _healHomeLayoutFocus(prefer: null, click: false);
@@ -9389,8 +9399,13 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_homeLayout == 'standard') {
-      if (slot != null && _editBarIndex == null && _chromeIndex == null) {
-        _focusId(emptySlotId(slot), click: false);
+      if (slot != null) {
+        if (_editBarIndex != null || _chromeIndex != null) {
+          // Remember the edited cell without moving focus off the bar.
+          setState(() => _focusedId = emptySlotId(slot));
+        } else {
+          _focusId(emptySlotId(slot), click: false);
+        }
       }
     } else if (_editBarIndex == null && _chromeIndex == null) {
       _healHomeLayoutFocus(prefer: null, click: false);
@@ -9632,17 +9647,22 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _homeEditBar(HomeDeckMetrics metrics) {
     final items = _editBarItems;
-    return HomeEditBar(
-      metrics: metrics,
-      items: items,
-      focusedIndex: _editBarIndex,
-      picked: _editPickedId != null,
-      standard: _homeLayout == 'standard',
-      message: _editMessage,
-      onTap: (item) {
-        _click(UiClick.select);
-        _runEditBar(item);
-      },
+    return Focus(
+      key: const Key('home-edit-bar-focus'),
+      focusNode: _homeEditBarFocus,
+      skipTraversal: true,
+      child: HomeEditBar(
+        metrics: metrics,
+        items: items,
+        focusedIndex: _editBarIndex,
+        picked: _editPickedId != null,
+        standard: _homeLayout == 'standard',
+        message: _editMessage,
+        onTap: (item) {
+          _click(UiClick.select);
+          _runEditBar(item);
+        },
+      ),
     );
   }
 
@@ -10828,6 +10848,15 @@ class _HomeScreenState extends State<HomeScreen> {
           minLength: HomePager.slotCount(pages, metrics),
         );
         final homeFocusEpoch = _libraryFocusEpoch;
+        final focusState = _library.state;
+        final focusSurface = (
+          _tab,
+          _homeLayout,
+          _homeEditing,
+          page,
+          _chromeIndex,
+          _editBarIndex,
+        );
         return Column(
           children: [
             if (_homeEditing) _homeEditBar(metrics),
@@ -10855,13 +10884,31 @@ class _HomeScreenState extends State<HomeScreen> {
                   // Home and Library reuse game FocusNodes. A callback from
                   // before the Search/collection round trip is no longer input
                   // from this Home surface, even after its overlay is gone.
+                  // Accessibility can also retain a tile callback after
+                  // unpinning or paging. Only the current surface may change
+                  // selection; fresh tile focus still intentionally leaves the
+                  // edit bar.
                   if (!mounted ||
                       _tab != HomeTab.home ||
                       _overlayOpen ||
-                      _libraryFocusEpoch != homeFocusEpoch) {
+                      _libraryFocusEpoch != homeFocusEpoch ||
+                      !identical(_library.state, focusState) ||
+                      focusSurface != (
+                        _tab,
+                        _homeLayout,
+                        _homeEditing,
+                        _displayPage(metrics),
+                        _chromeIndex,
+                        _editBarIndex,
+                      ) ||
+                      !_pageFocusIds(page, metrics).contains(id)) {
                     return;
                   }
-                  if (_focusedId != id) {
+                  // Fresh focus may return to the same tile remembered under
+                  // the bar; it still needs to leave chrome/bar navigation.
+                  if (_focusedId != id ||
+                      _chromeIndex != null ||
+                      _editBarIndex != null) {
                     _focusId(id);
                   }
                 },

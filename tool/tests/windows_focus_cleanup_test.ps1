@@ -3,6 +3,7 @@ param(
   [string]$Scenario = 'all'
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../native_trace_acceptance.ps1')
 $tokens=$null; $errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($SourceScript,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Fixture failed parsing' }
@@ -17,7 +18,26 @@ $stateNode=$ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automati
 Add-Type 'public static class HdPage { public static bool Fail; public static string[] StopProbe(){if(Fail)throw new System.Exception("injected probe stop");return new string[]{"now,True,1"};} }'
 function Require($ok,$why) { if(-not $ok){throw $why} }
 function Log($message) { if($script:mode -in @('logging-error','primary-and-diagnostics','assertion-and-diagnostics')){throw 'injected logger failure'} }
-function Trace-New { if($script:mode -in @('trace-error','primary-and-diagnostics','assertion-and-diagnostics')){throw 'injected trace read'}; 'trace' }
+function Trace-New {
+  # Completeness reads live native metadata. A post-kill read is invalid even
+  # when the retained file is healthy; exercise the actual cleanup ordering.
+  if($proc.HasExited){throw 'native completeness requires the live owned app'}
+  if($script:mode -in @('trace-error','primary-and-diagnostics','assertion-and-diagnostics')){throw 'injected trace read'}
+  if($script:mode -eq 'restart-evidence'){return '123 HWND missing - restarting'}
+  $script:syntheticTrace.ToArray()
+}
+function Open-HdTerminalTrace([string]$Path,[IntPtr]$Window) {
+  if($script:mode -eq 'terminal-open-error'){throw 'injected ledger open'}
+  $lines=@(Trace-New)
+  [IO.File]::WriteAllLines($Path,[string[]]$lines)
+  # A file-backed mapping works on Mac: exercise the real retained-ledger reader
+  # and final file reconciliation; only named-map acquisition is mocked.
+  [IO.File]::WriteAllBytes(($Path+'.ledger'),[byte[]]::new(48))
+  $mapping=[IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile(($Path+'.ledger'))
+  $script:ledgerView=$mapping.CreateViewAccessor()
+  $script:ledgerView.Write(4,[uint32]0x48445431)
+  return [pscustomobject]@{Mapping=$mapping;View=$script:ledgerView;Session='10-20';Prefix=(New-HdTraceMark $lines)}
+}
 function Dump-State { if($script:mode -eq 'dump-error'){throw 'injected dump read'}; @() }
 function Get-WinEvent { [CmdletBinding()]param($FilterHashtable)
   if($script:mode -eq 'event-error'){throw 'injected event read denied'}
@@ -48,6 +68,25 @@ function Stop-Transcript { $script:transcriptAttempts++; if($script:mode -eq 'tr
 function New-FakeProcess([int]$number) {
   $p=[pscustomobject]@{Id=$number;HasExited=$false;Handle=$number}
   $p | Add-Member ScriptMethod Kill {
+    if($this.Id -eq 99){
+      if($script:mode -eq 'late-restart'){[IO.File]::AppendAllText($trace,"124 HWND missing - restarting`n")}
+      if($script:mode -eq 'late-dispatch'){[IO.File]::AppendAllText($trace,"124 launch_dispatch path=SYNTHETIC_ONLY`n")}
+      if($script:mode -eq 'late-benign'){[IO.File]::AppendAllText($trace,"124 healthy Dart completion`n")}
+      if($script:mode -eq 'late-loss'){[IO.File]::WriteAllText($trace,'')}
+      if($script:mode -eq 'late-partial'){[IO.File]::AppendAllText($trace,'124 unfinished')}
+      if($null -ne $script:ledgerView){
+        if($script:mode -eq 'late-pending'){$script:ledgerView.Write(8,[long]1)}
+        if($script:mode -eq 'late-failed'){$script:ledgerView.Write(24,[long]1)}
+        if($script:mode -eq 'late-dropped'){$script:ledgerView.Write(32,[long]1)}
+        if($script:mode -eq 'late-torn'){$script:ledgerView.Write(0,[int]1)}
+        if($script:mode -eq 'late-unlogged-dispatch'){$script:ledgerView.Write(40,[long]1)}
+        if($script:mode -eq 'late-committed-dispatch'){
+          $line='124 launch_dispatch path=SYNTHETIC_ONLY'
+          [IO.File]::AppendAllText($trace,"$line`n124 native_trace_commit session=10-20 seq=1 hash=$([HdTraceHash]::Line($line))`n")
+          foreach($offset in 8,16,40){$script:ledgerView.Write($offset,[long]1)}
+        }
+      }
+    }
     $script:stopAttempts.Add([int]$this.Id)
     if(($script:mode -eq 'app-stop-error' -and $this.Id -eq 99) -or ($script:mode -eq 'counter-kill-error' -and $this.Id -eq 101)){throw "injected kill $($this.Id)"}
     $script:stopped.Add([int]$this.Id)
@@ -102,7 +141,8 @@ function Out-File {
   process{ if($script:mode -eq 'crash-write-error'){throw 'injected crash evidence write'} }
   end{if($script:mode -eq 'crash-write-error'){throw 'injected crash evidence write'}; [IO.File]::WriteAllText((Join-Path $PWD $FilePath),'synthetic crash evidence')}
 }
-$cases=@('success','no-original-profile','environment-absent','run-property-absent','trace-error','diagnostic-write-error','diagnostic-directory-error','probe-error','event-error','crash-write-error','dump-error','logging-error','unknown-image','counter-timeout','counter-kill-error','app-stop-error','profile-remove-error','profile-copy-error','profile-partial-copy-error','profile-mismatch','profile-verify-error','backup-remove-error','environment-error','run-read-error','run-write-error','run-drift','run-originally-absent','counter-copy-error','fixture-remove-error','transcript-error','primary-only','primary-and-diagnostics','assertion-and-diagnostics')
+$cases=@('success','no-original-profile','environment-absent','run-property-absent','restart-evidence','trace-error','diagnostic-write-error','diagnostic-directory-error','probe-error','event-error','crash-write-error','dump-error','logging-error','unknown-image','counter-timeout','counter-kill-error','app-stop-error','profile-remove-error','profile-copy-error','profile-partial-copy-error','profile-mismatch','profile-verify-error','backup-remove-error','environment-error','run-read-error','run-write-error','run-drift','run-originally-absent','counter-copy-error','fixture-remove-error','transcript-error','primary-only','primary-and-diagnostics','assertion-and-diagnostics')
+$cases+=@('late-restart','late-dispatch','late-loss','late-pending','late-failed','late-dropped','late-torn','late-partial','late-unlogged-dispatch','late-committed-dispatch','terminal-open-error','late-benign')
 if($Scenario -ne 'all'){$cases=@($Scenario)}
 $outer=Join-Path ([IO.Path]::GetTempPath()) ('hd-cleanup-contract-'+[guid]::NewGuid().ToString('N'))
 Microsoft.PowerShell.Management\New-Item -ItemType Directory -Path $outer > $null
@@ -118,6 +158,12 @@ try {
   $envA='HD_FOCUS_CLEANUP_'+[guid]::NewGuid().ToString('N')
   $envB=$envA+'_SECOND'
   try {
+   $hwnd=[IntPtr]1
+   $trace=Join-Path $case 'terminal.txt'
+   $traceMark=New-HdTraceMark @()
+   $script:ledgerView=$null
+   $script:syntheticTrace=[Collections.Generic.List[string]]::new()
+   $script:syntheticTrace.Add('123 healthy trace')
    $script:stopped=New-Object 'System.Collections.Generic.List[int]'
    $script:stopAttempts=New-Object 'System.Collections.Generic.List[int]'
    $script:transcriptAttempts=0;$script:runReads=0;$script:runWrites=0
@@ -178,11 +224,24 @@ try {
    Require (-not $cleanupError) "$mode escaped finally before independent attempts finished"
    $finalError=$null
    try{Assert-FocusSmokeResult $primaryFailure $cleanupState}catch{$finalError=$_}
-   if($mode -in @('success','no-original-profile','environment-absent','run-property-absent')){
+   if($mode -eq 'late-loss'){
+    Require ($cleanupState.TraceRead -and $cleanupState.Trace[0] -eq '123 healthy trace') 'Verified prior trace was discarded on terminal loss'
+    Require ([IO.File]::ReadAllText((Join-Path $case 'smoke-library-launch/focus-trace.txt')).Contains('123 healthy trace')) 'Verified copy was not retained as evidence'
+   }
+   if($mode -eq 'late-restart'){
+    Require ($cleanupState.TraceRead -and $failures.Contains('cleanup no restarts')) 'Late restart did not reach the original assertion'
+   }
+   if($mode -eq 'late-benign'){
+    Require ($cleanupState.Trace[-1] -eq '124 healthy Dart completion') 'Healthy terminal tail was omitted'
+   }
+   if($mode -in @('success','no-original-profile','environment-absent','run-property-absent','late-benign')){
     Require (-not $finalError -and $failures.Count -eq 0) 'Success failed'
     Require (-not (Test-Path $fixtureRoot) -and -not (Test-Path $backup)) 'Successful owned cleanup incomplete'
    }else{
     Require ($null -ne $finalError) "$mode cleanup failure was hidden"
+    if($mode -eq 'restart-evidence'){
+     Require ($cleanupState.TraceRead -and $failures.Contains('cleanup no restarts')) 'Genuine restart evidence was not rejected'
+    }
     if($primaryFailure){
      Require ([object]::ReferenceEquals($finalError.Exception.InnerExceptions[0],$primaryFailure.Exception)) 'Original exception not preserved'
      if($mode -eq 'assertion-and-diagnostics'){

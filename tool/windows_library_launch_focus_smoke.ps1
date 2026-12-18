@@ -4,6 +4,7 @@ param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
 Add-Type @"
 using System;
 using System.Text;
@@ -183,7 +184,7 @@ function Profile-State {
   return ((Get-ChildItem $profileDir -File -Recurse -Force | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($profileDir.Length) + ':' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }) -join "`n")
 }
 $profileDirBefore = Profile-State
-$traceLines = if (Test-Path $trace) { @(Get-Content $trace).Count } else { 0 }
+$traceMark = New-HdTraceMark -Lines @(if (Test-Path $trace) { Get-Content $trace -Encoding UTF8 })
 $runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 
 function Read-RunValue {
@@ -267,8 +268,7 @@ function Counts {
   })
 }
 function Trace-New {
-  if (Test-Path $trace) { return @(Get-Content $trace | Select-Object -Skip $traceLines) }
-  return @()
+  return @(Get-HdTraceSince -Lines @(Get-HdCompleteTrace -Path $trace -Window $hwnd) -Mark $traceMark)
 }
 function Counter-Check($label, [int[]]$before, [int]$expected = 0) {
   $after = Counts
@@ -296,7 +296,7 @@ $cleanupState = @{
   Messages=(New-Object 'System.Collections.Generic.List[string]')
   AppStopped=$false; CounterCleanupOk=$true; ProfileVerified=$false
   RunNeedsRestore=$true; Samples=@(); ProbesRead=$false; Trace=@()
-  TraceRead=$false; Events=@(); EventsRead=$false
+  TraceRead=$false; Events=@(); EventsRead=$false; Terminal=$null
 }
 try {
   Need (@(Get-Process homedeck -ErrorAction SilentlyContinue).Count -eq 0) 'Stop existing HomeDeck before fixture'
@@ -413,12 +413,20 @@ try {
   }
   $r = [IntPtr]::Zero
   Check 'responsive' ([HdPage]::SendMessageTimeout($hwnd, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$r) -ne [IntPtr]::Zero) 'WM_NULL <=1s'
+  $null=Get-HdCompleteTrace -Path $trace -Window $hwnd
 } catch {
   $primaryFailure = $_
 } finally {
   # Each attempt is independent. Diagnostics never gate stopping/restoration.
   [void](Invoke-FocusCleanupStep $cleanupState 'stop probes' { param($s)
     $s.Samples = @([HdPage]::StopProbe()); $s.ProbesRead = $true
+  })
+  # Completeness includes live native counters, so capture before killing the
+  # owned app. Failure is recorded independently and never prevents cleanup.
+  [void](Invoke-FocusCleanupStep $cleanupState 'trace read' { param($s)
+    $s.Terminal=Open-HdTerminalTrace -Path $trace -Window $hwnd
+    $s.Trace = @(Get-HdTraceSince -Lines $s.Terminal.Prefix.Prefix -Mark $traceMark)
+    $s.TraceRead = $true
   })
   $cleanupState.AppStopped = $null -eq $proc
   [void](Invoke-FocusCleanupStep $cleanupState 'stop HomeDeck' { param($s)
@@ -427,6 +435,14 @@ try {
       if (-not $proc.WaitForExit(5000)) { throw 'Owned HomeDeck did not exit; profile and backup retained' }
     }
     $s.AppStopped = $true
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'terminal trace read' { param($s)
+    if(-not $s.AppStopped){throw 'Terminal trace requires confirmed owned app exit'}
+    $terminalLines=@(Complete-HdTerminalTrace -Path $trace -Terminal $s.Terminal)
+    $s.Trace=@(Get-HdTraceSince -Lines $terminalLines -Mark $traceMark)
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'terminal trace close' { param($s)
+    Close-HdTerminalTrace $s.Terminal
   })
   if (-not (Invoke-FocusCleanupStep $cleanupState 'owned counter discovery' { param($s)
     Owned-CounterProcesses | ForEach-Object {
@@ -489,9 +505,6 @@ try {
   # Collect every diagnostic independently after the essential restoration.
   [void](Invoke-FocusCleanupStep $cleanupState 'diagnostic directory' { param($s)
     New-Item -ItemType Directory -Force -Path smoke-library-launch -ErrorAction Stop
-  })
-  [void](Invoke-FocusCleanupStep $cleanupState 'trace read' { param($s)
-    $s.Trace = @(Trace-New); $s.TraceRead = $true
   })
   [void](Invoke-FocusCleanupStep $cleanupState 'trace write' { param($s)
     if ($s.TraceRead) { $s.Trace | Set-Content -Encoding UTF8 'smoke-library-launch/focus-trace.txt' -ErrorAction Stop }

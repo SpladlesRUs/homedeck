@@ -58,6 +58,22 @@ Count launches with the runner trace (`launch_dispatch ` lines in
 6. **Remove.** `{DELETE}` and `home-edit-remove` each take one tile off Home;
    the game is still in Library (and `library.json` `apps`); focus sits on
    the empty slot. Physical X does the same.
+   **Controller edit-bar regression:** select a game, Up to the edit bar,
+   Right to Remove, then A / Enter. Remove must stay ringed (no neighbouring
+   game selected). Down returns to the exact emptied cell; B / Done leaves
+   editing on that cell. Repeat for a pinned collection (it stays in Library),
+   first and last top-row columns of page 1 and page 2, and a last remaining
+   Home pin (Home becomes empty cleanly). Compare X removal as a control.
+   Pointer Remove from the final bottom-row cell of each page must also
+   keep that emptied cell selected (Up from there first navigates other rows).
+   Fresh focus on the same remembered tile or another visible tile must clear
+   the bar's Done / Remove selection and select that tile instead; repeat for
+   game and collection accessibility focus and actual keyboard focus. A must
+   pick up the tile, not run Done. Status-only redraws must keep intentional
+   bar focus until a fresh tile focus event or navigation action occurs.
+   Pick / move / B-cancel that tile and verify the restored position. Relaunch
+   and verify removed pins stay removed. Require zero new launch dispatches
+   during all editing actions.
 7. **Pages.** `home-edit-add-page`: `pages` +1, the new empty page shows.
    `home-edit-remove-page` there: `pages` −1. On page 1 and on a page with a
    tile, Remove page refuses with a message and changes nothing.
@@ -136,8 +152,31 @@ Recents empty and seeded (as `tool/windows_settings_focus_smoke.ps1`).
 Repeat the immediate-Enter round once from Home with the pencil focused:
 nothing launches.
 
+## Native trace acceptance (separate from device input acceptance)
+
+- Run the synthetic native trace queue/helper and consumer completeness tests.
+  A stalled sink must bound queued payload to 1 MiB / 1,024 records, join its
+  worker and terminate its owned helper on shutdown. FIFO and original event
+  timestamps must remain intact. These injected checks do not prove device I/O.
+- For every no-launch gate, retain the `native-trace-state` snapshot and trace.
+  Missing metadata/file/commits, pending or failed writes, dropped records,
+  counter mismatch or changed history must fail acceptance, never count as zero.
+  Capture completeness and retain the native ledger mapping while the owned
+  app is alive. After confirmed exit, reconcile final counters, commit records
+  and the exact verified prefix without a live UIA reader. Late dispatch,
+  missing/pending/failed evidence or an incomplete ledger update must fail;
+  retain the verified copy even on failure. A genuine late or early
+  `HWND missing - restarting` marker must still fail the no-restart check.
+- Repeat Settings-open followed immediately by Down / Enter from Home and
+  Library, then clear seeded Recents and restart. Retain focus snapshots and
+  persisted Recents state. The native reentrant-publication test is a synthetic
+  ordering control; verify actual Windows delivery separately.
+
 ## What to watch
 
+- Widget regressions deliberately replay retained accessibility callbacks for
+  removed/off-page tiles, with fresh-focus controls. These injected checks
+  do not establish native Windows UIA delivery or replace device acceptance.
 - The pencil's Enter arrives twice (hook + Flutter); edit mode must toggle
   once per press. Report any press that leaves `edit=` unchanged or flips
   it twice.
