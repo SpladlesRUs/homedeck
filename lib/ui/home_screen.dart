@@ -226,7 +226,19 @@ class _HomeScreenState extends State<HomeScreen> {
   /// focus; while set, `_focusedId` keeps the grid tile, like the strip.
   int? _chromeIndex;
   int? _editBarIndex;
-  bool _settingsOpen = false;
+  bool _settingsVisible = false;
+  // Deferred keys belong to one open Settings visit, including its microtasks.
+  int _settingsInputEpoch = 0;
+  bool get _settingsOpen => _settingsVisible;
+  set _settingsOpen(bool value) {
+    if (_settingsVisible == value) {
+      return;
+    }
+    _settingsVisible = value;
+    _settingsInputEpoch++;
+    _settingsKeyQueue.clear();
+    _settingsKeyQueueScheduled = false;
+  }
   bool _steamScanBusy = false;
   String? _steamScanMessage;
   bool _startMenuScanBusy = false;
@@ -3244,6 +3256,21 @@ class _HomeScreenState extends State<HomeScreen> {
     // chrome. Remove confirmation also needs this fallback when opening it
     // by pointer leaves no FocusNode under Shortcuts.
     final key = event.logicalKey;
+    if (_settingsOwnsInput &&
+        (key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter) &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isMetaPressed &&
+        !HardwareKeyboard.instance.isShiftPressed) {
+      // Resume can leave primary focus at the root until the next frame.
+      // Use the same ordered queue as runner confirm, without also allowing
+      // Shortcuts to activate the row. Inactive/repeat keys are never replayed.
+      if (_settingsInputActive && event is KeyDownEvent) {
+        _handleConfirm();
+      }
+      return true;
+    }
     // The tile menu too (Ally FAIL @ 8285bcb): with no focused FocusNode
     // under the Shortcuts, Enter on its D-pad row went nowhere.
     if ((!_overlayOpen || _onlyTileMenuOpen || _pendingRemoveId != null) &&
@@ -3280,7 +3307,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _collectionOverlayOpen ||
             _recentsOpen ||
             _notificationsOpen ||
-            _settingsOpen ||
+            _settingsOwnsInput ||
             _detailGameId != null ||
             _gameSettings != null ||
             _searchOpen ||
@@ -4399,6 +4426,40 @@ class _HomeScreenState extends State<HomeScreen> {
         node.ancestors.contains(_settingsFocus);
   }
 
+  bool get _settingsInputActive {
+    final state = WidgetsBinding.instance.lifecycleState;
+    // A rendered test/initial view may not have received its first lifecycle
+    // message yet. Explicit inactive/hidden/paused/detached states reject input.
+    return state == null || state == AppLifecycleState.resumed;
+  }
+
+  bool get _settingsOwnsInput {
+    if (!_settingsOpen ||
+        _failure != null ||
+        _pendingRemoveId != null ||
+        _naming != null ||
+        _gameSettings != null ||
+        _media != null ||
+        _searchOpen ||
+        _detailsOpen ||
+        _detailGameId != null ||
+        _addOpen ||
+        _menuOpen ||
+        _recentsOpen ||
+        _notificationsOpen ||
+        _friendsOpen ||
+        _widgetsOpen ||
+        _appearancePanel != null ||
+        _collectionOverlayOpen ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return false;
+    }
+    final focused = FocusManager.instance.primaryFocus?.context;
+    return focused == null ||
+        (focused.widget is! EditableText &&
+            focused.findAncestorWidgetOfExactType<EditableText>() == null);
+  }
+
   final _settingsKeyQueue = <VoidCallback>[];
   bool _settingsKeyQueueScheduled = false;
 
@@ -4408,11 +4469,19 @@ class _HomeScreenState extends State<HomeScreen> {
   /// (before its first frame) found no Settings rows. Keys that arrive
   /// before the rows exist are queued and replayed in order once they do.
   void _whenSettingsReady(VoidCallback action) {
+    final epoch = _settingsInputEpoch;
+    void currentAction() {
+      if (_settingsInputEpoch == epoch &&
+          _settingsOwnsInput &&
+          _settingsInputActive) {
+        action();
+      }
+    }
     if (_settingsKeyQueue.isEmpty && _settingsRowsReady) {
-      action();
+      currentAction();
       return;
     }
-    _settingsKeyQueue.add(action);
+    _settingsKeyQueue.add(currentAction);
     _scheduleSettingsKeyQueue(0);
   }
 
@@ -4421,7 +4490,11 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _settingsKeyQueueScheduled = true;
+    final epoch = _settingsInputEpoch;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_settingsInputEpoch != epoch) {
+        return;
+      }
       if (!mounted || !_settingsOpen) {
         _settingsKeyQueueScheduled = false;
         _settingsKeyQueue.clear();
@@ -4432,15 +4505,15 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
       _settingsKeyQueueScheduled = false;
-      _drainSettingsKeyQueue();
+      _drainSettingsKeyQueue(epoch);
     });
     WidgetsBinding.instance.scheduleFrame();
   }
 
   /// One action per microtask so a focus move from a queued Down is applied
   /// before a queued Enter activates the focused row.
-  void _drainSettingsKeyQueue() {
-    if (!mounted || _settingsKeyQueue.isEmpty) {
+  void _drainSettingsKeyQueue(int epoch) {
+    if (!mounted || _settingsInputEpoch != epoch || _settingsKeyQueue.isEmpty) {
       return;
     }
     final action = _settingsKeyQueue.removeAt(0);
@@ -4451,7 +4524,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_settingsKeyQueue.isNotEmpty) {
-      scheduleMicrotask(_drainSettingsKeyQueue);
+      scheduleMicrotask(() => _drainSettingsKeyQueue(epoch));
     }
   }
 
@@ -5517,7 +5590,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_settingsOpen) {
       // With no row focused (a fresh open) A does nothing: closing here
       // handed the next Down + Enter to the Library behind Settings.
-      _whenSettingsReady(_activateSettingsRow);
+      if (_settingsOwnsInput && _settingsInputActive) {
+        _whenSettingsReady(_activateSettingsRow);
+      }
       return;
     }
     if (_addOpen) {
@@ -8441,7 +8516,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_settingsOpen && _failure == null) {
-      _whenSettingsReady(() => _moveSettingsFocus(direction));
+      if (_settingsOwnsInput && _settingsInputActive) {
+        _whenSettingsReady(() => _moveSettingsFocus(direction));
+      }
       return;
     }
     if (_menuOpen && _failure == null && _pendingRemoveId == null) {
@@ -10462,6 +10539,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_settingsOpen)
                       SettingsStub(
                         focusScope: _settingsFocus,
+                        onConfirm: _handleConfirm,
                         windowMode: _window,
                         scale: metrics.scale,
                         recentsCount: _library.recentApps.length,

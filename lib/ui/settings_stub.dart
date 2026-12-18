@@ -25,6 +25,7 @@ class SettingsStub extends StatelessWidget {
     required this.windowMode,
     required this.scale,
     required this.onClose,
+    this.onConfirm,
     required this.onToggleFullscreen,
     required this.onToggleBorderless,
     this.fullscreenOnLaunch = true,
@@ -85,6 +86,8 @@ class SettingsStub extends StatelessWidget {
   final WindowModeController windowMode;
   final double scale;
   final VoidCallback onClose;
+  /// Shared ordered input routing; standalone panels keep normal activation.
+  final VoidCallback? onConfirm;
   final VoidCallback onToggleFullscreen;
   final VoidCallback onToggleBorderless;
   final bool fullscreenOnLaunch;
@@ -246,6 +249,12 @@ class SettingsStub extends StatelessWidget {
     final look = AppearanceScope.of(context);
     return Actions(
       actions: {
+        ConfirmIntent: CallbackAction<ConfirmIntent>(
+          onInvoke: (_) {
+            onConfirm?.call();
+            return null;
+          },
+        ),
         DismissOverlayIntent: CallbackAction<DismissOverlayIntent>(
           onInvoke: (_) {
             onClose();
@@ -259,9 +268,19 @@ class SettingsStub extends StatelessWidget {
         node: focusScope,
         autofocus: true,
         child: Shortcuts(
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+          shortcuts: {
+            const SingleActivator(
+              LogicalKeyboardKey.enter,
+              includeRepeats: false,
+            ): onConfirm == null ? const ActivateIntent() : const ConfirmIntent(),
+            const SingleActivator(
+              LogicalKeyboardKey.numpadEnter,
+              includeRepeats: false,
+            ): onConfirm == null ? const ActivateIntent() : const ConfirmIntent(),
+            const SingleActivator(LogicalKeyboardKey.enter):
+                const DoNothingAndStopPropagationIntent(),
+            const SingleActivator(LogicalKeyboardKey.numpadEnter):
+                const DoNothingAndStopPropagationIntent(),
           },
           child: Material(
           color: Colors.black.withValues(alpha: 0.4),
