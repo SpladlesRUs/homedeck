@@ -24,6 +24,7 @@ enum JOBOBJECTINFOCLASS {JobObjectExtendedLimitInformation=9};
 void AcquireSRWLockShared(SRWLOCK*);void ReleaseSRWLockShared(SRWLOCK*);
 void AcquireSRWLockExclusive(SRWLOCK*);void ReleaseSRWLockExclusive(SRWLOCK*);
 LONG InterlockedCompareExchange(volatile LONG*,LONG,LONG);LONG InterlockedExchange(volatile LONG*,LONG);
+LONG InterlockedIncrement(volatile LONG*);
 DWORD GetEnvironmentVariableW(const wchar_t*,wchar_t*,DWORD);DWORD GetTempPathW(DWORD,wchar_t*);
 HANDLE CreateFileW(const wchar_t*,DWORD,DWORD,void*,DWORD,DWORD,HANDLE);
 BOOL WriteFile(HANDLE,const void*,DWORD,DWORD*,void*);BOOL CloseHandle(HANDLE);

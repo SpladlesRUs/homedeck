@@ -95,3 +95,68 @@ function Get-HdTraceSince([string[]]$Lines, $Mark) {
   }
   return @($Lines | Select-Object -Skip $prefix.Count)
 }
+
+function Open-HdTerminalTrace([string]$Path, [IntPtr]$Window) {
+  $lines=@(Get-HdCompleteTrace -Path $Path -Window $Window)
+  $mapping=$null;$view=$null
+  try {
+    $mapping=[IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting(
+      ('Local\HomeDeckTraceState.'+$script:HdTraceSession),
+      [IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
+    $view=$mapping.CreateViewAccessor(0,48,[IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
+    return [pscustomobject]@{Mapping=$mapping;View=$view;Session=$script:HdTraceSession;
+      Prefix=(New-HdTraceMark -Lines $lines)}
+  } catch {
+    if($null -ne $view){$view.Dispose()}
+    if($null -ne $mapping){$mapping.Dispose()}
+    throw
+  }
+}
+function Close-HdTerminalTrace($Terminal) {
+  if($null -eq $Terminal){return}
+  try {if($null -ne $Terminal.View){$Terminal.View.Dispose()}}
+  finally {if($null -ne $Terminal.Mapping){$Terminal.Mapping.Dispose()}}
+}
+function Read-HdTerminalStatus($Terminal) {
+  if($null -eq $Terminal -or $null -eq $Terminal.View){throw 'Terminal trace: missing retained ledger'}
+  $v=$Terminal.View
+  $first=$v.ReadInt32(0)
+  [Threading.Thread]::MemoryBarrier()
+  if(($first -band 1) -ne 0 -or $v.ReadUInt32(4) -ne 0x48445431){throw 'Terminal trace: incomplete ledger update'}
+  $status=[pscustomobject]@{Accepted=$v.ReadInt64(8);Completed=$v.ReadInt64(16);
+    Failed=$v.ReadInt64(24);Dropped=$v.ReadInt64(32);Dispatches=$v.ReadInt64(40)}
+  [Threading.Thread]::MemoryBarrier()
+  if($first -ne $v.ReadInt32(0)){throw 'Terminal trace: ledger changed after exit'}
+  return $status
+}
+function Complete-HdTerminalTrace([string]$Path,$Terminal) {
+  # Caller must first confirm owned process exit. The retained mapping belongs
+  # to this client now; never call UIA or infer zero from a cached snapshot.
+  $status=Read-HdTerminalStatus $Terminal
+  if($status.Accepted -lt 0 -or $status.Completed -lt 0 -or $status.Dispatches -lt 0 -or
+      $status.Failed -ne 0 -or $status.Dropped -ne 0 -or $status.Accepted -ne $status.Completed){
+    throw 'Terminal trace: missing, failed or pending evidence'
+  }
+  $stream=[IO.FileStream]::new($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,
+    ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+  try {
+    $reader=[IO.StreamReader]::new($stream,[Text.Encoding]::UTF8,$true)
+    try {$raw=$reader.ReadToEnd()} finally {$reader.Dispose()}
+  } finally {$stream.Dispose()}
+  if($raw.Length -gt 0 -and -not $raw.EndsWith("`n")){throw 'Terminal trace: partial final record'}
+  $lines=@(($raw -split "`n") | Select-Object -SkipLast 1 | ForEach-Object {$_.TrimEnd("`r")})
+  $late=@(Get-HdTraceSince -Lines $lines -Mark $Terminal.Prefix)
+  $expected=1L;$dispatches=0L
+  for($i=0;$i -lt $lines.Count;$i++) {
+    if($lines[$i] -match '^\d+ native_trace_commit session=(\d+-\d+) seq=(\d+) hash=(\d+)$' -and $Matches[1] -eq $Terminal.Session){
+      if([long]$Matches[2] -ne $expected -or $i -eq 0 -or [uint32]$Matches[3] -ne [HdTraceHash]::Line($lines[$i-1])){
+        throw 'Terminal trace: missing, reordered or corrupt record'
+      }
+      if($lines[$i-1] -match '^\d+ launch_dispatch '){$dispatches++}
+      $expected++
+    }
+  }
+  if($expected -ne $status.Completed+1 -or $dispatches -ne $status.Dispatches){throw 'Terminal trace: ledger/file mismatch'}
+  if(@($late | Select-String -SimpleMatch 'launch_dispatch ').Count -gt 0){throw 'Terminal trace: dispatch after verified snapshot'}
+  return $lines
+}

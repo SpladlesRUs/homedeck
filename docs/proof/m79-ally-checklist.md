@@ -161,8 +161,11 @@ nothing launches.
 - For every no-launch gate, retain the `native-trace-state` snapshot and trace.
   Missing metadata/file/commits, pending or failed writes, dropped records,
   counter mismatch or changed history must fail acceptance, never count as zero.
-  Capture completeness while the owned app is still alive, before stopping it;
-  retain that verified snapshot for post-stop restart diagnostics. A genuine
+  Capture completeness and retain the native ledger mapping while the owned
+  app is alive. After confirmed exit, reconcile final counters, commit records
+  and the exact verified prefix without a live UIA reader. Late dispatch,
+  missing/pending/failed evidence or an incomplete ledger update must fail;
+  retain the verified copy even on failure. A genuine late or early
   `HWND missing - restarting` marker must still fail the no-restart check.
 - Repeat Settings-open followed immediately by Down / Enter from Home and
   Library, then clear seeded Recents and restart. Retain focus snapshots and

@@ -296,7 +296,7 @@ $cleanupState = @{
   Messages=(New-Object 'System.Collections.Generic.List[string]')
   AppStopped=$false; CounterCleanupOk=$true; ProfileVerified=$false
   RunNeedsRestore=$true; Samples=@(); ProbesRead=$false; Trace=@()
-  TraceRead=$false; Events=@(); EventsRead=$false
+  TraceRead=$false; Events=@(); EventsRead=$false; Terminal=$null
 }
 try {
   Need (@(Get-Process homedeck -ErrorAction SilentlyContinue).Count -eq 0) 'Stop existing HomeDeck before fixture'
@@ -424,7 +424,9 @@ try {
   # Completeness includes live native counters, so capture before killing the
   # owned app. Failure is recorded independently and never prevents cleanup.
   [void](Invoke-FocusCleanupStep $cleanupState 'trace read' { param($s)
-    $s.Trace = @(Trace-New); $s.TraceRead = $true
+    $s.Terminal=Open-HdTerminalTrace -Path $trace -Window $hwnd
+    $s.Trace = @(Get-HdTraceSince -Lines $s.Terminal.Prefix.Prefix -Mark $traceMark)
+    $s.TraceRead = $true
   })
   $cleanupState.AppStopped = $null -eq $proc
   [void](Invoke-FocusCleanupStep $cleanupState 'stop HomeDeck' { param($s)
@@ -433,6 +435,14 @@ try {
       if (-not $proc.WaitForExit(5000)) { throw 'Owned HomeDeck did not exit; profile and backup retained' }
     }
     $s.AppStopped = $true
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'terminal trace read' { param($s)
+    if(-not $s.AppStopped){throw 'Terminal trace requires confirmed owned app exit'}
+    $terminalLines=@(Complete-HdTerminalTrace -Path $trace -Terminal $s.Terminal)
+    $s.Trace=@(Get-HdTraceSince -Lines $terminalLines -Mark $traceMark)
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'terminal trace close' { param($s)
+    Close-HdTerminalTrace $s.Terminal
   })
   if (-not (Invoke-FocusCleanupStep $cleanupState 'owned counter discovery' { param($s)
     Owned-CounterProcesses | ForEach-Object {

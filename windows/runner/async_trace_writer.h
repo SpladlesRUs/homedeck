@@ -20,9 +20,11 @@ class AsyncTraceWriter {
   };
   using Sink = std::function<bool(uint64_t, const std::string&)>;
   using Cancel = std::function<void(std::thread::native_handle_type)>;
+  using Observer = std::function<void(const Status&)>;
   AsyncTraceWriter(Sink sink, Cancel cancel, size_t max_bytes = 1024 * 1024,
-                   size_t max_lines = 1024)
+                   size_t max_lines = 1024, Observer observer = {})
       : sink_(std::move(sink)), cancel_(std::move(cancel)),
+        observer_(std::move(observer)),
         max_bytes_(max_bytes), max_lines_(max_lines),
         worker_([this]() { Run(); }) {}
   AsyncTraceWriter(const AsyncTraceWriter&) = delete;
@@ -38,6 +40,7 @@ class AsyncTraceWriter {
       resident_lines_ -= lines_.size();
       dropped_ += lines_.size();
       lines_.clear();
+      Publish();
       lock.unlock();
       cancel_(worker_.native_handle());
     } else {
@@ -50,11 +53,16 @@ class AsyncTraceWriter {
     if (stopping_ || line.size() > 65536 ||
         line.size() > max_bytes_ - resident_bytes_ || resident_lines_ >= max_lines_) {
       ++dropped_;
+      Publish();
       return false;
     }
-    lines_.push_back({++accepted_, line});
+    // Publish admission before enqueueing: termination cannot leave an
+    // accepted queued record invisible to the retained terminal ledger.
+    ++accepted_;
     resident_bytes_ += line.size();
     ++resident_lines_;
+    Publish();
+    lines_.push_back({accepted_, line});
     ready_.notify_one();
     return true;
   }
@@ -64,6 +72,12 @@ class AsyncTraceWriter {
   }
  private:
   struct Line { uint64_t sequence; std::string text; };
+  // Called under mutex_; observer must be nonthrowing, bounded memory-only
+  // bookkeeping and must not reenter the writer.
+  void Publish() {
+    if (observer_) observer_({accepted_, completed_, failed_, dropped_,
+                              resident_bytes_, resident_lines_});
+  }
   void Run() {
     for (;;) {
       Line line;
@@ -85,11 +99,13 @@ class AsyncTraceWriter {
         if (ok) ++completed_; else ++failed_;
         resident_bytes_ -= line.text.size();
         --resident_lines_;
+        Publish();
       }
     }
   }
   Sink sink_;
   Cancel cancel_;
+  Observer observer_;
   const size_t max_bytes_, max_lines_;
   mutable std::mutex mutex_;
   std::condition_variable ready_, finished_;

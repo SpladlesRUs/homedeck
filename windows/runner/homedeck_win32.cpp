@@ -61,13 +61,14 @@ constexpr DWORD kSettingsOpeningMs = 2000;
 constexpr ULONGLONG kLaunchDedupMs = 1500;
 
 // All diagnostic disk I/O lives in an owned, kill-on-close helper process.
-std::atomic<uint64_t> native_dispatches{0};
 AsyncTraceWriter& NativeTraceWriter() {
   static AsyncTraceWriter writer(
       [](uint64_t sequence, const std::string& line) {
         return native_trace::FileSink().Write(sequence, line);
       },
-      [](std::thread::native_handle_type) { native_trace::FileSink().Cancel(); });
+      [](std::thread::native_handle_type) { native_trace::FileSink().Cancel(); },
+      1024 * 1024, 1024,
+      [](const AsyncTraceWriter::Status& status) { native_trace::FileSink().Publish(status); });
   return writer;
 }
 std::wstring NativeTraceStatus() {
@@ -80,7 +81,7 @@ std::wstring NativeTraceStatus() {
       L" completed=" + std::to_wstring(s.completed) +
       L" failed=" + std::to_wstring(s.failed) +
       L" dropped=" + std::to_wstring(s.dropped) +
-      L" dispatches=" + std::to_wstring(native_dispatches.load());
+      L" dispatches=" + std::to_wstring(native_trace::FileSink().Dispatches());
 }
 void AppendScanTrace(const std::string& event) {
   native_trace::ProducerGuard guard;
@@ -814,8 +815,6 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
                              Win32Window* window) {
   window_ = window;
   instance_ = this;
-  trace_state_peer_.SetNameReader(NativeTraceStatus);
-  trace_state_peer_.SetVisible(window_->GetHandle(), true, nullptr);
   for (const auto& arg : GetCommandLineArguments()) {
     if (arg == kAutostartFlag) {
       autostart_launch_ = true;
@@ -2031,6 +2030,10 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
       });
   InstallHook();
   RegisterPowerNotifications();
+  // Creating a native child may pump Flutter's task runner. Install the
+  // channel handler first so initial Settings/empty-Home peer updates survive.
+  trace_state_peer_.SetNameReader(NativeTraceStatus);
+  trace_state_peer_.SetVisible(window_->GetHandle(), true, nullptr);
 }
 
 void HomedeckWin32::InstallHook() {
@@ -4822,7 +4825,7 @@ bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
   AllowSetForegroundWindow(ASFW_ANY);
   // Bookkeeping precedes ShellExecute/thread creation, independently of any
   // diagnostic enqueue or disk acknowledgement. Acceptance verifies this count.
-  native_dispatches.fetch_add(1);
+  native_trace::FileSink().Dispatch();
   const char* kind = is_uri ? "uri" : "exe";
   HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
   if (hwnd == nullptr || LaunchSyncForTest()) {

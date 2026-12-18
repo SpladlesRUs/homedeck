@@ -4,6 +4,7 @@
 #include <shellapi.h>
 #include <atomic>
 #include <cstdint>
+#include <cstddef>
 #include <cstring>
 #include <initializer_list>
 #include <memory>
@@ -30,6 +31,66 @@ inline void StopAccepting() {
   ReleaseSRWLockExclusive(&LifetimeGate());
 }
 struct ShutdownGuard { ~ShutdownGuard() { StopAccepting(); } };
+// Retained independently by the acceptance client before it stops the app.
+// A killed update leaves an odd version and fails closed; no live reader or
+// parent-owned pointer is needed after exit. The fixed ABI is 48 bytes.
+struct TerminalState {
+  volatile LONG version;
+  DWORD magic;
+  uint64_t accepted, completed, failed, dropped, dispatches;
+};
+static_assert(sizeof(TerminalState) == 48 && offsetof(TerminalState, accepted) == 8,
+              "Terminal trace ABI");
+class TerminalLedger {
+ public:
+  explicit TerminalLedger(const std::string& session) {
+    const auto name = L"Local\\HomeDeckTraceState." + std::wstring(session.begin(), session.end());
+    mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
+                                 0, sizeof(TerminalState), name.c_str());
+    if (mapping_ != nullptr) state_ = static_cast<TerminalState*>(
+        MapViewOfFile(mapping_, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(TerminalState)));
+    if (state_ != nullptr) state_->magic = 0x48445431;
+  }
+  ~TerminalLedger() {
+    if (state_ != nullptr) UnmapViewOfFile(state_);
+    if (mapping_ != nullptr) CloseHandle(mapping_);
+  }
+  void Publish(const AsyncTraceWriter::Status& status) {
+    AcquireSRWLockExclusive(&gate_);
+    if (state_ != nullptr) {
+      InterlockedIncrement(&state_->version);
+      state_->accepted = status.accepted; state_->completed = status.completed;
+      state_->failed = status.failed; state_->dropped = status.dropped;
+      InterlockedIncrement(&state_->version);
+    }
+    ReleaseSRWLockExclusive(&gate_);
+  }
+  void Dispatch() {
+    AcquireSRWLockExclusive(&gate_);
+    // Even if mapping creation failed, the live independent count remains
+    // reliable; terminal acceptance refuses a missing mapping.
+    ++dispatches_;
+    if (state_ != nullptr) {
+      InterlockedIncrement(&state_->version);
+      state_->dispatches = dispatches_;
+      InterlockedIncrement(&state_->version);
+    }
+    ReleaseSRWLockExclusive(&gate_);
+  }
+  uint64_t Dispatches() {
+    AcquireSRWLockShared(&gate_);
+    const auto count = dispatches_;
+    ReleaseSRWLockShared(&gate_);
+    return count;
+  }
+  TerminalLedger(const TerminalLedger&) = delete;
+  TerminalLedger& operator=(const TerminalLedger&) = delete;
+ private:
+  SRWLOCK gate_ = SRWLOCK_INIT;
+  uint64_t dispatches_ = 0;
+  HANDLE mapping_ = nullptr;
+  TerminalState* state_ = nullptr;
+};
 struct Mailbox { DWORD length, result; volatile LONG entered; char data[66048]; };
 inline uint32_t Hash(const std::string& text) {
   uint32_t result = 2166136261u;
@@ -98,6 +159,7 @@ class Sink {
     const std::wstring prefix = L"Local\\HomeDeckTrace." +
         std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64());
     session_ = std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64());
+    terminal_ = std::make_unique<TerminalLedger>(session_);
     mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
                                   0, static_cast<DWORD>(sizeof(Mailbox)), prefix.c_str());
     request_ = CreateEventW(nullptr, FALSE, FALSE, (prefix + L".request").c_str());
@@ -142,6 +204,9 @@ class Sink {
     if (process_ != nullptr) TerminateProcess(process_, 6);
   }
   const std::string& session() const { return session_; }
+  void Publish(const AsyncTraceWriter::Status& status) { terminal_->Publish(status); }
+  void Dispatch() { terminal_->Dispatch(); }
+  uint64_t Dispatches() { return terminal_->Dispatches(); }
   HANDLE process() const { return process_; }
   bool entered() const { return box_ != nullptr && InterlockedCompareExchange(&box_->entered, 0, 0) != 0; }
   bool Write(uint64_t sequence, const std::string& line) {
@@ -169,19 +234,42 @@ class Sink {
   std::atomic<bool> cancelled_{false};
   bool valid_ = false;
   std::string session_;
+  std::unique_ptr<TerminalLedger> terminal_;
   HANDLE mapping_ = nullptr, request_ = nullptr, reply_ = nullptr;
   HANDLE job_ = nullptr, process_ = nullptr;
   Mailbox* box_ = nullptr;
 };
 inline Sink& FileSink() { static Sink sink; return sink; }
+inline bool LedgerSelfTest() {
+  HANDLE retained = nullptr;
+  TerminalState* view = nullptr;
+  {
+    const auto session = std::to_string(GetCurrentProcessId()) + "-ledger-test";
+    TerminalLedger ledger(session);
+    const auto name = L"Local\\HomeDeckTraceState." + std::wstring(session.begin(), session.end());
+    retained = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, name.c_str());
+    if (retained != nullptr) view = static_cast<TerminalState*>(
+        MapViewOfFile(retained, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(TerminalState)));
+    ledger.Publish({1, 1, 0, 0, 0, 0});
+    ledger.Dispatch();
+  }
+  const bool ok = view != nullptr && view->magic == 0x48445431 &&
+      view->version % 2 == 0 && view->accepted == 1 && view->completed == 1 &&
+      view->dispatches == 1 && view->failed == 0 && view->dropped == 0;
+  if (view != nullptr) UnmapViewOfFile(view);
+  if (retained != nullptr) CloseHandle(retained);
+  return ok;
+}
 inline int SelfTest() {
+  if (!LedgerSelfTest()) return 16;
   wchar_t value[2] = {};
   const bool stuck = GetEnvironmentVariableW(L"HOMEDECK_TEST_TRACE_SINK_STUCK", value, 2) == 1 && value[0] == L'1';
   Sink sink;
   if (sink.process() == nullptr) return 10;
   auto writer = std::make_unique<AsyncTraceWriter>(
       [&](uint64_t seq, const std::string& line) { return sink.Write(seq, line); },
-      [&](std::thread::native_handle_type) { sink.Cancel(); });
+      [&](std::thread::native_handle_type) { sink.Cancel(); }, 1024 * 1024, 1024,
+      [&](const AsyncTraceWriter::Status& status) { sink.Publish(status); });
   writer->Append("123 synthetic trace\n");
   const ULONGLONG deadline = GetTickCount64() + 10000;
   while ((stuck ? !sink.entered() : writer->GetStatus().completed != 1) && GetTickCount64() < deadline)

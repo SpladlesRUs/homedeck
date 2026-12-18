@@ -130,6 +130,7 @@ class FakeSink {
     " hash="+std::to_string(Hash(line))+"\n");
  }
  void Cancel() { std::lock_guard<std::mutex> lock(io_mutex); blocked=false; io_ready.notify_all(); }
+ void Publish(const AsyncTraceWriter::Status&) {}
 };
 FakeSink& FileSink() { static FakeSink sink; return sink; }
 struct ProducerGuard { bool open() const { return true; } };

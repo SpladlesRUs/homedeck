@@ -37,6 +37,9 @@ jobs:
       - name: Layout timing measurement contract (raw query/send overhead retained)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_layout_timing_test.ps1
+      - name: Launch-focus terminal evidence and unconditional cleanup (synthetic only)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_focus_cleanup_test.ps1
       - name: Build Windows release
         id: build
         run: flutter build windows --release
