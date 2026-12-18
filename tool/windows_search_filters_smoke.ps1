@@ -28,6 +28,7 @@ param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
 Add-Type @"
 using System;
 using System.Text;
@@ -56,8 +57,7 @@ $collectionsFile = Join-Path $profileDir 'collections.json'
 $trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
 # Trace lines containing $text.
 function TraceCount([string]$text) {
-  if (-not (Test-Path $trace)) { return 0 }
-  return @(Select-String -Path $trace -SimpleMatch $text).Count
+  return @((Get-HdCompleteTrace -Path $trace -Window $hwnd) | Select-String -SimpleMatch $text).Count
 }
 $shots = Join-Path $PWD 'smoke-search-filters'
 New-Item -ItemType Directory -Force -Path $shots | Out-Null
@@ -354,7 +354,7 @@ try {
 
   Check 'filters_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
-  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   Remove-Item -Recurse -Force $fixtureRoot -ErrorAction SilentlyContinue
 }
 
@@ -362,5 +362,6 @@ if ($failures.Count -gt 0) {
   Log ("SEARCH_FILTERS_SMOKE FAIL: {0}" -f ($failures -join ', '))
   exit 1
 }
+if ($script:HdNativeTraceFailed) { exit 1 }
 Log 'SEARCH_FILTERS_SMOKE PASS'
 exit 0

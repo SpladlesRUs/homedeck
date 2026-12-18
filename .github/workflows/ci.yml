@@ -40,6 +40,11 @@ jobs:
       - name: Build Windows release
         id: build
         run: flutter build windows --release
+      - name: Native diagnostic queue and owned helper shutdown (synthetic only)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_trace_sink_test.ps1
+      - name: Native trace consumer completeness (synthetic records, no launches)
+        run: python tool/tests/native_trace_acceptance_test.py
       - name: Collect Windows debug symbols (M88)
         id: symbols
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

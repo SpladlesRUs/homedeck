@@ -4,6 +4,7 @@ param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
 Add-Type @"
 using System;
 using System.Text;
@@ -183,7 +184,7 @@ function Profile-State {
   return ((Get-ChildItem $profileDir -File -Recurse -Force | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($profileDir.Length) + ':' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }) -join "`n")
 }
 $profileDirBefore = Profile-State
-$traceLines = if (Test-Path $trace) { @(Get-Content $trace).Count } else { 0 }
+$traceMark = New-HdTraceMark -Lines @(if (Test-Path $trace) { Get-Content $trace -Encoding UTF8 })
 $runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 
 function Read-RunValue {
@@ -267,8 +268,7 @@ function Counts {
   })
 }
 function Trace-New {
-  if (Test-Path $trace) { return @(Get-Content $trace | Select-Object -Skip $traceLines) }
-  return @()
+  return @(Get-HdTraceSince -Lines @(Get-HdCompleteTrace -Path $trace -Window $hwnd) -Mark $traceMark)
 }
 function Counter-Check($label, [int[]]$before, [int]$expected = 0) {
   $after = Counts
@@ -413,6 +413,7 @@ try {
   }
   $r = [IntPtr]::Zero
   Check 'responsive' ([HdPage]::SendMessageTimeout($hwnd, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$r) -ne [IntPtr]::Zero) 'WM_NULL <=1s'
+  $null=Get-HdCompleteTrace -Path $trace -Window $hwnd
 } catch {
   $primaryFailure = $_
 } finally {

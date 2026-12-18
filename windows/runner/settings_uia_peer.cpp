@@ -102,10 +102,12 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
         result->vt = VT_BSTR;
         result->bstrVal = AllocBstr(peer_->automation_id_);
         return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
-      case UIA_NamePropertyId:
+      case UIA_NamePropertyId: {
+        const auto name = peer_->name_reader_ ? peer_->name_reader_() : peer_->name_;
         result->vt = VT_BSTR;
-        result->bstrVal = AllocBstr(peer_->name_.c_str());
+        result->bstrVal = AllocBstr(name.c_str());
         return result->bstrVal != nullptr ? S_OK : E_OUTOFMEMORY;
+      }
       case UIA_ControlTypePropertyId:
         result->vt = VT_I4;
         result->lVal = IsText()     ? UIA_TextControlTypeId

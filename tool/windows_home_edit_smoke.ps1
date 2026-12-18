@@ -28,6 +28,7 @@ param(
   [int]$PopulateTimeoutSec = 90
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -186,8 +187,7 @@ function Launches() {
   return @(Get-Content $counter).Count
 }
 function Dispatches() {
-  if (-not (Test-Path $trace)) { return 0 }
-  return @(Select-String -Path $trace -SimpleMatch 'launch_dispatch ').Count
+  return @((Get-HdCompleteTrace -Path $trace -Window $hwnd) | Select-String -SimpleMatch 'launch_dispatch ').Count
 }
 $roots = [ordered]@{
   HOMEDECK_EPIC_ROOT       = (Join-Path $fixRoot 'epic')
@@ -215,7 +215,7 @@ function Start-HomeDeck() {
   if ($script:hwnd -eq [IntPtr]::Zero) { throw 'HomeDeck window never appeared' }
 }
 function Stop-HomeDeck() {
-  if ($script:proc) { Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($script:proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Milliseconds 1500
   $script:hwnd = [IntPtr]::Zero
 }
@@ -368,7 +368,7 @@ try {
 
   Check 'home_edit_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
-  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   foreach ($k in $roots.Keys) { Remove-Item -Path "Env:$k" -ErrorAction SilentlyContinue }
   Get-Process EditGameAlpha, EditGameBravo, EditGameCharlie -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 500
@@ -379,5 +379,6 @@ if ($failures.Count -gt 0) {
   Log ("HOME_EDIT_SMOKE FAIL: {0}" -f ($failures -join ', '))
   exit 1
 }
+if ($script:HdNativeTraceFailed) { exit 1 }
 Log 'HOME_EDIT_SMOKE PASS'
 exit 0

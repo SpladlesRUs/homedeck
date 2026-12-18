@@ -21,6 +21,7 @@ param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
 Add-Type @"
 using System;
 using System.Text;
@@ -63,8 +64,7 @@ function LibJson() {
 }
 function AppCount() { $j = LibJson; if ($null -eq $j) { return 0 }; return @($j.apps).Count }
 function Dispatches() {
-  if (-not (Test-Path $trace)) { return 0 }
-  return @(Select-String -Path $trace -SimpleMatch 'launch_dispatch ').Count
+  return @((Get-HdCompleteTrace -Path $trace -Window $hwnd) | Select-String -SimpleMatch 'launch_dispatch ').Count
 }
 
 $shell = New-Object -ComObject WScript.Shell
@@ -183,8 +183,7 @@ function Write-Manifest([string]$steamapps, [string]$appId, [string]$name) {
     ("`"AppState`"`n{{`n`t`"appid`"`t`t`"{0}`"`n`t`"name`"`t`t`"{1}`"`n`t`"StateFlags`"`t`t`"4`"`n}}`n" -f $appId, $name))
 }
 function TraceCount([string]$text) {
-  if (-not (Test-Path $trace)) { return 0 }
-  return @(Select-String -Path $trace -SimpleMatch $text).Count
+  return @((Get-HdCompleteTrace -Path $trace -Window $hwnd) | Select-String -SimpleMatch $text).Count
 }
 function NotifCount() {
   $m = [regex]::Match((UiaName 'notifications-state'), 'count=(\d+)')
@@ -287,7 +286,7 @@ try {
   Start-Sleep -Milliseconds 800
   $countBefore = NotifCount
   $notifyBefore = TraceCount 'achievement_notify app='
-  Stop-Process -Id $proc.Id -Force
+  Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force
   Start-Sleep -Milliseconds 800
   $script:proc = $null
   Start-HomeDeck
@@ -312,7 +311,7 @@ try {
   }
   Check 'achn_no_hung_probes_total' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
-  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }
+  if ($proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }
   foreach ($k in $oldEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $oldEnv[$k]) }
   Remove-Item -Recurse -Force $fixtureRoot -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
@@ -325,5 +324,6 @@ if ($failures.Count -gt 0) {
   Log ("ACHIEVEMENT_NOTIFY_SMOKE FAIL: {0}" -f ($failures -join ', '))
   exit 1
 }
+if ($script:HdNativeTraceFailed) { exit 1 }
 Log 'ACHIEVEMENT_NOTIFY_SMOKE PASS'
 exit 0

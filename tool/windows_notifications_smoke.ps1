@@ -30,6 +30,7 @@ param(
   [int]$PopulateTimeoutSec = 90
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -166,8 +167,7 @@ function Wait-State([string]$label, [scriptblock]$cond, [int]$timeoutSec = 15) {
   return $ok
 }
 function TraceCount([string]$pattern) {
-  if (-not (Test-Path $trace)) { return 0 }
-  return @(Get-Content $trace | Where-Object { $_ -match $pattern }).Count
+  return @((Get-HdCompleteTrace -Path $trace -Window $hwnd) | Where-Object { $_ -match $pattern }).Count
 }
 
 $fixRoot = Join-Path $env:TEMP 'homedeck-m83-notifications'
@@ -203,7 +203,7 @@ function Start-HomeDeck() {
   if ($script:hwnd -eq [IntPtr]::Zero) { throw 'HomeDeck window never appeared' }
 }
 function Stop-HomeDeck() {
-  if ($script:proc) { Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($script:proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Milliseconds 800
   $script:hwnd = [IntPtr]::Zero
 }
@@ -338,7 +338,7 @@ try {
 
   Check 'notif_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
-  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   foreach ($k in $roots.Keys) { Remove-Item -Path "Env:$k" -ErrorAction SilentlyContinue }
   Get-Process NotifGameAlpha, NotifGameBravo, NotifGameCharlie, NotifGameBroken -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 500
@@ -349,5 +349,6 @@ if ($failures.Count -gt 0) {
   Log ("NOTIFICATIONS_SMOKE FAIL: {0}" -f ($failures -join ', '))
   exit 1
 }
+if ($script:HdNativeTraceFailed) { exit 1 }
 Log 'NOTIFICATIONS_SMOKE PASS'
 exit 0

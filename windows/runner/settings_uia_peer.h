@@ -7,6 +7,7 @@
 #include <deque>
 #include <optional>
 #include <string>
+#include <utility>
 
 class SettingsUiaProvider;
 
@@ -48,6 +49,9 @@ class SettingsUiaPeer {
   // Replace the UIA Name (raises a property-changed event when shown).
   void SetName(const std::wstring& name);
 
+  // Install before exposing the peer; the reader must be thread-safe/nonblocking.
+  void SetNameReader(std::function<std::wstring()> reader) { name_reader_ = std::move(reader); }
+
   bool toggle_on() const { return toggle_on_; }
 
   // Runs synchronously inside Invoke, before the posted |on_activate|. Only
@@ -87,6 +91,7 @@ class SettingsUiaPeer {
   const wchar_t* const class_name_;
   const wchar_t* const automation_id_;
   std::wstring name_;
+  std::function<std::wstring()> name_reader_;
   const int x_;
   ATOM atom_ = 0;
   HWND hwnd_ = nullptr;

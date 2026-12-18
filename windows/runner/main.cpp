@@ -8,6 +8,7 @@
 
 #include "flutter_window.h"
 #include "utils.h"
+#include "native_trace_sink.h"
 
 namespace {
 
@@ -53,6 +54,14 @@ flutter::ImpellerSwitch RendererChoice(
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  const int trace_helper = native_trace::HelperMain();
+  if (trace_helper >= 0) return trace_helper;
+  for (const auto& argument : GetCommandLineArguments()) {
+    if (argument == "--native-trace-self-test") return native_trace::SelfTest();
+  }
+  // Initialize the owned diagnostic helper before any UI window exists.
+  (void)native_trace::FileSink();
+  native_trace::ShutdownGuard trace_shutdown;
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
@@ -94,6 +103,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  native_trace::StopAccepting();
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }

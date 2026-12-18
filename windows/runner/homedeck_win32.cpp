@@ -24,6 +24,7 @@
 
 #include "utils.h"
 #include "async_trace_writer.h"
+#include "native_trace_sink.h"
 
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
@@ -59,46 +60,37 @@ constexpr DWORD kSettingsOpeningMs = 2000;
 // Launch(): same path again within this long of dispatch is a duplicate.
 constexpr ULONGLONG kLaunchDedupMs = 1500;
 
-// Only the trace worker touches the filesystem, including path resolution.
-void WriteScanTraceLine(const std::string& line) {
-  std::wstring dir;
-  wchar_t env[MAX_PATH];
-  const DWORD env_len = GetEnvironmentVariableW(L"TEMP", env, MAX_PATH);
-  if (env_len > 0 && env_len < MAX_PATH) {
-    dir = env;
-  } else {
-    wchar_t temp_dir[MAX_PATH];
-    const DWORD len = GetTempPathW(MAX_PATH, temp_dir);
-    if (len == 0 || len >= MAX_PATH) {
-      return;
-    }
-    dir = temp_dir;
-  }
-  if (!dir.empty() && dir.back() != L'\\') {
-    dir += L'\\';
-  }
-  HANDLE out = CreateFileW((dir + L"homedeck-m63-scan-trace.txt").c_str(),
-                          FILE_APPEND_DATA,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                          nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (out == INVALID_HANDLE_VALUE) {
-    return;
-  }
-  DWORD written = 0;
-  ::WriteFile(out, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
-  CloseHandle(out);
+// All diagnostic disk I/O lives in an owned, kill-on-close helper process.
+std::atomic<uint64_t> native_dispatches{0};
+AsyncTraceWriter& NativeTraceWriter() {
+  static AsyncTraceWriter writer(
+      [](uint64_t sequence, const std::string& line) {
+        return native_trace::FileSink().Write(sequence, line);
+      },
+      [](std::thread::native_handle_type) { native_trace::FileSink().Cancel(); });
+  return writer;
 }
-
-// Preserve the event-time timestamp and text used by the existing smokes, but
-// never wait for CreateFile/WriteFile on the UI/navigation thread.
+std::wstring NativeTraceStatus() {
+  native_trace::ProducerGuard guard;
+  if (!guard.open()) return L"closed";
+  const auto s = NativeTraceWriter().GetStatus();
+  const auto& token = native_trace::FileSink().session();
+  return L"session=" + std::wstring(token.begin(), token.end()) +
+      L" accepted=" + std::to_wstring(s.accepted) +
+      L" completed=" + std::to_wstring(s.completed) +
+      L" failed=" + std::to_wstring(s.failed) +
+      L" dropped=" + std::to_wstring(s.dropped) +
+      L" dispatches=" + std::to_wstring(native_dispatches.load());
+}
 void AppendScanTrace(const std::string& event) {
+  native_trace::ProducerGuard guard;
+  if (!guard.open()) return;
   FILETIME ft{};
   GetSystemTimeAsFileTime(&ft);
   const ULONGLONG ticks =
       (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
   const ULONGLONG epoch_ms = (ticks - 116444736000000000ULL) / 10000ULL;
-  static AsyncTraceWriter writer(WriteScanTraceLine);
-  writer.Append(std::to_string(epoch_ms) + " " + event + "\n");
+  NativeTraceWriter().Append(std::to_string(epoch_ms) + " " + event + "\n");
 }
 
 // M66 empty-rescan request: timer id shared with FlutterWindow WM_TIMER.
@@ -822,6 +814,8 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
                              Win32Window* window) {
   window_ = window;
   instance_ = this;
+  trace_state_peer_.SetNameReader(NativeTraceStatus);
+  trace_state_peer_.SetVisible(window_->GetHandle(), true, nullptr);
   for (const auto& arg : GetCommandLineArguments()) {
     if (arg == kAutostartFlag) {
       autostart_launch_ = true;
@@ -4826,6 +4820,9 @@ bool HomedeckWin32::Launch(const std::wstring& path, const std::wstring& args,
   // ShellExecute from a worker thread: let the launched game (or the store
   // client it hands off to) take the foreground HomeDeck holds now.
   AllowSetForegroundWindow(ASFW_ANY);
+  // Bookkeeping precedes ShellExecute/thread creation, independently of any
+  // diagnostic enqueue or disk acknowledgement. Acceptance verifies this count.
+  native_dispatches.fetch_add(1);
   const char* kind = is_uri ? "uri" : "exe";
   HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
   if (hwnd == nullptr || LaunchSyncForTest()) {

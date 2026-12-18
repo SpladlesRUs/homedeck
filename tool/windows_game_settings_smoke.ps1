@@ -33,6 +33,7 @@ param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
 Add-Type @"
 using System;
 using System.Text;
@@ -104,8 +105,7 @@ function OverridesJson() {
   return ($j.gameOverrides | ConvertTo-Json -Compress -Depth 5)
 }
 function TraceCount([string]$pattern) {
-  if (-not (Test-Path $trace)) { return 0 }
-  return @(Get-Content $trace | Where-Object { $_ -match $pattern }).Count
+  return @((Get-HdCompleteTrace -Path $trace -Window $hwnd) | Where-Object { $_ -match $pattern }).Count
 }
 
 $shell = New-Object -ComObject WScript.Shell
@@ -490,7 +490,7 @@ public static class ArgvFixture {
   Probe
   Check 'rescan_no_duplicates' ((AppCount) -eq 3) ("apps={0}" -f (AppCount))
   Check 'rescan_keeps_settings' ((OverridesJson) -eq $settingsBefore) ("before={0} after={1}" -f $settingsBefore, (OverridesJson))
-  Stop-Process -Id $proc.Id -Force
+  Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force
   Start-Sleep -Seconds 1
   Start-HomeDeck
   [void](Wait-Uia 'library-open' 30)
@@ -527,7 +527,7 @@ public static class ArgvFixture {
 
   Check 'settings_no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
-  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  if ($proc) { Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   Get-Process -Name 'ArgvFixture' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $fixtureRoot -ErrorAction SilentlyContinue
 }
@@ -536,5 +536,6 @@ if ($failures.Count -gt 0) {
   Log ("GAME_SETTINGS_SMOKE FAIL: {0}" -f ($failures -join ', '))
   exit 1
 }
+if ($script:HdNativeTraceFailed) { exit 1 }
 Log 'GAME_SETTINGS_SMOKE PASS'
 exit 0

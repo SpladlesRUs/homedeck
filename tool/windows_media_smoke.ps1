@@ -3,6 +3,8 @@ param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native_trace_acceptance.ps1')
+$trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
 # M69: fresh profiles must land on the empty Library, not first-run setup.
 $env:HOMEDECK_SKIP_FIRST_RUN = '1'
 Add-Type @"
@@ -213,8 +215,7 @@ function Quiet-Launch() { $script:probeQuietUntil = (Get-Date).AddSeconds(4) }
 # App trace lines (`<epochMs> <event>`), e.g. detail_play_begin / _end.
 function TraceCount([string]$traceEvent) {
   $trace = Join-Path $env:TEMP 'homedeck-m63-scan-trace.txt'
-  if (-not (Test-Path $trace)) { return 0 }
-  return @(Get-Content $trace | Where-Object { $_ -match " $traceEvent\b" }).Count
+  return @((Get-HdCompleteTrace -Path $trace -Window $hwnd) | Where-Object { $_ -match " $traceEvent\b" }).Count
 }
 function Plays([string]$game) {
   $marker = Join-Path $markers "$game.txt"
@@ -235,7 +236,7 @@ $roots = @{
 $oldEnv = @{}
 function Stop-HomeDeck() {
   if ($script:proc -and -not $script:proc.HasExited) {
-    Stop-Process -Id $script:proc.Id -Force
+    Save-HdTraceBeforeStop -Path $trace -Window $hwnd; Stop-Process -Id $script:proc.Id -Force
     $script:proc.WaitForExit(10000) | Out-Null
   }
   $script:hwnd = [IntPtr]::Zero
@@ -414,5 +415,5 @@ try {
 }
 Log ("MEDIA_SMOKE failures={0} probes={1} hung={2}" -f $failures.Count, $script:probes, $script:hung)
 if ($failures.Count -gt 0) { exit 1 }
+if ($script:HdNativeTraceFailed) { exit 1 }
 exit 0
-

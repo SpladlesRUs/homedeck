@@ -1,7 +1,8 @@
 #ifndef RUNNER_ASYNC_TRACE_WRITER_H_
 #define RUNNER_ASYNC_TRACE_WRITER_H_
-
+#include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -9,57 +10,93 @@
 #include <thread>
 #include <utility>
 
-// Keep diagnostic filesystem stalls off input/platform threads. The sink runs
-// outside the queue lock; orderly shutdown drains every accepted line in order.
+// Cancel must unblock the sink without accessing destroyed state. Production
+// uses cancellable shared memory/events with an owned helper process, never disk I/O here.
 class AsyncTraceWriter {
  public:
-  explicit AsyncTraceWriter(std::function<void(const std::string&)> sink)
-      : sink_(std::move(sink)), worker_([this]() { Run(); }) {}
+  struct Status {
+    uint64_t accepted, completed, failed, dropped;
+    size_t resident_bytes, resident_lines;
+  };
+  using Sink = std::function<bool(uint64_t, const std::string&)>;
+  using Cancel = std::function<void(std::thread::native_handle_type)>;
+  AsyncTraceWriter(Sink sink, Cancel cancel, size_t max_bytes = 1024 * 1024,
+                   size_t max_lines = 1024)
+      : sink_(std::move(sink)), cancel_(std::move(cancel)),
+        max_bytes_(max_bytes), max_lines_(max_lines),
+        worker_([this]() { Run(); }) {}
   AsyncTraceWriter(const AsyncTraceWriter&) = delete;
   AsyncTraceWriter& operator=(const AsyncTraceWriter&) = delete;
-
   ~AsyncTraceWriter() {
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      stopping_ = true;
-    }
+    std::unique_lock<std::mutex> lock(mutex_);
+    stopping_ = true;
     ready_.notify_one();
+    if (!finished_.wait_for(lock, std::chrono::milliseconds(200),
+                            [this]() { return stopped_; })) {
+      aborting_ = true;
+      for (const auto& line : lines_) resident_bytes_ -= line.text.size();
+      resident_lines_ -= lines_.size();
+      dropped_ += lines_.size();
+      lines_.clear();
+      lock.unlock();
+      cancel_(worker_.native_handle());
+    } else {
+      lock.unlock();
+    }
     worker_.join();
   }
-
-  void Append(std::string line) {
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      lines_.push_back(std::move(line));
+  bool Append(const std::string& line) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (stopping_ || line.size() > 65536 ||
+        line.size() > max_bytes_ - resident_bytes_ || resident_lines_ >= max_lines_) {
+      ++dropped_;
+      return false;
     }
+    lines_.push_back({++accepted_, line});
+    resident_bytes_ += line.size();
+    ++resident_lines_;
     ready_.notify_one();
+    return true;
   }
-
+  Status GetStatus() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return {accepted_, completed_, failed_, dropped_, resident_bytes_, resident_lines_};
+  }
  private:
+  struct Line { uint64_t sequence; std::string text; };
   void Run() {
     for (;;) {
-      std::string line;
+      Line line;
       {
         std::unique_lock<std::mutex> lock(mutex_);
         ready_.wait(lock, [this]() { return stopping_ || !lines_.empty(); });
-        if (lines_.empty()) return;
+        if (aborting_ || lines_.empty()) {
+          stopped_ = true;
+          finished_.notify_all();
+          return;
+        }
         line = std::move(lines_.front());
         lines_.pop_front();
       }
-      // Diagnostics must not terminate the input thread or the process.
-      try {
-        sink_(line);
-      } catch (...) {
+      bool ok = false;
+      try { ok = sink_(line.sequence, line.text); } catch (...) {}
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (ok) ++completed_; else ++failed_;
+        resident_bytes_ -= line.text.size();
+        --resident_lines_;
       }
     }
   }
-
-  std::function<void(const std::string&)> sink_;
-  std::mutex mutex_;
-  std::condition_variable ready_;
-  std::deque<std::string> lines_;
-  bool stopping_ = false;
+  Sink sink_;
+  Cancel cancel_;
+  const size_t max_bytes_, max_lines_;
+  mutable std::mutex mutex_;
+  std::condition_variable ready_, finished_;
+  std::deque<Line> lines_;
+  uint64_t accepted_ = 0, completed_ = 0, failed_ = 0, dropped_ = 0;
+  size_t resident_bytes_ = 0, resident_lines_ = 0;
+  bool stopping_ = false, aborting_ = false, stopped_ = false;
   std::thread worker_;
 };
-
-#endif  // RUNNER_ASYNC_TRACE_WRITER_H_
+#endif

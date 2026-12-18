@@ -152,6 +152,20 @@ Recents empty and seeded (as `tool/windows_settings_focus_smoke.ps1`).
 Repeat the immediate-Enter round once from Home with the pencil focused:
 nothing launches.
 
+## Native trace acceptance (separate from device input acceptance)
+
+- Run the synthetic native trace queue/helper and consumer completeness tests.
+  A stalled sink must bound queued payload to 1 MiB / 1,024 records, join its
+  worker and terminate its owned helper on shutdown. FIFO and original event
+  timestamps must remain intact. These injected checks do not prove device I/O.
+- For every no-launch gate, retain the `native-trace-state` snapshot and trace.
+  Missing metadata/file/commits, pending or failed writes, dropped records,
+  counter mismatch or changed history must fail acceptance, never count as zero.
+- Repeat Settings-open followed immediately by Down / Enter from Home and
+  Library, then clear seeded Recents and restart. Retain focus snapshots and
+  persisted Recents state. The native reentrant-publication test is a synthetic
+  ordering control; verify actual Windows delivery separately.
+
 ## What to watch
 
 - Widget regressions deliberately replay retained accessibility callbacks for

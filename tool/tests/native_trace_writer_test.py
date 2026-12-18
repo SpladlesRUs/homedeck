@@ -1,40 +1,24 @@
-"""Actual native trace functions with a blocked fake WriteFile; no OS/game I/O.
-
-Run: python3 tool/tests/native_trace_writer_test.py
-Negative control (must fail): append --synchronous
---source-root can replay the original synchronous implementation from a saved tree.
+"""Actual trace enqueue / isolated file sink regression with fake Win32 I/O.
+Run with --synchronous for the expected blocking negative control.
 """
 import argparse
 from pathlib import Path
 import subprocess
 import tempfile
-
-parser = argparse.ArgumentParser()
-parser.add_argument('--source-root', type=Path, default=Path(__file__).resolve().parents[2])
-parser.add_argument('--synchronous', action='store_true')
-args = parser.parse_args()
-root = Path(__file__).resolve().parents[2]
-source = (args.source_root / 'windows/runner/homedeck_win32.cpp').read_text()
-
-
-def function(marker):
-    start = source.index(marker)
-    opening = source.index('{', start)
-    depth, end = 1, opening + 1
-    while depth:
-        depth += (source[end] == '{') - (source[end] == '}')
-        end += 1
-    return source[start:end]
-
-
-methods = ''
-if 'void WriteScanTraceLine(' in source:
-    methods += function('void WriteScanTraceLine(') + '\n'
-methods += function('void AppendScanTrace(')
-if args.synchronous:
-    methods = methods.replace('writer.Append(', 'WriteScanTraceLine(')
+parser=argparse.ArgumentParser()
+parser.add_argument('--source-root',type=Path,default=Path(__file__).resolve().parents[2])
+parser.add_argument('--synchronous',action='store_true')
+args=parser.parse_args()
+root=Path(__file__).resolve().parents[2]
+source=(args.source_root/'windows/runner/homedeck_win32.cpp').read_text()
+def function(text,marker):
+ start=text.index(marker); opening=text.index('{',start); depth=1; end=opening+1
+ while depth:
+  depth+=(text[end]=='{')-(text[end]=='}');end+=1
+ return text[start:end]
 
 fixture = r'''
+
 #include "async_trace_writer.h"
 #include <atomic>
 #include <cassert>
@@ -45,6 +29,7 @@ fixture = r'''
 #include <iostream>
 #include <stdexcept>
 #include <vector>
+constexpr bool FALSE=false;
 using DWORD = uint32_t;
 using ULONGLONG = uint64_t;
 using HANDLE = void*;
@@ -85,8 +70,10 @@ bool WriteFile(HANDLE, const void* data, DWORD size, DWORD* written, void*) {
   return true;
 }
 void CloseHandle(HANDLE) {}
+
 '''
 main = r'''
+
 int main() {
   using namespace std::chrono_literals;
   std::thread::id first_producer, second_producer;
@@ -113,27 +100,50 @@ int main() {
     if (!first_returned || !second_returned) {
       std::cerr << "FAIL: blocked trace file blocked input caller\n"; return 1;
     }
-    assert(lines[0]=="123 navigation first\n");
-    assert(lines[1]=="124 navigation second\n");
+    assert(lines[0].rfind("123 navigation first\n",0)==0);
+    assert(lines[1].rfind("124 navigation second\n",0)==0);
     assert(sink_threads[0]==sink_threads[1]);
     assert(sink_threads[0]!=first_producer && sink_threads[0]!=second_producer);
   }
   // Shutdown drains accepted lines in FIFO order, including after a sink error.
   std::vector<std::string> drained;
   {
-    AsyncTraceWriter writer([&](const std::string& line) {
+    AsyncTraceWriter writer([&](uint64_t, const std::string& line) {
       if (line=="bad") throw std::runtime_error("fake file error");
-      drained.push_back(line);
-    });
+      drained.push_back(line); return true;
+    }, [](std::thread::native_handle_type) {});
     writer.Append("first"); writer.Append("bad"); writer.Append("last");
   }
   assert((drained==std::vector<std::string>{"first", "last"}));
   std::cout << "PASS: blocked sink cannot block callers; timestamps, FIFO, sharing, drain and error recovery preserved\n";
 }
+
 '''
+
+native=(root/'windows/runner/native_trace_sink.h').read_text()
+methods='namespace native_trace {\n'+function(native,'inline uint32_t Hash(')+'\n'+function(native,'inline bool WriteFileLine(')+r'''
+class FakeSink {
+ public:
+ bool Write(uint64_t seq,const std::string& line) {
+  return WriteFileLine(L"FakeTemp\\homedeck-m63-scan-trace.txt",line+
+    "123 native_trace_commit session=1-1 seq="+std::to_string(seq)+
+    " hash="+std::to_string(Hash(line))+"\n");
+ }
+ void Cancel() { std::lock_guard<std::mutex> lock(io_mutex); blocked=false; io_ready.notify_all(); }
+};
+FakeSink& FileSink() { static FakeSink sink; return sink; }
+struct ProducerGuard { bool open() const { return true; } };
+}
+void SyncAppend(const std::string& line) { native_trace::FileSink().Write(0,line); }
+'''
+if 'AsyncTraceWriter& NativeTraceWriter()' in source:
+ methods+=function(source,'AsyncTraceWriter& NativeTraceWriter()')+'\n'
+elif 'void WriteScanTraceLine(' in source:
+ methods+=function(source,'void WriteScanTraceLine(')+'\n'
+methods+=function(source,'void AppendScanTrace(')
+if args.synchronous:
+ methods=methods.replace('NativeTraceWriter().Append(', 'SyncAppend(')
 with tempfile.TemporaryDirectory(prefix='homedeck_trace_test_') as temp:
-    path = Path(temp)
-    (path / 'test.cpp').write_text(fixture + methods + main)
-    subprocess.run(['clang++', '-std=c++17', '-pthread', '-I', str(root / 'windows/runner'),
-                    str(path / 'test.cpp'), '-o', str(path / 'test')], check=True)
-    subprocess.run([str(path / 'test')], check=True, timeout=10)
+ path=Path(temp);(path/'test.cpp').write_text(fixture+methods+main)
+ subprocess.run(['clang++','-std=c++17','-pthread','-I',str(root/'windows/runner'),str(path/'test.cpp'),'-o',str(path/'test')],check=True)
+ subprocess.run([str(path/'test')],check=True,timeout=10)
