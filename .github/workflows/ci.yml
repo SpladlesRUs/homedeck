@@ -18,6 +18,9 @@ jobs:
       - name: Empty-rescan harness regression checks
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_empty_rescan_poll_test.ps1
+      - name: Launch fullscreen fixture regression checks
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_launch_chrome_test.ps1
       - name: Set up Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
@@ -126,6 +129,26 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_library_paging_smoke.ps1
+      - name: Native Library launch focus (real Escape/Enter and UIA, harmless counters)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_focus_counter_test.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_focus_process_test.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_focus_cleanup_test.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_library_launch_focus_smoke.ps1
+      - name: Upload Library launch focus evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-library-launch
+          path: |
+            smoke-library-launch
+            smoke-diag/focus_*.png
+          if-no-files-found: ignore
       - name: Game art smoke (Steam librarycache fixture shows real art via game-art-state; no hung probes)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
@@ -203,6 +226,17 @@ jobs:
         with:
           name: smoke-search
           path: smoke-search
+          if-no-files-found: ignore
+      - name: Search collections + filters smoke (M87; collection result opens its folder and B returns to Search with the query; filter peers / chips narrow to Epic, B clears in one press; no launches; no hung probes)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_search_filters_smoke.ps1
+      - name: Upload search filter screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-search-filters
+          path: smoke-search-filters
           if-no-files-found: ignore
       - name: Jump back in smoke (two fixture launches order the Home strip; D-pad Up into it; Enter relaunches once (one launch_dispatch); B back to the same tile; item peer launches; no hung probes)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

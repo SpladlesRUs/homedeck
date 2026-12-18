@@ -1,6 +1,7 @@
 #include "homedeck_win32.h"
 
 #include <flutter/standard_method_codec.h>
+#include <flutter/method_result_functions.h>
 #include <commdlg.h>
 #include <objidl.h>
 #include <shellapi.h>
@@ -1595,8 +1596,28 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
               }
             }
           }
+          bool filters_visible = false;
+          bool filter_clear_visible = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto filters_it =
+                args->find(flutter::EncodableValue("filtersVisible"));
+            if (filters_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&filters_it->second)) {
+                filters_visible = *flag;
+              }
+            }
+            auto clear_it =
+                args->find(flutter::EncodableValue("filterClearVisible"));
+            if (clear_it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&clear_it->second)) {
+                filter_clear_visible = *flag;
+              }
+            }
+          }
           SetSearchPeers(seq, open_visible, Utf8ToWide(status),
-                         recent_visible);
+                         recent_visible, filters_visible,
+                         filter_clear_visible);
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -2382,7 +2403,13 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
                         ? instance_->window_->GetHandle()
                         : nullptr;
         if (hwnd != nullptr) {
-          PostMessageW(hwnd, WM_HOMEDECK_DISMISS, 0, 0);
+          ++instance_->dismiss_pending_;
+          instance_->SetFocusedLaunch(L"", L"");
+          AppendScanTrace("focus_dismiss queued");
+          if (!PostMessageW(hwnd, WM_HOMEDECK_DISMISS, 0, 0)) {
+            --instance_->dismiss_pending_;
+            AppendScanTrace("focus_dismiss post_failed");
+          }
           return 1;
         }
       }
@@ -2401,7 +2428,10 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
                         ? instance_->window_->GetHandle()
                         : nullptr;
         if (hwnd != nullptr) {
-          PostMessageW(hwnd, WM_HOMEDECK_NUDGE, info->vkCode, 0);
+          instance_->BeginPeerNavigation();
+          if (!PostMessageW(hwnd, WM_HOMEDECK_NUDGE, info->vkCode, 0)) {
+            instance_->EndPeerNavigation();
+          }
           return 1;
         }
       }
@@ -2424,6 +2454,19 @@ bool HomedeckWin32::HandleWindowEnter() {
 }
 
 bool HomedeckWin32::HandleEnter(bool from_hook) {
+  // Preserve order while queued Escape, UIA navigation or arrows reach Dart.
+  // Confirm stays behind that action, never a cached launch.
+  // This ends on the actual Dart acknowledgement, not a timing heuristic.
+  if (dismiss_pending_ != 0 || peer_navigation_pending_ != 0) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      AppendScanTrace("focus_enter route=confirm dismiss_pending=" +
+                      std::to_string(dismiss_pending_) +
+                      " peer_pending=" + std::to_string(peer_navigation_pending_));
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
   // Library remove confirm arms Enter → WM_HOMEDECK_CONFIRM (not launch).
   // `settings-open` was just Invoked: Enter belongs to Settings even before
   // Dart has opened it and cleared the mirror (Ally FAIL @ a6ab566 launched
@@ -2543,6 +2586,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   if (from_hook && !focused_path_.empty()) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
+      AppendScanTrace("focus_enter route=mirror target=" + Utf8FromUtf16(focused_path_.c_str()));
       posted_launch_path_ = focused_path_;
       posted_launch_args_ = focused_args_;
       posted_launch_cwd_ = focused_cwd_;
@@ -2628,6 +2672,9 @@ void HomedeckWin32::SetFocusedLaunch(const std::wstring& path,
                                      const std::wstring& args,
                                      const std::wstring& cwd,
                                      bool maximized, bool cwd_optional) {
+  if (path != focused_path_) {
+    AppendScanTrace("focus_mirror target=" + Utf8FromUtf16(path.c_str()));
+  }
   focused_path_ = path;
   focused_args_ = args;
   focused_cwd_ = path.empty() ? std::wstring() : cwd;
@@ -2805,25 +2852,34 @@ void HomedeckWin32::NotifyRecentsPeer(const char* action) {
 void HomedeckWin32::SetLibraryPeers(bool library_tab,
                                     const std::wstring& open_folder,
                                     const std::wstring& folder_status) {
+  AppendScanTrace("library_focus open=" + Utf8FromUtf16(open_folder.c_str()) +
+                  " status=" + Utf8FromUtf16(folder_status.c_str()));
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   const bool in_folder = !folder_status.empty();
+  SettingsUiaPeer* navigation[] = {&library_open_peer_, &folder_open_peer_,
+                                   &folder_prev_peer_, &folder_next_peer_,
+                                   &folder_back_peer_};
+  for (auto* peer : navigation) {
+    peer->SetOnInvokeNow([this]() { BeginPeerNavigation(); });
+    peer->SetOnInvokeCancelled([this]() { EndPeerNavigation(); });
+  }
   library_open_peer_.SetVisible(parent, library_tab,
-                                [this]() { NotifyLibraryPeer("library"); });
+                                [this]() { NotifyLibraryPeer("library", true); });
   if (!open_folder.empty()) {
     folder_open_peer_.SetName(L"Open " + open_folder);
   }
   folder_open_peer_.SetVisible(parent, !open_folder.empty(),
-                               [this]() { NotifyLibraryPeer("open"); });
+                               [this]() { NotifyLibraryPeer("open", true); });
   if (in_folder) {
     folder_page_peer_.SetName(folder_status);
   }
   folder_page_peer_.SetVisible(parent, in_folder, nullptr);
   folder_prev_peer_.SetVisible(parent, in_folder,
-                               [this]() { NotifyLibraryPeer("previous"); });
+                               [this]() { NotifyLibraryPeer("previous", true); });
   folder_next_peer_.SetVisible(parent, in_folder,
-                               [this]() { NotifyLibraryPeer("next"); });
+                               [this]() { NotifyLibraryPeer("next", true); });
   folder_back_peer_.SetVisible(parent, in_folder,
-                               [this]() { NotifyLibraryPeer("back"); });
+                               [this]() { NotifyLibraryPeer("back", true); });
 }
 
 void HomedeckWin32::SetGameArtPeer(int64_t seq, const std::wstring& status) {
@@ -3148,8 +3204,10 @@ void HomedeckWin32::SetRecentsPeers(int64_t seq, bool open_visible,
   recents_seq_ = seq;
   recents_open_ = drawer_open;
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  recents_open_peer_.SetOnInvokeNow([this]() { BeginPeerNavigation(); });
+  recents_open_peer_.SetOnInvokeCancelled([this]() { EndPeerNavigation(); });
   recents_open_peer_.SetVisible(parent, open_visible,
-                                [this]() { NotifyRecentsPeer("open"); });
+      [this]() { NotifyNavigationPeer("recentsPeer", "open", true); });
   if (!status.empty()) {
     recents_state_peer_.SetName(status);
   }
@@ -3206,12 +3264,47 @@ void HomedeckWin32::NotifyJumpBackPeer(const char* action) {
   }
 }
 
-void HomedeckWin32::NotifyLibraryPeer(const char* action) {
-  if (channel_ != nullptr) {
-    channel_->InvokeMethod(
-        "libraryPeer",
-        std::make_unique<flutter::EncodableValue>(std::string(action)));
+void HomedeckWin32::BeginPeerNavigation() {
+  // Invoke and the hook run on this STA/UI thread. Do no I/O or message
+  // pumping between arming and posting: that action must precede Enter.
+  ++peer_navigation_pending_;
+  focused_path_.clear();
+}
+
+void HomedeckWin32::EndPeerNavigation() {
+  if (peer_navigation_pending_ != 0) --peer_navigation_pending_;
+}
+
+void HomedeckWin32::NotifyNavigationPeer(const char* method, const char* action,
+                                         bool prearmed) {
+  if (!prearmed) BeginPeerNavigation();
+  if (channel_ == nullptr) {
+    EndPeerNavigation();
+    return;
   }
+  AppendScanTrace(std::string("focus_navigation sent method=") + method +
+                  " action=" + action);
+  channel_->InvokeMethod(
+      method, std::make_unique<flutter::EncodableValue>(std::string(action)),
+      std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
+          [this](const flutter::EncodableValue*) {
+            EndPeerNavigation();
+            AppendScanTrace("focus_navigation acknowledged pending=" +
+                            std::to_string(peer_navigation_pending_));
+          },
+          [this](const std::string&, const std::string&,
+                 const flutter::EncodableValue*) {
+            EndPeerNavigation();
+            AppendScanTrace("focus_navigation error");
+          },
+          [this]() {
+            EndPeerNavigation();
+            AppendScanTrace("focus_navigation not_implemented");
+          }));
+}
+
+void HomedeckWin32::NotifyLibraryPeer(const char* action, bool prearmed) {
+  NotifyNavigationPeer("libraryPeer", action, prearmed);
 }
 
 void HomedeckWin32::HandleSettingsOpenInvoke() {
@@ -3645,7 +3738,8 @@ void HomedeckWin32::NotifyGameDetailPeer(const char* action) {
 
 void HomedeckWin32::SetSearchPeers(int64_t seq, bool open_visible,
                                    const std::wstring& status,
-                                   bool recent_visible) {
+                                   bool recent_visible, bool filters_visible,
+                                   bool filter_clear_visible) {
   if (seq <= search_seq_) {
     return;
   }
@@ -3653,8 +3747,10 @@ void HomedeckWin32::SetSearchPeers(int64_t seq, bool open_visible,
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   const bool open = !status.empty();
   search_open_ = open;
+  search_open_peer_.SetOnInvokeNow([this]() { BeginPeerNavigation(); });
+  search_open_peer_.SetOnInvokeCancelled([this]() { EndPeerNavigation(); });
   search_open_peer_.SetVisible(parent, open_visible,
-                               [this]() { NotifySearchPeer("open"); });
+      [this]() { NotifyNavigationPeer("searchPeer", "open", true); });
   if (open) {
     search_state_peer_.SetName(status);
   }
@@ -3678,6 +3774,14 @@ void HomedeckWin32::SetSearchPeers(int64_t seq, bool open_visible,
       parent, recent, [this]() { NotifySearchPeer("recent-next"); });
   search_recent_previous_peer_.SetVisible(
       parent, recent, [this]() { NotifySearchPeer("recent-previous"); });
+  const bool filters = open && filters_visible;
+  search_filter_next_peer_.SetVisible(
+      parent, filters, [this]() { NotifySearchPeer("filter-next"); });
+  search_filter_previous_peer_.SetVisible(
+      parent, filters, [this]() { NotifySearchPeer("filter-previous"); });
+  search_filter_clear_peer_.SetVisible(
+      parent, open && filter_clear_visible,
+      [this]() { NotifySearchPeer("filter-clear"); });
 }
 
 void HomedeckWin32::NotifySearchPeer(const char* action) {
@@ -4448,21 +4552,41 @@ void HomedeckWin32::HandleGotoAchievementsKey() {
 
 void HomedeckWin32::HandleDismissKey() {
   if (picking_file_) {
+    if (dismiss_pending_ != 0) --dismiss_pending_;
     return;
   }
   if (channel_ == nullptr) {
+    if (dismiss_pending_ != 0) --dismiss_pending_;
     return;
   }
   OutputDebugStringW(
       L"homedeck: HandleDismissKey → Dart dismissOverlay\n");
-  channel_->InvokeMethod("dismissOverlay", nullptr);
+  channel_->InvokeMethod(
+      "dismissOverlay", nullptr,
+      std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
+          [this](const flutter::EncodableValue*) {
+            if (dismiss_pending_ != 0) --dismiss_pending_;
+            AppendScanTrace("focus_dismiss acknowledged pending=" +
+                            std::to_string(dismiss_pending_));
+          },
+          [this](const std::string&, const std::string&,
+                 const flutter::EncodableValue*) {
+            if (dismiss_pending_ != 0) --dismiss_pending_;
+            AppendScanTrace("focus_dismiss error");
+          },
+          [this]() {
+            if (dismiss_pending_ != 0) --dismiss_pending_;
+            AppendScanTrace("focus_dismiss not_implemented");
+          }));
 }
 
 void HomedeckWin32::HandleNudgeKey(WPARAM vk) {
   if (picking_file_) {
+    EndPeerNavigation();
     return;
   }
   if (channel_ == nullptr) {
+    EndPeerNavigation();
     return;
   }
   const char* direction = nullptr;
@@ -4486,6 +4610,7 @@ void HomedeckWin32::HandleNudgeKey(WPARAM vk) {
       direction = "nextFolder";
       break;
     default:
+      EndPeerNavigation();
       return;
   }
   OutputDebugStringW(L"homedeck: HandleNudgeKey → Dart nudge\n");
@@ -4493,9 +4618,7 @@ void HomedeckWin32::HandleNudgeKey(WPARAM vk) {
     layout_nudge_tick_ = GetTickCount64();
     AppendScanTrace(std::string("layout_nudge direction=") + direction);
   }
-  channel_->InvokeMethod(
-      "nudge",
-      std::make_unique<flutter::EncodableValue>(direction));
+  NotifyNavigationPeer("nudge", direction, true);
 }
 
 void HomedeckWin32::HandleConfirmKey() {
