@@ -7110,7 +7110,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onCollections() {
     if (mounted) {
-      setState(() {});
+      setState(() {
+        final held = _searchCollectionReturn;
+        final visited = held == null ? null : _collections.byId(held.collectionId);
+        // Store events can rename the visited collection without going through
+        // the naming sheet. Follow its identity before title-based rendering
+        // and Back validation; a reused old title belongs to another collection.
+        if (_insideFolder && visited != null && _folderTitle != visited.name) {
+          _folderTitle = visited.name;
+        }
+      });
       _syncCollectionPeers();
       // M87: collections are Search results.
       _search?.reindex();

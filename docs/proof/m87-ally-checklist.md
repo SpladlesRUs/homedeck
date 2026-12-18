@@ -118,6 +118,13 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
 
 ### Collection regression cases
 
+- **Store-event rename seam (synthetic control).** While Search is held by
+  its visited collection, rename that collection through the real store event
+  path without the naming sheet. Its open label must follow the stable ID and
+  B must restore Search from Home/root/interior origins, including renamed-away
+  matches and old-title reuse. `test/ui/search_collection_store_event_test.dart`
+  covers this controlled seam, deletion/replacement and zero navigation launches;
+  it is not a claim of an additional ordinary UI or native device reproduction.
 - **Rename plus local cover edit after the #97 refresh (pending device
   validation).** From Home, a root collection tile and an unrelated
   collection interior, open a collection through Search, rename it, then
