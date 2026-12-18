@@ -108,49 +108,82 @@ class GameMediaPanel extends StatelessWidget {
               ),
       );
 
-  Widget _slots() => ListView(
-    children: [
-      for (final slot in ArtSlot.values)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              _image(
-                art?.pathFor(slot) ??
-                    (slot == ArtSlot.icon ? icon?.path : null),
+  // These six controller rows must exist even when outside the viewport so
+  // the selected row can reveal itself after layout at small logical sizes.
+  Widget _slots() => SingleChildScrollView(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final slot in ArtSlot.values)
+          _revealSelection(
+            session.row == slot.index,
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  _image(
+                    art?.pathFor(slot) ??
+                        (slot == ArtSlot.icon ? icon?.path : null),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      '${slot.name.toUpperCase()} · ${_source(slot)}',
+                      key: Key('media-slot-${slot.name}'),
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ),
+                  _button(
+                    'Choose image…',
+                    'media-choose-${slot.name}',
+                    session.row == slot.index && session.column == 0,
+                    () => session.choose(slot),
+                  ),
+                  const SizedBox(width: 12),
+                  _button(
+                    'Reset to default',
+                    'media-reset-${slot.name}',
+                    session.row == slot.index && session.column == 1,
+                    () => session.reset(slot),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  '${slot.name.toUpperCase()} · ${_source(slot)}',
-                  key: Key('media-slot-${slot.name}'),
-                  style: const TextStyle(color: Colors.white),
-                ),
-              ),
-              _button(
-                'Choose image…',
-                'media-choose-${slot.name}',
-                session.row == slot.index && session.column == 0,
-                () => session.choose(slot),
-              ),
-              const SizedBox(width: 12),
-              _button(
-                'Reset to default',
-                'media-reset-${slot.name}',
-                session.row == slot.index && session.column == 1,
-                () => session.reset(slot),
-              ),
-            ],
+            ),
           ),
+        _button('Close', 'media-close', session.row == 4, onClose),
+        _button(
+          'SteamGridDB covers…',
+          'media-online',
+          session.row == 5,
+          session.openOnline,
         ),
-      _button('Close', 'media-close', session.row == 4, onClose),
-      _button(
-        'SteamGridDB covers…',
-        'media-online',
-        session.row == 5,
-        session.openOnline,
-      ),
-    ],
+      ],
+    ),
+  );
+
+  Object get _selection => (
+    session.online,
+    session.browser,
+    session.enteringKey,
+    session.row,
+    session.column,
+    session.onlineRow,
+  );
+
+  Widget _revealSelection(bool selected, Widget child) => Builder(
+    builder: (context) {
+      if (selected) {
+        final selection = _selection;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          // A later controller move or leaving this screen supersedes the
+          // queued reveal. Jump immediately, without competing animations.
+          if (context.mounted && selection == _selection) {
+            Scrollable.ensureVisible(context, alignment: 0.5);
+          }
+        });
+      }
+      return child;
+    },
   );
 
   Widget _online() {
@@ -265,31 +298,25 @@ class GameMediaPanel extends StatelessWidget {
     VoidCallback action,
   ) => Semantics(
     selected: selected,
-    child: Builder(
-      builder: (context) {
-        if (selected && session.online && !session.enteringKey) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) {
-              Scrollable.ensureVisible(context, alignment: 0.5);
-            }
-          });
-        }
-        return OutlinedButton(
-          key: Key(key),
-          onPressed: session.busy ? null : action,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.white,
-            backgroundColor: selected
-                ? HomeDeckColors.deepIndigo
-                : Colors.transparent,
-            side: BorderSide(
-              color: selected ? HomeDeckColors.cyan : HomeDeckColors.muted,
-              width: selected ? 3 : 1,
-            ),
+    child: _revealSelection(
+      selected &&
+          !session.enteringKey &&
+          (session.online || session.row >= ArtSlot.values.length),
+      OutlinedButton(
+        key: Key(key),
+        onPressed: session.busy ? null : action,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.white,
+          backgroundColor: selected
+              ? HomeDeckColors.deepIndigo
+              : Colors.transparent,
+          side: BorderSide(
+            color: selected ? HomeDeckColors.cyan : HomeDeckColors.muted,
+            width: selected ? 3 : 1,
           ),
-          child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
-        );
-      },
+        ),
+        child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+      ),
     ),
   );
 

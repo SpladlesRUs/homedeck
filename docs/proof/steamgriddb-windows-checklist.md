@@ -76,8 +76,25 @@ network flow is verified exclusively with mocked HTTP in Flutter tests.
   remains visible at 1280×800 and narrower layouts. Repeated same-path cover
   replacement should refresh art without launching a game or opening another
   screen. Use existing media/art stress tests.
+- At a 1280×800 physical window and 150% display scaling (about 853×533
+  logical), use a title that wraps the Manage Media header to three lines.
+  Open Library tile menu → Manage Media and press Down five times. The
+  SteamGridDB row and its selected highlight must be entirely inside the
+  scroll viewport. Check each local slot row, Close and both Choose/Reset
+  columns; repeat rapid Down/Up bursts to both limits and in both directions.
+  A must activate the highlighted row only. Open SteamGridDB without searching,
+  B back to its still-visible local row, then choose another local slot and
+  return from the image browser. Repeat at 100% scaling; no game launch,
+  credential read or HTTP call is expected during navigation. Permanent mocked
+  controller/viewport coverage: `test/ui/media_slots_viewport_test.dart`.
 - Run existing Windows CI smokes, including the unchanged M60 harness and
   local-media smoke. M60 source, force-wake/empty-rescan paths and harness
   must remain unchanged by this feature.
 
 Do not merge, release, access Ally, modify PR #94, or test live credentials.
+
+For any separately authorized future package, preserve the previous local
+staging only as a template. Apply the bot-home
+`memory/ally-root-default.patch` to its device scripts **before** computing any
+source inventory, manifest or archive hashes, and use explicit `-Root` in every
+verification/staging invocation. Do not reuse superseded binaries or hashes.
