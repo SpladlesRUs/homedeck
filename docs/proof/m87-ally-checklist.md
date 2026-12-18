@@ -291,14 +291,9 @@ inactive/resumed transition before raw Enter (also numpad/runner controls) and
 before the first Settings frame. Exactly one selected action must run, with no
 extra launch; clearing Recents must persist to disk and an independent restart.
 Repeat ordinary keyboard, cancel/reopen, rapid queued close/reopen and mixed
-runner/raw echoes, including native Down/Enter delivered in one batch with rows
-already built. No selection, held-key repeats or background/unproven input may
-clear or replay later. Flutter can be inactive between HomeDeck-owned windows;
-that route requires a fresh foreground ownership check for each queued action,
-without treating hidden/paused/detached or failed/unknown checks as foreground.
-Late replies cannot act after closing/reopening or a lifecycle change.
-Text entry, nested dialogs and modified Enter shortcuts retain their own input.
-Keep the app-2 Home/Search
+runner/raw echoes. No selection, held-key repeats, inactive input or a queue
+drained while inactive may clear or replay later. Text entry, nested dialogs and
+modified Enter shortcuts retain their own input. Keep the app-2 Home/Search
 return and all prior collection controls. `settings_resume_input_test.dart`
 qualifies these synthetic lifecycle/input contracts only; this scoped fix does
 not establish the cause of the Windows Borderless/retained-Recents screenshot.
