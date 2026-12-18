@@ -1,6 +1,7 @@
 #include "homedeck_win32.h"
 
 #include <flutter/standard_method_codec.h>
+#include <flutter/method_result_functions.h>
 #include <commdlg.h>
 #include <objidl.h>
 #include <shellapi.h>
@@ -2396,6 +2397,9 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
                         ? instance_->window_->GetHandle()
                         : nullptr;
         if (hwnd != nullptr) {
+          ++instance_->dismiss_pending_;
+          instance_->SetFocusedLaunch(L"", L"");
+          AppendScanTrace("focus_dismiss queued");
           PostMessageW(hwnd, WM_HOMEDECK_DISMISS, 0, 0);
           return 1;
         }
@@ -2438,6 +2442,18 @@ bool HomedeckWin32::HandleWindowEnter() {
 }
 
 bool HomedeckWin32::HandleEnter(bool from_hook) {
+  // Preserve input order even when Enter arrives before the queued Escape
+  // reaches Dart. Confirm is queued behind dismiss, never a cached launch.
+  // This ends on the actual Dart acknowledgement, not a timing heuristic.
+  if (dismiss_pending_ != 0) {
+    HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
+    if (hwnd != nullptr) {
+      AppendScanTrace("focus_enter route=confirm dismiss_pending=" +
+                      std::to_string(dismiss_pending_));
+      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      return true;
+    }
+  }
   // Library remove confirm arms Enter → WM_HOMEDECK_CONFIRM (not launch).
   // `settings-open` was just Invoked: Enter belongs to Settings even before
   // Dart has opened it and cleared the mirror (Ally FAIL @ a6ab566 launched
@@ -2557,6 +2573,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   if (from_hook && !focused_path_.empty()) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
+      AppendScanTrace("focus_enter route=mirror target=" + Utf8FromUtf16(focused_path_.c_str()));
       posted_launch_path_ = focused_path_;
       posted_launch_args_ = focused_args_;
       posted_launch_cwd_ = focused_cwd_;
@@ -2642,6 +2659,9 @@ void HomedeckWin32::SetFocusedLaunch(const std::wstring& path,
                                      const std::wstring& args,
                                      const std::wstring& cwd,
                                      bool maximized, bool cwd_optional) {
+  if (path != focused_path_) {
+    AppendScanTrace("focus_mirror target=" + Utf8FromUtf16(path.c_str()));
+  }
   focused_path_ = path;
   focused_args_ = args;
   focused_cwd_ = path.empty() ? std::wstring() : cwd;
@@ -2819,6 +2839,8 @@ void HomedeckWin32::NotifyRecentsPeer(const char* action) {
 void HomedeckWin32::SetLibraryPeers(bool library_tab,
                                     const std::wstring& open_folder,
                                     const std::wstring& folder_status) {
+  AppendScanTrace("library_focus open=" + Utf8FromUtf16(open_folder.c_str()) +
+                  " status=" + Utf8FromUtf16(folder_status.c_str()));
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   const bool in_folder = !folder_status.empty();
   library_open_peer_.SetVisible(parent, library_tab,
@@ -4468,14 +4490,32 @@ void HomedeckWin32::HandleGotoAchievementsKey() {
 
 void HomedeckWin32::HandleDismissKey() {
   if (picking_file_) {
+    if (dismiss_pending_ != 0) --dismiss_pending_;
     return;
   }
   if (channel_ == nullptr) {
+    if (dismiss_pending_ != 0) --dismiss_pending_;
     return;
   }
   OutputDebugStringW(
       L"homedeck: HandleDismissKey → Dart dismissOverlay\n");
-  channel_->InvokeMethod("dismissOverlay", nullptr);
+  channel_->InvokeMethod(
+      "dismissOverlay", nullptr,
+      std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
+          [this](const flutter::EncodableValue*) {
+            if (dismiss_pending_ != 0) --dismiss_pending_;
+            AppendScanTrace("focus_dismiss acknowledged pending=" +
+                            std::to_string(dismiss_pending_));
+          },
+          [this](const std::string&, const std::string&,
+                 const flutter::EncodableValue*) {
+            if (dismiss_pending_ != 0) --dismiss_pending_;
+            AppendScanTrace("focus_dismiss error");
+          },
+          [this]() {
+            if (dismiss_pending_ != 0) --dismiss_pending_;
+            AppendScanTrace("focus_dismiss not_implemented");
+          }));
 }
 
 void HomedeckWin32::HandleNudgeKey(WPARAM vk) {

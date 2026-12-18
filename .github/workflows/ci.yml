@@ -126,6 +126,22 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_library_paging_smoke.ps1
+      - name: Native Library launch focus (real Escape/Enter and UIA, harmless counters)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_focus_counter_test.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_library_launch_focus_smoke.ps1
+      - name: Upload Library launch focus evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-library-launch
+          path: |
+            smoke-library-launch
+            smoke-diag/focus_*.png
+          if-no-files-found: ignore
       - name: Game art smoke (Steam librarycache fixture shows real art via game-art-state; no hung probes)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell

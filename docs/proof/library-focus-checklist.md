@@ -57,6 +57,48 @@ autostart state afterward. Leave the M60 harness and its gates unchanged.
 Use a local fixture library with at least 14 games in one folder; use a
 harmless fixture executable to count launches.
 
+### Native Enter cache regression (item 270 e6626)
+
+Mac validation at the unchanged base `60b5eb1` reproduced five failing
+native-target mirror cases without retaining/injecting stale callbacks:
+Back left Game 04 cached at the root, and open did not mirror the first
+game. The fix passes all five, 28 focused tests and 749 full-suite tests
+(five existing skips), with the same seven informational analysis notices.
+Windows native input/acknowledgement timing remains a CI/device evidence
+requirement; these Mac widget results alone do not prove that timing.
+
+Run `tool/windows_library_launch_focus_smoke.ps1` from the verified local
+handoff with the matching release EXE. It creates 14 harmless counter
+windows, isolates Start Menu discovery, preserves/restores the profile,
+and never starts an installed game. Keep both source/helper files beside
+the script. Retain its console output, `smoke-library-launch/focus-trace.txt`,
+per-target start logs, failure screenshots and crash/probe results.
+
+- With no injected callbacks, open Native and Down to Fixture 04 Shared
+  Pilot. Send Escape then Enter in one global sequence, without a poll or
+  delay between them. Repeat with 1200 ms between the keys. Both reopen
+  Native at Fixture 01 First Pilot with zero launches of every counter.
+- Repeat with UIA Back/Open, and with Escape then UIA Open. After reopen,
+  wait 1850 ms before one deliberate Enter. Only Fixture 01 increments
+  once, not Fixture 04. The wait separates the deliberate press from the
+  existing echo guards; it is not a fix or a delay before rapid reopen.
+- Fresh Down to Fixture 04 followed by deliberate Enter must increment
+  only 04 once. Reopen at 01, Next selects page-two item 10; deliberate
+  Enter increments only 10. Previous returns to 01 and Enter launches 01
+  once. Prev/Next preserve the current row when starting elsewhere.
+- Compare `focus_mirror target=`, `focus_dismiss queued/acknowledged` and
+  `focus_enter route=confirm|mirror` with UIA page/focus state and exact
+  per-target counter/`launch_dispatch` deltas. A rapid Enter arriving before
+  Dart acknowledges Escape is queued behind dismiss, not dropped. Native
+  timing is proven only when the trace actually records that ordering.
+
+The original M60 harness and all four gates remain unchanged. Observe its
+own `sawBusy=True` output; do not add stricter in-flight timing assertions.
+M80 history is checked separately from restored Search selection and
+query/filter/key state because opening a collection intentionally saves
+its query. Home Chat alone coordinates any device run using local files;
+no device source-hosting downloads, API/authentication or git are required.
+
 - Open Library, open the fixture folder, focus its fourth game, then B.
   The root folder must have the selection ring; A reopens the folder with
   zero game launches. Repeat with keyboard Escape / Enter and UIA focus.

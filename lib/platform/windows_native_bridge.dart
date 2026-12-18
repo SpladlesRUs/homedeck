@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 /// Method channel to the Windows runner (`homedeck/win32`).
@@ -1456,6 +1457,10 @@ class WindowsNativeBridge {
     }
   }
 
+  /// Observe the requested runner target without native I/O in widget tests.
+  @visibleForTesting
+  static void Function(String? path)? focusedLaunchObserver;
+
   /// Tell the runner which path Enter should ShellExecute (keyboard hook).
   static Future<void> setFocusedLaunch(
     String? path, {
@@ -1464,6 +1469,7 @@ class WindowsNativeBridge {
     bool maximized = false,
     String? startIn,
   }) async {
+    focusedLaunchObserver?.call(path);
     if (!Platform.isWindows) {
       return;
     }

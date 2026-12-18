@@ -249,6 +249,23 @@ void main() {
     }
     expect(_state, contains('focused=Moon Picks '));
 
+    final session = tester
+        .widget<GlobalSearchSheet>(find.byType(GlobalSearchSheet))
+        .session;
+    final restoredState = (
+      session.query,
+      session.filter,
+      session.focusedHit?.id,
+      session.keyboardVisible,
+      session.keyRow,
+      session.keyCol,
+      session.chipsFocused,
+      session.chipIndex,
+      session.resultIndex,
+    );
+    expect(harness.controller.searchHistory.entries, isEmpty);
+    expect(session.recent, isEmpty);
+
     await _a(tester, harness);
     expect(_sheet, findsNothing);
     expect(_state, isEmpty);
@@ -259,6 +276,24 @@ void main() {
     await _pad(tester, harness, GamepadButton.b);
     await tester.pump();
     expect(_sheet, findsOneWidget);
+    final restored = tester
+        .widget<GlobalSearchSheet>(find.byType(GlobalSearchSheet))
+        .session;
+    expect((
+      restored.query,
+      restored.filter,
+      restored.focusedHit?.id,
+      restored.keyboardVisible,
+      restored.keyRow,
+      restored.keyCol,
+      restored.chipsFocused,
+      restored.chipIndex,
+      restored.resultIndex,
+    ), restoredState);
+    // M80 records the query on collection open. History is independent of
+    // exact restoration of query/filter/result and keyboard/chip focus.
+    expect(harness.controller.searchHistory.entries, ['moon']);
+    expect(restored.recent, ['moon']);
     expect(
       _state,
       'query=moon results=4 focused=Moon Picks keyboard=off recent=1 '

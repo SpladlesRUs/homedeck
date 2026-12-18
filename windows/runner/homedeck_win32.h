@@ -1381,6 +1381,8 @@ class HomedeckWin32 {
   // Set when the hook ran HandleEnter for a press it did not consume.
   bool hook_enter_pending_ = false;
   DWORD hook_enter_tick_ = 0;
+  // Escape has been queued, but Dart has not acknowledged its focus change.
+  unsigned int dismiss_pending_ = 0;
   // `playClick` WAVs by frequency; PlaySound(SND_ASYNC) reads them while
   // playing, so they live as long as the runner.
   std::map<int32_t, std::vector<uint8_t>> click_wavs_;

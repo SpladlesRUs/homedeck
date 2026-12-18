@@ -70,8 +70,12 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
    collection with `{DOWN}`. `{ENTER}` (or `search-result-activate`):
    `search-state` disappears, `library-folder-page` reads `<collection>:
    page 1 of …`, one `search_collection_open`, **0 `launch_dispatch`**.
-   `{ESC}`: `search-state` is back with the **same** Name as before the
-   Enter (query, `focused=<collection>`), one `search_collection_back`.
+   `{ESC}`: query, filter, focused collection/result, keyboard visibility
+   and key/chip focus return exactly, with one `search_collection_back`.
+   Check history independently: M80 intentionally records the query on
+   collection open, so `recent=0` becoming `recent=1` is expected when the
+   added history entry is that query. Do not require the whole Name to
+   remain byte-identical across that intentional recent-count change.
    Second `{ESC}` closes Search: the same Home tile is focused. Repeat
    from inside a Library folder: Search returns over that folder, then
    closing Search lands on the same tile. `{ENTER}` on a game inside the
@@ -161,7 +165,7 @@ Run the M60 empty-rescan harness unchanged (preserve-sawBusy, fresh empty
 profile, `--skip-first-run`), twice:
 
 1. `INVOKED_VIA=library-empty-rescan` (AutomationId Invoke).
-2. `library_rescan_busy_chrome`: `sawBusy=True` during Invoke.
+2. `library_rescan_busy_chrome`: the original harness reports `sawBusy=True`.
 3. Populate within 90 s of Invoke without the Epic fallback
    (`path=rescan`).
 4. No `library-rescanning` / `HomeDeckLibraryRescanningUiaPeer` at cold
@@ -169,7 +173,8 @@ profile, `--skip-first-run`), twice:
    peer at cold Empty or at empty rest (Search is closed).
 
 Do not weaken or substitute these gates. M87 adds nothing to the scan
-path.
+path. Do not add a concurrent-observation or first-busy-before-Invoke-return
+requirement; use the original unchanged M60 harness and its four outputs.
 
 ### M80 Search
 

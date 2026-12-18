@@ -6905,6 +6905,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (id != null) {
       _nodeFor(id).requestFocus();
     }
+    _syncNativeFocusedLaunch();
   }
 
   /// After Rescan / import adds Library records, open the record's folder and
@@ -7006,6 +7007,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (id != null) {
       _nodeFor(id).requestFocus();
     }
+    _syncNativeFocusedLaunch();
   }
 
   LibrarySection? _sectionByTitle(String title) {
@@ -8549,9 +8551,6 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Mirror the focused exe/lnk/URI into the runner so Ally SendKeys Enter
   /// can ShellExecute without a Flutter KeyEvent (WH_KEYBOARD_LL path).
   void _syncNativeFocusedLaunch() {
-    if (!Platform.isWindows) {
-      return;
-    }
     if (_overlayOpen || _homeFocusOffLaunch) {
       // Clear so Add-sheet Enter confirms instead of re-launching a prior tile.
       // M79: edit mode and the Home chrome never hand Enter a launch target.
@@ -8588,9 +8587,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _syncNativeFocusedLaunchAwait() async {
-    if (!Platform.isWindows) {
-      return;
-    }
     if (_homeFocusOffLaunch || _tab == HomeTab.achievements) {
       await WindowsNativeBridge.setFocusedLaunch(null);
       return;
@@ -10618,6 +10614,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 _chipsFocused = false;
               });
             }
+            _syncNativeFocusedLaunch();
           },
           onHover: (id) => setState(() => _hoveredId = id),
           onLaunch: (app) {

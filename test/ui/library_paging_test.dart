@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/platform_folder.dart';
 import 'package:homedeck/ui/library_view.dart';
 import 'package:material_ui/material_ui.dart';
@@ -57,6 +58,83 @@ VoidCallback _accessFocus(WidgetTester tester, Key key, String label) => tester
     .onDidGainAccessibilityFocus!;
 
 void main() {
+  // Observe the exact target sent to the runner, rather than only exercising
+  // Dart's A handler (the Windows Enter hook prefers this cached target).
+  for (final reopen in ['rapid', '1200ms', 'UIA back', 'Escape then UIA']) {
+    testWidgets('native Enter mirror follows Back/open: $reopen', (
+      tester,
+    ) async {
+      _setView(tester);
+      String? nativeTarget;
+      WindowsNativeBridge.focusedLaunchObserver = (path) => nativeTarget = path;
+      addTearDown(() => WindowsNativeBridge.focusedLaunchObserver = null);
+      final harness = await _libraryOnly(tester, 14);
+      await pumpHomeDeck(tester, harness);
+      await _openNativeFolder(tester);
+      await WindowsNativeBridge.onNudge!('down');
+      await tester.pump();
+      expect(nativeTarget, endsWith('Game 04.exe'));
+      if (reopen == 'UIA back') {
+        tester.widget<LibraryView>(find.byType(LibraryView)).onCloseFolder!();
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      }
+      // Must clear synchronously, even before the root is rendered.
+      expect(nativeTarget, isNull);
+      if (reopen == '1200ms') {
+        await tester.pump(const Duration(milliseconds: 1200));
+      }
+      if (reopen.contains('UIA')) {
+        tester.widget<LibraryView>(find.byType(LibraryView)).onOpenFolder!(
+          'Native',
+        );
+      } else {
+        await WindowsNativeBridge.onConfirmFocused!();
+      }
+      expect(nativeTarget, endsWith('Game 01.exe'));
+      await tester.pump();
+      expect(harness.adapter.launchCount, 0);
+      expect(
+        tester.widget<LibraryView>(find.byType(LibraryView)).focusedId,
+        'app-1',
+      );
+      // Confirmation echo guards use a real Stopwatch, not the frame clock.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1850)),
+      );
+      // A native launch would use this target, not Dart's separate focusedId.
+      expect(nativeTarget, endsWith('Game 01.exe'));
+      harness.gamepad.emit(GamepadButton.a);
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      expect(harness.adapter.launched.single.value, nativeTarget);
+    });
+  }
+
+  testWidgets('native mirror follows fresh accessibility focus and paging', (
+    tester,
+  ) async {
+    _setView(tester);
+    String? nativeTarget;
+    WindowsNativeBridge.focusedLaunchObserver = (path) => nativeTarget = path;
+    addTearDown(() => WindowsNativeBridge.focusedLaunchObserver = null);
+    final harness = await _libraryOnly(tester, 14);
+    await pumpHomeDeck(tester, harness);
+    await _openNativeFolder(tester);
+    expect(nativeTarget, endsWith('Game 01.exe'));
+    _accessFocus(tester, const ValueKey('tile-app-4'), 'Game 04')();
+    expect(nativeTarget, endsWith('Game 04.exe'));
+    await tester.pump();
+    _accessFocus(tester, const ValueKey('tile-app-1'), 'Game 01')();
+    await tester.pump();
+    tester.widget<LibraryView>(find.byType(LibraryView)).onPage!(1);
+    expect(nativeTarget, endsWith('Game 10.exe'));
+    await tester.pump();
+    tester.widget<LibraryView>(find.byType(LibraryView)).onPage!(-1);
+    expect(nativeTarget, endsWith('Game 01.exe'));
+    expect(harness.adapter.launchCount, 0);
+  });
+
   for (final delivery in ['none', 'before redraw', 'after redraw', 'fresh']) {
     testWidgets('same-frame B then A: $delivery focus callback', (
       tester,
