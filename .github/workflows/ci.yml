@@ -26,6 +26,9 @@ jobs:
           cache: true
       - name: Analyze
         run: flutter analyze --no-fatal-infos
+      - name: Media artwork identity path contract
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_media_art_path_test.ps1
       - name: Test
         run: flutter test
       - name: Layout timing measurement contract (raw query/send overhead retained)

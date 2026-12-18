@@ -5117,3 +5117,33 @@ reset markers, alias suppression, ordinary Steam fallback, rename,
 reopen/persistence, reset failure, image refresh and stale index handling.
 Device checks remain in docs/proof/steamgriddb-windows-checklist.md; Mac
 mocks do not prove Windows file sharing or native credential behavior.
+
+### Artwork identity review: malformed strings and file candidates
+
+Two independent controls reproduced failures on 9d4ba2e: imported JSON IDs
+containing distinct lone surrogates aliased through UTF-8 replacement, and
+a directory named cover.png shadowed a surviving box.jpg after a failed
+replacement. Lasting regression tests now cover both failure paths.
+
+Every well-formed UTF-16 string still uses the exact prior UTF-8 SHA-256
+directory, including literal U+FFFD, composed/decomposed text and valid
+surrogate pairs. No valid-ID path is migrated or reinterpreted. An ID with
+any unpaired surrogate instead uses art/games/utf16/<sha256(UTF-16BE code
+units)>/. All original code units are retained without replacement, and
+the namespace is disjoint from every valid-ID digest directory. Former
+lossy malformed-ID folders are left untouched and are not read as owned
+art for a malformed ID: they may belong to a legitimate U+FFFD-containing
+ID, so automatic assignment or migration would be unsafe. A user may
+explicitly reselect an old image; legacy title-folder fallback otherwise
+keeps its established read-only behavior.
+
+Image candidates now require a non-empty real file. A directory (or empty
+file) named as an image cannot suppress a valid owned alias or legacy
+fallback after import/download failure. Reset suppression and non-destructive
+legacy handling are unchanged.
+
+Frozen cross-language path vectors cover valid UTF-8 and malformed UTF-16
+identities, and the Windows media smoke extracts/tests its pure path helper
+against those same vectors before normal Flutter tests in CI. No M60 polling,
+Search, Library or credential code is changed. Windows runtime and device
+checks remain deferred; the path helper contract is tested on Mac PowerShell.

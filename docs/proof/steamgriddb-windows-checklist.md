@@ -25,6 +25,18 @@ network flow is verified exclusively with mocked HTTP in Flutter tests.
   Credential Manager target is removed for this disposable Windows user.
   Credential Manager/native ABI behavior is pending real Windows validation;
   Mac and mocked tests do not prove it.
+- Run tool/tests/windows_media_art_path_test.ps1. Its frozen vectors must
+  preserve existing paths for literal U+FFFD and valid surrogate pairs, while
+  each lone-surrogate imported ID gets a distinct utf16 namespace. In an
+  isolated synthetic library, save/reset a malformed-ID game's image and
+  confirm valid U+FFFD-ID and other malformed-ID art remain byte-identical.
+  Do not migrate or delete the old ambiguous lossy folders.
+- Block an owned cover.png destination with a directory and keep a real
+  box.jpg alias plus legacy cover. Local and mocked-download replacement must
+  fail cleanly, preserve both real files, emit no change callback and clean
+  temporary files. The alias must still resolve; if removed, legacy should
+  resolve until that game's reset marker suppresses it. A directory must
+  never be returned as an image path.
 - In a disposable profile, create two different game records with exactly the
   same title, and another pair named Pilot: One / Pilot One. Import different
   local images and verify each game owns its own art/games/<ID hash>/ PNG.

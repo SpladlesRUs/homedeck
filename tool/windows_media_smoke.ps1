@@ -45,15 +45,39 @@ function LibJson() {
   if (-not (Test-Path $lib)) { return $null }
   try { return (Get-Content $lib -Raw | ConvertFrom-Json) } catch { return $null }
 }
-# Same SHA-256 of the persisted stable game ID as gameArtDirectory in Dart.
+# Preserve valid UTF-8 paths; malformed IDs use lossless UTF-16BE separately.
+# Pure function extracted by windows_media_art_path_test.ps1.
+function GameArtDirectory([string]$gameId) {
+  $malformed = $false
+  for ($i = 0; $i -lt $gameId.Length; $i++) {
+    $unit = [int][char]$gameId[$i]
+    if ($unit -ge 0xd800 -and $unit -le 0xdbff) {
+      if ($i + 1 -lt $gameId.Length -and [int][char]$gameId[$i + 1] -ge 0xdc00 -and [int][char]$gameId[$i + 1] -le 0xdfff) {
+        $i++
+      } else { $malformed = $true; break }
+    } elseif ($unit -ge 0xdc00 -and $unit -le 0xdfff) { $malformed = $true; break }
+  }
+  if ($malformed) {
+    $raw = New-Object 'System.Collections.Generic.List[byte]'
+    foreach ($ch in $gameId.ToCharArray()) {
+      $raw.Add([byte](([int]$ch) -shr 8))
+      $raw.Add([byte](([int]$ch) -band 255))
+    }
+    $bytes = $raw.ToArray()
+    $prefix = 'art\games\utf16'
+  } else {
+    $bytes = [Text.Encoding]::UTF8.GetBytes($gameId)
+    $prefix = 'art\games'
+  }
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { $digest = [BitConverter]::ToString($sha.ComputeHash([byte[]]$bytes)).Replace('-', '').ToLowerInvariant() }
+  finally { $sha.Dispose() }
+  return "$prefix\$digest"
+}
 function MediaArtPath([string]$slot) {
   $game = @((LibJson).apps | Where-Object { $_.displayName -eq 'Media Epic' }) | Select-Object -First 1
   if ($null -eq $game -or -not $game.id) { throw 'Media fixture ID missing' }
-  $sha = [Security.Cryptography.SHA256]::Create()
-  try {
-    $digest = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$game.id))).Replace('-', '').ToLowerInvariant()
-  } finally { $sha.Dispose() }
-  return Join-Path $profileDir ("art\games\{0}\{1}.png" -f $digest, $slot)
+  return Join-Path $profileDir ((GameArtDirectory ([string]$game.id)) + "\$slot.png")
 }
 function AppCount() { $j = LibJson; if ($null -eq $j) { return 0 }; return @($j.apps).Count }
 function HomePins() {

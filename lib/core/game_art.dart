@@ -306,8 +306,36 @@ String artSlugFor(String displayName) {
 /// Owned media is keyed by the stable HomeDeck record ID, never by a title
 /// or launch path. Fixed lowercase hex avoids separators, reserved names,
 /// Windows case folding and unbounded filenames, including imported IDs.
-String gameArtDirectory(String root, String gameId) =>
-    p.join(root, 'games', sha256.convert(utf8.encode(gameId)).toString());
+String gameArtDirectory(String root, String gameId) {
+  final units = gameId.codeUnits;
+  var malformed = false;
+  for (var i = 0; i < units.length; i++) {
+    final unit = units[i];
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      if (i + 1 < units.length &&
+          units[i + 1] >= 0xdc00 &&
+          units[i + 1] <= 0xdfff) {
+        i++;
+      } else {
+        malformed = true;
+        break;
+      }
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      malformed = true;
+      break;
+    }
+  }
+  if (malformed) {
+    // UTF-8 replaces lone surrogates with U+FFFD. Preserve every original
+    // UTF-16 code unit instead, in a namespace disjoint from all valid IDs.
+    final bytes = [
+      for (final unit in units) ...[unit >> 8, unit & 0xff],
+    ];
+    return p.join(root, 'games', 'utf16', sha256.convert(bytes).toString());
+  }
+  // Keep every existing valid UTF-8 path exactly, including U+FFFD and pairs.
+  return p.join(root, 'games', sha256.convert(utf8.encode(gameId)).toString());
+}
 
 /// A per-slot reset suppresses legacy title overrides without deleting or
 /// migrating files that may also belong to other games.
@@ -496,7 +524,8 @@ String? _pick(String dir, List<String> names, List<String> stems) {
   for (final stem in stems) {
     for (final name in names) {
       if (p.basenameWithoutExtension(name).toLowerCase() == stem &&
-          _isImage(name)) {
+          _isImage(name) &&
+          _nonEmpty(p.join(dir, name))) {
         return p.join(dir, name);
       }
     }
