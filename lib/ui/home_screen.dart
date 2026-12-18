@@ -10848,6 +10848,15 @@ class _HomeScreenState extends State<HomeScreen> {
           minLength: HomePager.slotCount(pages, metrics),
         );
         final homeFocusEpoch = _libraryFocusEpoch;
+        final focusState = _library.state;
+        final focusSurface = (
+          _tab,
+          _homeLayout,
+          _homeEditing,
+          page,
+          _chromeIndex,
+          _editBarIndex,
+        );
         return Column(
           children: [
             if (_homeEditing) _homeEditBar(metrics),
@@ -10875,10 +10884,24 @@ class _HomeScreenState extends State<HomeScreen> {
                   // Home and Library reuse game FocusNodes. A callback from
                   // before the Search/collection round trip is no longer input
                   // from this Home surface, even after its overlay is gone.
+                  // Accessibility can also retain a tile callback after
+                  // unpinning or paging. Only the current surface may change
+                  // selection; fresh tile focus still intentionally leaves the
+                  // edit bar.
                   if (!mounted ||
                       _tab != HomeTab.home ||
                       _overlayOpen ||
-                      _libraryFocusEpoch != homeFocusEpoch) {
+                      _libraryFocusEpoch != homeFocusEpoch ||
+                      !identical(_library.state, focusState) ||
+                      focusSurface != (
+                        _tab,
+                        _homeLayout,
+                        _homeEditing,
+                        _displayPage(metrics),
+                        _chromeIndex,
+                        _editBarIndex,
+                      ) ||
+                      !_pageFocusIds(page, metrics).contains(id)) {
                     return;
                   }
                   if (_focusedId != id) {

@@ -469,4 +469,95 @@ void main() {
       );
     });
   }
+  // Deliberately replay saved production callbacks; this is not device/UIA acceptance.
+  for (final stale in [false, true]) {
+    testWidgets(
+      'injected retained accessibility: removed collection delayed focus stale=$stale',
+      (tester) async {
+        final h = await _setUp(tester);
+        final id = _racing();
+        await tester.runAsync(() => h.controller.pinCollectionToHome(id));
+        await _settle(tester);
+        await _press(tester, GamepadButton.dpadUp);
+        await _a(tester);
+        for (var i = 0; i < 4; i++) {
+          await _press(tester, GamepadButton.dpadRight);
+        }
+        expect(_edit, contains('focus=collection:$id'));
+        final semantics = tester.widget<Semantics>(
+          find
+              .descendant(
+                of: find.byKey(ValueKey('tile-collection:$id')),
+                matching: find.byWidgetPredicate(
+                  (w) =>
+                      w is Semantics &&
+                      w.properties.onDidGainAccessibilityFocus != null,
+                ),
+              )
+              .first,
+        );
+        final delayed = semantics.properties.onDidGainAccessibilityFocus!;
+        await _press(tester, GamepadButton.dpadUp);
+        await _press(tester, GamepadButton.dpadRight);
+        await _a(tester);
+        expect(_edit, contains('focus=bar:remove'));
+        expect(h.controller.home[3], isNull);
+        if (stale) {
+          delayed();
+          await tester.pump();
+          await tester.pump();
+        }
+        final after = _edit;
+        await _press(tester, GamepadButton.dpadDown);
+        final down = _edit;
+        await _press(tester, GamepadButton.b);
+        expect(_edit, startsWith('edit=off '));
+        expect(h.adapter.launchCount, 0);
+        expect(_store.byId(id), isNotNull);
+        expect(after, contains('focus=bar:remove'));
+        expect(down, contains('focus=__homedeck_empty_3 '));
+      },
+    );
+  }
+
+  testWidgets(
+    'fresh collection accessibility focus after game Remove still picks and cancels',
+    (tester) async {
+      final h = await _setUp(tester);
+      final id = _racing();
+      await tester.runAsync(() => h.controller.pinCollectionToHome(id));
+      await _settle(tester);
+      await _press(tester, GamepadButton.dpadUp);
+      await _a(tester);
+      await _press(tester, GamepadButton.dpadRight);
+      await _press(tester, GamepadButton.dpadUp);
+      await _press(tester, GamepadButton.dpadRight);
+      await _a(tester);
+      expect(_edit, contains('focus=bar:remove'));
+      final fresh = tester
+          .widget<Semantics>(
+            find
+                .descendant(
+                  of: find.byKey(ValueKey('tile-collection:$id')),
+                  matching: find.byWidgetPredicate(
+                    (w) =>
+                        w is Semantics &&
+                        w.properties.onDidGainAccessibilityFocus != null,
+                  ),
+                )
+                .first,
+          )
+          .properties
+          .onDidGainAccessibilityFocus!;
+      fresh();
+      await _settle(tester);
+      expect(_edit, contains('focus=collection:$id'));
+      await _a(tester);
+      expect(_edit, contains('picked=collection:$id'));
+      await _press(tester, GamepadButton.dpadLeft);
+      await _press(tester, GamepadButton.b);
+      expect(h.controller.home[3], 'collection:$id');
+      expect(h.adapter.launchCount, 0);
+    },
+  );
 }

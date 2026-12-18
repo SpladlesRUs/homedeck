@@ -610,4 +610,121 @@ void main() {
     expect(harness.controller.home.lastOccupiedIndex, -1);
     expect(harness.adapter.launchCount, 0);
   });
+  // Deliberately replay saved production callbacks; this is not device/UIA acceptance.
+  for (final stale in [false, true]) {
+    testWidgets(
+      'injected retained accessibility: removed tile delayed focus stale=$stale',
+      (tester) async {
+        final h = await _home(tester);
+        await _enterEditOnTile1(tester, h);
+        final semantics = tester.widget<Semantics>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('tile-app-1')),
+                matching: find.byWidgetPredicate(
+                  (w) =>
+                      w is Semantics &&
+                      w.properties.onDidGainAccessibilityFocus != null,
+                ),
+              )
+              .first,
+        );
+        final delayed = semantics.properties.onDidGainAccessibilityFocus!;
+        await _press(tester, h, GamepadButton.dpadUp);
+        await _press(tester, h, GamepadButton.dpadRight);
+        await _confirm(tester, h);
+        expect(_state, contains('focus=bar:remove'));
+        expect(h.controller.home[0], isNull);
+        if (stale) {
+          delayed();
+          await tester.pump();
+          await tester.pump();
+        }
+        expect(h.adapter.launchCount, 0);
+        final after = _state;
+        await _press(tester, h, GamepadButton.dpadDown);
+        final down = _state;
+        await _press(tester, h, GamepadButton.b);
+        expect(_state, startsWith('edit=off '));
+        expect(h.adapter.launchCount, 0);
+        expect(after, contains('focus=bar:remove'));
+        expect(down, contains('focus=__homedeck_empty_0 '));
+      },
+    );
+  }
+
+  testWidgets(
+    'old eligible sibling callback is rejected; fresh accessibility focus is accepted',
+    (tester) async {
+      final h = await _home(tester);
+      await _enterEditOnTile1(tester, h);
+      VoidCallback callback() => tester
+          .widget<Semantics>(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('tile-app-3')),
+                  matching: find.byWidgetPredicate(
+                    (w) =>
+                        w is Semantics &&
+                        w.properties.onDidGainAccessibilityFocus != null,
+                  ),
+                )
+                .first,
+          )
+          .properties
+          .onDidGainAccessibilityFocus!;
+      final retained = callback();
+      await _press(tester, h, GamepadButton.dpadUp);
+      await _press(tester, h, GamepadButton.dpadRight);
+      await _confirm(tester, h);
+      retained();
+      await tester.pump();
+      await tester.pump();
+      expect(_state, contains('focus=bar:remove'));
+      callback()();
+      await tester.pump();
+      await tester.pump();
+      expect(_state, contains('focus=app-3'));
+      await _confirm(tester, h);
+      expect(_state, contains('picked=app-3'));
+      await _press(tester, h, GamepadButton.dpadLeft);
+      await _press(tester, h, GamepadButton.b);
+      expect(h.controller.home[2], 'app-3');
+      expect(h.adapter.launchCount, 0);
+    },
+  );
+
+  testWidgets(
+    'retained off-page accessibility cannot replace edit-bar selection',
+    (tester) async {
+      final h = await _home(tester);
+      await _enterEditOnTile1(tester, h);
+      final retained = tester
+          .widget<Semantics>(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('tile-app-1')),
+                  matching: find.byWidgetPredicate(
+                    (w) =>
+                        w is Semantics &&
+                        w.properties.onDidGainAccessibilityFocus != null,
+                  ),
+                )
+                .first,
+          )
+          .properties
+          .onDidGainAccessibilityFocus!;
+      await _press(tester, h, GamepadButton.rb);
+      await _press(tester, h, GamepadButton.dpadUp);
+      expect(_state, contains('focus=bar:done'));
+      retained();
+      await tester.pump();
+      await tester.pump();
+      expect(_state, contains('focus=bar:done'));
+      await _press(tester, h, GamepadButton.dpadDown);
+      expect(_state, contains('focus=__homedeck_empty_15 '));
+      expect(_state, contains('page=1'));
+      expect(h.adapter.launchCount, 0);
+    },
+  );
 }

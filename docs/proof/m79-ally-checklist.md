@@ -150,6 +150,9 @@ nothing launches.
 
 ## What to watch
 
+- Widget regressions deliberately replay retained accessibility callbacks for
+  removed/off-page tiles, with fresh-focus controls. These injected checks
+  do not establish native Windows UIA delivery or replace device acceptance.
 - The pencil's Enter arrives twice (hook + Flutter); edit mode must toggle
   once per press. Report any press that leaves `edit=` unchanged or flips
   it twice.
