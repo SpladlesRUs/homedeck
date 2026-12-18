@@ -76,7 +76,9 @@ void main() {
       ]) {
         // The native hook clears its mirror before posting each nudge. A
         // boundary/no-op still needs a current target before its ACK returns.
-        await WindowsNativeBridge.setFocusedLaunch(null);
+        // On Windows this awaits a real platform-channel reply; keep it out
+        // of the widget FakeAsync zone, whose clock cannot deliver that I/O.
+        await tester.runAsync(() => WindowsNativeBridge.setFocusedLaunch(null));
         await WindowsNativeBridge.onNudge!(direction);
         expect(
           nativeTarget,

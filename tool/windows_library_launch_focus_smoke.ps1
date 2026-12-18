@@ -60,8 +60,8 @@ $lib = Join-Path $env:APPDATA 'Horton Press\HomeDeck\library.json'
 $failures = New-Object System.Collections.Generic.List[string]
 function Log($m) { Write-Host ("[{0}] {1}" -f (Get-Date).ToString('HH:mm:ss.fff'), $m) }
 function Check($name, [bool]$ok, $detail) {
-  Log ("CHECK {0}: {1} -- {2}" -f $name, $(if ($ok) { 'PASS' } else { 'FAIL' }), $detail)
   if (-not $ok) { $failures.Add($name) }
+  Log ("CHECK {0}: {1} -- {2}" -f $name, $(if ($ok) { 'PASS' } else { 'FAIL' }), $detail)
 }
 function AppCount() {
   if (-not (Test-Path $lib)) { return 0 }
@@ -185,7 +185,53 @@ function Profile-State {
 $profileDirBefore = Profile-State
 $traceLines = if (Test-Path $trace) { @(Get-Content $trace).Count } else { 0 }
 $runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$runBefore = (Get-ItemProperty $runPath -Name HomeDeck -ErrorAction SilentlyContinue).HomeDeck
+
+function Read-RunValue {
+  try {
+    $properties = Get-ItemProperty $runPath -ErrorAction Stop
+    $entry = $properties.PSObject.Properties['HomeDeck']
+    if ($null -eq $entry) { return $null }
+    return $entry.Value
+  }
+  catch {
+    if ($_.FullyQualifiedErrorId -match 'PropertyNotFound|PathNotFound|ItemNotFound') { return $null }
+    throw
+  }
+}
+function Add-FocusCleanupFailure($State, [string]$Name, $Failure) {
+  $message = "cleanup $Name -- $Failure"
+  $State.Failures.Add("cleanup $Name")
+  $State.Messages.Add($message)
+  $exception = if ($Failure -is [Management.Automation.ErrorRecord]) { $Failure.Exception } else { [Exception]::new([string]$Failure) }
+  $State.Errors.Add($exception)
+  # Reporting cannot become a prerequisite for restoration or recording failure.
+  try { [Console]::Error.WriteLine("CLEANUP FAIL: $message") } catch {}
+}
+function Invoke-FocusCleanupStep($State, [string]$Name, [scriptblock]$Action, [object[]]$Arguments = @()) {
+  try { & $Action $State @Arguments | Out-Null; return $true }
+  catch { Add-FocusCleanupFailure $State $Name $_; return $false }
+}
+function Test-FocusCleanupState($State, [string]$Name, [bool]$Ok, $Detail) {
+  if (-not $Ok) { Add-FocusCleanupFailure $State $Name $Detail }
+  try { Log ("CHECK {0}: {1} -- {2}" -f $Name, $(if ($Ok) { 'PASS' } else { 'FAIL' }), $Detail) }
+  catch { Add-FocusCleanupFailure $State "logging $Name" $_ }
+}
+function Assert-FocusSmokeResult($Primary, $State) {
+  if (-not $Primary -and $State.Failures.Count -eq 0) { return }
+  $message = "LIBRARY_LAUNCH_SMOKE FAIL: " + ($State.Failures -join ', ')
+  $errors = New-Object 'System.Collections.Generic.List[Exception]'
+  if ($Primary) {
+    $message += "; original failure: $Primary; " + $Primary.ScriptStackTrace
+    $errors.Add($Primary.Exception)
+  }
+  foreach ($cleanupException in $State.Errors) { $errors.Add($cleanupException) }
+  $message += "; " + ($State.Messages -join '; ')
+  $message += "; backup (if retained): $backup; fixtures (if retained): $fixtureRoot"
+  if ($errors.Count -gt 0) { throw [AggregateException]::new($message, [Exception[]]$errors.ToArray()) }
+  throw $message
+}
+
+$runBefore = Read-RunValue
 $envBefore = @{}
 New-Item -ItemType Directory -Force -Path smoke-library-launch | Out-Null
 Start-Transcript -Path 'smoke-library-launch/transcript.txt' -Force | Out-Null
@@ -197,6 +243,7 @@ function Owned-CounterProcesses {
     $counterProcess = Get-Process -Id $counterPid -ErrorAction SilentlyContinue
     if ($null -eq $counterProcess) { continue }
     try {
+      [void]$counterProcess.Handle
       if ($counterProcess.HasExited) { continue }
       if (-not $counterProcess.Path) { throw "Counter PID $counterPid has no readable image" }
       $image = [HdPage]::LongPath($counterProcess.Path)
@@ -242,6 +289,14 @@ function Enter-Once([string]$label, [int]$expected, [scriptblock]$beforeEnter = 
   Counter-Check $label $before $expected
   Check "$label dispatch" (@((Trace-New) | Select-String -SimpleMatch 'launch_dispatch ').Count -eq $dispatches + 1) 'exactly one native/Dart dispatch'
   Focus-HomeDeck
+}
+$primaryFailure = $null
+$cleanupState = @{
+  Failures=$failures; Errors=(New-Object 'System.Collections.Generic.List[Exception]')
+  Messages=(New-Object 'System.Collections.Generic.List[string]')
+  AppStopped=$false; CounterCleanupOk=$true; ProfileVerified=$false
+  RunNeedsRestore=$true; Samples=@(); ProbesRead=$false; Trace=@()
+  TraceRead=$false; Events=@(); EventsRead=$false
 }
 try {
   Need (@(Get-Process homedeck -ErrorAction SilentlyContinue).Count -eq 0) 'Stop existing HomeDeck before fixture'
@@ -358,51 +413,127 @@ try {
   }
   $r = [IntPtr]::Zero
   Check 'responsive' ([HdPage]::SendMessageTimeout($hwnd, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$r) -ne [IntPtr]::Zero) 'WM_NULL <=1s'
+} catch {
+  $primaryFailure = $_
 } finally {
-  New-Item -ItemType Directory -Force -Path smoke-library-launch | Out-Null
-  Trace-New | Set-Content -Encoding UTF8 'smoke-library-launch/focus-trace.txt'
-  $samples = [HdPage]::StopProbe()
-  @('utc,ok,ms') + $samples | Set-Content 'smoke-library-launch/probes.csv'
-  $hung = @($samples | Where-Object { $_ -match ',False,' }).Count
-  $max = ($samples | ForEach-Object { [int]($_ -split ',')[-1] } | Measure-Object -Maximum).Maximum
-  Check 'probes' ($samples.Count -gt 0 -and $hung -eq 0) ("count={0} hung={1} maxMs={2} slow={3}" -f $samples.Count,$hung,$max,(@($samples | Where-Object { [int]($_ -split ',')[-1] -ge 100 }) -join ';'))
-  try {
-    $events = @(Get-WinEvent -FilterHashtable @{ LogName='Application'; Id=1000,1001; StartTime=$started } -ErrorAction Stop | Where-Object { $_.Message -match 'homedeck\.exe|FocusCounter\.exe' })
-    $events | Format-List * | Out-File 'smoke-library-launch/crashes.txt'
-    Check 'no crash events' ($events.Count -eq 0) 'Application Error 1000/WER 1001'
-  } catch {
-    Check 'event log readable' ("$_" -match 'No events were found') "$_"
-  }
-  Check 'no new dumps' (((Dump-State) -join "`n") -ceq ($dumpsBefore -join "`n")) 'all dumps retained'
-  Check 'no restarts' (@((Trace-New) | Select-String -SimpleMatch 'HWND missing - restarting').Count -eq 0) 'no app restart'
-  if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
-  $counterCleanupOk = $true
-  try {
-    foreach ($counterProcess in @(Owned-CounterProcesses)) {
-      Stop-Process -Id $counterProcess.Id -Force -ErrorAction Stop
-      if (-not $counterProcess.WaitForExit(5000)) { throw "Owned counter $($counterProcess.Id) did not exit; files retained" }
+  # Each attempt is independent. Diagnostics never gate stopping/restoration.
+  [void](Invoke-FocusCleanupStep $cleanupState 'stop probes' { param($s)
+    $s.Samples = @([HdPage]::StopProbe()); $s.ProbesRead = $true
+  })
+  $cleanupState.AppStopped = $null -eq $proc
+  [void](Invoke-FocusCleanupStep $cleanupState 'stop HomeDeck' { param($s)
+    if ($proc) {
+      if (-not $proc.HasExited) { [void]$proc.Handle; $proc.Kill() }
+      if (-not $proc.WaitForExit(5000)) { throw 'Owned HomeDeck did not exit; profile and backup retained' }
     }
-  } catch {
-    $counterCleanupOk = $false
-    Check 'owned counter cleanup' $false "$_; retaining $fixtureRoot"
-  }
-  if ($profileDirOwned) { Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction SilentlyContinue }
-  if ($profileDirMoved) { Move-Item -LiteralPath $backup -Destination $profileDir }
-  Check 'profile byte-identical' ((Profile-State) -ceq $profileDirBefore) 'original profile restored'
-  foreach ($key in $envBefore.Keys) { [Environment]::SetEnvironmentVariable($key, $envBefore[$key], 'Process') }
-  $runAfter = (Get-ItemProperty $runPath -Name HomeDeck -ErrorAction SilentlyContinue).HomeDeck
-  Check 'Run unchanged' ($runBefore -ceq $runAfter) 'original HKCU Run HomeDeck'
-  if ($runBefore -cne $runAfter) {
-    if ($null -eq $runBefore) { Remove-ItemProperty $runPath -Name HomeDeck -ErrorAction SilentlyContinue }
-    else { Set-ItemProperty $runPath -Name HomeDeck -Value $runBefore }
-  }
-  if (Test-Path $fixtureRoot) {
-    Get-ChildItem $fixtureRoot -Filter fixture-starts.txt -Recurse | ForEach-Object {
-      Copy-Item $_.FullName (Join-Path 'smoke-library-launch' ($_.Directory.Name + '-starts.txt'))
+    $s.AppStopped = $true
+  })
+  if (-not (Invoke-FocusCleanupStep $cleanupState 'owned counter discovery' { param($s)
+    Owned-CounterProcesses | ForEach-Object {
+      $owned = $_
+      if (-not (Invoke-FocusCleanupStep $s "stop owned counter $($owned.Id)" { param($state, $process)
+        if (-not $process.HasExited) { [void]$process.Handle; $process.Kill() }
+        if (-not $process.WaitForExit(5000)) { throw "Owned counter $($process.Id) did not exit" }
+      } -Arguments @($owned))) { $s.CounterCleanupOk = $false }
     }
-    if ($counterCleanupOk) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
+  })) { $cleanupState.CounterCleanupOk = $false }
+
+  [void](Invoke-FocusCleanupStep $cleanupState 'remove test profile' { param($s)
+    if (-not $s.AppStopped) { throw 'App may still use the test profile; profile and backup retained' }
+    if ($profileDirMoved -and -not (Test-Path -LiteralPath $backup -PathType Container)) { throw 'Original backup missing; test profile retained' }
+    if ($profileDirOwned -and (Test-Path -LiteralPath $profileDir)) {
+      Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction Stop
+    }
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'restore profile' { param($s)
+    if (-not $s.AppStopped) { throw 'Cannot safely restore profile while app is alive; backup retained' }
+    if ($profileDirMoved) {
+      if (Test-Path -LiteralPath $profileDir) { throw 'Profile path still occupied; original backup retained, never merged/overwritten' }
+      # Copy first; delete the original backup only after byte verification.
+      Copy-Item -LiteralPath $backup -Destination $profileDir -Recurse -Force -ErrorAction Stop
+    }
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'verify profile' { param($s)
+    $s.ProfileVerified = (Profile-State) -ceq $profileDirBefore
+    Test-FocusCleanupState $s 'profile byte-identical' $s.ProfileVerified 'original profile restored'
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'remove verified backup' { param($s)
+    if ($profileDirMoved -and $s.ProfileVerified -and $s.AppStopped) {
+      Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction Stop
+    }
+  })
+  foreach ($key in $envBefore.Keys) {
+    [void](Invoke-FocusCleanupStep $cleanupState "restore environment $key" { param($s, $name, $value)
+      if ($null -eq $value) {
+        $path = 'Env:\' + $name
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -ErrorAction Stop }
+      } else { [Environment]::SetEnvironmentVariable($name, $value, 'Process') }
+    } -Arguments @($key, $envBefore[$key]))
   }
-  Stop-Transcript | Out-Null
+  [void](Invoke-FocusCleanupStep $cleanupState 'read Run value' { param($s)
+    $s.RunNeedsRestore = $runBefore -cne (Read-RunValue)
+    Test-FocusCleanupState $s 'Run unchanged' (-not $s.RunNeedsRestore) 'original HKCU Run HomeDeck'
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'restore Run value' { param($s)
+    if ($s.RunNeedsRestore -and $proc) {
+      if ($null -eq $runBefore) {
+        try { Remove-ItemProperty $runPath -Name HomeDeck -ErrorAction Stop }
+        catch { if ($_.FullyQualifiedErrorId -notmatch 'PropertyNotFound|PathNotFound|ItemNotFound') { throw } }
+      } else { Set-ItemProperty $runPath -Name HomeDeck -Value $runBefore -ErrorAction Stop }
+    }
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'verify restored Run' { param($s)
+    Test-FocusCleanupState $s 'Run restored' ($runBefore -ceq (Read-RunValue)) 'original HKCU Run HomeDeck'
+  })
+
+  # Collect every diagnostic independently after the essential restoration.
+  [void](Invoke-FocusCleanupStep $cleanupState 'diagnostic directory' { param($s)
+    New-Item -ItemType Directory -Force -Path smoke-library-launch -ErrorAction Stop
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'trace read' { param($s)
+    $s.Trace = @(Trace-New); $s.TraceRead = $true
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'trace write' { param($s)
+    if ($s.TraceRead) { $s.Trace | Set-Content -Encoding UTF8 'smoke-library-launch/focus-trace.txt' -ErrorAction Stop }
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'probe diagnostics' { param($s)
+    if (-not $s.ProbesRead) { throw 'Probe evidence unavailable' }
+    $hung = @($s.Samples | Where-Object { $_ -match ',False,' }).Count
+    $max = ($s.Samples | ForEach-Object { [int]($_ -split ',')[-1] } | Measure-Object -Maximum).Maximum
+    Test-FocusCleanupState $s 'probes' ($s.Samples.Count -gt 0 -and $hung -eq 0) ("count={0} hung={1} maxMs={2} slow={3}" -f $s.Samples.Count,$hung,$max,(@($s.Samples | Where-Object { [int]($_ -split ',')[-1] -ge 100 }) -join ';'))
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'probe write' { param($s)
+    if ($s.ProbesRead) { @('utc,ok,ms') + $s.Samples | Set-Content 'smoke-library-launch/probes.csv' -ErrorAction Stop }
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'crash event read' { param($s)
+    try {
+      $s.Events = @(Get-WinEvent -FilterHashtable @{ LogName='Application'; Id=1000,1001; StartTime=$started } -ErrorAction Stop | Where-Object { $_.Message -match 'homedeck\.exe|FocusCounter\.exe' })
+    } catch { if ("$_" -notmatch 'No events were found') { throw }; $s.Events = @() }
+    $s.EventsRead = $true
+    Test-FocusCleanupState $s 'no crash events' ($s.Events.Count -eq 0) 'Application Error 1000/WER 1001'
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'crash event write' { param($s)
+    if ($s.EventsRead) { $s.Events | Format-List * | Out-File 'smoke-library-launch/crashes.txt' -ErrorAction Stop }
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'dump diagnostics' { param($s)
+    Test-FocusCleanupState $s 'no new dumps' (((Dump-State) -join "`n") -ceq ($dumpsBefore -join "`n")) 'all dumps retained'
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'restart diagnostics' { param($s)
+    Test-FocusCleanupState $s 'no restarts' ($s.TraceRead -and @($s.Trace | Select-String -SimpleMatch 'HWND missing - restarting').Count -eq 0) 'no app restart'
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'counter evidence copy' { param($s)
+    if (Test-Path -LiteralPath $fixtureRoot) {
+      Get-ChildItem -LiteralPath $fixtureRoot -Filter fixture-starts.txt -Recurse -ErrorAction Stop | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path 'smoke-library-launch' ($_.Directory.Name + '-starts.txt')) -ErrorAction Stop
+      }
+    }
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'remove owned fixtures' { param($s)
+    if ($s.CounterCleanupOk -and $s.Errors.Count -eq 0 -and (Test-Path -LiteralPath $fixtureRoot)) {
+      Remove-Item -LiteralPath $fixtureRoot -Recurse -Force -ErrorAction Stop
+    }
+  })
+  [void](Invoke-FocusCleanupStep $cleanupState 'stop transcript' { param($s) Stop-Transcript })
 }
-if ($failures.Count -gt 0) { throw ("LIBRARY_LAUNCH_SMOKE FAIL: " + ($failures -join ', ')) }
+Assert-FocusSmokeResult $primaryFailure $cleanupState
 Log 'LIBRARY_LAUNCH_SMOKE PASS'
