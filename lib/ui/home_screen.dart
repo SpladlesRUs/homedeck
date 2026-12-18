@@ -3265,8 +3265,8 @@ class _HomeScreenState extends State<HomeScreen> {
         !HardwareKeyboard.instance.isShiftPressed) {
       // Resume can leave primary focus at the root until the next frame.
       // Use the same ordered queue as runner confirm, without also allowing
-      // Shortcuts to activate the row. Inactive/repeat keys are never replayed.
-      if (_settingsInputActive && event is KeyDownEvent) {
+      // Shortcuts to activate the row. Background/repeat keys are not replayed.
+      if (_settingsCanReceiveInput && event is KeyDownEvent) {
         _handleConfirm();
       }
       return true;
@@ -4426,11 +4426,13 @@ class _HomeScreenState extends State<HomeScreen> {
         node.ancestors.contains(_settingsFocus);
   }
 
-  bool get _settingsInputActive {
+  bool get _settingsCanReceiveInput {
     final state = WidgetsBinding.instance.lifecycleState;
-    // A rendered test/initial view may not have received its first lifecycle
-    // message yet. Explicit inactive/hidden/paused/detached states reject input.
-    return state == null || state == AppLifecycleState.resumed;
+    // Owned native windows can leave Flutter inactive while HomeDeck is still
+    // in front. Inactive keys require fresh foreground proof at dispatch.
+    return state == null ||
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
   }
 
   bool get _settingsOwnsInput {
@@ -4460,7 +4462,8 @@ class _HomeScreenState extends State<HomeScreen> {
             focused.findAncestorWidgetOfExactType<EditableText>() == null);
   }
 
-  final _settingsKeyQueue = <VoidCallback>[];
+  final _settingsKeyQueue =
+      <({VoidCallback action, AppLifecycleState? state})>[];
   bool _settingsKeyQueueScheduled = false;
 
   bool get _settingsRowsReady => _settingsFocus.traversalDescendants.isNotEmpty;
@@ -4469,19 +4472,15 @@ class _HomeScreenState extends State<HomeScreen> {
   /// (before its first frame) found no Settings rows. Keys that arrive
   /// before the rows exist are queued and replayed in order once they do.
   void _whenSettingsReady(VoidCallback action) {
-    final epoch = _settingsInputEpoch;
-    void currentAction() {
-      if (_settingsInputEpoch == epoch &&
-          _settingsOwnsInput &&
-          _settingsInputActive) {
-        action();
-      }
-    }
-    if (_settingsKeyQueue.isEmpty && _settingsRowsReady) {
-      currentAction();
+    if (!_settingsOwnsInput || !_settingsCanReceiveInput) {
       return;
     }
-    _settingsKeyQueue.add(currentAction);
+    // Even built rows need ordered dispatch: nextFocus schedules a microtask,
+    // so an immediately following confirm must not run on the previous row.
+    _settingsKeyQueue.add((
+      action: action,
+      state: WidgetsBinding.instance.lifecycleState,
+    ));
     _scheduleSettingsKeyQueue(0);
   }
 
@@ -4504,27 +4503,44 @@ class _HomeScreenState extends State<HomeScreen> {
         _scheduleSettingsKeyQueue(frames + 1);
         return;
       }
-      _settingsKeyQueueScheduled = false;
-      _drainSettingsKeyQueue(epoch);
+      unawaited(_drainSettingsKeyQueue(epoch));
     });
     WidgetsBinding.instance.scheduleFrame();
   }
 
   /// One action per microtask so a focus move from a queued Down is applied
   /// before a queued Enter activates the focused row.
-  void _drainSettingsKeyQueue(int epoch) {
-    if (!mounted || _settingsInputEpoch != epoch || _settingsKeyQueue.isEmpty) {
-      return;
-    }
-    final action = _settingsKeyQueue.removeAt(0);
-    if (_settingsOpen) {
-      action();
-    } else {
-      _settingsKeyQueue.clear();
-      return;
-    }
-    if (_settingsKeyQueue.isNotEmpty) {
-      scheduleMicrotask(() => _drainSettingsKeyQueue(epoch));
+  Future<void> _drainSettingsKeyQueue(int epoch) async {
+    try {
+      while (mounted &&
+          _settingsInputEpoch == epoch &&
+          _settingsKeyQueue.isNotEmpty) {
+        final input = _settingsKeyQueue.removeAt(0);
+        var foreground = true;
+        if (input.state == AppLifecycleState.inactive) {
+          try {
+            foreground = await HomeScreen.isForeground() == true;
+          } catch (_) {
+            foreground = false;
+          }
+        }
+        if (!mounted || _settingsInputEpoch != epoch) {
+          return;
+        }
+        final state = WidgetsBinding.instance.lifecycleState;
+        final sameLifecycle = input.state == AppLifecycleState.inactive
+            ? state == AppLifecycleState.inactive
+            : state == null || state == AppLifecycleState.resumed;
+        if (foreground && sameLifecycle && _settingsOwnsInput) {
+          input.action();
+        }
+        // Apply Down's focus request before taking the next queued action.
+        await Future<void>.value();
+      }
+    } finally {
+      if (_settingsInputEpoch == epoch) {
+        _settingsKeyQueueScheduled = false;
+      }
     }
   }
 
@@ -5590,7 +5606,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_settingsOpen) {
       // With no row focused (a fresh open) A does nothing: closing here
       // handed the next Down + Enter to the Library behind Settings.
-      if (_settingsOwnsInput && _settingsInputActive) {
+      if (_settingsOwnsInput && _settingsCanReceiveInput) {
         _whenSettingsReady(_activateSettingsRow);
       }
       return;
@@ -8516,7 +8532,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_settingsOpen && _failure == null) {
-      if (_settingsOwnsInput && _settingsInputActive) {
+      if (_settingsOwnsInput && _settingsCanReceiveInput) {
         _whenSettingsReady(() => _moveSettingsFocus(direction));
       }
       return;

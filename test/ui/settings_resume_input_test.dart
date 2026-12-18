@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -49,7 +50,10 @@ class _Rig {
   void action(Intent intent) {
     final actions = t.widget<Actions>(
       find.byWidgetPredicate(
-        (w) => w is Actions && w.actions.containsKey(intent.runtimeType),
+        (w) =>
+            w is Actions &&
+            w.actions.containsKey(intent.runtimeType) &&
+            w.actions.containsKey(OpenSettingsIntent),
       ),
     );
     const ActionDispatcher().invokeAction(
@@ -157,6 +161,162 @@ Future<_Rig> _start(WidgetTester t) async {
 }
 
 void main() {
+  for (final seeded in [false, true]) {
+    for (final first in ['keyboard', 'native']) {
+      for (final enter in ['keyboard', 'native']) {
+        testWidgets('owned window inactive smoke: $seeded / $first / $enter', (
+          t,
+        ) async {
+          final r = await _start(t);
+          final original = HomeScreen.isForeground;
+          HomeScreen.isForeground = () async => true;
+          addTearDown(() => HomeScreen.isForeground = original);
+          if (!seeded) {
+            r.store.clear();
+            await r.frames();
+          }
+          r.store.clears = 0;
+          final before = r.h.controller.state.showJumpBack;
+          r.open();
+          // Focus moves to an owned native peer; the real foreground probe
+          // still identifies HomeDeck, independently of Flutter's lifecycle.
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          await r.confirm(first);
+          await r.frames();
+          expect(r.store.clears, 0);
+          r.now = r.now.add(const Duration(milliseconds: 1500));
+          await r.down(true);
+          await r.confirm(enter);
+          await r.frames();
+          expect(r.h.adapter.launchCount, 1);
+          if (seeded) {
+            expect(r.store.clears, 1);
+            await r.persisted(0);
+          } else {
+            expect(r.h.controller.state.showJumpBack, !before);
+          }
+        });
+      }
+    }
+  }
+
+  for (final proof in ['background', 'unknown', 'error']) {
+    testWidgets('inactive input rejects $proof ownership', (t) async {
+      final r = await _start(t);
+      final original = HomeScreen.isForeground;
+      HomeScreen.isForeground = () async {
+        if (proof == 'error') throw StateError('synthetic unavailable');
+        return proof == 'unknown' ? null : false;
+      };
+      addTearDown(() => HomeScreen.isForeground = original);
+      r.open();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await r.down(true);
+      await r.confirm('native');
+      await r.frames();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await r.frames();
+      expect(r.store.clears, 0);
+      await r.persisted(1);
+    });
+  }
+
+  testWidgets('late foreground proof cannot activate a reopened Settings', (
+    t,
+  ) async {
+    final r = await _start(t);
+    final proof = Completer<bool?>();
+    final original = HomeScreen.isForeground;
+    HomeScreen.isForeground = () => proof.future;
+    addTearDown(() => HomeScreen.isForeground = original);
+    r.open();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await r.down(true);
+    await r.confirm('native');
+    await r.frames();
+    r.action(const DismissOverlayIntent());
+    r.open();
+    proof.complete(true);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await r.frames();
+    expect(r.store.clears, 0);
+    await r.persisted(1);
+  });
+
+  testWidgets('foreground is checked again between Down and Enter', (t) async {
+    final r = await _start(t);
+    final original = HomeScreen.isForeground;
+    var checks = 0;
+    HomeScreen.isForeground = () async => ++checks == 1;
+    addTearDown(() => HomeScreen.isForeground = original);
+    r.open();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await r.down(true);
+    await r.confirm('native');
+    await r.frames();
+    expect(checks, 2);
+    expect(r.store.clears, 0);
+    await r.persisted(1);
+  });
+
+  testWidgets('foreground reply from an earlier lifecycle is discarded', (
+    t,
+  ) async {
+    final r = await _start(t);
+    final proof = Completer<bool?>();
+    final original = HomeScreen.isForeground;
+    HomeScreen.isForeground = () => proof.future;
+    addTearDown(() => HomeScreen.isForeground = original);
+    r.open();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await r.down(true);
+    await r.confirm('native');
+    await r.frames();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    proof.complete(true);
+    await r.frames();
+    expect(r.store.clears, 0);
+    await r.persisted(1);
+  });
+
+  for (final state in [
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.detached,
+  ]) {
+    testWidgets('Settings rejects $state even with foreground proof', (
+      t,
+    ) async {
+      final r = await _start(t);
+      final original = HomeScreen.isForeground;
+      HomeScreen.isForeground = () async => true;
+      addTearDown(() => HomeScreen.isForeground = original);
+      r.open();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      if (state != AppLifecycleState.hidden) {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      }
+      if (state == AppLifecycleState.detached) {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
+      }
+      await r.down(true);
+      await r.confirm('keyboard');
+      await r.confirm('native');
+      await r.frames();
+      if (state != AppLifecycleState.detached) {
+        if (state == AppLifecycleState.paused) {
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        }
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      }
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await r.frames();
+      expect(r.store.clears, 0);
+      await r.persisted(1);
+    });
+  }
+
   for (final nativeDown in [false, true]) {
     for (final confirm in ['keyboard', 'numpad', 'native']) {
       testWidgets(
@@ -292,6 +452,7 @@ void main() {
     await r.down(false);
     await r.frames();
     await r.confirm('keyboard');
+    await r.frames();
     expect(r.store.clears, 1);
     await r.persisted(0);
   });
@@ -446,4 +607,71 @@ void main() {
     expect(r.h.adapter.launchCount, 2);
     expect(r.store.clears, 0);
   });
+
+  for (final seeded in [false, true]) {
+    for (final first in ['keyboard', 'native']) {
+      for (final finalInput in ['keyboard', 'native', 'batched native']) {
+        testWidgets(
+          'smoke ordering empty=${!seeded} first=$first final=$finalInput',
+          (t) async {
+            final r = await _start(t);
+            if (!seeded) {
+              r.store.clear();
+              await r.frames();
+            }
+            r.store.clears = 0;
+            for (var round = 0; round < 5; round++) {
+              if (seeded && r.store.entries.isEmpty) {
+                r.store.recordLaunch('app-1', 'Tile 1');
+                r.store.endSession();
+                await r.frames();
+              }
+              final beforeClears = r.store.clears;
+              final beforeToggle = r.h.controller.state.showJumpBack;
+              r.open();
+              await r.confirm(first); // Immediate Enter with no selected row.
+              await r.frames();
+              expect(
+                r.store.clears,
+                beforeClears,
+                reason: 'first Enter round=$round',
+              );
+              expect(r.store.entries, hasLength(seeded ? 1 : 0));
+              r.now = r.now.add(const Duration(milliseconds: 1500));
+              if (finalInput == 'batched native') {
+                final down = WindowsNativeBridge.onNudge!('down');
+                final enter = WindowsNativeBridge.onConfirmFocused!();
+                await Future.wait([down, enter]);
+              } else if (finalInput == 'native') {
+                await WindowsNativeBridge.onNudge!('down');
+                await WindowsNativeBridge.onConfirmFocused!();
+              } else {
+                await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+                await t.sendKeyEvent(LogicalKeyboardKey.enter);
+              }
+              await r.frames();
+              expect(r.h.adapter.launchCount, 1);
+              expect(find.byType(SettingsStub), findsOneWidget);
+              if (seeded) {
+                expect(
+                  r.store.clears,
+                  beforeClears + 1,
+                  reason: 'Down/Enter round=$round',
+                );
+                await r.persisted(0);
+              } else {
+                expect(
+                  r.h.controller.state.showJumpBack,
+                  !beforeToggle,
+                  reason: 'one toggle round=$round',
+                );
+              }
+              await r.key(LogicalKeyboardKey.escape);
+              await r.frames();
+            }
+          },
+        );
+      }
+    }
+  }
 }
