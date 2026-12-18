@@ -118,6 +118,22 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
 
 ### Collection regression cases
 
+- **Library-root collection origin (pending device validation).** Focus a
+  collection tile at Library root, open Search with Y, find and open that
+  collection, then save a rename through Start and the name keyboard. B
+  returns the same Search; the next B closes onto the current renamed tile
+  at root, with its focus ring visible. A deliberately opens that renamed
+  folder and dispatches no game. Repeat no-edit and cancelled-name controls,
+  and with Search visiting a different collection from the focused origin.
+  Rename or delete the origin while away, including reuse of its old title
+  by a different collection ID: return must follow the surviving ID or focus
+  a safe current root tile, never select the replacement by its old title.
+  Check the page containing the current tile if ordering changed while away.
+  `test/ui/search_root_collection_return_test.dart` covers controller Search,
+  naming, Back and deliberate A routes with zero fake launches. Its injected
+  alphabetically sorted store forces rename moves across pages in both
+  directions; normal production collection order remains unchanged. These
+  Mac widget checks do not qualify native controller/device timing.
 - **Rename while Search is held (pending device validation).** With only
   disposable fixture records, open Search from Home and again from inside a
   different Library collection. Search for `arcade`, open Arcade Picks,

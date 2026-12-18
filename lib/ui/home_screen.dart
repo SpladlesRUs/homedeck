@@ -329,6 +329,7 @@ class _HomeScreenState extends State<HomeScreen> {
     SearchSession session,
     String collectionId,
     String? originCollectionId,
+    String? rootCollectionId,
     HomeTab tab,
     String? folderTitle,
     String? focusedId,
@@ -3567,12 +3568,28 @@ class _HomeScreenState extends State<HomeScreen> {
     final session = held.session..addListener(_onSearch);
     final originId = held.originCollectionId;
     final originCollection = originId == null ? null : _collections.byId(originId);
+    var restoredFocus = originId != null && originCollection == null
+        ? null
+        : held.focusedId;
+    final rootId = held.rootCollectionId;
+    if (rootId != null) {
+      final collection = _collections.byId(rootId);
+      if (collection != null) {
+        // Root pages are derived from focus: follow the current tile even
+        // when a renamed collection has moved to another page.
+        restoredFocus = folderFocusId(collection.name);
+      } else {
+        // Never select a replacement that happens to reuse the old title.
+        final safeIds = _rootFolderIds()
+            .where((id) => id != held.focusedId)
+            .toList();
+        restoredFocus = safeIds.isEmpty ? null : safeIds.first;
+      }
+    }
     setState(() {
       _tab = held.tab;
       _folderTitle = originId == null ? held.folderTitle : originCollection?.name;
-      _focusedId = originId != null && originCollection == null
-          ? null
-          : held.focusedId;
+      _focusedId = restoredFocus;
       _search = session;
     });
     // Collection edits do not change library.state, and the held session
@@ -3906,6 +3923,9 @@ class _HomeScreenState extends State<HomeScreen> {
       session: session,
       collectionId: collection.id,
       originCollectionId: _openCollection?.collectionId,
+      rootCollectionId: _insideFolder
+          ? null
+          : _focusedCollectionSection?.collectionId,
       tab: _tab,
       folderTitle: _folderTitle,
       focusedId: _focusedId,
