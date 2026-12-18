@@ -118,6 +118,26 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
 
 ### Collection regression cases
 
+- **Rename while Search is held (pending device validation).** With only
+  disposable fixture records, open Search from Home and again from inside a
+  different Library collection. Search for `arcade`, open Arcade Picks,
+  rename it to Arcade Picks Z using Start and the name keyboard, then B.
+  The same Search query, All filter, keyboard/key/chip focus and selected
+  collection return, displaying its new label. Closing Search restores the
+  original Home tile or Library folder and game. Repeat without editing and
+  with a cancelled name edit. All routes dispatch zero launches.
+- Rename the visited collection to Z instead: B restores Search with the
+  original query and no stale collection result. With another matching
+  result, selection safely falls back to its first row; with none, A does
+  nothing. Delete the visited collection through its menu: the held Search
+  returns immediately with the deleted result removed. Also remove it while
+  held and then press B. Recreating its old name must not restore selection
+  onto the replacement ID. Retain query, result identity/label, origin and
+  zero-launch evidence. Permanent Mac widget controls are in
+  `test/ui/offline_collection_rename_test.dart` and
+  `test/core/search_collection_reindex_test.dart`; they inject gamepad events
+  into production handlers with fake targets and do not qualify native
+  controller timing. This follow-up has not been run on a device.
 - From a focused Home game, search for an **empty** collection and open
   it. After waiting at least 600 ms, press A again: no game launches and
   `launch_dispatch` stays unchanged. B restores the same query and focused

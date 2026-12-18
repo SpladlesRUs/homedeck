@@ -327,7 +327,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// back over the tab / folder / tile Search was opened from.
   ({
     SearchSession session,
-    String collectionTitle,
+    String collectionId,
+    String? originCollectionId,
     HomeTab tab,
     String? folderTitle,
     String? focusedId,
@@ -3557,16 +3558,21 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_search != null ||
         _tab != HomeTab.allApps ||
-        _folderTitle != held.collectionTitle) {
+        (_collections.byId(held.collectionId) != null &&
+            _openCollection?.collectionId != held.collectionId)) {
       _dropSearchCollectionReturn();
       return false;
     }
     _searchCollectionReturn = null;
     final session = held.session..addListener(_onSearch);
+    final originId = held.originCollectionId;
+    final originCollection = originId == null ? null : _collections.byId(originId);
     setState(() {
       _tab = held.tab;
-      _folderTitle = held.folderTitle;
-      _focusedId = held.focusedId;
+      _folderTitle = originId == null ? held.folderTitle : originCollection?.name;
+      _focusedId = originId != null && originCollection == null
+          ? null
+          : held.focusedId;
       _search = session;
     });
     // Collection edits do not change library.state, and the held session
@@ -3889,14 +3895,17 @@ class _HomeScreenState extends State<HomeScreen> {
   /// query, filter and focused row as they were.
   void _openSearchCollection(SearchHit hit) {
     final session = _search!;
-    if (_sectionByTitle(hit.title) == null) {
+    final collection = _collections.byId(hit.collectionId!);
+    if (collection == null) {
+      session.reindex();
       return;
     }
     _recordSearch();
     _click(UiClick.select);
     final held = (
       session: session,
-      collectionTitle: hit.title,
+      collectionId: collection.id,
+      originCollectionId: _openCollection?.collectionId,
       tab: _tab,
       folderTitle: _folderTitle,
       focusedId: _focusedId,
@@ -3911,7 +3920,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _focusedId = null;
       _jumpBackId = null;
     });
-    _openFolder(hit.title);
+    _openFolder(collection.name);
     _searchCollectionReturn = held;
     _syncNativeFocusedLaunch();
     ScanTrace.write(
@@ -7367,6 +7376,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _collectionHomeReturn = null;
     }
     _closeCollectionOverlay();
+    // Deletion returns to Search with the stale collection result removed.
+    if (_searchCollectionReturn?.collectionId == collection.id &&
+        _returnToSearchFromCollection()) {
+      return;
+    }
     if (slot != null) {
       _collectionHomeTrace('unpin', 'id=${collection.id} from=delete slot=$slot');
       _afterHomeCollectionGone(slotId, slot);
