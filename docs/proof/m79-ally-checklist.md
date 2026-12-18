@@ -161,6 +161,9 @@ nothing launches.
 - For every no-launch gate, retain the `native-trace-state` snapshot and trace.
   Missing metadata/file/commits, pending or failed writes, dropped records,
   counter mismatch or changed history must fail acceptance, never count as zero.
+  Capture completeness while the owned app is still alive, before stopping it;
+  retain that verified snapshot for post-stop restart diagnostics. A genuine
+  `HWND missing - restarting` marker must still fail the no-restart check.
 - Repeat Settings-open followed immediately by Down / Enter from Home and
   Library, then clear seeded Recents and restart. Retain focus snapshots and
   persisted Recents state. The native reentrant-publication test is a synthetic

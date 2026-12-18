@@ -17,7 +17,14 @@ $stateNode=$ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automati
 Add-Type 'public static class HdPage { public static bool Fail; public static string[] StopProbe(){if(Fail)throw new System.Exception("injected probe stop");return new string[]{"now,True,1"};} }'
 function Require($ok,$why) { if(-not $ok){throw $why} }
 function Log($message) { if($script:mode -in @('logging-error','primary-and-diagnostics','assertion-and-diagnostics')){throw 'injected logger failure'} }
-function Trace-New { if($script:mode -in @('trace-error','primary-and-diagnostics','assertion-and-diagnostics')){throw 'injected trace read'}; 'trace' }
+function Trace-New {
+  # Completeness reads live native metadata. A post-kill read is invalid even
+  # when the retained file is healthy; exercise the actual cleanup ordering.
+  if($proc.HasExited){throw 'native completeness requires the live owned app'}
+  if($script:mode -in @('trace-error','primary-and-diagnostics','assertion-and-diagnostics')){throw 'injected trace read'}
+  if($script:mode -eq 'restart-evidence'){return '123 HWND missing - restarting'}
+  'trace'
+}
 function Dump-State { if($script:mode -eq 'dump-error'){throw 'injected dump read'}; @() }
 function Get-WinEvent { [CmdletBinding()]param($FilterHashtable)
   if($script:mode -eq 'event-error'){throw 'injected event read denied'}
@@ -102,7 +109,7 @@ function Out-File {
   process{ if($script:mode -eq 'crash-write-error'){throw 'injected crash evidence write'} }
   end{if($script:mode -eq 'crash-write-error'){throw 'injected crash evidence write'}; [IO.File]::WriteAllText((Join-Path $PWD $FilePath),'synthetic crash evidence')}
 }
-$cases=@('success','no-original-profile','environment-absent','run-property-absent','trace-error','diagnostic-write-error','diagnostic-directory-error','probe-error','event-error','crash-write-error','dump-error','logging-error','unknown-image','counter-timeout','counter-kill-error','app-stop-error','profile-remove-error','profile-copy-error','profile-partial-copy-error','profile-mismatch','profile-verify-error','backup-remove-error','environment-error','run-read-error','run-write-error','run-drift','run-originally-absent','counter-copy-error','fixture-remove-error','transcript-error','primary-only','primary-and-diagnostics','assertion-and-diagnostics')
+$cases=@('success','no-original-profile','environment-absent','run-property-absent','restart-evidence','trace-error','diagnostic-write-error','diagnostic-directory-error','probe-error','event-error','crash-write-error','dump-error','logging-error','unknown-image','counter-timeout','counter-kill-error','app-stop-error','profile-remove-error','profile-copy-error','profile-partial-copy-error','profile-mismatch','profile-verify-error','backup-remove-error','environment-error','run-read-error','run-write-error','run-drift','run-originally-absent','counter-copy-error','fixture-remove-error','transcript-error','primary-only','primary-and-diagnostics','assertion-and-diagnostics')
 if($Scenario -ne 'all'){$cases=@($Scenario)}
 $outer=Join-Path ([IO.Path]::GetTempPath()) ('hd-cleanup-contract-'+[guid]::NewGuid().ToString('N'))
 Microsoft.PowerShell.Management\New-Item -ItemType Directory -Path $outer > $null
@@ -183,6 +190,9 @@ try {
     Require (-not (Test-Path $fixtureRoot) -and -not (Test-Path $backup)) 'Successful owned cleanup incomplete'
    }else{
     Require ($null -ne $finalError) "$mode cleanup failure was hidden"
+    if($mode -eq 'restart-evidence'){
+     Require ($cleanupState.TraceRead -and $failures.Contains('cleanup no restarts')) 'Genuine restart evidence was not rejected'
+    }
     if($primaryFailure){
      Require ([object]::ReferenceEquals($finalError.Exception.InnerExceptions[0],$primaryFailure.Exception)) 'Original exception not preserved'
      if($mode -eq 'assertion-and-diagnostics'){

@@ -421,6 +421,11 @@ try {
   [void](Invoke-FocusCleanupStep $cleanupState 'stop probes' { param($s)
     $s.Samples = @([HdPage]::StopProbe()); $s.ProbesRead = $true
   })
+  # Completeness includes live native counters, so capture before killing the
+  # owned app. Failure is recorded independently and never prevents cleanup.
+  [void](Invoke-FocusCleanupStep $cleanupState 'trace read' { param($s)
+    $s.Trace = @(Trace-New); $s.TraceRead = $true
+  })
   $cleanupState.AppStopped = $null -eq $proc
   [void](Invoke-FocusCleanupStep $cleanupState 'stop HomeDeck' { param($s)
     if ($proc) {
@@ -490,9 +495,6 @@ try {
   # Collect every diagnostic independently after the essential restoration.
   [void](Invoke-FocusCleanupStep $cleanupState 'diagnostic directory' { param($s)
     New-Item -ItemType Directory -Force -Path smoke-library-launch -ErrorAction Stop
-  })
-  [void](Invoke-FocusCleanupStep $cleanupState 'trace read' { param($s)
-    $s.Trace = @(Trace-New); $s.TraceRead = $true
   })
   [void](Invoke-FocusCleanupStep $cleanupState 'trace write' { param($s)
     if ($s.TraceRead) { $s.Trace | Set-Content -Encoding UTF8 'smoke-library-launch/focus-trace.txt' -ErrorAction Stop }
