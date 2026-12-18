@@ -59,6 +59,20 @@ harmless fixture executable to count launches.
 
 ### Native Enter cache regression (item 270 e6626)
 
+The follow-up native contract also reproduces immediate UIA Back/Enter
+before posted activation, and bare Down/Enter before Dart handles nudge:
+both previously snapshotted the old 04 target. Invoke-time hints now cover
+Library tab/open/back/next/previous, Search Open and Recents Open. Arrows
+arm before posting nudge; boundary no-ops restore the current mirror before
+acknowledgement. Each accepted input remains one action; pending navigation
+routes Enter to Dart, and errors, unavailable channels, failed posts and
+destroyed queued peers balance their hints without a timeout.
+
+Run `python3 tool/tests/native_navigation_order_test.py` on the Mac to retain
+the deterministic actual-method contract and pending Escape trace assertions.
+It stubs Win32 posting/channel transport and launches nothing; it is not
+proof of OS/Flutter timing and is not a Python prerequisite on the device.
+
 Mac validation at the unchanged base `60b5eb1` reproduced five failing
 native-target mirror cases without retaining/injecting stale callbacks:
 Back left Game 04 cached at the root, and open did not mirror the first
@@ -74,6 +88,14 @@ and never starts an installed game. Keep both source/helper files beside
 the script. Retain its console output, `smoke-library-launch/focus-trace.txt`,
 per-target start logs, failure screenshots and crash/probe results.
 
+Counter exit/cleanup uses PIDs from this run's own logs and canonical Win32
+long image paths, compared without case sensitivity. A process-name/raw
+TEMP-prefix filter can miss a live counter under `RUNNER~1` aliases.
+Require actual process exit before deleting fixture files. Unreadable live
+images or cleanup failures remain failures, retain the fixture directory,
+and must not skip profile/Run restoration. Keep every counter/dispatch,
+probe and crash assertion; do not dismiss cleanup failures as a clean run.
+
 - With no injected callbacks, open Native and Down to Fixture 04 Shared
   Pilot. Send Escape then Enter in one global sequence, without a poll or
   delay between them. Repeat with 1200 ms between the keys. Both reopen
@@ -82,6 +104,12 @@ per-target start logs, failure screenshots and crash/probe results.
   wait 1850 ms before one deliberate Enter. Only Fixture 01 increments
   once, not Fixture 04. The wait separates the deliberate press from the
   existing echo guards; it is not a fix or a delay before rapid reopen.
+- Also obtain Back's Invoke pattern first, then Invoke and immediately
+  send Enter with no root/state poll or delay. Native reopens at 01 with
+  zero counters. Repeat Next/Enter from 01 without polling: only page-two
+  item 10 launches once. Real global Down/Enter selects and launches only
+  04; Down/Down/Enter only 07; boundary Up/Enter from 01 only 01. Every
+  sequence contains exactly one deliberate Enter, no injected callback.
 - Fresh Down to Fixture 04 followed by deliberate Enter must increment
   only 04 once. Reopen at 01, Next selects page-two item 10; deliberate
   Enter increments only 10. Previous returns to 01 and Enter launches 01

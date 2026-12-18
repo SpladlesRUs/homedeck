@@ -19,6 +19,13 @@ public static class HdPage {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern uint GetLongPathName(string p, StringBuilder b, uint n);
+  public static string LongPath(string path) {
+    var b = new StringBuilder(32768);
+    uint n = GetLongPathName(path, b, (uint)b.Capacity);
+    if (n == 0 || n >= b.Capacity) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    return b.ToString();
+  }
   static volatile bool probing;
   static Thread probe;
   static readonly List<string> samples = new List<string>();
@@ -127,6 +134,12 @@ function Invoke-Id([string]$automationId, [int]$timeoutSec = 15) {
   }
   return $false
 }
+function Invoke-Pattern([string]$automationId) {
+  $el = Wait-Uia $automationId 15
+  $pattern = $null
+  if (-not $el -or -not $el.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { throw "Invoke missing: $automationId" }
+  return $pattern
+}
 # Polls the library-folder-page Name until it contains $expected.
 function Wait-Page([string]$label, [string]$expected, [int]$timeoutSec = 10) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -177,6 +190,29 @@ $envBefore = @{}
 New-Item -ItemType Directory -Force -Path smoke-library-launch | Out-Null
 Start-Transcript -Path 'smoke-library-launch/transcript.txt' -Force | Out-Null
 . (Join-Path $PSScriptRoot 'windows_focus_counter.ps1')
+$seenCounterPids = @{}
+function Owned-CounterProcesses {
+  $lines = @((Get-ChildItem $fixtureRoot -Filter fixture-starts.txt -Recurse -ErrorAction SilentlyContinue) | ForEach-Object { Get-Content -LiteralPath $_.FullName })
+  foreach ($counterPid in @(Get-FocusCounterPids $lines)) {
+    $counterProcess = Get-Process -Id $counterPid -ErrorAction SilentlyContinue
+    if ($null -eq $counterProcess) { continue }
+    try {
+      if ($counterProcess.HasExited) { continue }
+      if (-not $counterProcess.Path) { throw "Counter PID $counterPid has no readable image" }
+      $image = [HdPage]::LongPath($counterProcess.Path)
+    } catch {
+      if ($counterProcess.HasExited) { continue }
+      throw
+    }
+    if (Test-FocusCounterImage ([HdPage]::LongPath($fixtureRoot)) $image) {
+      if (-not $seenCounterPids.ContainsKey($counterPid)) {
+        $seenCounterPids[$counterPid] = $true
+        Log "COUNTER_PROCESS pid=$counterPid image=$image"
+      }
+      $counterProcess
+    }
+  }
+}
 function Counts {
   return [int[]]@(1..14 | ForEach-Object {
     $log = Join-Path $fixtureRoot ('Fixture{0:D2}\fixture-starts.txt' -f $_)
@@ -194,14 +230,15 @@ function Counter-Check($label, [int[]]$before, [int]$expected = 0) {
   if (-not $ok) { Dump-Diag $label; throw "Counter mismatch: $label" }
 }
 function Need($ok, $message) { if (-not $ok) { Dump-Diag $message; throw $message } }
-function Enter-Once([string]$label, [int]$expected) {
+function Enter-Once([string]$label, [int]$expected, [scriptblock]$beforeEnter = {}, [string]$keys = '{ENTER}') {
   $before = Counts
   $dispatches = @((Trace-New) | Select-String -SimpleMatch 'launch_dispatch ').Count
   Need ([HdPage]::GetForegroundWindow() -eq $hwnd) "$label foreground"
-  Send-Keys '{ENTER}'
+  & $beforeEnter
+  Send-Keys $keys
   Need (WaitFor { (Counts)[$expected - 1] -gt $before[$expected - 1] } 10) "$label launch missing"
   # Observe the harmless window until it exits; then catch extra deliveries.
-  Need (WaitFor { @(Get-Process FocusCounter -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($fixtureRoot) }).Count -eq 0 } 10) "$label counter exit"
+  Need (WaitFor { @(Owned-CounterProcesses).Count -eq 0 } 10) "$label counter exit"
   Counter-Check $label $before $expected
   Check "$label dispatch" (@((Trace-New) | Select-String -SimpleMatch 'launch_dispatch ').Count -eq $dispatches + 1) 'exactly one native/Dart dispatch'
   Focus-HomeDeck
@@ -254,7 +291,7 @@ try {
   Need (Invoke-Id 'library-open') 'Library open'
   Need (Invoke-Id 'library-folder-open') 'Native open'
   Wait-Page 'initial first' 'focused Fixture 01 First Pilot'
-  foreach ($case in @('rapid', '1200ms', 'UIA back/open', 'Escape/UIA reopen')) {
+  foreach ($case in @('rapid', '1200ms', 'UIA back/open', 'Escape/UIA reopen', 'UIA Back immediate Enter')) {
     Focus-HomeDeck
     Need ([HdPage]::GetForegroundWindow() -eq $hwnd) "$case foreground"
     Send-Keys '{DOWN}'
@@ -272,6 +309,11 @@ try {
     } elseif ($case -eq 'UIA back/open') {
       Need (Invoke-Id 'library-folder-back') 'UIA back'
       Need (Invoke-Id 'library-folder-open') 'UIA reopen'
+    } elseif ($case -eq 'UIA Back immediate Enter') {
+      $pattern = Invoke-Pattern 'library-folder-back'
+      # Prepare the pattern first; no root/state poll or delay after Invoke.
+      $pattern.Invoke()
+      Send-Keys '{ENTER}'
     } else {
       Send-Keys '{ESC}'
       Need (Invoke-Id 'library-folder-open') 'Escape UIA reopen'
@@ -301,6 +343,19 @@ try {
   Need (Invoke-Id 'library-folder-prev-page') 'Previous'
   Wait-Page 'paging previous first' 'focused Fixture 01 First Pilot'
   Enter-Once 'previous deliberate first' 1
+  $nextPattern = Invoke-Pattern 'library-folder-next-page'
+  Enter-Once 'UIA Next immediate Enter tenth' 10 { $nextPattern.Invoke() }
+  Wait-Page 'immediate Next tenth' 'focused Fixture 10 Counter'
+  foreach ($control in @(
+    @{ Label='Down immediate Enter'; Keys='{DOWN}{ENTER}'; Target=4 },
+    @{ Label='Repeated Down immediate Enter'; Keys='{DOWN}{DOWN}{ENTER}'; Target=7 },
+    @{ Label='Boundary Up immediate Enter'; Keys='{UP}{ENTER}'; Target=1 }
+  )) {
+    Need (Invoke-Id 'library-folder-back') 'arrow control back'
+    Need (Invoke-Id 'library-folder-open') 'arrow control open'
+    Wait-Page 'arrow control first' 'focused Fixture 01 First Pilot'
+    Enter-Once $control.Label $control.Target {} $control.Keys
+  }
   $r = [IntPtr]::Zero
   Check 'responsive' ([HdPage]::SendMessageTimeout($hwnd, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$r) -ne [IntPtr]::Zero) 'WM_NULL <=1s'
 } finally {
@@ -321,7 +376,16 @@ try {
   Check 'no new dumps' (((Dump-State) -join "`n") -ceq ($dumpsBefore -join "`n")) 'all dumps retained'
   Check 'no restarts' (@((Trace-New) | Select-String -SimpleMatch 'HWND missing - restarting').Count -eq 0) 'no app restart'
   if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
-  Get-Process FocusCounter -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($fixtureRoot) } | Stop-Process -Force -ErrorAction SilentlyContinue
+  $counterCleanupOk = $true
+  try {
+    foreach ($counterProcess in @(Owned-CounterProcesses)) {
+      Stop-Process -Id $counterProcess.Id -Force -ErrorAction Stop
+      if (-not $counterProcess.WaitForExit(5000)) { throw "Owned counter $($counterProcess.Id) did not exit; files retained" }
+    }
+  } catch {
+    $counterCleanupOk = $false
+    Check 'owned counter cleanup' $false "$_; retaining $fixtureRoot"
+  }
   if ($profileDirOwned) { Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction SilentlyContinue }
   if ($profileDirMoved) { Move-Item -LiteralPath $backup -Destination $profileDir }
   Check 'profile byte-identical' ((Profile-State) -ceq $profileDirBefore) 'original profile restored'
@@ -336,7 +400,7 @@ try {
     Get-ChildItem $fixtureRoot -Filter fixture-starts.txt -Recurse | ForEach-Object {
       Copy-Item $_.FullName (Join-Path 'smoke-library-launch' ($_.Directory.Name + '-starts.txt'))
     }
-    Remove-Item -LiteralPath $fixtureRoot -Recurse -Force
+    if ($counterCleanupOk) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
   }
   Stop-Transcript | Out-Null
 }

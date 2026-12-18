@@ -159,6 +159,15 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
 
 ## Regression gates (must still pass, all with the bypass)
 
+Include the no-poll native navigation controls in the Library focus
+checklist: UIA Back immediately followed by Enter must reopen Native with
+zero launches; Next/Enter from 01 launches only 10, Down/Enter only 04,
+repeated Down/Down/Enter only 07 and boundary Up/Enter only 01. Record
+`focus_navigation`, pending-confirm and mirror/peer traces with all 14
+counter deltas. Keep the existing delayed and UIA Back/Open cases too.
+The Mac actual-method contract deterministically checks pre-activation,
+pre-acknowledgement and pending Escape ordering without any real launch.
+
 ### M60 four gates (empty-rescan populate), run twice
 
 Run the M60 empty-rescan harness unchanged (preserve-sawBusy, fresh empty

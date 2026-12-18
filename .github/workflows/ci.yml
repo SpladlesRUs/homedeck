@@ -132,6 +132,8 @@ jobs:
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_focus_counter_test.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_focus_process_test.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_library_launch_focus_smoke.ps1
       - name: Upload Library launch focus evidence
         if: always()

@@ -813,7 +813,11 @@ class HomedeckWin32 {
   static void CALLBACK PowerReclaimTimerProc(HWND hwnd, UINT message,
                                              UINT_PTR id, DWORD time);
 
-  void NotifyLibraryPeer(const char* action);
+  void NotifyLibraryPeer(const char* action, bool prearmed = false);
+  void BeginPeerNavigation();
+  void EndPeerNavigation();
+  void NotifyNavigationPeer(const char* method, const char* action,
+                            bool prearmed = false);
   void NotifySetupPeer(const char* action);
   void NotifyGameDetailPeer(const char* action);
   void NotifyAppearancePeer(const char* action);
@@ -1383,6 +1387,7 @@ class HomedeckWin32 {
   DWORD hook_enter_tick_ = 0;
   // Escape has been queued, but Dart has not acknowledged its focus change.
   unsigned int dismiss_pending_ = 0;
+  unsigned int peer_navigation_pending_ = 0;
   // `playClick` WAVs by frequency; PlaySound(SND_ASYNC) reads them while
   // playing, so they live as long as the runner.
   std::map<int32_t, std::vector<uint8_t>> click_wavs_;

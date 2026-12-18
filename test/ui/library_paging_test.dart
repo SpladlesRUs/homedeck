@@ -58,6 +58,40 @@ VoidCallback _accessFocus(WidgetTester tester, Key key, String label) => tester
     .onDidGainAccessibilityFocus!;
 
 void main() {
+  testWidgets(
+    'native arrow acknowledgement restores moved and boundary targets',
+    (tester) async {
+      _setView(tester);
+      String? nativeTarget;
+      WindowsNativeBridge.focusedLaunchObserver = (path) => nativeTarget = path;
+      addTearDown(() => WindowsNativeBridge.focusedLaunchObserver = null);
+      final harness = await _libraryOnly(tester, 14);
+      await pumpHomeDeck(tester, harness);
+      await _openNativeFolder(tester);
+      for (final (direction, expected) in [
+        ('up', 1),
+        ('down', 4),
+        ('down', 7),
+        ('up', 4),
+      ]) {
+        // The native hook clears its mirror before posting each nudge. A
+        // boundary/no-op still needs a current target before its ACK returns.
+        await WindowsNativeBridge.setFocusedLaunch(null);
+        await WindowsNativeBridge.onNudge!(direction);
+        expect(
+          nativeTarget,
+          endsWith('Game ${expected.toString().padLeft(2, '0')}.exe'),
+        );
+        await tester.pump();
+        expect(harness.adapter.launchCount, 0);
+      }
+      harness.gamepad.emit(GamepadButton.a);
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      expect(harness.adapter.launched.single.value, nativeTarget);
+    },
+  );
+
   // Observe the exact target sent to the runner, rather than only exercising
   // Dart's A handler (the Windows Enter hook prefers this cached target).
   for (final reopen in ['rapid', '1200ms', 'UIA back', 'Escape then UIA']) {

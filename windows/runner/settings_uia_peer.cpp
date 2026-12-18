@@ -158,11 +158,17 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
       return UIA_E_ELEMENTNOTAVAILABLE;
     }
     std::function<void()> now = peer->on_invoke_now_;
+    std::function<void()> cancelled = now ? peer->on_invoke_cancelled_ : nullptr;
     if (now) {
       now();
     }
     if (peer_ != nullptr) {
-      peer_->PostActivate();
+      if (!peer_->PostActivate(std::move(cancelled))) {
+        return UIA_E_ELEMENTNOTAVAILABLE;
+      }
+    } else if (cancelled) {
+      cancelled();
+      return UIA_E_ELEMENTNOTAVAILABLE;
     }
     return S_OK;
   }
@@ -172,8 +178,7 @@ class SettingsUiaProvider : public IRawElementProviderSimple,
     if (peer_ == nullptr || hwnd_ == nullptr) {
       return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    peer_->PostActivate();
-    return S_OK;
+    return peer_->PostActivate() ? S_OK : UIA_E_ELEMENTNOTAVAILABLE;
   }
 
   IFACEMETHODIMP get_ToggleState(enum ToggleState* state) override {
@@ -361,30 +366,58 @@ void SettingsUiaPeer::CancelPendingHide() {
   hide_pending_ = false;
 }
 
-void SettingsUiaPeer::PostActivate() {
+bool SettingsUiaPeer::PostActivate(std::function<void()> cancelled) {
   // Invoke/Toggle arrive inside a UIA COM call on the UI thread; the callback
   // shows/hides peers and calls into Dart, so run it after the call returns.
   if (hwnd_ != nullptr) {
-    PostMessageW(hwnd_, kActivateMessage, 0, 0);
+    activations_.push_back({on_activate_, std::move(cancelled)});
+    if (PostMessageW(hwnd_, kActivateMessage, 0, 0)) return true;
+    cancelled = std::move(activations_.back().cancelled);
+    activations_.pop_back();
   }
+  if (cancelled) cancelled();
+  return false;
 }
 
 void SettingsUiaPeer::Activate() {
   if (activating_) {
+    ++deferred_activations_;
     return;
   }
   activating_ = true;
-  // Copy: the callback may re-enter SetVisible and replace on_activate_.
-  std::function<void()> callback = on_activate_;
-  if (callback) {
-    callback();
+  // Keep the Invoke's action even if SetVisible replaced it before delivery.
+  // One action per posted message preserves ordering with queued keyboard input.
+  if (!activations_.empty()) {
+    auto action = std::move(activations_.front());
+    activations_.pop_front();
+    if (action.run) {
+      action.run();
+    } else if (action.cancelled) {
+      action.cancelled();
+    }
   }
   activating_ = false;
+  while (deferred_activations_ != 0) {
+    --deferred_activations_;
+    if (!PostMessageW(hwnd_, kActivateMessage, 0, 0)) {
+      CancelActivations();
+    }
+  }
+}
+
+void SettingsUiaPeer::CancelActivations() {
+  deferred_activations_ = 0;
+  while (!activations_.empty()) {
+    auto cancelled = std::move(activations_.front().cancelled);
+    activations_.pop_front();
+    if (cancelled) cancelled();
+  }
 }
 
 void SettingsUiaPeer::Destroy() {
   CancelPendingHide();
   on_activate_ = nullptr;
+  CancelActivations();
   if (hwnd_ != nullptr) {
     // WM_DESTROY detaches + Releases the provider (UIA may still hold refs).
     HWND doomed = hwnd_;
@@ -438,6 +471,7 @@ LRESULT CALLBACK SettingsUiaPeer::WndProc(HWND hwnd, UINT message,
   }
 
   if (message == WM_DESTROY && self != nullptr) {
+    self->CancelActivations();
     UiaReturnRawElementProvider(hwnd, 0, 0, nullptr);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
     if (self->hwnd_ == hwnd) {

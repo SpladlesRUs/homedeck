@@ -1801,6 +1801,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_media != null &&
         (direction == 'previousFolder' || direction == 'nextFolder')) {
       _media!.shiftFolder(direction == 'previousFolder' ? -1 : 1);
+      _syncNativeFocusedLaunch();
       return;
     }
     final TraversalDirection? dir = switch (direction) {
@@ -1811,6 +1812,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _ => null,
     };
     if (dir == null) {
+      _syncNativeFocusedLaunch();
       return;
     }
     final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
@@ -1822,9 +1824,15 @@ class _HomeScreenState extends State<HomeScreen> {
         _tab == HomeTab.allApps &&
         !_insideFolder) {
       await _nudgeLibraryFolder(dir, metrics);
+      if (mounted) {
+        _syncNativeFocusedLaunch();
+      }
       return;
     }
     _onDirection(dir, metrics);
+    // Even a boundary/no-op must restore the mirror cleared at hook time
+    // before the runner receives this navigation's acknowledgement.
+    _syncNativeFocusedLaunch();
   }
 
   /// Library OEM_PLUS → Reorder consoles: seed ≥2 By-app folders when thin,
