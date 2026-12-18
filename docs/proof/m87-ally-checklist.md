@@ -118,6 +118,82 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
 
 ### Collection regression cases
 
+- **Nonfirst Home origin and delayed focus.** Pin at least two synthetic games,
+  focus app-2, then Y → type `arcade` → B → A opens Arcade Picks/app-1.
+  Start → Rename collection → append `z` → Start saves. First B restores
+  `arcade`, Arcade Picksz, keyboard off and the expected history insertion;
+  second B must restore app-2 model selection, actual focus and native launch
+  mirror after settling. A deliberately dispatches only app-2's fake target.
+  Repeat cancelled naming and Manage Media/Back, retain/deliver old Home and
+  Library focus callbacks, and verify fresh current Home focus still works.
+  A missing/unpinned origin must choose neutral non-launching focus and clear
+  the native mirror. `test/ui/search_home_origin_focus_test.dart` covers these
+  paths with zero navigation dispatches. Ordinary Mac widget timing is a
+  passing baseline control; retained Home callbacks reproduce the device-like
+  wrong-selection counterexample. Native UIA timing/device clearance remains
+  separate and must not be inferred from callback injection.
+- **Fresh visit versus a held Search (synthetic handler seam).** After a
+  Search-opened collection, invoke the current folder-open handler for another
+  collection and then create/rename an unrelated collection, both before and
+  after redraw. The new folder/game focus must stay coherent and B must not
+  restore the old Search. `test/ui/search_collection_visit_context_test.dart`
+  also covers the ordinary B/B/tab/root controller route with zero launches.
+  The root grid is absent in an interior; no ordinary direct-interior folder
+  switch or native/device reproduction is claimed by the injected handler case.
+- **Store-event rename seam (synthetic control).** While Search is held by
+  its visited collection, rename that collection through the real store event
+  path without the naming sheet. Its open label must follow the stable ID and
+  B must restore Search from Home/root/interior origins, including renamed-away
+  matches and old-title reuse. `test/ui/search_collection_store_event_test.dart`
+  covers this controlled seam, deletion/replacement and zero navigation launches;
+  it is not a claim of an additional ordinary UI or native device reproduction.
+- **Rename plus local cover edit after the #97 refresh (pending device
+  validation).** From Home, a root collection tile and an unrelated
+  collection interior, open a collection through Search, rename it, then
+  use Start → Manage Media to choose a generated local cover. B must close
+  media onto the same selected game, then restore Search with the current
+  collection label and cover, and finally return to the original focused
+  tile/interior. Repeat with cancelled name/browser edits and a rename that
+  leaves the query; A with no match launches nothing. Use only synthetic
+  fixture records and local images, with zero credential or HTTP access.
+  The external Mac combination fixture exercises these nine routes; it
+  does not replace physical controller/native timing validation.
+- **Library-root collection origin (pending device validation).** Focus a
+  collection tile at Library root, open Search with Y, find and open that
+  collection, then save a rename through Start and the name keyboard. B
+  returns the same Search; the next B closes onto the current renamed tile
+  at root, with its focus ring visible. A deliberately opens that renamed
+  folder and dispatches no game. Repeat no-edit and cancelled-name controls,
+  and with Search visiting a different collection from the focused origin.
+  Rename or delete the origin while away, including reuse of its old title
+  by a different collection ID: return must follow the surviving ID or focus
+  a safe current root tile, never select the replacement by its old title.
+  Check the page containing the current tile if ordering changed while away.
+  `test/ui/search_root_collection_return_test.dart` covers controller Search,
+  naming, Back and deliberate A routes with zero fake launches. Its injected
+  alphabetically sorted store forces rename moves across pages in both
+  directions; normal production collection order remains unchanged. These
+  Mac widget checks do not qualify native controller/device timing.
+- **Rename while Search is held (pending device validation).** With only
+  disposable fixture records, open Search from Home and again from inside a
+  different Library collection. Search for `arcade`, open Arcade Picks,
+  rename it to Arcade Picks Z using Start and the name keyboard, then B.
+  The same Search query, All filter, keyboard/key/chip focus and selected
+  collection return, displaying its new label. Closing Search restores the
+  original Home tile or Library folder and game. Repeat without editing and
+  with a cancelled name edit. All routes dispatch zero launches.
+- Rename the visited collection to Z instead: B restores Search with the
+  original query and no stale collection result. With another matching
+  result, selection safely falls back to its first row; with none, A does
+  nothing. Delete the visited collection through its menu: the held Search
+  returns immediately with the deleted result removed. Also remove it while
+  held and then press B. Recreating its old name must not restore selection
+  onto the replacement ID. Retain query, result identity/label, origin and
+  zero-launch evidence. Permanent Mac widget controls are in
+  `test/ui/offline_collection_rename_test.dart` and
+  `test/core/search_collection_reindex_test.dart`; they inject gamepad events
+  into production handlers with fake targets and do not qualify native
+  controller timing. This follow-up has not been run on a device.
 - From a focused Home game, search for an **empty** collection and open
   it. After waiting at least 600 ms, press A again: no game launches and
   `launch_dispatch` stays unchanged. B restores the same query and focused

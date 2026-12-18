@@ -1067,11 +1067,17 @@ class SearchSession extends ChangeNotifier {
   }
 
   void _refilter({bool keepFocus = false}) {
-    final focusedId = keepFocus ? focusedHit?.id : null;
+    final focused = keepFocus ? focusedHit : null;
     _results = filterSearchIndex(_index, _query, filter: _filter);
     var index = 0;
-    if (focusedId != null) {
-      index = _results.indexWhere((hit) => hit.id == focusedId);
+    if (focused != null) {
+      // Collection result widget keys follow their labels; selection follows
+      // the stable collection identity across a rename.
+      index = _results.indexWhere(
+        (hit) => focused.collectionId != null
+            ? hit.collectionId == focused.collectionId
+            : hit.id == focused.id,
+      );
       if (index < 0) {
         index = 0;
       }

@@ -331,7 +331,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// back over the tab / folder / tile Search was opened from.
   ({
     SearchSession session,
-    String collectionTitle,
+    String collectionId,
+    String? originCollectionId,
+    String? rootCollectionId,
     HomeTab tab,
     String? folderTitle,
     String? focusedId,
@@ -410,10 +412,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String? _currentFolderTitle;
+  // Recorded when the folder is selected, not re-resolved from its old label
+  // after a store event. Renames preserve identity; a new visit replaces it.
+  String? _currentFolderCollectionId;
   String? get _folderTitle => _currentFolderTitle;
   set _folderTitle(String? value) {
     _libraryFocusEpoch++;
     _currentFolderTitle = value;
+    _currentFolderCollectionId = value == null
+        ? null
+        : _sectionByTitle(value)?.collectionId;
   }
   LaunchFailure? _failure;
   String? _failureApp;
@@ -3582,16 +3590,51 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_search != null ||
         _tab != HomeTab.allApps ||
-        _folderTitle != held.collectionTitle) {
+        (_collections.byId(held.collectionId) != null &&
+            _currentFolderCollectionId != held.collectionId)) {
       _dropSearchCollectionReturn();
       return false;
     }
     _searchCollectionReturn = null;
     final session = held.session..addListener(_onSearch);
+    final originId = held.originCollectionId;
+    final originCollection = originId == null ? null : _collections.byId(originId);
+    var restoredFocus = originId != null && originCollection == null
+        ? null
+        : held.focusedId;
+    final rootId = held.rootCollectionId;
+    if (rootId != null) {
+      final collection = _collections.byId(rootId);
+      if (collection != null) {
+        // Root pages are derived from focus: follow the current tile even
+        // when a renamed collection has moved to another page.
+        restoredFocus = folderFocusId(collection.name);
+      } else {
+        // Never select a replacement that happens to reuse the old title.
+        final safeIds = _rootFolderIds()
+            .where((id) => id != held.focusedId)
+            .toList();
+        restoredFocus = safeIds.isEmpty ? null : safeIds.first;
+      }
+    }
+    final missingHomeOrigin = held.tab == HomeTab.home &&
+        restoredFocus != null &&
+        restoredFocus != nowPlayingId &&
+        !isEmptySlotId(restoredFocus) &&
+        !(_library.isOnHome(restoredFocus) &&
+            (_library.byId(restoredFocus) != null ||
+                _library.homeCollection(restoredFocus) != null));
+    if (missingHomeOrigin) {
+      // A removed/unpinned origin must not leave an invisible launch target.
+      restoredFocus = nowPlayingId;
+    }
     setState(() {
       _tab = held.tab;
-      _folderTitle = held.folderTitle;
-      _focusedId = held.focusedId;
+      _folderTitle = originId == null ? held.folderTitle : originCollection?.name;
+      _focusedId = restoredFocus;
+      if (missingHomeOrigin) {
+        _homeGameFocus = null;
+      }
       _search = session;
     });
     // Collection edits do not change library.state, and the held session
@@ -3655,7 +3698,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     session.removeListener(_onSearch);
     _deadKeys.reset();
-    setState(() => _search = null);
+    setState(() {
+      // Tile callbacks built under Search cannot take selection when it closes.
+      _libraryFocusEpoch++;
+      _search = null;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());
     final focused = _focusedId;
     if (restoreFocus && focused != null) {
@@ -3918,14 +3965,20 @@ class _HomeScreenState extends State<HomeScreen> {
   /// query, filter and focused row as they were.
   void _openSearchCollection(SearchHit hit) {
     final session = _search!;
-    if (_sectionByTitle(hit.title) == null) {
+    final collection = _collections.byId(hit.collectionId!);
+    if (collection == null) {
+      session.reindex();
       return;
     }
     _recordSearch();
     _click(UiClick.select);
     final held = (
       session: session,
-      collectionTitle: hit.title,
+      collectionId: collection.id,
+      originCollectionId: _openCollection?.collectionId,
+      rootCollectionId: _insideFolder
+          ? null
+          : _focusedCollectionSection?.collectionId,
       tab: _tab,
       folderTitle: _folderTitle,
       focusedId: _focusedId,
@@ -3940,7 +3993,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _focusedId = null;
       _jumpBackId = null;
     });
-    _openFolder(hit.title);
+    _openFolder(collection.name);
     _searchCollectionReturn = held;
     _syncNativeFocusedLaunch();
     ScanTrace.write(
@@ -6926,6 +6979,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openFolder(String title) {
+    // An explicit folder selection starts a new visit, even if the same
+    // collection is opened again. Search installs its new return after opening.
+    _dropSearchCollectionReturn();
     final section = _sectionByTitle(title);
     _cancelDockIdleTimer();
     _collectionHomeReturn = null;
@@ -7081,7 +7137,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onCollections() {
     if (mounted) {
-      setState(() {});
+      setState(() {
+        final held = _searchCollectionReturn;
+        final visited = held != null &&
+                _currentFolderCollectionId == held.collectionId
+            ? _collections.byId(held.collectionId)
+            : null;
+        // Store events can rename the visited collection without going through
+        // the naming sheet. Follow its identity before title-based rendering
+        // and Back validation only while the current visit has that identity.
+        if (_insideFolder && visited != null && _folderTitle != visited.name) {
+          _folderTitle = visited.name;
+        }
+      });
       _syncCollectionPeers();
       // M87: collections are Search results.
       _search?.reindex();
@@ -7396,6 +7464,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _collectionHomeReturn = null;
     }
     _closeCollectionOverlay();
+    // Deletion returns to Search with the stale collection result removed.
+    if (_searchCollectionReturn?.collectionId == collection.id &&
+        _returnToSearchFromCollection()) {
+      return;
+    }
     if (slot != null) {
       _collectionHomeTrace('unpin', 'id=${collection.id} from=delete slot=$slot');
       _afterHomeCollectionGone(slotId, slot);
@@ -10754,6 +10827,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final slots = _library.homeSlots(
           minLength: HomePager.slotCount(pages, metrics),
         );
+        final homeFocusEpoch = _libraryFocusEpoch;
         return Column(
           children: [
             if (_homeEditing) _homeEditBar(metrics),
@@ -10778,6 +10852,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 music: widget.music,
                 header: _jumpBackStrip(metrics),
                 onFocus: (id) {
+                  // Home and Library reuse game FocusNodes. A callback from
+                  // before the Search/collection round trip is no longer input
+                  // from this Home surface, even after its overlay is gone.
+                  if (!mounted ||
+                      _tab != HomeTab.home ||
+                      _overlayOpen ||
+                      _libraryFocusEpoch != homeFocusEpoch) {
+                    return;
+                  }
                   if (_focusedId != id) {
                     _focusId(id);
                   }
