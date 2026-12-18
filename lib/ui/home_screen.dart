@@ -229,6 +229,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _settingsVisible = false;
   // Deferred keys belong to one open Settings visit, including its microtasks.
   int _settingsInputEpoch = 0;
+  int _settingsLifecycleInterval = 0;
+  int _settingsDrainEpoch = 0;
   bool get _settingsOpen => _settingsVisible;
   set _settingsOpen(bool value) {
     if (_settingsVisible == value) {
@@ -236,6 +238,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _settingsVisible = value;
     _settingsInputEpoch++;
+    _settingsDrainEpoch++;
     _settingsKeyQueue.clear();
     _settingsKeyQueueScheduled = false;
   }
@@ -492,6 +495,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // M78: Steam writes new unlocks while a game runs; Steam launches are
     // not waited on, so re-read when HomeDeck comes back to the front.
     _lifecycle = AppLifecycleListener(
+      onStateChange: _onSettingsLifecycle,
       onResume: () => _achievementsFrontEvent(true, 'lifecycle'),
       onInactive: () => _achievementsFrontEvent(false, 'lifecycle'),
       onHide: () => _achievementsFrontEvent(false, 'lifecycle'),
@@ -4435,6 +4439,24 @@ class _HomeScreenState extends State<HomeScreen> {
         state == AppLifecycleState.inactive;
   }
 
+  void _onSettingsLifecycle(AppLifecycleState state) {
+    _settingsLifecycleInterval++;
+    _settingsDrainEpoch++;
+    final transient = state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.resumed;
+    // A valid active Down may span transient focus suspension, followed by a
+    // fresh resumed Enter. Activations and inactive input never cross intervals.
+    _settingsKeyQueue.removeWhere(
+      (input) => !transient ||
+          input.activation ||
+          input.state == AppLifecycleState.inactive,
+    );
+    _settingsKeyQueueScheduled = false;
+    if (_settingsOpen && _settingsKeyQueue.isNotEmpty) {
+      _scheduleSettingsKeyQueue(0);
+    }
+  }
+
   bool get _settingsOwnsInput {
     if (!_settingsOpen ||
         _failure != null ||
@@ -4463,7 +4485,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   final _settingsKeyQueue =
-      <({VoidCallback action, AppLifecycleState? state})>[];
+      <({
+        VoidCallback action,
+        AppLifecycleState? state,
+        int interval,
+        bool activation,
+      })>[];
   bool _settingsKeyQueueScheduled = false;
 
   bool get _settingsRowsReady => _settingsFocus.traversalDescendants.isNotEmpty;
@@ -4471,7 +4498,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Ally FAIL @ a6ab566: D-pad / Enter sent right after Settings opened
   /// (before its first frame) found no Settings rows. Keys that arrive
   /// before the rows exist are queued and replayed in order once they do.
-  void _whenSettingsReady(VoidCallback action) {
+  void _whenSettingsReady(VoidCallback action, {bool activation = false}) {
     if (!_settingsOwnsInput || !_settingsCanReceiveInput) {
       return;
     }
@@ -4480,6 +4507,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _settingsKeyQueue.add((
       action: action,
       state: WidgetsBinding.instance.lifecycleState,
+      interval: _settingsLifecycleInterval,
+      activation: activation,
     ));
     _scheduleSettingsKeyQueue(0);
   }
@@ -4490,8 +4519,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _settingsKeyQueueScheduled = true;
     final epoch = _settingsInputEpoch;
+    final drain = _settingsDrainEpoch;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_settingsInputEpoch != epoch) {
+      if (_settingsInputEpoch != epoch || _settingsDrainEpoch != drain) {
         return;
       }
       if (!mounted || !_settingsOpen) {
@@ -4503,19 +4533,24 @@ class _HomeScreenState extends State<HomeScreen> {
         _scheduleSettingsKeyQueue(frames + 1);
         return;
       }
-      unawaited(_drainSettingsKeyQueue(epoch));
+      unawaited(_drainSettingsKeyQueue(epoch, drain));
     });
     WidgetsBinding.instance.scheduleFrame();
   }
 
   /// One action per microtask so a focus move from a queued Down is applied
   /// before a queued Enter activates the focused row.
-  Future<void> _drainSettingsKeyQueue(int epoch) async {
+  Future<void> _drainSettingsKeyQueue(int epoch, int drain) async {
     try {
       while (mounted &&
           _settingsInputEpoch == epoch &&
+          _settingsDrainEpoch == drain &&
           _settingsKeyQueue.isNotEmpty) {
         final input = _settingsKeyQueue.removeAt(0);
+        if ((input.activation || input.state == AppLifecycleState.inactive) &&
+            input.interval != _settingsLifecycleInterval) {
+          continue;
+        }
         var foreground = true;
         if (input.state == AppLifecycleState.inactive) {
           try {
@@ -4524,7 +4559,9 @@ class _HomeScreenState extends State<HomeScreen> {
             foreground = false;
           }
         }
-        if (!mounted || _settingsInputEpoch != epoch) {
+        if (!mounted ||
+            _settingsInputEpoch != epoch ||
+            _settingsDrainEpoch != drain) {
           return;
         }
         final state = WidgetsBinding.instance.lifecycleState;
@@ -4538,7 +4575,7 @@ class _HomeScreenState extends State<HomeScreen> {
         await Future<void>.value();
       }
     } finally {
-      if (_settingsInputEpoch == epoch) {
+      if (_settingsInputEpoch == epoch && _settingsDrainEpoch == drain) {
         _settingsKeyQueueScheduled = false;
       }
     }
@@ -5607,7 +5644,7 @@ class _HomeScreenState extends State<HomeScreen> {
       // With no row focused (a fresh open) A does nothing: closing here
       // handed the next Down + Enter to the Library behind Settings.
       if (_settingsOwnsInput && _settingsCanReceiveInput) {
-        _whenSettingsReady(_activateSettingsRow);
+        _whenSettingsReady(_activateSettingsRow, activation: true);
       }
       return;
     }

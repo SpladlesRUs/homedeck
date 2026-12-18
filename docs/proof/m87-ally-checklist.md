@@ -297,6 +297,12 @@ clear or replay later. Flutter can be inactive between HomeDeck-owned windows;
 that route requires a fresh foreground ownership check for each queued action,
 without treating hidden/paused/detached or failed/unknown checks as foreground.
 Late replies cannot act after closing/reopening or a lifecycle change.
+Include inactive → resumed → inactive and inactive → hidden → inactive while a
+proof is pending, plus stale queued actions before the first drain. Returning to
+the same enum value must not revive input; fresh actions in the new interval
+must work without waiting for the old reply. Retain an accepted active Down
+across transient inactive/resumed focus followed by a fresh Enter, but discard
+old activations and directions interrupted by hidden/paused/detached states.
 Text entry, nested dialogs and modified Enter shortcuts retain their own input.
 Keep the app-2 Home/Search
 return and all prior collection controls. `settings_resume_input_test.dart`
