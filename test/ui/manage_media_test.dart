@@ -17,6 +17,7 @@ import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../helpers/art_decodes.dart';
 import '../helpers/test_harness.dart';
 import '../helpers/steamgriddb.dart' as sgdb;
 
@@ -289,6 +290,7 @@ void main() {
       expect(onlineClient.requests.length, 3);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
+      await drainArtDecodes(tester);
     },
   );
 
