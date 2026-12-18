@@ -64,10 +64,14 @@ Count launches with the runner trace (`launch_dispatch ` lines in
    editing on that cell. Repeat for a pinned collection (it stays in Library),
    first and last top-row columns of page 1 and page 2, and a last remaining
    Home pin (Home becomes empty cleanly). Compare X removal as a control.
-   pointer Remove from the final bottom-row cell of each page must also
+   Pointer Remove from the final bottom-row cell of each page must also
    keep that emptied cell selected (Up from there first navigates other rows).
-   A fresh pointer or accessibility focus selection of another tile must still work;
-   pick / move / B-cancel that tile and verify the restored position. Relaunch
+   Fresh focus on the same remembered tile or another visible tile must clear
+   the bar's Done / Remove selection and select that tile instead; repeat for
+   game and collection accessibility focus and actual keyboard focus. A must
+   pick up the tile, not run Done. Status-only redraws must keep intentional
+   bar focus until a fresh tile focus event or navigation action occurs.
+   Pick / move / B-cancel that tile and verify the restored position. Relaunch
    and verify removed pins stay removed. Require zero new launch dispatches
    during all editing actions.
 7. **Pages.** `home-edit-add-page`: `pages` +1, the new empty page shows.

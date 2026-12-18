@@ -10904,7 +10904,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       !_pageFocusIds(page, metrics).contains(id)) {
                     return;
                   }
-                  if (_focusedId != id) {
+                  // Fresh focus may return to the same tile remembered under
+                  // the bar; it still needs to leave chrome/bar navigation.
+                  if (_focusedId != id ||
+                      _chromeIndex != null ||
+                      _editBarIndex != null) {
                     _focusId(id);
                   }
                 },

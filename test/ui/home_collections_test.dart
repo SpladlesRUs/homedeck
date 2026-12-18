@@ -560,4 +560,47 @@ void main() {
       expect(h.adapter.launchCount, 0);
     },
   );
+
+  // Inject current callbacks separately from native/device acceptance.
+  for (final remembered in [true, false]) {
+    testWidgets(
+      'fresh focus surface: fresh collection focus remembered=$remembered',
+      (t) async {
+        final h = await _setUp(t);
+        final id = _racing();
+        await t.runAsync(() => h.controller.pinCollectionToHome(id));
+        await _settle(t);
+        await _press(t, GamepadButton.dpadUp);
+        await _a(t);
+        for (var i = 0; i < (remembered ? 4 : 1); i++) {
+          await _press(t, GamepadButton.dpadRight);
+        }
+        await _press(t, GamepadButton.dpadUp);
+        expect(_edit, contains('focus=bar:done'));
+        final fresh = t
+            .widget<Semantics>(
+              find
+                  .descendant(
+                    of: find.byKey(ValueKey('tile-collection:$id')),
+                    matching: find.byWidgetPredicate(
+                      (w) =>
+                          w is Semantics &&
+                          w.properties.onDidGainAccessibilityFocus != null,
+                    ),
+                  )
+                  .first,
+            )
+            .properties
+            .onDidGainAccessibilityFocus!;
+        fresh();
+        await _settle(t);
+        expect(h.adapter.launchCount, 0);
+        expect(_edit, contains('focus=collection:$id '));
+        await _a(t);
+        expect(_edit, contains('picked=collection:$id '));
+        await _press(t, GamepadButton.b);
+        expect(h.adapter.launchCount, 0);
+      },
+    );
+  }
 }

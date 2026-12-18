@@ -727,4 +727,134 @@ void main() {
       expect(h.adapter.launchCount, 0);
     },
   );
+
+  // Inject current callbacks separately from native/device acceptance.
+  for (final target in ['app-1', 'app-3']) {
+    testWidgets('fresh focus surface: fresh game focus $target from Done', (
+      t,
+    ) async {
+      final h = await _home(t);
+      await _enterEditOnTile1(t, h);
+      await _press(t, h, GamepadButton.dpadUp);
+      expect(_state, contains('focus=bar:done'));
+      final fresh = t
+          .widget<Semantics>(
+            find
+                .descendant(
+                  of: find.byKey(ValueKey('tile-$target')),
+                  matching: find.byWidgetPredicate(
+                    (w) =>
+                        w is Semantics &&
+                        w.properties.onDidGainAccessibilityFocus != null,
+                  ),
+                )
+                .first,
+          )
+          .properties
+          .onDidGainAccessibilityFocus!;
+      fresh();
+      await t.pump();
+      await t.pump();
+      expect(h.adapter.launchCount, 0);
+      expect(_state, contains('focus=$target '));
+      await _confirm(t, h);
+      expect(_state, contains('picked=$target '));
+      await _press(t, h, GamepadButton.b);
+      expect(h.adapter.launchCount, 0);
+    });
+  }
+  testWidgets(
+    'fresh focus surface: hidden page and Library callbacks are rejected',
+    (t) async {
+      final h = await _home(t);
+      await _enterEditOnTile1(t, h);
+      final saved = t
+          .widget<Semantics>(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('tile-app-1')),
+                  matching: find.byWidgetPredicate(
+                    (w) =>
+                        w is Semantics &&
+                        w.properties.onDidGainAccessibilityFocus != null,
+                  ),
+                )
+                .first,
+          )
+          .properties
+          .onDidGainAccessibilityFocus!;
+      await _press(t, h, GamepadButton.rb);
+      final pageState = _state;
+      saved();
+      await t.pump();
+      await t.pump();
+      expect(_state, pageState);
+      await _press(t, h, GamepadButton.b);
+      await t.tap(find.byKey(const Key('tab-allApps')));
+      await t.pump();
+      await t.pump();
+      final library = HomeScreen.homeLayoutPeerStatus;
+      saved();
+      await t.pump();
+      await t.pump();
+      expect(HomeScreen.homeLayoutPeerStatus, library);
+      expect(h.adapter.launchCount, 0);
+    },
+  );
+  testWidgets(
+    'fresh focus surface: real FocusNode returns to remembered game',
+    (t) async {
+      final h = await _home(t);
+      await _enterEditOnTile1(t, h);
+      await _press(t, h, GamepadButton.dpadUp);
+      final f = t.widget<Focus>(
+        find.descendant(
+          of: find.byKey(const ValueKey('tile-app-1')),
+          matching: find.byType(Focus),
+        ),
+      );
+      f.focusNode!.requestFocus();
+      await t.pump();
+      await t.pump();
+      expect(f.focusNode!.hasPrimaryFocus, isTrue);
+      final beforeConfirm = _state;
+      await _confirm(t, h);
+      expect(h.adapter.launchCount, 0);
+      expect(beforeConfirm, contains('focus=app-1 '));
+      expect(_state, contains('picked=app-1 '));
+      await _press(t, h, GamepadButton.b);
+      expect(_state, startsWith('edit=on picked=none focus=app-1 '));
+      expect(h.controller.home[0], 'app-1');
+      expect(h.adapter.launchCount, 0);
+    },
+  );
+
+  testWidgets('edit-bar selection and actual focus survive status rebuilds', (
+    tester,
+  ) async {
+    final h = await _home(tester);
+    await _enterEditOnTile1(tester, h);
+    await _press(tester, h, GamepadButton.dpadUp);
+    for (final battery in [90, 89, 88]) {
+      h.deviceStatus.setBatteryPercent(battery);
+      await tester.pump();
+      await tester.pump();
+      expect(_state, contains('focus=bar:done'));
+      final bar = tester.widget<Focus>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Focus && widget.key == const Key('home-edit-bar-focus'),
+        ),
+      );
+      expect(bar.focusNode!.hasPrimaryFocus, isTrue);
+    }
+    await _press(tester, h, GamepadButton.dpadRight);
+    expect(_state, contains('focus=bar:remove'));
+    await _press(tester, h, GamepadButton.dpadLeft);
+    expect(_state, contains('focus=bar:done'));
+    await _confirm(tester, h);
+    expect(_state, startsWith('edit=off picked=none '));
+    expect(h.controller.home[0], 'app-1');
+    expect(h.adapter.launchCount, 0);
+  });
 }
