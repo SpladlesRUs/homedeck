@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <functional>
+#include <deque>
 #include <optional>
 #include <string>
 
@@ -56,6 +57,10 @@ class SettingsUiaPeer {
   void SetOnInvokeNow(std::function<void()> callback) {
     on_invoke_now_ = std::move(callback);
   }
+  // Balance a synchronous hint if its queued activation cannot be delivered.
+  void SetOnInvokeCancelled(std::function<void()> callback) {
+    on_invoke_cancelled_ = std::move(callback);
+  }
 
  private:
   friend class SettingsUiaProvider;
@@ -74,8 +79,9 @@ class SettingsUiaPeer {
                     std::function<void()> on_activate, UINT hide_delay_ms);
   void Destroy();
   void CancelPendingHide();
-  void PostActivate();
+  bool PostActivate(std::function<void()> cancelled = nullptr);
   void Activate();
+  void CancelActivations();
 
   const Kind kind_;
   const wchar_t* const class_name_;
@@ -87,8 +93,15 @@ class SettingsUiaPeer {
   SettingsUiaProvider* provider_ = nullptr;
   std::function<void()> on_activate_;
   std::function<void()> on_invoke_now_;
+  std::function<void()> on_invoke_cancelled_;
+  struct Activation {
+    std::function<void()> run;
+    std::function<void()> cancelled;
+  };
+  std::deque<Activation> activations_;
   bool toggle_on_ = false;
   bool activating_ = false;
+  unsigned int deferred_activations_ = 0;
   bool hide_pending_ = false;
   bool in_set_visible_ = false;
   std::optional<Request> deferred_;

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:homedeck/core/library_groups.dart';
 import 'package:homedeck/core/models/app_record.dart';
+import 'package:homedeck/core/models/game_source.dart';
 
 class SearchHit {
   const SearchHit({
@@ -14,13 +15,41 @@ class SearchHit {
     this.wordStarts = const [0],
     this.initials = '',
     this.app,
+    this.collectionId,
+    this.coverApp,
+    this.store = '',
+    this.platform = '',
   });
 
   final String id;
   final String title;
   final String subtitle;
+
+  /// A store / console folder or (M87) a named collection.
   final bool isFolder;
   final AppRecord? app;
+
+  /// M87: set for a named collection ([GameCollection.id]); [isFolder] is
+  /// true too, [title] is the collection's folder title.
+  final String? collectionId;
+
+  /// The game whose box art stands for the row: [app] for a game, the first
+  /// game with art for a collection (one bounded decode, not a mosaic).
+  final AppRecord? coverApp;
+
+  /// M87: the game's store-mode folder title ("Steam", "Epic", "Emulated")
+  /// and console-mode title ("Native", "SNES"); empty for folders.
+  final String store;
+  final String platform;
+
+  bool get isCollection => collectionId != null;
+
+  /// "Game", "Folder" or "Collection".
+  String get kindLabel => isCollection
+      ? 'Collection'
+      : isFolder
+      ? 'Folder'
+      : 'Game';
 
   /// [searchKeyOf] the title, filled in by [buildSearchIndex].
   final String key;
@@ -96,6 +125,8 @@ SearchHit _hit({
   required String subtitle,
   required bool isFolder,
   AppRecord? app,
+  String? collectionId,
+  AppRecord? coverApp,
 }) {
   final words = searchWordsOf(title);
   final starts = <int>[];
@@ -115,12 +146,39 @@ SearchHit _hit({
       for (final word in words) word.runes.first,
     ]),
     app: app,
+    collectionId: collectionId,
+    coverApp: coverApp ?? app,
+    store: app == null
+        ? ''
+        : SourceInference.groupTitle(
+            kind: app.kind,
+            mode: LibraryGroupMode.store,
+            console: app.console,
+            store: app.store,
+          ),
+    platform: app == null
+        ? ''
+        : SourceInference.groupTitle(
+            kind: app.kind,
+            mode: LibraryGroupMode.console,
+            console: app.console,
+            store: app.store,
+          ),
   );
 }
 
 /// Every folder (with its game count) followed by its games, in Library
-/// order. Built once per Search session, not per keystroke.
-List<SearchHit> buildSearchIndex(List<LibrarySection> sections) {
+/// order, then (M87) one hit per named collection in [collections] (the
+/// Library puts them after the store / console folders too). Built once
+/// per Search session, not per keystroke.
+///
+/// [hasCover] picks a collection's cover game (the first with art); without
+/// it the first game stands in.
+List<SearchHit> buildSearchIndex(
+  List<LibrarySection> sections, {
+  List<LibrarySection> collections = const [],
+  bool Function(AppRecord app)? hasCover,
+}) {
   final hits = <SearchHit>[];
   final seen = <String>{};
   for (final section in sections) {
@@ -147,7 +205,89 @@ List<SearchHit> buildSearchIndex(List<LibrarySection> sections) {
       );
     }
   }
+  for (final collection in collections) {
+    final id = collection.collectionId;
+    if (id == null) {
+      continue;
+    }
+    AppRecord? cover;
+    for (final app in collection.apps) {
+      if (hasCover == null || hasCover(app)) {
+        cover = app;
+        break;
+      }
+    }
+    final count = collection.apps.length;
+    hits.add(
+      _hit(
+        id: folderFocusId(collection.title),
+        title: collection.title,
+        subtitle: 'Collection · $count ${count == 1 ? 'game' : 'games'}',
+        isFolder: true,
+        collectionId: id,
+        coverApp: cover,
+      ),
+    );
+  }
   return hits;
+}
+
+/// What a Search filter narrows to (M87).
+enum SearchFilterKind {
+  /// A store folder title (Steam, Epic, …) in [SearchHit.store].
+  store,
+
+  /// A console folder title (SNES, …) in [SearchHit.platform].
+  platform,
+}
+
+/// One store / platform filter chip (M87). [label] is the Library folder
+/// title it matches.
+@immutable
+class SearchFilter {
+  const SearchFilter(this.kind, this.label);
+
+  final SearchFilterKind kind;
+  final String label;
+
+  /// Games only: folders and collections never match a filter.
+  bool matches(SearchHit hit) =>
+      !hit.isFolder &&
+      (kind == SearchFilterKind.store ? hit.store : hit.platform) == label;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SearchFilter && other.kind == kind && other.label == label;
+
+  @override
+  int get hashCode => Object.hash(kind, label);
+
+  @override
+  String toString() => label;
+}
+
+/// The filters [index] offers (M87): every store with a game (Storefront
+/// order), then every ROM console with a game (ConsoleSystem order). The
+/// catch-all "Emulated" and "Native" groups are left out; the console
+/// chips cover ROMs and the store chips cover PC games.
+List<SearchFilter> searchFiltersOf(List<SearchHit> index) {
+  final stores = <String>{};
+  final platforms = <String>{};
+  for (final hit in index) {
+    if (hit.isFolder) {
+      continue;
+    }
+    stores.add(hit.store);
+    platforms.add(hit.platform);
+  }
+  return List<SearchFilter>.unmodifiable([
+    for (final store in Storefront.values)
+      if (stores.contains(store.label))
+        SearchFilter(SearchFilterKind.store, store.label),
+    for (final console in ConsoleSystem.values)
+      if (platforms.contains(console.label))
+        SearchFilter(SearchFilterKind.platform, console.label),
+  ]);
 }
 
 /// How a hit matched a query (M80); lower ranks first. Every exact or
@@ -377,7 +517,20 @@ int? _prefixDistance(
 /// Hits that match [query] (see [SearchMatch]), best first: exact, prefix,
 /// word start, initials, contains, then fuzzy matches by typo count. Ties
 /// keep Library order. Cheap enough to run per keystroke on 1000+ titles.
-List<SearchHit> filterSearchIndex(List<SearchHit> index, String query) {
+///
+/// M87: a [filter] first narrows [index] to that store's / platform's
+/// games; with an empty query they all show, in Library order.
+List<SearchHit> filterSearchIndex(
+  List<SearchHit> index,
+  String query, {
+  SearchFilter? filter,
+}) {
+  if (filter != null) {
+    index = [
+      for (final hit in index)
+        if (filter.matches(hit)) hit,
+    ];
+  }
   final prepared = _Query(query);
   if (prepared.needle.isEmpty) {
     return List<SearchHit>.unmodifiable(index);
@@ -519,12 +672,15 @@ class SearchSession extends ChangeNotifier {
     bool keyboardVisible = false,
     Duration? debounce,
     List<String> recent = const [],
+    SearchFilter? filter,
   }) : _buildIndex = buildIndex,
        _keyboardVisible = keyboardVisible,
        _debounce = debounce ?? defaultDebounce,
        _recent = List<String>.unmodifiable(recent) {
     _index = _buildIndex();
-    _results = filterSearchIndex(_index, '');
+    _filters = searchFiltersOf(_index);
+    _filter = filter != null && _filters.contains(filter) ? filter : null;
+    _results = filterSearchIndex(_index, '', filter: _filter);
   }
 
   /// Quiet time after the last keystroke before the results are filtered.
@@ -543,6 +699,27 @@ class SearchSession extends ChangeNotifier {
   bool _disposed = false;
   List<String> _recent;
   int _recentIndex = 0;
+  late List<SearchFilter> _filters;
+  SearchFilter? _filter;
+  bool _chipsFocused = false;
+  int _chipIndex = 0;
+
+  /// M87: the store / platform chips this library offers (chip 0 is All).
+  List<SearchFilter> get filters => _filters;
+
+  /// M87: the active filter, or null for everything.
+  SearchFilter? get filter => _filter;
+
+  /// M87: the D-pad is on the chip row (reached with Up from the first
+  /// row while the keyboard is hidden).
+  bool get chipsFocused => _chipsFocused;
+
+  /// Focused chip: 0 is All, `i` is `filters[i - 1]`.
+  int get chipIndex => _chipIndex;
+
+  /// The focused chip's label ("All" or a filter).
+  String get focusedChipLabel =>
+      _chipIndex == 0 ? 'All' : _filters[_chipIndex - 1].label;
 
   String get query => _query;
   List<SearchHit> get results => _results;
@@ -564,9 +741,11 @@ class SearchSession extends ChangeNotifier {
   List<String> get recent => _recent;
   int get recentIndex => _recentIndex;
 
-  /// The query is empty and there are recent queries: the sheet lists them
-  /// instead of the whole library.
-  bool get recentMode => _query.isEmpty && _recent.isNotEmpty;
+  /// The query is empty, no filter is set and there are recent queries: the
+  /// sheet lists them instead of the whole library. (M87: an empty query
+  /// with a filter lists that store's games.)
+  bool get recentMode =>
+      _query.isEmpty && _filter == null && _recent.isNotEmpty;
 
   String? get focusedRecent => recentMode ? _recent[_recentIndex] : null;
 
@@ -584,7 +763,98 @@ class SearchSession extends ChangeNotifier {
     buffer.write(
       ' recent=${_recent.length} mode=${recentMode ? 'recent' : 'results'}',
     );
+    // M87 tails only when used, so the M70 / M80 Name is unchanged.
+    if (_filter != null) {
+      buffer.write(' filter=${_filter!.label}');
+    }
+    if (_chipsFocused) {
+      buffer.write(' chip=$focusedChipLabel');
+    }
     return buffer.toString();
+  }
+
+  /// M87: narrows the results to [filter] (null = everything). Focus goes
+  /// to the first result. Returns false when nothing changed.
+  bool setFilter(SearchFilter? filter) {
+    if (filter != null && !_filters.contains(filter)) {
+      return false;
+    }
+    if (filter == _filter) {
+      return false;
+    }
+    _filter = filter;
+    _chipIndex = filter == null ? 0 : _filters.indexOf(filter) + 1;
+    _recentIndex = 0;
+    _filterTimer?.cancel();
+    _filterTimer = null;
+    _refilter();
+    return true;
+  }
+
+  /// M87 LB / RB with the keyboard hidden: the next / previous filter,
+  /// wrapping through All. Returns false when there are no filters.
+  bool cycleFilter(int delta) {
+    if (_filters.isEmpty || delta == 0) {
+      return false;
+    }
+    final count = _filters.length + 1;
+    final current = _filter == null ? 0 : _filters.indexOf(_filter!) + 1;
+    final next = ((current + delta) % count + count) % count;
+    return setFilter(next == 0 ? null : _filters[next - 1]);
+  }
+
+  /// M87: D-pad Up from the first row (keyboard hidden) focuses the chip
+  /// row on the active filter.
+  bool focusChips() {
+    if (_chipsFocused || _keyboardVisible || _filters.isEmpty) {
+      return false;
+    }
+    _chipsFocused = true;
+    _chipIndex = _filter == null ? 0 : _filters.indexOf(_filter!) + 1;
+    _notify();
+    return true;
+  }
+
+  /// M87: D-pad Down / B / Y leave the chip row for the results.
+  bool leaveChips() {
+    if (!_chipsFocused) {
+      return false;
+    }
+    _chipsFocused = false;
+    _notify();
+    return true;
+  }
+
+  /// M87: Left / Right on the chip row; returns false at an end.
+  bool moveChip(int delta) {
+    if (!_chipsFocused) {
+      return false;
+    }
+    final next = (_chipIndex + delta).clamp(0, _filters.length);
+    if (next == _chipIndex) {
+      return false;
+    }
+    _chipIndex = next;
+    _notify();
+    return true;
+  }
+
+  /// M87: A on the chip row (or a tap on chip [index]) applies that chip;
+  /// All clears the filter. Returns false when nothing changed.
+  bool pickChip([int? index]) {
+    if (index != null) {
+      if (index < 0 || index > _filters.length) {
+        return false;
+      }
+      _chipIndex = index;
+    }
+    final changed = setFilter(
+      _chipIndex == 0 ? null : _filters[_chipIndex - 1],
+    );
+    if (!changed) {
+      _notify();
+    }
+    return changed;
   }
 
   /// The recent-query list changed (recorded, removed, cleared).
@@ -646,6 +916,7 @@ class SearchSession extends ChangeNotifier {
       return;
     }
     _keyboardVisible = true;
+    _chipsFocused = false;
     _notify();
   }
 
@@ -764,6 +1035,15 @@ class SearchSession extends ChangeNotifier {
   /// The library changed under an open Search.
   void reindex() {
     _index = _buildIndex();
+    _filters = searchFiltersOf(_index);
+    if (_filter != null && !_filters.contains(_filter)) {
+      // Its last game left the library.
+      _filter = null;
+    }
+    _chipIndex = _chipIndex.clamp(0, _filters.length);
+    if (_filters.isEmpty) {
+      _chipsFocused = false;
+    }
     _filterTimer?.cancel();
     _filterTimer = null;
     _refilter(keepFocus: true);
@@ -788,7 +1068,7 @@ class SearchSession extends ChangeNotifier {
 
   void _refilter({bool keepFocus = false}) {
     final focusedId = keepFocus ? focusedHit?.id : null;
-    _results = filterSearchIndex(_index, _query);
+    _results = filterSearchIndex(_index, _query, filter: _filter);
     var index = 0;
     if (focusedId != null) {
       index = _results.indexWhere((hit) => hit.id == focusedId);

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 /// Method channel to the Windows runner (`homedeck/win32`).
@@ -848,7 +849,8 @@ class WindowsNativeBridge {
   }
 
   /// M70 Search UIA peer Invoked: `open`, `activate`, `next`, `previous`,
-  /// `detail` or `back`.
+  /// `detail` or `back` (M80 `recent-*`, M87 `filter-next`,
+  /// `filter-previous`, `filter-clear`).
   static void Function(String action)? onSearchPeer;
 
   /// M70: a key the runner hook took while Search is open — one lowercase
@@ -864,11 +866,16 @@ class WindowsNativeBridge {
   /// / `-detail` and `search-back`. A non-empty [status] also routes the
   /// runner hook's letters, digits, space, Backspace and Enter to Search.
   /// [recentVisible] (M80) shows `search-recent-run` / `-remove` / `-next`
-  /// / `-previous` while the recent-query list is up.
+  /// / `-previous` while the recent-query list is up. [filtersVisible]
+  /// (M87) shows `search-filter-next` / `-previous` while the library has
+  /// store / platform filters; [filterClearVisible] shows
+  /// `search-filter-clear` while one is set.
   static Future<void> setSearchPeers({
     required bool openVisible,
     required String status,
     bool recentVisible = false,
+    bool filtersVisible = false,
+    bool filterClearVisible = false,
   }) async {
     if (!Platform.isWindows) {
       return;
@@ -880,6 +887,8 @@ class WindowsNativeBridge {
         'openVisible': openVisible,
         'status': status,
         'recentVisible': recentVisible,
+        'filtersVisible': filtersVisible,
+        'filterClearVisible': filterClearVisible,
         'seq': seq,
       });
     } on MissingPluginException {
@@ -1448,6 +1457,10 @@ class WindowsNativeBridge {
     }
   }
 
+  /// Observe the requested runner target without native I/O in widget tests.
+  @visibleForTesting
+  static void Function(String? path)? focusedLaunchObserver;
+
   /// Tell the runner which path Enter should ShellExecute (keyboard hook).
   static Future<void> setFocusedLaunch(
     String? path, {
@@ -1456,6 +1469,7 @@ class WindowsNativeBridge {
     bool maximized = false,
     String? startIn,
   }) async {
+    focusedLaunchObserver?.call(path);
     if (!Platform.isWindows) {
       return;
     }

@@ -5003,3 +5003,90 @@ edit-mode remove, rename / delete propagation, reorder drop / cancel and
 Carousel / XMB.
 
 Checklist: `docs/proof/m86-ally-checklist.md`.
+
+### M87 Search: collections as results, store / platform filters
+
+`docs/parity-gap.md` listed two small Search gaps (Global search row,
+"Remaining gaps" 3): collections were not results, and you could not
+narrow Search to a store or platform. Both are closed offline. The
+collection model is unchanged (M86 builds on the same `GameCollection`).
+
+- **Collections are results.** `buildSearchIndex` takes the Library's
+  `collectionSections()` and adds one hit per collection after the store /
+  console folders and their games, which is also where the Library puts
+  them. The hit is a folder (`isFolder`) with `collectionId` set, and its
+  id is the collection's folder focus id. The row says "Collection" and
+  "Collection · N games". Ranking is the M80 `_rank` unchanged, so exact /
+  prefix / word start / initials / contains / fuzzy apply to collection
+  names as they do to games and folders. Ties keep index order, so a
+  collection sorts after games with the same match.
+- **Cover.** The row shows the box art of the collection's first game that
+  has art (`coverApp`), through the same `artImage(cover, width:
+  tileCoverDecodeWidth)` call as game rows. That is one bounded decode per
+  visible row and no 2×2 mosaic, so Search adds no image burst (M84).
+- **A opens, B returns.** A on a collection (or `search-result-activate`)
+  records the query (M80), opens the collection's Library folder and
+  *sets Search aside*: the `SearchSession` is kept (not disposed) with the
+  tab, folder and tile Search was opened from. B in that collection (the
+  gamepad / Esc / `library-back` path) puts that tab, folder and tile back
+  and shows the same session: query, filter and focused row are as they
+  were. Any other way out of the collection (LB / RB or a dock tab, a new
+  Search, the folder closing for another reason) drops the held session,
+  so a later B in the same folder is an ordinary folder back. Store and
+  console folder results still close Search as in M70. Traces:
+  `search_collection_open id=<id> games=<n>`, `search_collection_back
+  query=<q>`.
+- **Filters.** Every game hit carries its store-mode folder title (Steam,
+  Epic, GOG, Xbox / Microsoft Store, …, Other / Standalone) and its
+  console-mode title (SNES, …). `searchFiltersOf` offers one chip per store
+  that has a game (Storefront order), then one per ROM console that has a
+  game (ConsoleSystem order). The catch-all "Emulated" and "Native" groups
+  are left out because the console chips and store chips already cover
+  them. A filter narrows the index to its games *before* ranking. Folders
+  and collections never match a filter. Filters combine with the query,
+  and an empty query with a filter lists all of that store's games in
+  Library order instead of the recent searches. `recentMode` is now "query
+  empty, no filter, some history". The filter list is rebuilt on
+  `reindex()` (library or collections changed), and a filter whose last
+  game left is dropped.
+- **Controller.** The D-pad belongs to the keys while the on-screen
+  keyboard is up, and there LB / RB keep moving the results (the M70 / M80
+  contract, and the M80 smoke relies on it). With the keyboard hidden the
+  D-pad moves the results, and **LB / RB cycle the filter** (All → first
+  store → … → last console → All, wrapping both ways). **D-pad Up from the
+  first row** (result or recent) reaches the chip row. Left / Right move
+  along it, A picks a chip (All clears), and Down / B go back to the
+  results. Y brings the keyboard back and leaves the chips.
+- **Clearing is one press.** Chosen order for B with the keyboard hidden:
+  leave the chip row if on it, else **clear the filter** if one is set,
+  else close Search. X on the chip row, the header pill (tap) and
+  `search-filter-clear` also clear in one press. The header shows the
+  active filter as a pill next to the result count, and the query
+  placeholder reads "Search <store>".
+- **Session only.** HomeScreen keeps the last filter in `_searchFilter`
+  (memory only, never in preferences), and a new Search starts on it. A
+  restart starts with no filter. Because B clears before it closes, the
+  filter outlives Search when you leave by launching or opening something,
+  which is the case that matters ("Steam" → launch → Y again is still
+  Steam).
+- **Peer / status.** `search-state` gains ` filter=<label>` while a filter
+  is set and ` chip=<label|All>` while the chip row has the D-pad, both
+  after the M80 `recent=<n> mode=<m>` tail and only when used. Without a
+  filter the Name is byte-for-byte the M80 one, so the M70 / M80 harness
+  is unchanged. New peers (x slots 144-146; 147-149 spare):
+  `search-filter-next` / `search-filter-previous` (shown while Search is
+  open and the library has filters) and `search-filter-clear` (while a
+  filter is set). Traces: `search_filter_set kind=<store|platform>
+  label=<l> results=<n>` and `search_filter_clear`, once per change.
+- **Typing.** Physical typing, the runner hook and the on-screen keyboard
+  are unchanged and work with a filter on.
+
+CI adds `tool/windows_search_filters_smoke.ps1` (Start Menu + Epic
+fixtures, a "Racing" collection made through the M73 peers): the
+collection is a result, A opens it and Esc returns to the same Search
+Name. `search-filter-next` narrows to Epic with an empty query, and
+`search-filter-clear` clears it. The chip row works on {UP} / {RIGHT} /
+{ENTER} with no launch. One Esc clears and the next closes. 0 hung
+probes.
+
+Checklist: `docs/proof/m87-ally-checklist.md`.
