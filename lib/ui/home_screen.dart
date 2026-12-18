@@ -412,10 +412,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String? _currentFolderTitle;
+  // Recorded when the folder is selected, not re-resolved from its old label
+  // after a store event. Renames preserve identity; a new visit replaces it.
+  String? _currentFolderCollectionId;
   String? get _folderTitle => _currentFolderTitle;
   set _folderTitle(String? value) {
     _libraryFocusEpoch++;
     _currentFolderTitle = value;
+    _currentFolderCollectionId = value == null
+        ? null
+        : _sectionByTitle(value)?.collectionId;
   }
   LaunchFailure? _failure;
   String? _failureApp;
@@ -3585,7 +3591,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_search != null ||
         _tab != HomeTab.allApps ||
         (_collections.byId(held.collectionId) != null &&
-            _openCollection?.collectionId != held.collectionId)) {
+            _currentFolderCollectionId != held.collectionId)) {
       _dropSearchCollectionReturn();
       return false;
     }
@@ -6955,6 +6961,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openFolder(String title) {
+    // An explicit folder selection starts a new visit, even if the same
+    // collection is opened again. Search installs its new return after opening.
+    _dropSearchCollectionReturn();
     final section = _sectionByTitle(title);
     _cancelDockIdleTimer();
     _collectionHomeReturn = null;
@@ -7112,10 +7121,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) {
       setState(() {
         final held = _searchCollectionReturn;
-        final visited = held == null ? null : _collections.byId(held.collectionId);
+        final visited = held != null &&
+                _currentFolderCollectionId == held.collectionId
+            ? _collections.byId(held.collectionId)
+            : null;
         // Store events can rename the visited collection without going through
         // the naming sheet. Follow its identity before title-based rendering
-        // and Back validation; a reused old title belongs to another collection.
+        // and Back validation only while the current visit has that identity.
         if (_insideFolder && visited != null && _folderTitle != visited.name) {
           _folderTitle = visited.name;
         }

@@ -118,6 +118,14 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
 
 ### Collection regression cases
 
+- **Fresh visit versus a held Search (synthetic handler seam).** After a
+  Search-opened collection, invoke the current folder-open handler for another
+  collection and then create/rename an unrelated collection, both before and
+  after redraw. The new folder/game focus must stay coherent and B must not
+  restore the old Search. `test/ui/search_collection_visit_context_test.dart`
+  also covers the ordinary B/B/tab/root controller route with zero launches.
+  The root grid is absent in an interior; no ordinary direct-interior folder
+  switch or native/device reproduction is claimed by the injected handler case.
 - **Store-event rename seam (synthetic control).** While Search is held by
   its visited collection, rename that collection through the real store event
   path without the naming sheet. Its open label must follow the stable ID and
