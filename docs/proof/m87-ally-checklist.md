@@ -118,6 +118,20 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
 
 ### Collection regression cases
 
+- **Nonfirst Home origin and delayed focus.** Pin at least two synthetic games,
+  focus app-2, then Y → type `arcade` → B → A opens Arcade Picks/app-1.
+  Start → Rename collection → append `z` → Start saves. First B restores
+  `arcade`, Arcade Picksz, keyboard off and the expected history insertion;
+  second B must restore app-2 model selection, actual focus and native launch
+  mirror after settling. A deliberately dispatches only app-2's fake target.
+  Repeat cancelled naming and Manage Media/Back, retain/deliver old Home and
+  Library focus callbacks, and verify fresh current Home focus still works.
+  A missing/unpinned origin must choose neutral non-launching focus and clear
+  the native mirror. `test/ui/search_home_origin_focus_test.dart` covers these
+  paths with zero navigation dispatches. Ordinary Mac widget timing is a
+  passing baseline control; retained Home callbacks reproduce the device-like
+  wrong-selection counterexample. Native UIA timing/device clearance remains
+  separate and must not be inferred from callback injection.
 - **Fresh visit versus a held Search (synthetic handler seam).** After a
   Search-opened collection, invoke the current folder-open handler for another
   collection and then create/rename an unrelated collection, both before and

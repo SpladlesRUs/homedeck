@@ -3617,10 +3617,24 @@ class _HomeScreenState extends State<HomeScreen> {
         restoredFocus = safeIds.isEmpty ? null : safeIds.first;
       }
     }
+    final missingHomeOrigin = held.tab == HomeTab.home &&
+        restoredFocus != null &&
+        restoredFocus != nowPlayingId &&
+        !isEmptySlotId(restoredFocus) &&
+        !(_library.isOnHome(restoredFocus) &&
+            (_library.byId(restoredFocus) != null ||
+                _library.homeCollection(restoredFocus) != null));
+    if (missingHomeOrigin) {
+      // A removed/unpinned origin must not leave an invisible launch target.
+      restoredFocus = nowPlayingId;
+    }
     setState(() {
       _tab = held.tab;
       _folderTitle = originId == null ? held.folderTitle : originCollection?.name;
       _focusedId = restoredFocus;
+      if (missingHomeOrigin) {
+        _homeGameFocus = null;
+      }
       _search = session;
     });
     // Collection edits do not change library.state, and the held session
@@ -3684,7 +3698,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     session.removeListener(_onSearch);
     _deadKeys.reset();
-    setState(() => _search = null);
+    setState(() {
+      // Tile callbacks built under Search cannot take selection when it closes.
+      _libraryFocusEpoch++;
+      _search = null;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());
     final focused = _focusedId;
     if (restoreFocus && focused != null) {
@@ -10809,6 +10827,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final slots = _library.homeSlots(
           minLength: HomePager.slotCount(pages, metrics),
         );
+        final homeFocusEpoch = _libraryFocusEpoch;
         return Column(
           children: [
             if (_homeEditing) _homeEditBar(metrics),
@@ -10833,6 +10852,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 music: widget.music,
                 header: _jumpBackStrip(metrics),
                 onFocus: (id) {
+                  // Home and Library reuse game FocusNodes. A callback from
+                  // before the Search/collection round trip is no longer input
+                  // from this Home surface, even after its overlay is gone.
+                  if (!mounted ||
+                      _tab != HomeTab.home ||
+                      _overlayOpen ||
+                      _libraryFocusEpoch != homeFocusEpoch) {
+                    return;
+                  }
                   if (_focusedId != id) {
                     _focusId(id);
                   }
