@@ -404,4 +404,69 @@ void main() {
       expect(HomeScreen.homeLayoutPeerStatus, contains('focus=$slot'));
     });
   }
+
+  for (final slot in [0, 3, 4, 14, 15, 21, 35]) {
+    testWidgets('Remove remembers collection cell $slot', (tester) async {
+      final harness = await _setUp(tester);
+      final id = _racing();
+      await tester.runAsync(() => harness.controller.pinCollectionToHome(id));
+      if (slot != 3) {
+        await tester.runAsync(() => harness.controller.swapHomeSlots(3, slot));
+      }
+      await _settle(tester);
+      await _press(tester, GamepadButton.dpadUp);
+      await _a(tester);
+      final later = slot >= 15;
+      final local = later ? slot - 15 : slot;
+      final columns = later ? 7 : 5;
+      await _press(tester, later ? GamepadButton.rb : GamepadButton.dpadRight);
+      for (var i = 0; i < local % columns; i++) {
+        await _press(tester, GamepadButton.dpadRight);
+      }
+      for (var i = 0; i < local ~/ columns; i++) {
+        await _press(tester, GamepadButton.dpadDown);
+      }
+      expect(_edit, contains('focus=collection:$id'));
+      if (local < columns) {
+        await _press(tester, GamepadButton.dpadUp);
+        await _press(tester, GamepadButton.dpadRight);
+        await _a(tester);
+        await _settle(tester);
+        expect(_edit, contains('focus=bar:remove'));
+        expect(
+          tester
+              .widget<Focus>(
+                find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Focus &&
+                      widget.key == const Key('home-edit-bar-focus'),
+                ),
+              )
+              .focusNode!
+              .hasPrimaryFocus,
+          isTrue,
+        );
+      } else {
+        await tester.tap(find.byKey(const Key('home-edit-remove')));
+        await _settle(tester);
+      }
+      expect(harness.controller.home[slot], isNull);
+      expect(_store.byId(id), isNotNull);
+      if (local < columns) {
+        await _press(tester, GamepadButton.dpadDown);
+      }
+      expect(_edit, contains('focus=__homedeck_empty_$slot '));
+      await _press(tester, GamepadButton.b);
+      expect(_edit, startsWith('edit=off '));
+      expect(_edit, contains('focus=__homedeck_empty_$slot '));
+      expect(harness.adapter.launchCount, 0);
+      final saved = await tester.runAsync(
+        () => File(harness.paths.libraryFile).readAsString(),
+      );
+      expect(
+        ((jsonDecode(saved!) as Map)['home'] as Map)['slots'],
+        isNot(contains('collection:$id')),
+      );
+    });
+  }
 }

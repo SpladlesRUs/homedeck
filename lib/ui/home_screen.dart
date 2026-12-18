@@ -439,6 +439,8 @@ class _HomeScreenState extends State<HomeScreen> {
   DateTime _lastConfirm = DateTime.fromMillisecondsSinceEpoch(0);
   bool _lastConfirmFromRunner = false;
   final _focusNodes = <String, FocusNode>{};
+  // Chrome selection must not leave real focus on a tile that can unmount.
+  final _homeEditBarFocus = FocusNode(debugLabel: 'Home edit bar');
   final _clicks = UiClickPlayer();
 
   /// M75 XMB: focused category id and the last item index per category.
@@ -909,6 +911,7 @@ class _HomeScreenState extends State<HomeScreen> {
       node.dispose();
     }
     _settingsFocus.dispose();
+    _homeEditBarFocus.dispose();
     super.dispose();
   }
 
@@ -8951,6 +8954,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _chromeIndex = null;
         _editBarIndex = 0;
       });
+      _homeEditBarFocus.requestFocus();
       _syncHomeEditPeers();
       return;
     }
@@ -9090,6 +9094,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _editBarIndex = 0;
       _chromeIndex = null;
     });
+    _homeEditBarFocus.requestFocus();
     _syncHomeEditPeers();
   }
 
@@ -9357,8 +9362,13 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_homeLayout == 'standard') {
-      if (slot != null && _editBarIndex == null && _chromeIndex == null) {
-        _focusId(emptySlotId(slot), click: false);
+      if (slot != null) {
+        if (_editBarIndex != null || _chromeIndex != null) {
+          // Remember the edited cell without moving focus off the bar.
+          setState(() => _focusedId = emptySlotId(slot));
+        } else {
+          _focusId(emptySlotId(slot), click: false);
+        }
       }
     } else if (_editBarIndex == null && _chromeIndex == null) {
       _healHomeLayoutFocus(prefer: null, click: false);
@@ -9389,8 +9399,13 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_homeLayout == 'standard') {
-      if (slot != null && _editBarIndex == null && _chromeIndex == null) {
-        _focusId(emptySlotId(slot), click: false);
+      if (slot != null) {
+        if (_editBarIndex != null || _chromeIndex != null) {
+          // Remember the edited cell without moving focus off the bar.
+          setState(() => _focusedId = emptySlotId(slot));
+        } else {
+          _focusId(emptySlotId(slot), click: false);
+        }
       }
     } else if (_editBarIndex == null && _chromeIndex == null) {
       _healHomeLayoutFocus(prefer: null, click: false);
@@ -9632,17 +9647,22 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _homeEditBar(HomeDeckMetrics metrics) {
     final items = _editBarItems;
-    return HomeEditBar(
-      metrics: metrics,
-      items: items,
-      focusedIndex: _editBarIndex,
-      picked: _editPickedId != null,
-      standard: _homeLayout == 'standard',
-      message: _editMessage,
-      onTap: (item) {
-        _click(UiClick.select);
-        _runEditBar(item);
-      },
+    return Focus(
+      key: const Key('home-edit-bar-focus'),
+      focusNode: _homeEditBarFocus,
+      skipTraversal: true,
+      child: HomeEditBar(
+        metrics: metrics,
+        items: items,
+        focusedIndex: _editBarIndex,
+        picked: _editPickedId != null,
+        standard: _homeLayout == 'standard',
+        message: _editMessage,
+        onTap: (item) {
+          _click(UiClick.select);
+          _runEditBar(item);
+        },
+      ),
     );
   }
 

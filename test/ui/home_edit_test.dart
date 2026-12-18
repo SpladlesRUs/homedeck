@@ -486,4 +486,128 @@ void main() {
     expect(HomeScreen.gameAchievementsPeerStatus, '');
     expect(_state, startsWith('edit=on '));
   });
+
+  for (final slot in [0, 1, 4, 14, 15, 21, 35]) {
+    testWidgets('Remove remembers game cell $slot on exit', (tester) async {
+      final harness = await _home(tester);
+      if (slot != 0) {
+        await tester.runAsync(() => harness.controller.swapHomeSlots(0, slot));
+        await tester.pump();
+      }
+      final removed = harness.controller.home[slot]!;
+      await _press(tester, harness, GamepadButton.dpadUp);
+      await _confirm(tester, harness);
+      final later = slot >= 15;
+      final local = later ? slot - 15 : slot;
+      final columns = later ? 7 : 5;
+      if (later) {
+        await _press(tester, harness, GamepadButton.rb);
+      } else {
+        await _press(tester, harness, GamepadButton.dpadRight);
+      }
+      for (var i = 0; i < local % columns; i++) {
+        await _press(tester, harness, GamepadButton.dpadRight);
+      }
+      for (var i = 0; i < local ~/ columns; i++) {
+        await _press(tester, harness, GamepadButton.dpadDown);
+      }
+      expect(_state, contains('focus=$removed'));
+      if (local < columns) {
+        await _press(tester, harness, GamepadButton.dpadUp);
+        await _press(tester, harness, GamepadButton.dpadRight);
+        expect(_state, contains('focus=bar:remove'));
+        await _confirm(tester, harness);
+        await tester.pump();
+        expect(_state, contains('focus=bar:remove'));
+        expect(
+          tester
+              .widget<Focus>(
+                find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Focus &&
+                      widget.key == const Key('home-edit-bar-focus'),
+                ),
+              )
+              .focusNode!
+              .hasPrimaryFocus,
+          isTrue,
+        );
+      } else {
+        // Bottom-row boundaries use the pointer action; Up would first
+        // select intervening rows before entering the controller bar.
+        await tester.tap(find.byKey(const Key('home-edit-remove')));
+        await tester.pump();
+      }
+      expect(harness.controller.home[slot], isNull);
+      expect(harness.controller.byId(removed), isNotNull);
+      // Down returns to the edited cell; B leaves editing on that cell.
+      if (local < columns) {
+        await _press(tester, harness, GamepadButton.dpadDown);
+      }
+      expect(_state, contains('focus=__homedeck_empty_$slot '));
+      if (slot == 1) {
+        await _press(tester, harness, GamepadButton.dpadUp);
+        expect(_state, contains('focus=bar:done'));
+        await _confirm(tester, harness);
+      } else {
+        await _press(tester, harness, GamepadButton.b);
+      }
+      expect(_state, startsWith('edit=off '));
+      expect(_state, contains('focus=__homedeck_empty_$slot '));
+      expect(harness.adapter.launchCount, 0);
+      final reloaded = await tester.runAsync(() async {
+        final c = LibraryController(
+          adapter: FakePlatformAdapter(),
+          preferences: PreferencesRepository(harness.paths),
+          icons: IconCache(harness.paths),
+        );
+        await c.load();
+        return c;
+      });
+      expect(reloaded!.home[slot], isNull);
+      expect(reloaded.byId(removed), isNotNull);
+    });
+  }
+
+  testWidgets('fresh tile focus can leave the edit bar after Remove', (
+    tester,
+  ) async {
+    final harness = await _home(tester);
+    await _enterEditOnTile1(tester, harness);
+    await _press(tester, harness, GamepadButton.dpadUp);
+    await _press(tester, harness, GamepadButton.dpadRight);
+    await _confirm(tester, harness);
+    expect(_state, contains('focus=bar:remove'));
+    final tileFocus = find.descendant(
+      of: find.byKey(const ValueKey('tile-app-3')),
+      matching: find.byType(Focus),
+    );
+    tester.widget<Focus>(tileFocus).focusNode!.requestFocus();
+    await tester.pump();
+    await tester.pump();
+    expect(_state, contains('focus=app-3'));
+    expect(focusOn(tester, const ValueKey('tile-app-3')), isTrue);
+    await _confirm(tester, harness);
+    expect(_state, contains('picked=app-3'));
+    await _press(tester, harness, GamepadButton.dpadLeft);
+    await _press(tester, harness, GamepadButton.b);
+    expect(harness.controller.home[2], 'app-3');
+    expect(_state, contains('focus=app-3'));
+    expect(harness.adapter.launchCount, 0);
+  });
+
+  testWidgets('controller bar Remove of the last game leaves empty Home', (
+    tester,
+  ) async {
+    final harness = await _home(tester, apps: 1);
+    await _enterEditOnTile1(tester, harness);
+    await _press(tester, harness, GamepadButton.dpadUp);
+    await _press(tester, harness, GamepadButton.dpadRight);
+    await _confirm(tester, harness);
+    await tester.pump();
+    expect(_state, isEmpty);
+    expect(find.byKey(const Key('home-edit-bar')), findsNothing);
+    expect(harness.controller.home.lastOccupiedIndex, -1);
+    expect(harness.adapter.launchCount, 0);
+  });
 }

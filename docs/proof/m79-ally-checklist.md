@@ -58,6 +58,18 @@ Count launches with the runner trace (`launch_dispatch ` lines in
 6. **Remove.** `{DELETE}` and `home-edit-remove` each take one tile off Home;
    the game is still in Library (and `library.json` `apps`); focus sits on
    the empty slot. Physical X does the same.
+   **Controller edit-bar regression:** select a game, Up to the edit bar,
+   Right to Remove, then A / Enter. Remove must stay ringed (no neighbouring
+   game selected). Down returns to the exact emptied cell; B / Done leaves
+   editing on that cell. Repeat for a pinned collection (it stays in Library),
+   first and last top-row columns of page 1 and page 2, and a last remaining
+   Home pin (Home becomes empty cleanly). Compare X removal as a control.
+   pointer Remove from the final bottom-row cell of each page must also
+   keep that emptied cell selected (Up from there first navigates other rows).
+   A fresh pointer or accessibility focus selection of another tile must still work;
+   pick / move / B-cancel that tile and verify the restored position. Relaunch
+   and verify removed pins stay removed. Require zero new launch dispatches
+   during all editing actions.
 7. **Pages.** `home-edit-add-page`: `pages` +1, the new empty page shows.
    `home-edit-remove-page` there: `pages` −1. On page 1 and on a page with a
    tile, Remove page refuses with a message and changes nothing.
