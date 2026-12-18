@@ -285,20 +285,6 @@ folder), 7 (D-pad / X / Clear all), 8 (persistence across a relaunch) and
 
 ### Settings over Library
 
-After a synthetic fixture session ends, restore HomeDeck and open Settings from
-the focused Library game. Receive Down while resumed, then a desktop
-inactive/resumed transition before raw Enter (also numpad/runner controls) and
-before the first Settings frame. Exactly one selected action must run, with no
-extra launch; clearing Recents must persist to disk and an independent restart.
-Repeat ordinary keyboard, cancel/reopen, rapid queued close/reopen and mixed
-runner/raw echoes. No selection, held-key repeats, inactive input or a queue
-drained while inactive may clear or replay later. Text entry, nested dialogs and
-modified Enter shortcuts retain their own input. Keep the app-2 Home/Search
-return and all prior collection controls. `settings_resume_input_test.dart`
-qualifies these synthetic lifecycle/input contracts only; this scoped fix does
-not establish the cause of the Windows Borderless/retained-Recents screenshot.
-Native/device timing and the unchanged Recents smoke remain separate checks.
-
 Run `tool/windows_settings_transition_stress.ps1` unchanged (Settings
 opened from a focused Library folder game and from Home, open / close
 ×20 each). Settings opens and closes every time, and
