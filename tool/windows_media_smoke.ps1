@@ -45,6 +45,40 @@ function LibJson() {
   if (-not (Test-Path $lib)) { return $null }
   try { return (Get-Content $lib -Raw | ConvertFrom-Json) } catch { return $null }
 }
+# Preserve valid UTF-8 paths; malformed IDs use lossless UTF-16BE separately.
+# Pure function extracted by windows_media_art_path_test.ps1.
+function GameArtDirectory([string]$gameId) {
+  $malformed = $false
+  for ($i = 0; $i -lt $gameId.Length; $i++) {
+    $unit = [int][char]$gameId[$i]
+    if ($unit -ge 0xd800 -and $unit -le 0xdbff) {
+      if ($i + 1 -lt $gameId.Length -and [int][char]$gameId[$i + 1] -ge 0xdc00 -and [int][char]$gameId[$i + 1] -le 0xdfff) {
+        $i++
+      } else { $malformed = $true; break }
+    } elseif ($unit -ge 0xdc00 -and $unit -le 0xdfff) { $malformed = $true; break }
+  }
+  if ($malformed) {
+    $raw = New-Object 'System.Collections.Generic.List[byte]'
+    foreach ($ch in $gameId.ToCharArray()) {
+      $raw.Add([byte](([int]$ch) -shr 8))
+      $raw.Add([byte](([int]$ch) -band 255))
+    }
+    $bytes = $raw.ToArray()
+    $prefix = 'art\games\utf16'
+  } else {
+    $bytes = [Text.Encoding]::UTF8.GetBytes($gameId)
+    $prefix = 'art\games'
+  }
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { $digest = [BitConverter]::ToString($sha.ComputeHash([byte[]]$bytes)).Replace('-', '').ToLowerInvariant() }
+  finally { $sha.Dispose() }
+  return "$prefix\$digest"
+}
+function MediaArtPath([string]$slot) {
+  $game = @((LibJson).apps | Where-Object { $_.displayName -eq 'Media Epic' }) | Select-Object -First 1
+  if ($null -eq $game -or -not $game.id) { throw 'Media fixture ID missing' }
+  return Join-Path $profileDir ((GameArtDirectory ([string]$game.id)) + "\$slot.png")
+}
 function AppCount() { $j = LibJson; if ($null -eq $j) { return 0 }; return @($j.apps).Count }
 function HomePins() {
   $j = LibJson
@@ -253,7 +287,7 @@ function FileHash([string]$path) {
   try { return [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($path))) } catch { return '' }
 }
 function Overwrite-Stress([int]$rounds) {
-  $cover = Join-Path $profileDir 'art\media-epic\cover.png'
+  $cover = MediaArtPath 'cover'
   $bad = 0
   $hungBefore = $script:hung
   for ($round = 1; $round -le $rounds; $round++) {
@@ -348,8 +382,8 @@ try {
   Key '{PGDN}'
   Focus-HomeGame
   [void](Wait-Name 'media_home_override' 'game-art-state' 'source=override')
-  Check 'media_cover_file' (Test-Path (Join-Path $profileDir 'art\media-epic\cover.png')) 'canonical override'
-  Check 'media_hero_file' (Test-Path (Join-Path $profileDir 'art\media-epic\hero.png')) 'canonical override'
+  Check 'media_cover_file' (Test-Path (MediaArtPath 'cover')) 'canonical override'
+  Check 'media_hero_file' (Test-Path (MediaArtPath 'hero')) 'canonical override'
   Stop-HomeDeck
   Start-HomeDeck
   [void](Wait-Uia 'library-open' 30)
@@ -358,8 +392,8 @@ try {
   Open-Media
   Check 'media_reset_cover' (Invoke-Id 'media-reset-cover') 'reset one slot'
   [void](Wait-Name 'media_reset_feedback' 'media-state' 'cover reset to default.')
-  Check 'media_cover_removed' (-not (Test-Path (Join-Path $profileDir 'art\media-epic\cover.png'))) 'cover removed'
-  Check 'media_hero_preserved' (Test-Path (Join-Path $profileDir 'art\media-epic\hero.png')) 'hero still overridden'
+  Check 'media_cover_removed' (-not (Test-Path (MediaArtPath 'cover'))) 'cover removed'
+  Check 'media_hero_preserved' (Test-Path (MediaArtPath 'hero')) 'hero still overridden'
   Check 'media_reset_hero' (Invoke-Id 'media-reset-hero') 'reset second slot'
   [void](Wait-Name 'media_reset_hero_feedback' 'media-state' 'hero reset to default.')
   Key '{ESC}'; Key '{ESC}'

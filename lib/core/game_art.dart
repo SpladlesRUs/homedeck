@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:path/path.dart' as p;
@@ -68,7 +70,8 @@ class GameArt {
       : defaultSource ?? source;
 
   /// Cover to draw on tiles instead of the icon / generated face.
-  File? get artCover => sourceFor(ArtSlot.cover).isArt && cover != null ? File(cover!) : null;
+  File? get artCover =>
+      sourceFor(ArtSlot.cover).isArt && cover != null ? File(cover!) : null;
 
   File? get heroFile => hero == null ? null : File(hero!);
 
@@ -239,7 +242,7 @@ class ArtQuery {
 
   /// Changes when anything the resolver reads from the record changes.
   String get fingerprint =>
-      '$displayName|${targetKind?.name}|$targetValue|$iconPath';
+      'art-v2|$displayName|${targetKind?.name}|$targetValue|$iconPath';
 }
 
 /// Steam app id from `steam://rungameid/<id>` / `steam://run/<id>`.
@@ -300,6 +303,45 @@ String artSlugFor(String displayName) {
   return slug.isEmpty ? 'game' : slug;
 }
 
+/// Owned media is keyed by the stable HomeDeck record ID, never by a title
+/// or launch path. Fixed lowercase hex avoids separators, reserved names,
+/// Windows case folding and unbounded filenames, including imported IDs.
+String gameArtDirectory(String root, String gameId) {
+  final units = gameId.codeUnits;
+  var malformed = false;
+  for (var i = 0; i < units.length; i++) {
+    final unit = units[i];
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      if (i + 1 < units.length &&
+          units[i + 1] >= 0xdc00 &&
+          units[i + 1] <= 0xdfff) {
+        i++;
+      } else {
+        malformed = true;
+        break;
+      }
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      malformed = true;
+      break;
+    }
+  }
+  if (malformed) {
+    // UTF-8 replaces lone surrogates with U+FFFD. Preserve every original
+    // UTF-16 code unit instead, in a namespace disjoint from all valid IDs.
+    final bytes = [
+      for (final unit in units) ...[unit >> 8, unit & 0xff],
+    ];
+    return p.join(root, 'games', 'utf16', sha256.convert(bytes).toString());
+  }
+  // Keep every existing valid UTF-8 path exactly, including U+FFFD and pairs.
+  return p.join(root, 'games', sha256.convert(utf8.encode(gameId)).toString());
+}
+
+/// A per-slot reset suppresses legacy title overrides without deleting or
+/// migrating files that may also belong to other games.
+String gameArtResetPath(String directory, ArtSlot slot) =>
+    p.join(directory, '${slot.name}.default');
+
 /// Resolves art for [query] from local files only (no network). Order:
 /// custom override, Steam grid / librarycache, GOG Galaxy webcache, the
 /// extracted exe / `.lnk` icon, placeholder. Blocking IO — run via an
@@ -322,12 +364,21 @@ GameArt _resolve(ArtQuery query, ArtRoots roots) {
   final defaults = _resolveDefaults(query, roots);
   final custom = roots.customRoot;
   if (custom != null) {
-    final dir = p.join(custom, artSlugFor(query.displayName));
+    final dir = gameArtDirectory(custom, query.id);
     final names = _listNames(dir);
-    final cover = _pick(dir, names, const ['cover', 'box', 'grid']);
-    final hero = _pick(dir, names, const ['hero', 'background']);
-    final logo = _pick(dir, names, const ['logo']);
-    final icon = _pick(dir, names, const ['icon']);
+    final legacy = p.join(custom, artSlugFor(query.displayName));
+    final legacyNames = _listNames(legacy);
+    String? slotPath(ArtSlot slot, List<String> stems) {
+      final owned = _pick(dir, names, stems);
+      if (owned != null) return owned;
+      if (File(gameArtResetPath(dir, slot)).existsSync()) return null;
+      return _pick(legacy, legacyNames, stems);
+    }
+
+    final cover = slotPath(ArtSlot.cover, const ['cover', 'box', 'grid']);
+    final hero = slotPath(ArtSlot.hero, const ['hero', 'background']);
+    final logo = slotPath(ArtSlot.logo, const ['logo']);
+    final icon = slotPath(ArtSlot.icon, const ['icon']);
     if (cover != null || hero != null || logo != null || icon != null) {
       return GameArt(
         source: ArtSource.custom,
@@ -473,7 +524,8 @@ String? _pick(String dir, List<String> names, List<String> stems) {
   for (final stem in stems) {
     for (final name in names) {
       if (p.basenameWithoutExtension(name).toLowerCase() == stem &&
-          _isImage(name)) {
+          _isImage(name) &&
+          _nonEmpty(p.join(dir, name))) {
         return p.join(dir, name);
       }
     }

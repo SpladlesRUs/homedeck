@@ -118,6 +118,17 @@ query=<q> results=<n> focused=<title> keyboard=<on|off>[ key=<k>] recent=<n> mod
 
 ### Collection regression cases
 
+- **Rename plus local cover edit after the #97 refresh (pending device
+  validation).** From Home, a root collection tile and an unrelated
+  collection interior, open a collection through Search, rename it, then
+  use Start → Manage Media to choose a generated local cover. B must close
+  media onto the same selected game, then restore Search with the current
+  collection label and cover, and finally return to the original focused
+  tile/interior. Repeat with cancelled name/browser edits and a rename that
+  leaves the query; A with no match launches nothing. Use only synthetic
+  fixture records and local images, with zero credential or HTTP access.
+  The external Mac combination fixture exercises these nine routes; it
+  does not replace physical controller/native timing validation.
 - **Library-root collection origin (pending device validation).** Focus a
   collection tile at Library root, open Search with Y, find and open that
   collection, then save a rename through Start and the name keyboard. B
