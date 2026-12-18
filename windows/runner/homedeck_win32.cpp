@@ -3308,6 +3308,11 @@ void HomedeckWin32::NotifyLibraryPeer(const char* action, bool prearmed) {
 }
 
 void HomedeckWin32::HandleSettingsOpenInvoke() {
+  // Native peer publication may pump messages. Enqueue the destination first
+  // so immediate/reentrant Down+Enter cannot precede Settings in Dart.
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod("openSettings", nullptr);
+  }
   // Publish the toggle now so the harness does not wait on a Dart round-trip;
   // Dart's setSettingsPeers(settingsOpen: true) then hides settings-open.
   // Runs from the peer's posted activation, outside the UIA Invoke call.
@@ -3316,9 +3321,6 @@ void HomedeckWin32::HandleSettingsOpenInvoke() {
                              [this]() { HandleAutostartToggle(); });
   clear_recents_peer_.SetVisible(parent, true,
                                  [this]() { NotifyRecentsPeer("clear"); });
-  if (channel_ != nullptr) {
-    channel_->InvokeMethod("openSettings", nullptr);
-  }
 }
 
 void HomedeckWin32::HandleAutostartToggle() {
