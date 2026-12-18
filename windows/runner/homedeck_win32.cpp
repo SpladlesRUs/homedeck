@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "utils.h"
+#include "async_trace_writer.h"
 
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
@@ -58,9 +59,8 @@ constexpr DWORD kSettingsOpeningMs = 2000;
 // Launch(): same path again within this long of dispatch is a duplicate.
 constexpr ULONGLONG kLaunchDedupMs = 1500;
 
-// Appends `<epoch ms> <event>` to Dart's ScanTrace file (same %TEMP% lookup),
-// which the Windows smokes dump.
-void AppendScanTrace(const std::string& event) {
+// Only the trace worker touches the filesystem, including path resolution.
+void WriteScanTraceLine(const std::string& line) {
   std::wstring dir;
   wchar_t env[MAX_PATH];
   const DWORD env_len = GetEnvironmentVariableW(L"TEMP", env, MAX_PATH);
@@ -84,15 +84,21 @@ void AppendScanTrace(const std::string& event) {
   if (out == INVALID_HANDLE_VALUE) {
     return;
   }
+  DWORD written = 0;
+  ::WriteFile(out, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+  CloseHandle(out);
+}
+
+// Preserve the event-time timestamp and text used by the existing smokes, but
+// never wait for CreateFile/WriteFile on the UI/navigation thread.
+void AppendScanTrace(const std::string& event) {
   FILETIME ft{};
   GetSystemTimeAsFileTime(&ft);
   const ULONGLONG ticks =
       (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
   const ULONGLONG epoch_ms = (ticks - 116444736000000000ULL) / 10000ULL;
-  const std::string line = std::to_string(epoch_ms) + " " + event + "\n";
-  DWORD written = 0;
-  ::WriteFile(out, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
-  CloseHandle(out);
+  static AsyncTraceWriter writer(WriteScanTraceLine);
+  writer.Append(std::to_string(epoch_ms) + " " + event + "\n");
 }
 
 // M66 empty-rescan request: timer id shared with FlutterWindow WM_TIMER.
