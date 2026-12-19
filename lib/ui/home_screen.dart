@@ -124,6 +124,9 @@ class HomeScreen extends StatefulWidget {
   /// Last `collection-home-state` Name computed (M86; empty = hidden).
   static String collectionHomePeerStatus = '';
 
+  /// Last `dock-reveal-hit` peer visibility computed; read by tests.
+  static bool dockRevealPeerVisible = false;
+
   /// Last `appearance-state` Name computed; read by tests.
   static String appearancePeerStatus = '';
 
@@ -501,6 +504,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onSearchChar = _searchCharFromNative;
     WindowsNativeBridge.onCollectionsPeer = _collectionsPeerFromNative;
     WindowsNativeBridge.onCollectionHomePeer = _collectionHomePeerFromNative;
+    WindowsNativeBridge.onDockRevealPeer = _dockRevealPeerFromNative;
     WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
@@ -638,6 +642,16 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (Platform.isWindows && _sentCollectionHomePeers != null) {
       unawaited(WindowsNativeBridge.setCollectionHomePeers(status: ''));
+    }
+    if (identical(
+      WindowsNativeBridge.onDockRevealPeer,
+      _dockRevealPeerFromNative,
+    )) {
+      WindowsNativeBridge.onDockRevealPeer = null;
+    }
+    HomeScreen.dockRevealPeerVisible = false;
+    if (Platform.isWindows && _sentDockRevealPeer) {
+      unawaited(WindowsNativeBridge.setDockRevealPeer(visible: false));
     }
     if (identical(
       WindowsNativeBridge.onConfirmFocused,
@@ -2849,6 +2863,8 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (!_dockIdleHidden) {
       setState(() => _dockIdleHidden = true);
+      // Publish now, not on the next frame (Ally UIA poll floods).
+      _syncDockRevealPeer();
       // Dock unmount can drop primary focus; keep Shortcuts + native unpin
       // targeting the same tile Ally had selected.
       final id = _focusedId;
@@ -2882,6 +2898,32 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _dockIdleHidden = false);
     }
     _scheduleDockIdleHide();
+  }
+
+  bool _sentDockRevealPeer = false;
+
+  /// `dock-reveal-hit` native peer: shown exactly while the bottom reveal
+  /// strip is the only way back to the dock (dock hidden, no overlay).
+  void _syncDockRevealPeer() {
+    final visible = !_dockVisible && !_overlayOpen && _failure == null;
+    HomeScreen.dockRevealPeerVisible = visible;
+    if (!Platform.isWindows || visible == _sentDockRevealPeer) {
+      return;
+    }
+    _sentDockRevealPeer = visible;
+    ScanTrace.write('dock_reveal_peer visible=$visible');
+    unawaited(WindowsNativeBridge.setDockRevealPeer(visible: visible));
+  }
+
+  /// `dock-reveal-hit` peer Invoked: same as tapping the bottom strip.
+  /// Reveals the dock only; focus stays on the current tile.
+  void _dockRevealPeerFromNative() {
+    if (!mounted || _dockVisible || _overlayOpen) {
+      return;
+    }
+    ScanTrace.write('dock_reveal_invoke focus=${_focusedId ?? 'none'}');
+    _revealDock(forceInsideFolder: true);
+    _syncDockRevealPeer();
   }
 
   /// Reset the idle timer while the dock is already visible; do not unhide.
@@ -10159,6 +10201,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncSearchPeers();
         _syncCollectionPeers();
         _syncCollectionHomePeers();
+        _syncDockRevealPeer();
         _syncTileMenuPeer();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
@@ -10308,8 +10351,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                   key: const Key('dock-reveal-hit'),
                                   button: true,
                                   label: 'Show tabs',
-                                  // Ally UIA Invoke needs Semantics.onTap;
-                                  // GestureDetector alone is not enough.
+                                  // One leaf node: without this the
+                                  // GestureDetector adds a nameless tap
+                                  // child over the whole strip. The Ally's
+                                  // AutomationId handle is the native
+                                  // `dock-reveal-hit` peer.
+                                  excludeSemantics: true,
                                   onTap: () =>
                                       _revealDock(forceInsideFolder: true),
                                   child: GestureDetector(

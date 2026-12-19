@@ -36,8 +36,18 @@ the controls row overflowed the right by up to 85px. 1280×800 at 100% and
   only when the text overflows. Then the subtitle is kept if it fits, and
   then the index line.
 - 960×600/150% without a game: two-line title budget, all rows, full-size
-  controls. With a played game: label, a one-line title and 30px controls.
-  The subtitle and index line are dropped.
+  controls.
+- 960×600/150% with a played game (Jump back in shown) depends on the tab
+  dock, which idle-hides `HomeScreen.dockIdleHideDelay` (2.5 s) after the
+  last input and gives its height back to the grid:
+  - Dock hidden (the steady state after a launch): a tile about 165 logical
+    tall (about 179 at the 1.08 focus scale) with the label, one title line,
+    subtitle, index and full-size controls (36·scale+16, about 42 logical).
+  - Dock visible (right after the launch, and from about 0.3 s to 2.2 s after
+    a dock reveal, once the 220 ms dock animation settles and before the next
+    idle hide): a constrained tile about 102 logical tall with the label and
+    one title line. The subtitle and index are dropped and the controls
+    shrink to about 32 logical (30 layout, painted at the 1.08 focus scale).
 - The label ellipsizes only when wider than the header row allows. The full
   track title stays in the tile's semantics label and in the top bar when
   Now playing is focused.
@@ -47,7 +57,12 @@ the controls row overflowed the right by up to 85px. 1280×800 at 100% and
 `test/ui/home_nowplaying_viewport_test.dart` covers physical 960×600 at 150%
 and 1280×800 at 150% and 100%. Each size runs with the shortest and longest
 playlist titles, without a game and with one intentional fake launch (Jump
-back in shown). It reaches the tile only by controller Left. It checks:
+back in shown). It reaches the tile only by controller Left. A separate 960×600/150% case
+with one fake launch pumps past `HomeScreen.dockIdleHideDelay` and checks the
+dock-hidden layout, then reveals the dock through the native
+`dock-reveal-hit` peer callback and through the bottom strip and checks the
+constrained layout at 0.3 s and 2.2 s, and the return to the dock-hidden
+layout after the next idle hide. It checks:
 
 - no framework exception (overflow stripe)
 - the `homeLayoutPeerStatus` UIA peer reports `focus=now-playing`
@@ -61,7 +76,8 @@ back in shown). It reaches the tile only by controller Left. It checks:
 - launch count stays 0, or exactly the one intentional launch
 
 A unit test sweeps `NowPlayingFit` across box sizes and scales. On main 11 of
-the 12 widget cases fail; all 14 tests pass with the fix.
+the 12 widget cases fail; all 14 tests pass with the fix. The dock-hidden /
+dock-reveal case was added later (15 tests in the file).
 
 ## Device gates
 
@@ -92,8 +108,12 @@ Client sizes: 960×600 at 144 DPI (150%), 1280×800 at 144 DPI (150%),
 - [ ] With-game case: launch one synthetic game only under separately
       authorized launch qualification, return to HomeDeck so Jump back in
       shows, and repeat the size, keyboard, UIA and resize gates. At
-      960×600/144 DPI confirm the tile shows the label, a one-line title and
-      both controls with no stripe.
+      960×600/144 DPI, with the dock idle-hidden (steady state), confirm the
+      tile shows the label, one title line, subtitle, index and full-size
+      controls. Reveal the dock (bottom strip click or UIA Invoke on
+      `dock-reveal-hit`) and, within about 2 s, confirm the tile shows the
+      label, one title line and smaller controls (no subtitle or index).
+      No stripe in either state, and focus stays on Now playing.
 - [ ] Open Home edit (pencil) and confirm its behavior and the #100 Remove
       focus rule are unchanged.
 - [ ] Zero unintended launches: the launch log shows no launch except the one

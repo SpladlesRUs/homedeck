@@ -5234,3 +5234,57 @@ Name. `search-filter-next` narrows to Epic with an empty query, and
 probes.
 
 Checklist: `docs/proof/m87-ally-checklist.md`.
+
+### Home dock reveal UIA peer (`dock-reveal-hit`)
+
+On the Ally X the bottom dock reveal strip (`dock-reveal-hit`, Semantics
+`Show tabs` + `onTap`) never showed up as a UIA element, so device smokes
+switched tabs (PageDown / LB / RB) to bring the dock back and could not
+reveal it in place.
+
+**Root cause.** Same as M59: stock Flutter Windows compiles out pure UIA
+and serves MSAA only, so `Key` / `Semantics.identifier` never become a UIA
+AutomationId. No Dart-side change could produce AutomationId
+`dock-reveal-hit`, which is why every other harness handle is a native
+`SettingsUiaPeer`; the strip simply never got one. The strip's Semantics
+also had a defect the other hint buttons do not: its `GestureDetector`
+child added a second, nameless tap node covering the whole 52-pixel strip
+under the `Show tabs` button (the `menu-open-hit` / `details-open-hit`
+buttons wrap visible Text, so their child carries a Name). A nameless
+clickable over the same rect is a likely reason a Name search for
+`Show tabs` also missed; that part is not device-proven.
+
+**Fix.**
+- Runner: a new `SettingsUiaPeer` Button, AutomationId `dock-reveal-hit`,
+  Name `Show tabs`, ClassName `HomeDeckDockRevealUiaPeer`, **x slot 200
+  (201-204 spare)**. MethodChannel `setDockRevealPeer {visible, seq}`
+  (stale `seq` ignored); Invoke posts `dockRevealPeer` to Dart on the UI
+  thread. The peer HWND is `WS_EX_NOACTIVATE`, so Invoke never moves
+  keyboard focus.
+- Dart: HomeScreen shows the peer exactly while the dock is hidden, no
+  overlay is open and no launch failure is up (`_syncDockRevealPeer`, also
+  called right after the idle hide and the reveal so the peer does not
+  wait for a frame). `dockRevealPeer` runs the strip's own path,
+  `_revealDock(forceInsideFolder: true)`: Home / Library root reveal and
+  re-arm the 2.5 s idle hide; inside a folder it force-shows the dock.
+  Focus, tab and folder are unchanged. Ignored while the dock is visible
+  or an overlay is open. Traces: `dock_reveal_peer visible=<bool>` and
+  `dock_reveal_invoke focus=<id>`.
+- The Flutter strip Semantics is now one leaf button
+  (`excludeSemantics: true`); pointer taps and widget tests are unchanged.
+  Both the native peer and the Flutter button are named `Show tabs` and
+  do the same thing, so a Name-based Invoke of either is safe; harness
+  code should use the AutomationId.
+
+CI: `tool/windows_home_edit_smoke.ps1` step 7 (after the relaunch, before
+the one intended launch) waits for `dock-reveal-hit` once the dock
+idle-hides, checks its Name, Invokes it, requires the peer to disappear
+within 2 s (dock shown) with `home-edit-state` focus unchanged, requires
+the peer back after the next idle hide, and 0 launches / 0
+`launch_dispatch` across the step.
+
+Ally gate (pending device pass): on Home with the dock idle-hidden,
+Inspect shows Button `dock-reveal-hit` / `Show tabs`; Invoke brings the
+dock back on the same tab with the focus ring where it was, and the
+element is gone until the dock hides again. Repeat on Library root and
+inside a folder (dock stays until dismissed). Nothing launches.

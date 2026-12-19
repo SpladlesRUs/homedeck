@@ -669,6 +669,16 @@ class HomedeckWin32 {
   // |status| shows `achievement-notify-state` (Text). Stale |seq| ignored.
   void SetAchievementNotifyPeer(int64_t seq, const std::wstring& status);
 
+  // Home dock reveal (x slot 200; 201-204 spare). |visible| shows the
+  // `dock-reveal-hit` Button (Name `Show tabs`) while the tab dock is
+  // idle-hidden and no overlay is open. Flutter's `dock-reveal-hit`
+  // Semantics never reaches AutomationId (MSAA-only bridge, see M59), so
+  // this peer is the Ally's handle on the bottom reveal strip. Invoke posts
+  // `dockRevealPeer` to Dart, which reveals the dock without moving focus
+  // (the peer HWND is WS_EX_NOACTIVATE). Stale |seq| is ignored.
+  void SetDockRevealPeer(int64_t seq, bool visible);
+  void NotifyDockRevealPeer();
+
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   // Non-empty |status| shows `collection-home-state` (Text). Buttons:
   // |pin| `collection-home-pin`, |unpin| `collection-home-unpin`, |open|
@@ -1086,6 +1096,11 @@ class HomedeckWin32 {
       SettingsUiaPeer::Kind::kText, L"HomeDeckAchievementNotifyStateUiaPeer",
       L"achievement-notify-state", L"", 180};
   int64_t achievement_notify_seq_ = 0;
+  // Home dock reveal (x slot 200; 201-204 spare).
+  SettingsUiaPeer dock_reveal_peer_{SettingsUiaPeer::Kind::kButton,
+                                    L"HomeDeckDockRevealUiaPeer",
+                                    L"dock-reveal-hit", L"Show tabs", 200};
+  int64_t dock_reveal_seq_ = 0;
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   SettingsUiaPeer collection_home_state_peer_{
       SettingsUiaPeer::Kind::kText, L"HomeDeckCollectionHomeStateUiaPeer",

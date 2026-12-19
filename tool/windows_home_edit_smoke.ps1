@@ -21,6 +21,11 @@
 #      edit mode.
 #   6. Relaunch: Home is `0:<Bravo>|15:<Alpha>`, three pages, Charlie gone.
 #      Outside edit mode {RIGHT}{ENTER} launches Bravo exactly once.
+#   7. (before the launch) Once the dock idle-hides, the native
+#      `dock-reveal-hit` peer (Name `Show tabs`) is present; Invoking it
+#      reveals the dock (peer gone within 2s) with `home-edit-state` focus
+#      unchanged, the peer returns after the next idle hide, and nothing
+#      launches.
 # WM_NULL probes run after every key and poll: zero hung probes.
 # Screenshots land in smoke-home-edit\ (uploaded by CI).
 param(
@@ -356,6 +361,29 @@ try {
   Check 'home_edit_relaunch_pages' ((PagesOf) -eq $finalPages) ("pages={0} expected {1}" -f (PagesOf), $finalPages)
   Start-Sleep -Milliseconds 800
   Shot '8_relaunched'
+
+  # 7: Home dock reveal strip. The dock idle-hides 2.5s after the last
+  # input; the `dock-reveal-hit` peer (x slot 200) is shown only then.
+  # Invoke reveals the dock (peer hidden again) with Home focus unchanged,
+  # and the next idle hide brings the peer back. No launches.
+  $revealFocus = FocusOf
+  $revealLaunches = Launches
+  $revealDispatch = Dispatches
+  $revealEl = Wait-Uia 'dock-reveal-hit' 15
+  Check 'dock_reveal_peer_shown_when_hidden' ($null -ne $revealEl) 'dock-reveal-hit present after the dock idle-hides'
+  if ($null -ne $revealEl) {
+    $revealName = ''
+    try { $revealName = [string]$revealEl.Current.Name } catch { }
+    Check 'dock_reveal_peer_name' ($revealName -eq 'Show tabs') ("Name='{0}'" -f $revealName)
+  }
+  Check 'dock_reveal_invoked' (Invoke-Id 'dock-reveal-hit' 5) 'InvokePattern dock-reveal-hit'
+  Check 'dock_reveal_peer_hidden_after_invoke' (WaitFor { $null -eq (Find-Uia 'dock-reveal-hit') } 2) 'dock revealed (peer hidden) within 2s'
+  Shot '9_dock_revealed'
+  Check 'dock_reveal_focus_unchanged' ((FocusOf) -eq $revealFocus -and (EditOff)) ("focus '{0}' -> '{1}'" -f $revealFocus, (FocusOf))
+  Check 'dock_reveal_peer_back_after_idle' ($null -ne (Wait-Uia 'dock-reveal-hit' 15)) 'dock-reveal-hit back after the next idle hide'
+  Check 'dock_reveal_zero_launches' ((Launches) -eq $revealLaunches -and (Dispatches) -eq $revealDispatch) ("fixture launches +{0} launch_dispatch +{1}" -f ((Launches) - $revealLaunches), ((Dispatches) - $revealDispatch))
+  if ($failures | Where-Object { $_ -like 'dock_reveal_*' }) { Dump-Diag 'dock_reveal' }
+
   Focus-HomeDeck
   Key '{RIGHT}'
   [void](Wait-State 'home_edit_relaunch_focus_bravo' { (FocusOf) -eq $b } 5)
