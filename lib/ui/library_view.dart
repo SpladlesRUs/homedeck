@@ -1,6 +1,7 @@
 import 'package:homedeck/core/art_file_image.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:homedeck/core/generated_icon.dart';
 import 'package:homedeck/core/grid_pager.dart';
@@ -155,54 +156,56 @@ class LibraryView extends StatelessWidget {
         rescanning: rescanning,
       );
     } else {
-      body = Column(
-        children: [
+      body = _FolderGrid(
+        sections: sections,
+        metrics: metrics,
+        focusedId: focusedId,
+        hoveredId: hoveredId,
+        moveMode: moveMode,
+        onFocus: onFocus,
+        onHover: onHover,
+        onOpen: (title) {
+          if (moveMode) {
+            return;
+          }
+          onOpenFolder?.call(title);
+        },
+        onAdd: onAdd,
+        onPage: onPage,
+        focusNodeFor: focusNodeFor,
+        coversFor: _collectionCovers,
+        header: [
           if (moveMode)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Move mode  ·  D-pad  ·  A to drop',
-                key: const Key('move-mode-hint'),
-                style: TextStyle(
-                  color: HomeDeckColors.cyan,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13 * metrics.scale,
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Move mode  ·  D-pad  ·  A to drop',
+                  key: const Key('move-mode-hint'),
+                  style: TextStyle(
+                    color: HomeDeckColors.cyan,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13 * metrics.scale,
+                  ),
                 ),
               ),
             ),
           if (_needsFirstPinHint)
-            LibraryPinHomeHint(
-              metrics: metrics,
-              onAddToHome: onPinToHome!,
-            ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              20 * metrics.scale,
-              10 * metrics.scale,
-              20 * metrics.scale,
-              4 * metrics.scale,
-            ),
-            child: _GroupChips(mode: mode, focused: chipsFocused, onMode: onMode),
-          ),
-          Expanded(
-            child: _FolderGrid(
-              sections: sections,
-              metrics: metrics,
-              focusedId: focusedId,
-              hoveredId: hoveredId,
-              moveMode: moveMode,
-              onFocus: onFocus,
-              onHover: onHover,
-              onOpen: (title) {
-                if (moveMode) {
-                  return;
-                }
-                onOpenFolder?.call(title);
-              },
-              onAdd: onAdd,
-              onPage: onPage,
-              focusNodeFor: focusNodeFor,
-              coversFor: _collectionCovers,
+            LibraryPinHomeHint(metrics: metrics, onAddToHome: onPinToHome!),
+          RevealWhenSelected(
+            selected: chipsFocused,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20 * metrics.scale,
+                10 * metrics.scale,
+                20 * metrics.scale,
+                4 * metrics.scale,
+              ),
+              child: _GroupChips(
+                mode: mode,
+                focused: chipsFocused,
+                onMode: onMode,
+              ),
             ),
           ),
         ],
@@ -275,9 +278,13 @@ class _FolderGrid extends StatelessWidget {
     required this.onAdd,
     required this.focusNodeFor,
     required this.coversFor,
+    this.header = const [],
     this.onPage,
     this.moveMode = false,
   });
+
+  /// Chips and hints above the grid; they scroll with it when short.
+  final List<Widget> header;
 
   final List<File> Function(LibrarySection section) coversFor;
   final List<LibrarySection> sections;
@@ -306,46 +313,69 @@ class _FolderGrid extends StatelessWidget {
             ),
     );
     final first = pager.firstOn(page);
-    return Padding(
-      key: const Key('library-folders'),
-      padding: EdgeInsets.fromLTRB(
-        20 * metrics.scale,
-        8 * metrics.scale,
-        20 * metrics.scale,
-        16 * metrics.scale,
-      ),
-      child: Column(
-        children: [
-          for (var row = 0; row < rows; row++) ...[
-            if (row > 0) SizedBox(height: metrics.gap),
-            Expanded(
-              child: Row(
-                children: [
-                  for (var col = 0; col < columns; col++) ...[
-                    if (col > 0) SizedBox(width: metrics.gap),
-                    Expanded(
-                      child: _cell(
-                        cells,
-                        first + row * columns + col,
-                        pager.endOf(page),
+    final paged = pager.pageCount > 1;
+    // Same geometry as the former Padding(Column[rows, indicator]): the
+    // indicator is pinned under the scroll view, inside the same insets.
+    final bottom = 16 * metrics.scale;
+    return LibraryGridScroll(
+      key: const Key('library-root-scroll'),
+      header: header,
+      // Rows whose folder art is taller than its caption.
+      minFill:
+          8 * metrics.scale +
+          (paged ? 0 : bottom) +
+          rows * minLibraryFolderRowHeight(metrics) +
+          (rows - 1) * metrics.gap,
+      fill: Padding(
+        key: const Key('library-folders'),
+        padding: EdgeInsets.fromLTRB(
+          20 * metrics.scale,
+          8 * metrics.scale,
+          20 * metrics.scale,
+          paged ? 0 : bottom,
+        ),
+        child: Column(
+          children: [
+            for (var row = 0; row < rows; row++) ...[
+              if (row > 0) SizedBox(height: metrics.gap),
+              Expanded(
+                child: Row(
+                  children: [
+                    for (var col = 0; col < columns; col++) ...[
+                      if (col > 0) SizedBox(width: metrics.gap),
+                      Expanded(
+                        child: _cell(
+                          cells,
+                          first + row * columns + col,
+                          pager.endOf(page),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
+            ],
           ],
-          if (pager.pageCount > 1)
-            GridPageIndicator(
-              keyPrefix: 'library',
-              pager: pager,
-              page: page,
-              scale: metrics.scale,
-              onPage: onPage,
-              itemLabel: 'folders',
-            ),
-        ],
+        ),
       ),
+      footer: paged
+          ? Padding(
+              padding: EdgeInsets.fromLTRB(
+                20 * metrics.scale,
+                0,
+                20 * metrics.scale,
+                bottom,
+              ),
+              child: GridPageIndicator(
+                keyPrefix: 'library',
+                pager: pager,
+                page: page,
+                scale: metrics.scale,
+                onPage: onPage,
+                itemLabel: 'folders',
+              ),
+            )
+          : null,
     );
   }
 
@@ -355,25 +385,28 @@ class _FolderGrid extends StatelessWidget {
     }
     final section = cells[index];
     if (section == null) {
-      return Padding(
-        padding: EdgeInsets.fromLTRB(
-          10 * metrics.scale,
-          10 * metrics.scale,
-          10 * metrics.scale,
-          34 * metrics.scale,
-        ),
-        child: Builder(
-          builder: (context) => AddTile(
-            key: const ValueKey('tile-add'),
-            metrics: metrics,
-            focused: focusedId == addTileId,
-            hovered: hoveredId == addTileId,
-            focusNode: focusNodeFor(addTileId),
-            onActivate: onAdd,
-            onFocus: () {
-              if (context.mounted) onFocus(addTileId);
-            },
-            onHover: (hover) => onHover(hover ? addTileId : null),
+      return RevealWhenSelected(
+        selected: focusedId == addTileId,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            10 * metrics.scale,
+            10 * metrics.scale,
+            10 * metrics.scale,
+            34 * metrics.scale,
+          ),
+          child: Builder(
+            builder: (context) => AddTile(
+              key: const ValueKey('tile-add'),
+              metrics: metrics,
+              focused: focusedId == addTileId,
+              hovered: hoveredId == addTileId,
+              focusNode: focusNodeFor(addTileId),
+              onActivate: onAdd,
+              onFocus: () {
+                if (context.mounted) onFocus(addTileId);
+              },
+              onHover: (hover) => onHover(hover ? addTileId : null),
+            ),
           ),
         ),
       );
@@ -383,25 +416,217 @@ class _FolderGrid extends StatelessWidget {
     // root page or grouping has a folder with the same id.
     return Builder(
       key: ValueKey(id),
-      builder: (context) => FolderTile(
-        key: Key('folder-${slugForGroupTitle(section.title)}'),
-        title: section.title,
-        slug: slugForGroupTitle(section.title),
-        count: section.apps.length,
-        metrics: metrics,
-        focused: focusedId == id,
-        moveMode: moveMode,
-        collection: section.isCollection,
-        covers: section.isCollection ? coversFor(section) : const [],
-        focusNode: focusNodeFor(id),
-        onFocus: () {
-          if (context.mounted) onFocus(id);
-        },
-        onHover: (hover) => onHover(hover ? id : null),
-        onOpen: () => onOpen(section.title),
+      builder: (context) => RevealWhenSelected(
+        selected: focusedId == id,
+        child: FolderTile(
+          key: Key('folder-${slugForGroupTitle(section.title)}'),
+          title: section.title,
+          slug: slugForGroupTitle(section.title),
+          count: section.apps.length,
+          metrics: metrics,
+          focused: focusedId == id,
+          moveMode: moveMode,
+          collection: section.isCollection,
+          covers: section.isCollection ? coversFor(section) : const [],
+          focusNode: focusNodeFor(id),
+          onFocus: () {
+            if (context.mounted) onFocus(id);
+          },
+          onHover: (hover) => onHover(hover ? id : null),
+          onOpen: () => onOpen(section.title),
+        ),
       ),
     );
   }
+}
+
+/// Root folder row floor: 44-px art over the fixed 36-px caption, plus the
+/// tile's 10-px inset on each side. Art taller than the caption keeps the
+/// tile's center on the art, not on the untappable inset beneath it; the
+/// floor stays under the 74-px rows of a 1280×800 / 150% window.
+double minLibraryFolderRowHeight(HomeDeckMetrics metrics) =>
+    (44 + 20 + 36) * metrics.scale;
+
+/// Folder game row floor: room for the platform badge and favorite star,
+/// plus the 6-px cell inset on each side.
+double minFolderGameRowHeight(HomeDeckMetrics metrics) =>
+    (48 + 12) * metrics.scale;
+
+/// A Library page (header + paged grid) that stays usable in short
+/// viewports, like Details (#102) and Manage Media (#103).
+///
+/// While [fill] gets at least [minFill] it fills the rest of the viewport
+/// exactly as a Column + Expanded would, with nothing to scroll and no clip.
+/// Below that, [fill] keeps [minFill] and the page scrolls (clamped, no
+/// overscroll stretch); [RevealWhenSelected] keeps the selection visible.
+class LibraryGridScroll extends StatefulWidget {
+  const LibraryGridScroll({
+    super.key,
+    required this.header,
+    required this.fill,
+    required this.minFill,
+    this.footer,
+  });
+
+  final List<Widget> header;
+  final Widget fill;
+  final double minFill;
+
+  /// Pinned under the scroll view (the page indicator), always on screen.
+  final Widget? footer;
+
+  @override
+  State<LibraryGridScroll> createState() => _LibraryGridScrollState();
+}
+
+class _LibraryGridScrollState extends State<LibraryGridScroll> {
+  // Clip only while there is something to scroll, so a fitting page keeps
+  // its focus glow painting past the pane edge as before.
+  bool _clip = true;
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  bool _onMetrics(ScrollMetricsNotification notification) {
+    if (notification.depth != 0) {
+      return false;
+    }
+    final metrics = notification.metrics;
+    final clip = metrics.maxScrollExtent > 0;
+    if (clip != _clip) {
+      setState(() => _clip = clip);
+    }
+    // A taller window can leave the old offset past the new end; settle at
+    // once instead of springing the page back.
+    final clamped = metrics.pixels.clamp(
+      metrics.minScrollExtent,
+      metrics.maxScrollExtent,
+    );
+    if (clamped != metrics.pixels && _controller.hasClients) {
+      _controller.jumpTo(clamped);
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scroll = NotificationListener<ScrollMetricsNotification>(
+      onNotification: _onMetrics,
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+        child: CustomScrollView(
+          controller: _controller,
+          physics: const ClampingScrollPhysics(),
+          clipBehavior: _clip ? Clip.hardEdge : Clip.none,
+          slivers: [
+            for (final child in widget.header) SliverToBoxAdapter(child: child),
+            SliverLayoutBuilder(
+              builder: (context, constraints) => SliverToBoxAdapter(
+                child: SizedBox(
+                  height: math.max(
+                    constraints.viewportMainAxisExtent -
+                        constraints.precedingScrollExtent,
+                    widget.minFill,
+                  ),
+                  child: widget.fill,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    // Keep the scroll view at a fixed tree position whether or not there is
+    // a footer, so paging in or out of a second page keeps its state.
+    return Column(
+      children: [
+        Expanded(child: scroll),
+        ?widget.footer,
+      ],
+    );
+  }
+}
+
+/// Scrolls the enclosing [LibraryGridScroll] so a [selected] child is fully
+/// visible after selection, paging or a window resize. Selection is owned
+/// by HomeScreen, not Flutter focus, and only a clipped child moves the
+/// page, so pointer scrolling and fitting layouts stay put.
+class RevealWhenSelected extends StatefulWidget {
+  const RevealWhenSelected({
+    super.key,
+    required this.selected,
+    required this.child,
+  });
+
+  final bool selected;
+  final Widget child;
+
+  @override
+  State<RevealWhenSelected> createState() => _RevealWhenSelectedState();
+}
+
+class _RevealWhenSelectedState extends State<RevealWhenSelected> {
+  Size? _viewport;
+
+  @override
+  void initState() {
+    super.initState();
+    _reveal();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final viewport = MediaQuery.sizeOf(context);
+    if (_viewport != null && _viewport != viewport) {
+      _reveal();
+    }
+    _viewport = viewport;
+  }
+
+  @override
+  void didUpdateWidget(covariant RevealWhenSelected oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected && !oldWidget.selected) {
+      _reveal();
+    }
+  }
+
+  void _reveal() {
+    if (!widget.selected) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.selected) {
+        return;
+      }
+      final scrollable = Scrollable.maybeOf(context);
+      final box = context.findRenderObject();
+      if (scrollable == null || box is! RenderBox || !box.hasSize) {
+        return;
+      }
+      final position = scrollable.position;
+      if (position.maxScrollExtent <= 0) {
+        return;
+      }
+      // A controller move takes over from any pointer-scroll momentum.
+      if (position.isScrollingNotifier.value) {
+        position.jumpTo(position.pixels);
+      }
+      final viewport = scrollable.context.findRenderObject()! as RenderBox;
+      final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+      if (top < 0 || top + box.size.height > viewport.size.height) {
+        Scrollable.ensureVisible(context, alignment: top < 0 ? 0 : 1);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class FolderInterior extends StatefulWidget {
@@ -514,13 +739,19 @@ class _FolderInteriorState extends State<FolderInterior> {
               8 * widget.metrics.scale,
               16 * widget.metrics.scale,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _FolderBreadcrumb(
-                  title: widget.section.title,
-                  scale: widget.metrics.scale,
-                  onBack: widget.onClose,
+            child: LibraryGridScroll(
+              key: const Key('folder-interior-scroll'),
+              minFill:
+                  rows * minFolderGameRowHeight(widget.metrics) +
+                  (rows - 1) * widget.metrics.gap,
+              header: [
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: _FolderBreadcrumb(
+                    title: widget.section.title,
+                    scale: widget.metrics.scale,
+                    onBack: widget.onClose,
+                  ),
                 ),
                 if (widget.showPinHomeHint && widget.onPinToHome != null)
                   LibraryPinHomeHint(
@@ -553,41 +784,39 @@ class _FolderInteriorState extends State<FolderInterior> {
                       fontSize: 14 * widget.metrics.scale,
                     ),
                   ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      for (var row = 0; row < rows; row++) ...[
-                        if (row > 0) SizedBox(height: widget.metrics.gap),
-                        Expanded(
-                          child: Row(
-                            children: [
-                              for (var col = 0; col < columns; col++) ...[
-                                if (col > 0)
-                                  SizedBox(width: widget.metrics.gap),
-                                Expanded(
-                                  child: _tile(
-                                    apps,
-                                    first + row * columns + col,
-                                    pager.endOf(page),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (pager.pageCount > 1)
-                  GridPageIndicator(
-                    keyPrefix: 'folder',
-                    pager: pager,
-                    page: page,
-                    scale: widget.metrics.scale,
-                    onPage: widget.onPage,
-                  ),
               ],
+              fill: Column(
+                children: [
+                  for (var row = 0; row < rows; row++) ...[
+                    if (row > 0) SizedBox(height: widget.metrics.gap),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          for (var col = 0; col < columns; col++) ...[
+                            if (col > 0) SizedBox(width: widget.metrics.gap),
+                            Expanded(
+                              child: _tile(
+                                apps,
+                                first + row * columns + col,
+                                pager.endOf(page),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              footer: pager.pageCount > 1
+                  ? GridPageIndicator(
+                      keyPrefix: 'folder',
+                      pager: pager,
+                      page: page,
+                      scale: widget.metrics.scale,
+                      onPage: widget.onPage,
+                    )
+                  : null,
             ),
           ),
         ),
@@ -618,23 +847,26 @@ class _FolderInteriorState extends State<FolderInterior> {
       padding: EdgeInsets.all(6 * widget.metrics.scale),
       child: Builder(
         key: ValueKey(app.id),
-        builder: (context) => AppTile(
-          key: ValueKey('tile-${app.id}'),
-          app: app,
-          metrics: widget.metrics,
-          iconFile: widget.controller.iconFile(app),
-          coverFile: widget.controller.artFor(app)?.artCover,
-          hidden: widget.controller.isHidden(app.id),
-          focused: widget.focusedId == app.id,
-          hovered: widget.hoveredId == app.id,
-          moveMode: widget.pickedId != null,
-          picked: widget.pickedId == app.id,
-          focusNode: widget.focusNodeFor(app.id),
-          onActivate: () => widget.onLaunch(app),
-          onFocus: () {
-            if (context.mounted) onFocus(app.id);
-          },
-          onHover: (hover) => widget.onHover(hover ? app.id : null),
+        builder: (context) => RevealWhenSelected(
+          selected: widget.focusedId == app.id,
+          child: AppTile(
+            key: ValueKey('tile-${app.id}'),
+            app: app,
+            metrics: widget.metrics,
+            iconFile: widget.controller.iconFile(app),
+            coverFile: widget.controller.artFor(app)?.artCover,
+            hidden: widget.controller.isHidden(app.id),
+            focused: widget.focusedId == app.id,
+            hovered: widget.hoveredId == app.id,
+            moveMode: widget.pickedId != null,
+            picked: widget.pickedId == app.id,
+            focusNode: widget.focusNodeFor(app.id),
+            onActivate: () => widget.onLaunch(app),
+            onFocus: () {
+              if (context.mounted) onFocus(app.id);
+            },
+            onHover: (hover) => widget.onHover(hover ? app.id : null),
+          ),
         ),
       ),
     );
@@ -696,14 +928,21 @@ class GridPageIndicator extends StatelessWidget {
             pager.hasPrevious(page),
           ),
           SizedBox(width: 10 * scale),
-          Text(
-            'Page ${page + 1} of ${pager.pageCount}  ·  '
-            '$first–$last of ${pager.total} $itemLabel',
-            key: Key('$keyPrefix-page-label'),
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-              fontSize: 12 * scale,
+          // Narrow panes (the folder interior at 640 logical px) wrap the
+          // label rather than pushing the next chevron off the pane.
+          Flexible(
+            child: Text(
+              'Page ${page + 1} of ${pager.pageCount}  ·  '
+              '$first–$last of ${pager.total} $itemLabel',
+              key: Key('$keyPrefix-page-label'),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 12 * scale,
+              ),
             ),
           ),
           SizedBox(width: 10 * scale),
@@ -753,12 +992,17 @@ class _FolderBreadcrumb extends StatelessWidget {
                 size: 18 * scale,
               ),
               SizedBox(width: 4 * scale),
-              Text(
-                title,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13 * scale,
+              Flexible(
+                child: Text(
+                  title,
+                  key: const Key('library-folder-title'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13 * scale,
+                  ),
                 ),
               ),
               Text(
