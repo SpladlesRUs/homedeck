@@ -5,12 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/app.dart';
 import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/first_run.dart';
+import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
 import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/first_run_setup.dart';
 import 'package:homedeck/ui/home_screen.dart';
 import 'package:homedeck/ui/library_view.dart';
@@ -352,6 +354,86 @@ void main() {
     await _pumpApp(tester, harness, store, showFirstRun: false);
     expect(find.byKey(const Key('first-run-setup')), findsNothing);
     expect(find.byType(HomeScreen), findsOneWidget);
+  });
+
+  testWidgets(
+    'initial setup ends on Home and preserves Library for next launch',
+    (tester) async {
+      final harness = await createHarnessForWidgets(tester);
+      await tester.runAsync(
+        () => harness.controller.setStartPage(kStartPageLibrary),
+      );
+      final store = await _store(tester, harness);
+      await _pumpApp(tester, harness, store);
+      expect(find.byKey(const Key('first-run-setup')), findsOneWidget);
+      expect(find.byType(HomeScreen), findsNothing);
+
+      for (
+        var i = 0;
+        i < 12 && find.byType(HomeScreen).evaluate().isEmpty;
+        i++
+      ) {
+        await _key(tester, LogicalKeyboardKey.enter);
+        await _settle(tester);
+      }
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(HomeScreen.startPagePeerStatus, 'start=library tab=home');
+      expect(harness.controller.state.startPage, kStartPageLibrary);
+      expect(harness.adapter.launchCount, 0);
+
+      // A fresh app/controller reads the saved preference on a normal start.
+      await tester.pumpWidget(const SizedBox.shrink());
+      final reopened = await createHarnessForWidgets(
+        tester,
+        reuseDirectory: harness.directory,
+      );
+      await _pumpApp(tester, reopened, store, showFirstRun: false);
+      expect(find.byKey(const Key('first-run-setup')), findsNothing);
+      expect(HomeScreen.startPagePeerStatus, 'start=library tab=library');
+      expect(reopened.controller.state.startPage, kStartPageLibrary);
+      expect(reopened.adapter.launchCount, 0);
+    },
+  );
+
+  testWidgets('Start on Library opens a completed profile on Library; '
+      'Run setup again lands on Home', (tester) async {
+    final harness = await createHarnessForWidgets(
+      tester,
+      adapter: _storesAdapter(),
+    );
+    await tester.runAsync(
+      () => harness.controller.setStartPage(kStartPageLibrary),
+    );
+    final store = await _store(tester, harness);
+    await _pumpApp(
+      tester,
+      harness,
+      store,
+      showFirstRun: false,
+      detected: {SetupStore.steam.name: true},
+    );
+    await tester.pump();
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(HomeScreen.startPagePeerStatus, 'start=library tab=library');
+
+    // Settings "Run setup again" (same callback as the row and the peer).
+    WindowsNativeBridge.onRunSetup!();
+    await tester.pump();
+    await _settle(tester);
+    expect(find.byKey(const Key('first-run-setup')), findsOneWidget);
+    expect(WindowsNativeBridge.onStartPagePeer, isNull);
+    for (var i = 0;
+        i < 12 && find.byType(HomeScreen).evaluate().isEmpty;
+        i++) {
+      await _key(tester, LogicalKeyboardKey.enter);
+      await _settle(tester);
+    }
+    expect(find.byType(HomeScreen), findsOneWidget);
+    await tester.pump();
+    // The saved page is kept for the next start, but setup ends on Home.
+    expect(harness.controller.state.startPage, kStartPageLibrary);
+    expect(HomeScreen.startPagePeerStatus, 'start=library tab=home');
+    expect(harness.adapter.launchCount, 0);
   });
 
   testWidgets('look & layout: defaults, live preview, back/next, saved', (

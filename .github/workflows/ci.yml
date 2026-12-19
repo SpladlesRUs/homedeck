@@ -213,6 +213,16 @@ jobs:
         with:
           name: smoke-settings-focus
           path: smoke-settings-focus
+      - name: Start page smoke (Settings "Start on" via settings-start-page UIA peer; restart opens the Library root on the first folder, back to Home; 0 launches, 0 launch_dispatch)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_start_page_smoke.ps1
+      - name: Upload start page screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-start-page
+          path: smoke-start-page
       - name: Game detail smoke (open via UIA and `-`, pin toggle, back to the same tile, Play launches)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell

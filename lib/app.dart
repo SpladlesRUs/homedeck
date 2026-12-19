@@ -11,6 +11,7 @@ import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/power_resume.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/shared_gamepad.dart';
+import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/appearance_scope.dart';
@@ -68,7 +69,8 @@ class HomeDeckApp extends StatefulWidget {
   final MenuMusicController? music;
 
   /// Launched by the sign-in Run key (`--autostart`): always open in
-  /// fullscreen console mode on Home, whatever the saved chrome.
+  /// fullscreen console mode, whatever the saved chrome. The tab is the
+  /// Settings "Start on" page (Home by default).
   final bool autostart;
 
   /// M69 first-run flag store. Null hides Settings "Run setup again".
@@ -94,6 +96,11 @@ class HomeDeckApp extends StatefulWidget {
 
 class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
   late bool _setupActive = widget.firstRun != null && widget.showFirstRun;
+
+  /// Settings "Start on" applies to the first Home of this process only.
+  /// After first-run setup (at launch or "Run setup again") Home opens on
+  /// Home, where setup's pins are.
+  late bool _setupShown;
   GamepadSource? _homeGamepad;
   GamepadSource? _setupGamepad;
 
@@ -120,6 +127,8 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // Capture launch setup before completion changes _setupActive.
+    _setupShown = _setupActive;
     final gamepad = widget.gamepad;
     if (gamepad != null) {
       final shared = SharedGamepad(gamepad);
@@ -190,7 +199,10 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
       return;
     }
     unawaited(store.reset());
-    setState(() => _setupActive = true);
+    setState(() {
+      _setupActive = true;
+      _setupShown = true;
+    });
   }
 
   void _setupDone() {
@@ -325,6 +337,9 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
                 music: widget.music,
                 power: _power,
                 onRunSetup: store == null ? null : _runSetup,
+                startPage: _setupShown
+                    ? kStartPageHome
+                    : widget.controller.state.startPage,
               ),
       ),
     );
