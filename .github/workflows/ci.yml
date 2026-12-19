@@ -137,6 +137,17 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_library_paging_smoke.ps1
+      - name: Library dock reveal smoke (30-game folder at logical 640x400, Game 07 selected, dock-reveal-hit Invoke; focused tile UIA bounds keep full height inside the client above the dock tabs at ~431 ms and ~1119 ms; focus and page unchanged; no launches)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_library_dock_reveal_smoke.ps1
+      - name: Upload Library dock reveal screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-dock-reveal
+          path: smoke-dock-reveal
+          if-no-files-found: ignore
       - name: Native Library launch focus (real Escape/Enter and UIA, harmless counters)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
