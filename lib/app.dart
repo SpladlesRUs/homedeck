@@ -100,7 +100,7 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
   /// Settings "Start on" applies to the first Home of this process only.
   /// After first-run setup (at launch or "Run setup again") Home opens on
   /// Home, where setup's pins are.
-  late bool _setupShown = _setupActive;
+  late bool _setupShown;
   GamepadSource? _homeGamepad;
   GamepadSource? _setupGamepad;
 
@@ -127,6 +127,8 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // Capture launch setup before completion changes _setupActive.
+    _setupShown = _setupActive;
     final gamepad = widget.gamepad;
     if (gamepad != null) {
       final shared = SharedGamepad(gamepad);

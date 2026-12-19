@@ -199,6 +199,55 @@ void main() {
     expect(harness.adapter.launchCount, 0);
   });
 
+  testWidgets('disposing Home releases its Start page callback', (
+    tester,
+  ) async {
+    _setView(tester);
+    final harness = await createHarnessForWidgets(tester);
+    await pumpHomeDeck(tester, harness);
+    await _openSettings(tester, harness);
+    final callback = WindowsNativeBridge.onStartPagePeer;
+    expect(callback, isNotNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(find.byType(HomeScreen), findsNothing);
+    expect(WindowsNativeBridge.onStartPagePeer, isNull);
+    expect(HomeScreen.startPagePeerStatus, isEmpty);
+    expect(HomeScreen.startPageRowPeerName, isEmpty);
+    // An already queued Invoke cannot write after its owner is disposed.
+    callback!();
+    expect(harness.controller.state.startPage, kStartPageHome);
+    expect(harness.adapter.launchCount, 0);
+  });
+
+  testWidgets('disposing Home preserves a replacement Start page callback', (
+    tester,
+  ) async {
+    _setView(tester);
+    final harness = await createHarnessForWidgets(tester);
+    await pumpHomeDeck(tester, harness);
+    final original = WindowsNativeBridge.onStartPagePeer;
+    var replacementCalls = 0;
+    void replacement() => replacementCalls++;
+    WindowsNativeBridge.onStartPagePeer = replacement;
+    addTearDown(() {
+      if (WindowsNativeBridge.onStartPagePeer == replacement) {
+        WindowsNativeBridge.onStartPagePeer = null;
+      }
+    });
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(WindowsNativeBridge.onStartPagePeer, same(replacement));
+    original!();
+    expect(replacementCalls, 0);
+    WindowsNativeBridge.onStartPagePeer!();
+    expect(replacementCalls, 1);
+    expect(harness.controller.state.startPage, kStartPageHome);
+    expect(harness.adapter.launchCount, 0);
+  });
+
   testWidgets('Start on row fits a 960x600 window at 150% without overflow',
       (tester) async {
     tester.view.physicalSize = const Size(1440, 900);

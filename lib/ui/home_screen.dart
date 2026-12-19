@@ -682,10 +682,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (Platform.isWindows && _sentDockRevealPeer) {
       unawaited(WindowsNativeBridge.setDockRevealPeer(visible: false));
     }
-    if (identical(
-      WindowsNativeBridge.onStartPagePeer,
-      _startPagePeerFromNative,
-    )) {
+    if (WindowsNativeBridge.onStartPagePeer == _startPagePeerFromNative) {
       WindowsNativeBridge.onStartPagePeer = null;
     }
     HomeScreen.startPagePeerStatus = '';
