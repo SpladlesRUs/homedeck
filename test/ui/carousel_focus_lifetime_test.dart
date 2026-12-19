@@ -81,6 +81,114 @@ void main() {
   String target(Harness h, String id) =>
       h.controller.byId(id)!.targets.values.single.value;
 
+  Future<void> enterEdit(WidgetTester tester, Harness h) async {
+    await pad(tester, h, GamepadButton.dpadUp);
+    await pad(tester, h, GamepadButton.a);
+    expect(HomeScreen.homeEditPeerStatus, startsWith('edit=on '));
+  }
+
+  Future<void> leaveEdit(WidgetTester tester, Harness h, String exit) async {
+    if (exit == 'B') {
+      await pad(tester, h, GamepadButton.b);
+    } else {
+      await pad(tester, h, GamepadButton.dpadUp);
+      expect(HomeScreen.homeEditPeerStatus, contains('focus=bar:done'));
+      // Pencil's toggle echo guard uses wall time, independently of the
+      // confirmation clock used by the test's distinct controller presses.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 480)),
+      );
+      await pad(tester, h, GamepadButton.a);
+    }
+    expect(HomeScreen.homeEditPeerStatus, startsWith('edit=off '));
+  }
+
+  for (final exit in ['B', 'Done']) {
+    for (final delivery in ['none', 'pre-edit', 'in-edit', 'fresh']) {
+      testWidgets('Pencil visit exits with $exit: $delivery callback', (
+        t,
+      ) async {
+        final h = await home(t);
+        final state = h.controller.state;
+        final preEdit = _focus(t, 'carousel-tile-app-3');
+        await enterEdit(t, h);
+        final inEdit = _focus(t, 'carousel-tile-app-3');
+        await leaveEdit(t, h, exit);
+        expect(_selected(t), 'app-1');
+        // Equal values and the identical library state must not revive a
+        // callback from before the intervening edit lifetime.
+        expect(identical(h.controller.state, state), isTrue);
+        final callback = switch (delivery) {
+          'pre-edit' => preEdit,
+          'in-edit' => inEdit,
+          'fresh' => _focus(t, 'carousel-tile-app-3'),
+          _ => null,
+        };
+        callback?.call();
+        await _pump(t);
+        final selected = _selected(t);
+        final expected = delivery == 'fresh' ? 'app-3' : 'app-1';
+        await pad(t, h, GamepadButton.a);
+        expect(h.adapter.launched.single.value, target(h, expected));
+        expect(selected, expected);
+        expect(nativeTarget, target(h, expected));
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets(
+    'Pencil entry retires old focus but accepts fresh edit selection',
+    (t) async {
+      final h = await home(t);
+      final preEdit = _focus(t, 'carousel-tile-app-3');
+      await enterEdit(t, h);
+      preEdit();
+      await _pump(t);
+      expect(_selected(t), 'app-1');
+      _focus(t, 'carousel-tile-app-2')();
+      await _pump(t);
+      expect(_selected(t), 'app-2');
+      expect(nativeTarget, isNull);
+      expect(h.adapter.launched, isEmpty);
+      await leaveEdit(t, h, 'B');
+      preEdit();
+      await _pump(t);
+      await pad(t, h, GamepadButton.a);
+      expect(h.adapter.launched.single.value, target(h, 'app-2'));
+    },
+  );
+
+  testWidgets('Pencil exit after a pin replacement accepts only fresh pins', (
+    t,
+  ) async {
+    final h = await home(t);
+    final preEdit = _focus(t, 'carousel-tile-app-3');
+    await enterEdit(t, h);
+    final inEdit = _focus(t, 'carousel-tile-app-3');
+    await t.runAsync(() async {
+      await h.controller.unpinFromHome('app-3');
+      await h.controller.addRecord(
+        displayName: 'Edit replacement',
+        target: windowsTarget('${h.directory.path}/edit-replacement.exe'),
+        pinToHome: true,
+        homeSlot: 2,
+      );
+    });
+    await _pump(t);
+    await leaveEdit(t, h, 'B');
+    for (final callback in [preEdit, inEdit]) {
+      callback();
+      await _pump(t);
+      expect(_selected(t), 'app-1');
+    }
+    _focus(t, 'carousel-tile-app-4')();
+    await _pump(t);
+    await pad(t, h, GamepadButton.a);
+    expect(h.adapter.launched.single.value, target(h, 'app-4'));
+    expect(h.controller.isOnHome('app-3'), isFalse);
+  });
+
   for (final delayed in [false, true]) {
     testWidgets('departed Carousel at Library root: retained=$delayed', (
       t,

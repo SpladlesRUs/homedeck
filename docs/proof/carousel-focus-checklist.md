@@ -24,6 +24,16 @@ fake launch target. One pointer tap and controller navigation remain
 covered, along with return from Pencil to the remembered game. Existing
 Home edit and layout tests cover Pencil editing, Standard and XMB.
 
+Independent review also reproduced callback revival after Pencil → edit →
+B or Done without changing any pin or the library state object. A monotonic
+edit epoch now retires callbacks on entry and exit, even when every visible
+surface value returns to its original value. Permanent B/Done controls
+separate no injection, pre-edit replay, in-edit replay and fresh post-edit
+focus, and check the exact fake launch target. Entry selection, B cancel
+and a synthetic controller pin replacement during edit also have
+fresh-focus controls. The unchanged independent reviewer pair failed before
+this correction and passes afterward; it remains injected timing evidence, not native input.
+
 Only the delayed callback **after rendering** reproduced the unseen-game
 launch in the exploratory timing tests. A replay before the first redraw
 did not reproduce a launch in that test. Neither result is a native timing
@@ -49,6 +59,10 @@ game or application.
   it exactly once; verify A launches only the current visible fixture.
 - [ ] Enter and leave edit mode through Pencil. Remove a pin using the edit
   bar, then focus a surviving pin deliberately. No edit action launches.
+- [ ] Exercise both B and Done exits without changing any pins; the
+  remembered pin stays selected, and deliberate fresh accessibility focus
+  still selects another pin. Record native observations independently of
+  the tests that explicitly replay pre-edit callbacks.
 - [ ] Check Standard and XMB navigation and both supported small viewport
   scales without changing the existing harness or qualification gates.
 

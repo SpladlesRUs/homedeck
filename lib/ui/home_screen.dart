@@ -233,7 +233,17 @@ class _HomeScreenState extends State<HomeScreen> {
   /// carried and [_editPickedFrom] the Home slots when it was picked up (B
   /// puts them back). [_editFromMove]: entered from the tile menu Move / M,
   /// so dropping or cancelling also leaves edit mode (the old move mode).
-  bool _homeEditing = false;
+  bool _currentHomeEditing = false;
+  int _homeEditEpoch = 0;
+  bool get _homeEditing => _currentHomeEditing;
+  set _homeEditing(bool value) {
+    // Restoring the same surface after B or Done must not revive a
+    // Carousel callback from before entering edit mode.
+    if (_currentHomeEditing != value) {
+      _homeEditEpoch++;
+    }
+    _currentHomeEditing = value;
+  }
   String? _editPickedId;
   List<String?>? _editPickedFrom;
   bool _editFromMove = false;
@@ -10926,6 +10936,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (_homeLayout == 'carousel') {
           final focusEpoch = _libraryFocusEpoch;
           final overlayEpoch = _carouselOverlayEpoch;
+          final editEpoch = _homeEditEpoch;
           final focusState = _library.state;
           final focusSurface =
               (_homeEditing, _chromeIndex, _editBarIndex, _jumpBackId);
@@ -10951,6 +10962,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   _overlayOpen ||
                   focusEpoch != _libraryFocusEpoch ||
                   overlayEpoch != _carouselOverlayEpoch ||
+                  editEpoch != _homeEditEpoch ||
                   !identical(focusState, _library.state) ||
                   focusSurface !=
                       (_homeEditing, _chromeIndex, _editBarIndex, _jumpBackId) ||

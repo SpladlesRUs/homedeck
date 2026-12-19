@@ -134,7 +134,11 @@ XMB rejected the same departed callback.
 Carousel now scopes focus to its Home visit, rendered overlay lifetime,
 library state and current pins. Old callbacks cannot revive across tab,
 layout, overlay or pin changes; fresh accessibility focus, one-tap launches
-and Pencil remain covered. These are injected widget regressions with fake
+and Pencil remain covered. Independent review additionally reproduced a
+pre-edit callback reviving after Pencil editing ended through B or Done
+with unchanged pins. A monotonic edit epoch now retires callbacks across
+both edit transitions; no-injection and fresh-focus controls retain their
+intended fake launch targets. These are injected widget regressions with fake
 launch targets, not native UIA or physical controller qualification. The
 separate, unrun checks are in
 [`proof/carousel-focus-checklist.md`](proof/carousel-focus-checklist.md).
