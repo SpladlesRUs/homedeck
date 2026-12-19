@@ -118,5 +118,10 @@ Client sizes: 960×600 at 144 DPI (150%), 1280×800 at 144 DPI (150%),
       focus rule are unchanged.
 - [ ] Zero unintended launches: the launch log shows no launch except the one
       authorized with-game launch.
+      A single mouse click or touch tap on a game tile both selects and
+      launches it (existing main behavior, kept), and controller A / Enter
+      launches the focused tile, so do not click, tap or press A on a game
+      tile outside the authorized launch. A click on Now playing toggles music
+      and a click on the dock reveal strip shows the dock; neither launches.
 
 All device gates above remain unrun until an authorized device pass.
