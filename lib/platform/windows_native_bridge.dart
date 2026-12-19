@@ -510,6 +510,10 @@ class WindowsNativeBridge {
         onDockRevealPeer?.call();
         return;
       }
+      if (call.method == 'startPagePeer') {
+        onStartPagePeer?.call();
+        return;
+      }
       if (call.method == 'collectionHomePeer') {
         final value = call.arguments;
         final handler = onCollectionHomePeer;
@@ -968,6 +972,40 @@ class WindowsNativeBridge {
     try {
       await _channel.invokeMethod<void>('setDockRevealPeer', <String, Object?>{
         'visible': visible,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// Settings `settings-start-page` peer Invoked (switch the saved start
+  /// page between Home and Library).
+  static void Function()? onStartPagePeer;
+
+  static int _startPagePeerSeq = 0;
+
+  /// Settings "Start on" peers (x slots 205-206; 207-209 spare):
+  /// `settings-start-page` Button (Name [rowName]) while [rowVisible], and
+  /// the `start-page-state` Text (Name [status]) while [status] is not
+  /// empty. Carries a rising `seq` like [setDockRevealPeer].
+  static Future<void> setStartPagePeers({
+    required bool rowVisible,
+    required String rowName,
+    required String status,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_startPagePeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setStartPagePeers', <String, Object?>{
+        'rowVisible': rowVisible,
+        'rowName': rowName,
+        'status': status,
         'seq': seq,
       });
     } on MissingPluginException {

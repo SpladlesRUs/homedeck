@@ -5,6 +5,7 @@ import 'package:homedeck/core/models/audio_prefs.dart';
 import 'package:homedeck/core/models/game_overrides.dart';
 import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/tile_layout.dart';
+import 'package:homedeck/core/start_page.dart';
 
 /// Window chrome persisted with the library.
 class WindowPrefs {
@@ -112,6 +113,7 @@ class HomeDeckState {
     this.showJumpBack = true,
     this.gameOverrides = const {},
     this.showHiddenGames = false,
+    this.startPage = kStartPageHome,
   });
 
   static const currentVersion = 1;
@@ -185,6 +187,10 @@ class HomeDeckState {
   /// in Library and Search again so they can be found and unhidden.
   final bool showHiddenGames;
 
+  /// Settings → "Start on": `home` (default) or `library`, the dock tab a
+  /// fresh start opens on (see `lib/core/start_page.dart`).
+  final String startPage;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -224,6 +230,7 @@ class HomeDeckState {
     bool? showJumpBack,
     Map<String, GameOverrides>? gameOverrides,
     bool? showHiddenGames,
+    String? startPage,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -249,6 +256,9 @@ class HomeDeckState {
       showJumpBack: showJumpBack ?? this.showJumpBack,
       gameOverrides: gameOverrides ?? this.gameOverrides,
       showHiddenGames: showHiddenGames ?? this.showHiddenGames,
+      startPage: startPage == null
+          ? this.startPage
+          : normalizeStartPage(startPage),
     );
   }
 
@@ -286,6 +296,8 @@ class HomeDeckState {
           if (!entry.value.isEmpty) entry.key: entry.value.toJson(),
       },
     if (showHiddenGames) 'showHiddenGames': true,
+    // Home is the default; only a non-default start page is written.
+    if (startPage != kStartPageHome) 'startPage': startPage,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -384,6 +396,8 @@ class HomeDeckState {
       showJumpBack: json['showJumpBack'] as bool? ?? true,
       gameOverrides: _gameOverrides(json['gameOverrides']),
       showHiddenGames: json['showHiddenGames'] as bool? ?? false,
+      // Missing / unknown key → Home.
+      startPage: normalizeStartPage(json['startPage']),
     );
   }
 
@@ -410,6 +424,7 @@ class HomeDeckState {
         other.appearance == appearance &&
         other.showJumpBack == showJumpBack &&
         other.showHiddenGames == showHiddenGames &&
+        other.startPage == startPage &&
         _overridesEqual(other.gameOverrides, gameOverrides) &&
         _appsEqual(other.apps, apps);
   }
@@ -437,6 +452,7 @@ class HomeDeckState {
     Object.hash(
       showJumpBack,
       showHiddenGames,
+      startPage,
       Object.hashAll(
         gameOverrides.entries.map((e) => Object.hash(e.key, e.value)),
       ),

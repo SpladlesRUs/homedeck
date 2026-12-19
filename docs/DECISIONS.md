@@ -5288,3 +5288,64 @@ Inspect shows Button `dock-reveal-hit` / `Show tabs`; Invoke brings the
 dock back on the same tab with the focus ring where it was, and the
 element is gone until the dock hides again. Repeat on Library root and
 inside a folder (dock stays until dismissed). Nothing launches.
+
+### M89 Settings "Start on" (Home / Library)
+
+**Why this gap.** `docs/parity-gap.md` lists no offline gap left; the
+remaining ranked items are owner-deferred physical controller checks and the
+unconfirmed AMD crash, and Friends / online notifications / art scraping are
+out of scope. Re-reading our own iiSU study (`docs/research/iisu-findings.md`,
+Settings → General) turned up one console-home setting HomeDeck never had:
+**Default launch page**. On a handheld that boots into the launcher, a
+Library-first user had to press LB / RB (or Invoke `library-open`) after
+every start. It is offline, controller / keyboard reachable and visible on
+the device, so it ranked above polish and above re-opening the #100 private
+bytes follow-up (no product defect proven there).
+
+- **Setting.** `HomeDeckState.startPage`, `home` (default) or `library`
+  (`lib/core/start_page.dart`; unknown / missing values load as Home). Only a
+  non-default value is written (`"startPage": "library"`), so every existing
+  `library.json` is byte-for-byte unchanged until the user picks Library.
+- **Row.** Settings → **Start on**, right after "Start HomeDeck at sign-in"
+  (the other "what happens at start" row). A / Enter / tap switch to the
+  other page; the value shows on the right ("Home" / "Library", never
+  ellipsized at 960×600/150%). Settings still ignores Enter / A until a row
+  is focused (the row sits well below the first D-pad stop, so the M80 /
+  #76 Settings focus smoke order is unchanged).
+- **When it applies.** Only to the first HomeScreen of a process, read once
+  in `initState` (`HomeScreen.startPage`, passed by `HomeDeckApp`): a normal
+  launch or the sign-in Run key (`--autostart` still forces fullscreen; the
+  page follows the setting). Changing the row never switches tabs or focus.
+  Resume does not recreate HomeScreen, so sleep / wake keeps the current tab.
+  After first-run setup (first launch or "Run setup again"), HomeScreen
+  opens on Home, where setup's pins are, whatever the saved page.
+- **Library start.** `_tab = HomeTab.allApps` before the first frame; the
+  first post-frame callback runs `_focusFirstForTab()`, so the ring lands on
+  the first Library root folder exactly as after LB / RB onto the tab. An
+  empty library shows the Rescan view (no focus); the M60 empty-rescan gates
+  and harness are untouched and still start on Home (the default). Nothing
+  ever launches: the start path never touches the launch mirror.
+- **UIA (x slots 205-206; 207-209 spare).** Native `SettingsUiaPeer`s, since
+  Flutter Semantics never reaches AutomationId on stock Windows (M59):
+  `settings-start-page` Button (Name `Start on: Home|Library`, shown while
+  Settings is open, Invoke = A on the row; ignored if Settings closed) and
+  `start-page-state` Text (`start=<home|library> tab=<home|games|
+  achievements|friends|library>`, shown on Home / Library, hidden in setup).
+  MethodChannel `setStartPagePeers {rowVisible, rowName, status, seq}`
+  (stale `seq` ignored) and `startPagePeer` back to Dart. Traces:
+  `start_page page=<p> tab=<t>` at start, `start_page_set page=<p>` on a
+  change.
+
+Tests: `test/core/start_page_test.dart` (normalize / cycle / JSON),
+`test/ui/start_page_test.dart` (default Home, Library start focuses the
+first folder with 0 launches, empty Library start, row + peer + keyboard
+route, persistence across a restart, 960×600/150% fit) and a first-run case
+(Library start, then Run setup again lands on Home).
+
+CI: `tool/windows_start_page_smoke.ps1` — fresh profile is Home, Invoke
+`settings-start-page` → Library (saved, tab unchanged), Esc read back,
+PageDown to Home, restart opens the Library root on the first folder,
+switch back, restart opens Home; 0 fixture launches, 0 `launch_dispatch`,
+0 hung probes.
+
+Checklist: `docs/proof/m89-ally-checklist.md`.

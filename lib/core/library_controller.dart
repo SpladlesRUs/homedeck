@@ -1125,6 +1125,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(showJumpBack: value));
   }
 
+  /// Settings → "Start on": `home` or `library` for the next fresh start.
+  Future<void> setStartPage(String value) async {
+    await _commit((state) => state.copyWith(startPage: value));
+  }
+
   /// Appearance → Dynamic borders (focused ring follows the art colour).
   Future<void> setDynamicBorders(bool value) async {
     await _commit((state) => state.copyWith(dynamicBorders: value));
