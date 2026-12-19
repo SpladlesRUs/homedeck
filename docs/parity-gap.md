@@ -54,6 +54,7 @@ no account. Online features are listed separately at the end.
 | Sleep / resume | done — suspend flushes state off the UI thread; resume heals focus, reclaims the foreground from the desktop (never from a game), re-polls XInput, restores music, rescans quietly only when stale | M74 | `lib/core/power_resume.dart`, `windows/runner/homedeck_win32.cpp` |
 | First-run setup (theme, layout, stores, ROM folder, scan, pins, sign-in) | done — controller-driven; "Pick your look" with a live preview and "Emulator ROMs" with a D-pad folder browser (M81); Settings "Run setup again" | M69, M81 | `lib/ui/first_run_setup.dart`, `lib/core/first_run.dart` |
 | Start as the default home (launch at sign-in) | done | M62 | `lib/core/autostart.dart` |
+| Default launch page (iiSU Settings → General) | done — Settings "Start on" Home / Library; a fresh start (or sign-in) opens on the Library root with focus on the first folder; never switches tabs mid-session, resume keeps the tab, setup ends on Home | M89 | `lib/core/start_page.dart`, `lib/ui/settings_stub.dart`, `lib/ui/home_screen.dart` |
 | Stability under fast navigation | hardened (M84) — a rare AMD driver crash (`amdxx64.dll` +0x9d215) during quick focus moves over art: bounded art decodes, ≤2 concurrent decodes, hero / portrait swaps after focus settles with one fading layer, opt-in `--renderer=skia`; a 3-minute art stress in CI and a ≥20-minute real-profile stress on the Ally. Root cause unconfirmed until the Ally dump is symbolized | M77, M84 | `lib/core/art_file_image.dart`, `lib/ui/settled_art.dart`, `tool/windows_art_stress_smoke.ps1` |
 | CI coverage | every feature above has a Windows smoke in `ci.yml` driven by UIA peers and the runner key hook, with WM_NULL hang probes; recurring flakes fixed (#80), scan-trace isolated per test (#89) | #80, #89 | `.github/workflows/ci.yml`, `tool/windows_*_smoke.ps1` |
 
@@ -139,7 +140,8 @@ waiting on the owner or needs the network.
    Skia renderer is the A/B.
 3. **Small offline polish — closed.** Pinning a collection to Home and
    reordering games inside one closed in **M86**; collections and store /
-   platform filters in Search closed in **M87**.
+   platform filters in Search closed in **M87**. iiSU's "Default launch
+   page" setting (found on a re-read of the iiSU study) closed in **M89**.
 
 ### Online (out of scope while HomeDeck stays offline)
 
@@ -187,3 +189,4 @@ One line per milestone that moved a row above; details are in
 | M85 | achievement-unlocked notifications (offline snapshot diff) |
 | M86 | pin a collection to Home (second Home slot kind); reorder games inside a collection |
 | M87 | collections as Search results; store / platform filters in Search |
+| M89 | Settings "Start on" (default launch page: Home / Library) |

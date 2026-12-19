@@ -33,6 +33,7 @@ import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/power_resume.dart';
 import 'package:homedeck/core/scan_trace.dart';
+import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/core/ui_clicks.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/core/models/app_platform.dart';
@@ -86,6 +87,7 @@ class HomeScreen extends StatefulWidget {
     this.music,
     this.power,
     this.onRunSetup,
+    this.startPage = kStartPageHome,
   });
 
   /// Widget tests disable the clock so `pumpAndSettle` can finish.
@@ -126,6 +128,14 @@ class HomeScreen extends StatefulWidget {
 
   /// Last `dock-reveal-hit` peer visibility computed; read by tests.
   static bool dockRevealPeerVisible = false;
+
+  /// Last `start-page-state` Name computed (e.g. `start=home tab=home`);
+  /// read by tests.
+  static String startPagePeerStatus = '';
+
+  /// Last `settings-start-page` peer Name computed (empty = hidden); read
+  /// by tests.
+  static String startPageRowPeerName = '';
 
   /// Last `appearance-state` Name computed; read by tests.
   static String appearancePeerStatus = '';
@@ -204,6 +214,11 @@ class HomeScreen extends StatefulWidget {
 
   /// M69 Settings "Run setup again"; null hides the row.
   final VoidCallback? onRunSetup;
+
+  /// Settings "Start on" for this process start: `library` opens on the
+  /// Library root (focus on the first folder). Read once in initState, so
+  /// later rebuilds and Settings changes never switch tabs.
+  final String startPage;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -474,6 +489,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_layoutTiming) {
       WidgetsBinding.instance.addTimingsCallback(_onLayoutRasterTiming);
     }
+    if (normalizeStartPage(widget.startPage) == kStartPageLibrary) {
+      _tab = HomeTab.allApps;
+    }
+    ScanTrace.write(
+      'start_page page=${normalizeStartPage(widget.startPage)} '
+      'tab=${_startPageTabName(_tab)}',
+    );
     _library.addListener(_onLibrary);
     _library.art.addListener(_onArt);
     _library.recents.addListener(_onRecents);
@@ -505,6 +527,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onCollectionsPeer = _collectionsPeerFromNative;
     WindowsNativeBridge.onCollectionHomePeer = _collectionHomePeerFromNative;
     WindowsNativeBridge.onDockRevealPeer = _dockRevealPeerFromNative;
+    WindowsNativeBridge.onStartPagePeer = _startPagePeerFromNative;
     WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
@@ -581,6 +604,12 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted || _focusedId != null) {
         return;
       }
+      // Settings "Start on: Library": first folder, like LB / RB onto the
+      // tab (an empty Library shows its Rescan view with no focus).
+      if (_tab == HomeTab.allApps) {
+        _focusFirstForTab();
+        return;
+      }
       if (_tab == HomeTab.home && _homeLayout != 'standard') {
         _healHomeLayoutFocus();
         return;
@@ -652,6 +681,20 @@ class _HomeScreenState extends State<HomeScreen> {
     HomeScreen.dockRevealPeerVisible = false;
     if (Platform.isWindows && _sentDockRevealPeer) {
       unawaited(WindowsNativeBridge.setDockRevealPeer(visible: false));
+    }
+    if (WindowsNativeBridge.onStartPagePeer == _startPagePeerFromNative) {
+      WindowsNativeBridge.onStartPagePeer = null;
+    }
+    HomeScreen.startPagePeerStatus = '';
+    HomeScreen.startPageRowPeerName = '';
+    if (Platform.isWindows && _sentStartPagePeers.isNotEmpty) {
+      unawaited(
+        WindowsNativeBridge.setStartPagePeers(
+          rowVisible: false,
+          rowName: '',
+          status: '',
+        ),
+      );
     }
     if (identical(
       WindowsNativeBridge.onConfirmFocused,
@@ -2924,6 +2967,51 @@ class _HomeScreenState extends State<HomeScreen> {
     ScanTrace.write('dock_reveal_invoke focus=${_focusedId ?? 'none'}');
     _revealDock(forceInsideFolder: true);
     _syncDockRevealPeer();
+  }
+
+  String _sentStartPagePeers = '';
+
+  static String _startPageTabName(HomeTab tab) =>
+      tab == HomeTab.allApps ? 'library' : tab.name;
+
+  /// Settings "Start on" peers: `start-page-state` (saved page and the
+  /// current tab) always, and the `settings-start-page` button while the
+  /// Settings panel is open.
+  void _syncStartPagePeers() {
+    final page = _library.state.startPage;
+    final status = 'start=$page tab=${_startPageTabName(_tab)}';
+    final rowVisible = _settingsOpen && _failure == null;
+    final rowName = rowVisible ? startPageRowName(page) : '';
+    HomeScreen.startPagePeerStatus = status;
+    HomeScreen.startPageRowPeerName = rowName;
+    final signature = '$status|$rowName';
+    if (!Platform.isWindows || signature == _sentStartPagePeers) {
+      return;
+    }
+    _sentStartPagePeers = signature;
+    unawaited(
+      WindowsNativeBridge.setStartPagePeers(
+        rowVisible: rowVisible,
+        rowName: rowName,
+        status: status,
+      ),
+    );
+  }
+
+  /// Settings "Start on" row (A / Enter / tap) and the `settings-start-page`
+  /// peer: save the other start page. The current tab and focus stay.
+  void _cycleStartPage() {
+    final next = nextStartPage(_library.state.startPage);
+    _click(UiClick.select);
+    ScanTrace.write('start_page_set page=$next');
+    unawaited(_library.setStartPage(next));
+  }
+
+  void _startPagePeerFromNative() {
+    if (!mounted || !_settingsOpen || _failure != null) {
+      return;
+    }
+    _cycleStartPage();
   }
 
   /// Reset the idle timer while the dock is already visible; do not unhide.
@@ -10202,6 +10290,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncCollectionPeers();
         _syncCollectionHomePeers();
         _syncDockRevealPeer();
+        _syncStartPagePeers();
         _syncTileMenuPeer();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
@@ -10561,6 +10650,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           unawaited(_setStartAtSignIn(enabled));
                         },
                         onRunSetup: widget.onRunSetup,
+                        startPage: _library.state.startPage,
+                        onStartPage: (_) => _cycleStartPage(),
                         musicEnabled:
                             widget.music?.musicEnabled ??
                             _library.state.audio.musicEnabled,

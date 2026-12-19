@@ -679,6 +679,19 @@ class HomedeckWin32 {
   void SetDockRevealPeer(int64_t seq, bool visible);
   void NotifyDockRevealPeer();
 
+  // Settings "Start on" (x slots 205-206; 207-209 spare). |row_visible|
+  // shows the `settings-start-page` Button (Name |row_name|, e.g.
+  // `Start on: Library`) while Settings is open; Invoke posts
+  // `startPagePeer` to Dart, which switches the saved start page between
+  // Home and Library (the current tab never changes). Non-empty |status|
+  // shows `start-page-state` (Text, e.g. `start=library tab=library`).
+  // Flutter Semantics never reaches AutomationId (MSAA-only bridge, M59).
+  // Stale |seq| is ignored.
+  void SetStartPagePeers(int64_t seq, bool row_visible,
+                         const std::wstring& row_name,
+                         const std::wstring& status);
+  void NotifyStartPagePeer();
+
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   // Non-empty |status| shows `collection-home-state` (Text). Buttons:
   // |pin| `collection-home-pin`, |unpin| `collection-home-unpin`, |open|
@@ -1101,6 +1114,15 @@ class HomedeckWin32 {
                                     L"HomeDeckDockRevealUiaPeer",
                                     L"dock-reveal-hit", L"Show tabs", 200};
   int64_t dock_reveal_seq_ = 0;
+  // Settings "Start on" (x slots 205-206; 207-209 spare).
+  SettingsUiaPeer start_page_row_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckStartPageUiaPeer",
+                                       L"settings-start-page",
+                                       L"Start on: Home", 205};
+  SettingsUiaPeer start_page_state_peer_{SettingsUiaPeer::Kind::kText,
+                                         L"HomeDeckStartPageStateUiaPeer",
+                                         L"start-page-state", L"", 206};
+  int64_t start_page_seq_ = 0;
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   SettingsUiaPeer collection_home_state_peer_{
       SettingsUiaPeer::Kind::kText, L"HomeDeckCollectionHomeStateUiaPeer",

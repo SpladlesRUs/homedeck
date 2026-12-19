@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/appearance.dart';
+import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/appearance_scope.dart';
@@ -33,6 +34,8 @@ class SettingsStub extends StatelessWidget {
     this.onRestoreOnExit,
     this.startAtSignIn = false,
     this.onStartAtSignIn,
+    this.startPage = kStartPageHome,
+    this.onStartPage,
     this.onRunSetup,
     this.musicEnabled = true,
     this.musicVolume = 0.35,
@@ -93,6 +96,11 @@ class SettingsStub extends StatelessWidget {
   final ValueChanged<bool>? onRestoreOnExit;
   final bool startAtSignIn;
   final ValueChanged<bool>? onStartAtSignIn;
+
+  /// Settings "Start on" (`home` / `library`); null [onStartPage] hides
+  /// the row. A / Enter / tap switches to the other page.
+  final String startPage;
+  final ValueChanged<String>? onStartPage;
 
   /// M69 "Run setup again"; null hides the row and its UIA peer.
   final VoidCallback? onRunSetup;
@@ -352,6 +360,12 @@ class SettingsStub extends StatelessWidget {
                             value: startAtSignIn,
                             onChanged: onStartAtSignIn ?? (_) {},
                           ),
+                          if (onStartPage != null)
+                            _StartPageRow(
+                              page: startPage,
+                              onPressed: () =>
+                                  onStartPage!(nextStartPage(startPage)),
+                            ),
                           if (onRunSetup != null)
                             _RunSetupRow(onPressed: onRunSetup!),
                           _ToggleRow(
@@ -1054,6 +1068,62 @@ class _RunSetupRow extends StatelessWidget {
         trailing: Icon(
           Icons.restart_alt_rounded,
           color: look.panelHeading,
+        ),
+        onTap: onPressed,
+      ),
+    );
+  }
+}
+
+/// Key of the Settings "Start on" row (the native UIA peer of the same
+/// AutomationId is driven by HomeScreen).
+const String kSettingsStartPageId = 'settings-start-page';
+
+class _StartPageRow extends StatelessWidget {
+  const _StartPageRow({required this.page, required this.onPressed});
+
+  final String page;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = AppearanceScope.of(context);
+    return Semantics(
+      identifier: kSettingsStartPageId,
+      value: startPageLabel(page),
+      child: ListTile(
+        key: const Key(kSettingsStartPageId),
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          'Start on',
+          style: TextStyle(
+            color: look.panelText,
+            fontWeight: FontWeight.w700,
+            fontSize: 22,
+          ),
+        ),
+        subtitle: Text(
+          'Where HomeDeck opens when it starts or you sign in. A switches '
+          'between Home and Library',
+          style: TextStyle(color: look.panelMuted),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              startPageLabel(page),
+              key: const Key('settings-start-page-value'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: look.panelHeading,
+                fontWeight: FontWeight.w800,
+                fontSize: 20,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(Icons.swap_horiz_rounded, color: look.panelHeading),
+          ],
         ),
         onTap: onPressed,
       ),
