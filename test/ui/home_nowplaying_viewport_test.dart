@@ -1,0 +1,332 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/core/menu_playlist.dart';
+import 'package:homedeck/ui/app_tile.dart';
+import 'package:homedeck/ui/home_screen.dart';
+import 'package:homedeck/ui/now_playing_tile.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../helpers/test_harness.dart';
+
+/// `_handleConfirm` debounces on the wall clock (220ms).
+Future<void> _settleConfirm(WidgetTester tester) async {
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 260)),
+  );
+  await tester.pump();
+}
+
+const _tile = Key('now-playing-tile');
+const _required = [
+  'now-playing-label',
+  'now-playing-toggle',
+  'now-playing-next',
+];
+const _parts = [
+  'now-playing-label',
+  'now-playing-title',
+  'now-playing-subtitle',
+  'now-playing-index',
+  'now-playing-toggle',
+  'now-playing-next',
+];
+
+// Physical client sizes and Windows scale; 960x600 at 150% is logical
+// 640x400, the reported overflow.
+const _sizes = [
+  (Size(960, 600), 1.5),
+  (Size(1280, 800), 1.5),
+  (Size(1280, 800), 1.0),
+];
+
+// Playlist index (skips from the harness start index 0): 9 is the shortest
+// title, 3 the longest.
+const _titles = {'short': 9, 'long': 3};
+
+/// The tile's own Focus (its control buttons carry nested ones).
+bool _tileFocused(WidgetTester tester) {
+  final focus = tester.widget<Focus>(
+    find.descendant(of: find.byKey(_tile), matching: find.byType(Focus)).first,
+  );
+  return focus.focusNode?.hasFocus ?? false;
+}
+
+void main() {
+  test('title fixtures are the shortest and longest playlist titles', () {
+    final byLength = [...MenuPlaylist.titles]
+      ..sort((a, b) => a.length.compareTo(b.length));
+    expect(MenuPlaylist.titleAt(_titles['short']!), byLength.first);
+    expect(MenuPlaylist.titleAt(_titles['long']!), byLength.last);
+  });
+
+  test('NowPlayingFit never lays out more than its box', () {
+    for (final scale in [0.72, 1.0, 1.4]) {
+      for (var w = 0.0; w <= 420; w += 7) {
+        for (var h = 0.0; h <= 560; h += 7) {
+          final label = 15 * scale;
+          final title = 32 * scale;
+          final fit = NowPlayingFit.of(
+            size: Size(w, h),
+            scale: scale,
+            labelLine: label,
+            titleLine: title,
+            subtitleLine: 16 * scale,
+            indexLine: 15 * scale,
+          );
+          final header = 22 * scale;
+          final used =
+              header +
+              (fit.titleLines > 0 ? fit.titleGap + fit.titleLines * title : 0) +
+              (fit.subtitle ? 8 * scale + 16 * scale : 0) +
+              (fit.index ? 4 * scale + 15 * scale : 0) +
+              fit.control;
+          final reason = 'scale=$scale ${w}x$h';
+          if (h >= header) {
+            expect(used, lessThanOrEqualTo(h + 0.01), reason: reason);
+          }
+          if (fit.control > 0) {
+            expect(
+              2 * fit.control + 8 * scale,
+              lessThanOrEqualTo(w + 0.01),
+              reason: reason,
+            );
+          }
+          expect(fit.index, fit.index && fit.subtitle, reason: reason);
+          expect(fit.titleLines, inInclusiveRange(0, 3), reason: reason);
+          final natural = 36 * scale + 16;
+          if (h >= header + natural + 12 * scale + 3 * title + 43 * scale &&
+              w >= 2 * natural + 8 * scale) {
+            // Room for everything: the original layout.
+            expect(fit.titleLines, 3, reason: reason);
+            expect(fit.titleGap, closeTo(12 * scale, 0.001), reason: reason);
+            expect(fit.subtitle && fit.index, isTrue, reason: reason);
+            expect(fit.control, natural, reason: reason);
+            expect(fit.controlIcon, 36 * scale, reason: reason);
+          }
+        }
+      }
+    }
+  });
+
+  for (final (size, ratio) in _sizes) {
+    for (final MapEntry(key: titleName, value: skips) in _titles.entries) {
+      for (final running in [false, true]) {
+        final name =
+            'Home Now playing ${size.width.toInt()}x${size.height.toInt()} '
+            '@${(ratio * 100).toInt()}% title=$titleName running=$running';
+        testWidgets(name, (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = ratio;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final h = await createHarnessForWidgets(tester);
+          await addSampleAppsForWidgets(tester, h, count: 3);
+          await pumpHomeDeck(tester, h);
+          await tester.pump();
+          // Overflow stripes are reported as framework exceptions.
+          expect(tester.takeException(), isNull);
+
+          if (running) {
+            // An intentional launch through the fake adapter: Jump back in
+            // appears above the grid and menu music ducks.
+            await tester.tap(find.byKey(const ValueKey('tile-app-1')));
+            await tester.pump();
+            await tester.pump();
+            await _settleConfirm(tester);
+            await tester.runAsync(() => h.controller.recents.idle);
+            await tester.pump();
+            await tester.pump();
+            expect(h.adapter.launchCount, 1);
+            expect(HomeScreen.jumpBackPeerStatus, startsWith('count=1 '));
+          }
+          for (var i = 0; i < skips; i++) {
+            await tester.runAsync(h.music.skipNext);
+          }
+          await tester.pump();
+          expect(h.music.currentIndex, skips);
+          final title = h.music.currentTitle;
+          expect(tester.takeException(), isNull);
+
+          Future<void> press(GamepadButton button) async {
+            h.gamepad.emit(button);
+            await tester.pump();
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 150));
+            await tester.pump();
+          }
+
+          // Keyboard/controller route only (a tap could confirm a launch):
+          // Left along the top row reaches the featured tile.
+          final launchesBefore = h.adapter.launchCount;
+          for (var i = 0; i < 6 && !_tileFocused(tester); i++) {
+            await press(GamepadButton.dpadLeft);
+          }
+
+          void visible(String step) {
+            final reason = '$name / $step';
+            expect(tester.takeException(), isNull, reason: reason);
+            expect(
+              HomeScreen.homeLayoutPeerStatus,
+              contains('focus=now-playing '),
+              reason: reason,
+            );
+            expect(_tileFocused(tester), isTrue, reason: reason);
+            final face = tester.widget<TileFace>(
+              find.descendant(
+                of: find.byKey(_tile),
+                matching: find.byType(TileFace),
+              ),
+            );
+            expect(face.focused, isTrue, reason: reason);
+            // Painted bounds include the 1.08 focused scale.
+            final painted = tester.getRect(
+              find
+                  .descendant(
+                    of: find.byKey(_tile),
+                    matching: find.byType(Stack),
+                  )
+                  .first,
+            );
+            final view = Offset.zero & (size / ratio);
+            expect(view.contains(painted.topLeft), isTrue, reason: reason);
+            expect(
+              painted.right,
+              lessThanOrEqualTo(view.right + 0.01),
+              reason: reason,
+            );
+            expect(
+              painted.bottom,
+              lessThanOrEqualTo(view.bottom + 0.01),
+              reason: reason,
+            );
+            for (final part in _required) {
+              expect(
+                find.byKey(Key(part)),
+                findsOneWidget,
+                reason: '$reason $part',
+              );
+            }
+            for (final part in _parts) {
+              if (find.byKey(Key(part)).evaluate().isEmpty) {
+                continue;
+              }
+              final rect = tester.getRect(find.byKey(Key(part)));
+              expect(
+                rect.left,
+                greaterThanOrEqualTo(painted.left - 0.01),
+                reason: '$reason $part',
+              );
+              expect(
+                rect.top,
+                greaterThanOrEqualTo(painted.top - 0.01),
+                reason: '$reason $part',
+              );
+              expect(
+                rect.right,
+                lessThanOrEqualTo(painted.right + 0.01),
+                reason: '$reason $part',
+              );
+              expect(
+                rect.bottom,
+                lessThanOrEqualTo(painted.bottom + 0.01),
+                reason: '$reason $part',
+              );
+            }
+            // The label ellipsizes only when its text is wider than the
+            // space the header row can give it.
+            final label = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.byKey(const Key('now-playing-label')),
+                matching: find.byType(RichText),
+              ),
+            );
+            expect(
+              label.didExceedMaxLines,
+              label.getMaxIntrinsicWidth(double.infinity) >
+                  label.constraints.maxWidth + 0.01,
+              reason: reason,
+            );
+            final titleText = find.byKey(const Key('now-playing-title'));
+            if (titleText.evaluate().isNotEmpty) {
+              final text = tester.widget<Text>(titleText);
+              expect(text.data, title, reason: reason);
+              expect(text.overflow, TextOverflow.ellipsis, reason: reason);
+            }
+            // The full title stays in the tile's accessible name.
+            final labels = tester
+                .widgetList<Semantics>(
+                  find.descendant(
+                    of: find.byKey(_tile),
+                    matching: find.byType(Semantics),
+                  ),
+                )
+                .where((w) => w.properties.button ?? false)
+                .map((w) => w.properties.label)
+                .toList();
+            expect(labels, contains('Now playing $title'), reason: reason);
+          }
+
+          visible('initial');
+          final fits = size == const Size(1280, 800);
+          if (fits) {
+            // Content already fits: the unchanged layout, every row shown,
+            // a three-line title budget and full-size controls.
+            for (final part in _parts) {
+              expect(find.byKey(Key(part)), findsOneWidget, reason: part);
+            }
+            final label = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.byKey(const Key('now-playing-label')),
+                matching: find.byType(RichText),
+              ),
+            );
+            expect(label.didExceedMaxLines, isFalse);
+            final titleText = find.byKey(const Key('now-playing-title'));
+            expect(tester.widget<Text>(titleText).maxLines, 3);
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(of: titleText, matching: find.byType(RichText)),
+            );
+            if (titleName == 'short') {
+              // Ellipsis only when the text overflows its three lines.
+              expect(paragraph.didExceedMaxLines, isFalse);
+            }
+            final scale = (size.shortestSide / ratio / 800).clamp(0.72, 2.2);
+            expect(
+              tester.getSize(find.byKey(const Key('now-playing-toggle'))),
+              Size.square(36 * scale + 16),
+            );
+          }
+
+          // Resize while focused: focus stays on a fully visible tile.
+          for (final (other, otherRatio) in [..._sizes, (size, ratio)]) {
+            tester.view.physicalSize = other;
+            tester.view.devicePixelRatio = otherRatio;
+            await tester.pump();
+            await tester.pump();
+            final saved = (size, ratio);
+            final current = (other, otherRatio);
+            if (current != saved) {
+              expect(tester.takeException(), isNull, reason: '$name -> $other');
+              expect(_tileFocused(tester), isTrue);
+            }
+          }
+          visible('after resize');
+
+          // Leave and return through the controller.
+          await press(GamepadButton.dpadRight);
+          expect(_tileFocused(tester), isFalse);
+          await press(GamepadButton.dpadLeft);
+          visible('after return');
+
+          // A on Now playing toggles music, never a launch.
+          await press(GamepadButton.a);
+          await _settleConfirm(tester);
+          visible('after A');
+          expect(h.adapter.launchCount, launchesBefore);
+          expect(h.adapter.launchCount, running ? 1 : 0);
+        });
+      }
+    }
+  }
+}
