@@ -249,7 +249,19 @@ class GameDetailPage extends StatelessWidget {
                               ),
                             ),
                           )
-                        : _body(path),
+                        : Center(
+                            // Keep the centered layout when it fits, while
+                            // allowing facts and wrapped actions to scroll on
+                            // shorter logical viewports.
+                            child: ScrollConfiguration(
+                              behavior: ScrollConfiguration.of(context)
+                                  .copyWith(overscroll: false),
+                              child: SingleChildScrollView(
+                                key: const Key('game-detail-body-scroll'),
+                                child: _body(path),
+                              ),
+                            ),
+                          ),
                   ),
                 ],
               ),
@@ -731,7 +743,7 @@ class _Fact extends StatelessWidget {
   }
 }
 
-class _ActionButton extends StatelessWidget {
+class _ActionButton extends StatefulWidget {
   const _ActionButton({
     super.key,
     required this.label,
@@ -752,7 +764,58 @@ class _ActionButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_ActionButton> createState() => _ActionButtonState();
+}
+
+class _ActionButtonState extends State<_ActionButton> {
+  Size? _viewport;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final viewport = MediaQuery.sizeOf(context);
+    if (_viewport != viewport) {
+      _viewport = viewport;
+      _reveal();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _ActionButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected && !oldWidget.selected) _reveal();
+  }
+
+  void _reveal() {
+    if (!widget.selected) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.selected) return;
+      final scrollable = Scrollable.maybeOf(context);
+      if (scrollable == null) return;
+      // A controller move takes over from any pointer-scroll momentum.
+      if (scrollable.position.isScrollingNotifier.value) {
+        scrollable.position.jumpTo(scrollable.position.pixels);
+      }
+      final viewport = scrollable.context.findRenderObject()! as RenderBox;
+      final button = context.findRenderObject()! as RenderBox;
+      final top = button.localToGlobal(Offset.zero, ancestor: viewport).dy;
+      // Selection is owned by HomeScreen, not Flutter focus. Reveal only
+      // clipped actions so pointer scrolling and the fitting layout stay put.
+      if (top < 0 || top + button.size.height > viewport.size.height) {
+        Scrollable.ensureVisible(context, alignment: top < 0 ? 0 : 1);
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final label = widget.label;
+    final icon = widget.icon;
+    final selected = widget.selected;
+    final scale = widget.scale;
+    final onTap = widget.onTap;
+    final primary = widget.primary;
+    final danger = widget.danger;
     final fill = selected
         ? (danger ? HomeDeckColors.danger : HomeDeckColors.cyan)
         : (primary ? const Color(0x337AE7FF) : HomeDeckColors.pill);
@@ -769,6 +832,7 @@ class _ActionButton extends StatelessWidget {
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
+          onEnd: _reveal,
           padding: EdgeInsets.symmetric(
             horizontal: 22 * scale,
             vertical: 12 * scale,
