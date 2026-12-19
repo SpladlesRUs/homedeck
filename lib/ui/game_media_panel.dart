@@ -39,6 +39,8 @@ class GameMediaPanel extends StatelessWidget {
                   Expanded(
                     child: Text(
                       'Manage Media · ${s.title}',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 24,
@@ -110,56 +112,93 @@ class GameMediaPanel extends StatelessWidget {
 
   // These six controller rows must exist even when outside the viewport so
   // the selected row can reveal itself after layout at small logical sizes.
-  Widget _slots() => SingleChildScrollView(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final slot in ArtSlot.values)
-          _revealSelection(
-            session.row == slot.index,
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  _image(
-                    art?.pathFor(slot) ??
-                        (slot == ArtSlot.icon ? icon?.path : null),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '${slot.name.toUpperCase()} · ${_source(slot)}',
-                      key: Key('media-slot-${slot.name}'),
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                  ),
-                  _button(
-                    'Choose image…',
-                    'media-choose-${slot.name}',
-                    session.row == slot.index && session.column == 0,
-                    () => session.choose(slot),
-                  ),
-                  const SizedBox(width: 12),
-                  _button(
-                    'Reset to default',
-                    'media-reset-${slot.name}',
-                    session.row == slot.index && session.column == 1,
-                    () => session.reset(slot),
-                  ),
-                ],
+  Widget _slots() => LayoutBuilder(
+    builder: (context, constraints) => ScrollConfiguration(
+      // Stretch moves painted rows outside the controller reveal bounds.
+      behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final slot in ArtSlot.values)
+              _revealSelection(
+                session.row == slot.index,
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: _slot(slot, compact: constraints.maxWidth < 720),
+                ),
               ),
+            _button('Close', 'media-close', session.row == 4, onClose),
+            _button(
+              'SteamGridDB covers…',
+              'media-online',
+              session.row == 5,
+              session.openOnline,
             ),
-          ),
-        _button('Close', 'media-close', session.row == 4, onClose),
-        _button(
-          'SteamGridDB covers…',
-          'media-online',
-          session.row == 5,
-          session.openOnline,
+          ],
         ),
-      ],
+      ),
     ),
   );
+
+  Widget _slot(ArtSlot slot, {required bool compact}) {
+    final preview = _image(
+      art?.pathFor(slot) ?? (slot == ArtSlot.icon ? icon?.path : null),
+      width: compact ? 76 : 100,
+      height: compact ? 56 : 76,
+    );
+    final label = Text(
+      '${slot.name.toUpperCase()} · ${_source(slot)}',
+      key: Key('media-slot-${slot.name}'),
+      style: const TextStyle(color: Colors.white),
+    );
+    final choose = _button(
+      'Choose image…',
+      'media-choose-${slot.name}',
+      session.row == slot.index && session.column == 0,
+      () => session.choose(slot),
+    );
+    final reset = _button(
+      'Reset to default',
+      'media-reset-${slot.name}',
+      session.row == slot.index && session.column == 1,
+      () => session.reset(slot),
+    );
+    // Keep both controller actions on one line at narrow logical widths;
+    // the preview and source move above them instead of squeezing the label.
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              preview,
+              const SizedBox(width: 12),
+              Expanded(child: label),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: choose),
+              const SizedBox(width: 12),
+              Expanded(child: reset),
+            ],
+          ),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        preview,
+        const SizedBox(width: 12),
+        Expanded(child: label),
+        choose,
+        const SizedBox(width: 12),
+        reset,
+      ],
+    );
+  }
 
   Object get _selection => (
     session.online,
@@ -168,6 +207,7 @@ class GameMediaPanel extends StatelessWidget {
     session.row,
     session.column,
     session.onlineRow,
+    session.keyFocus,
   );
 
   Widget _revealSelection(bool selected, Widget child) => Builder(
@@ -211,6 +251,7 @@ class GameMediaPanel extends StatelessWidget {
             scale: 0.8,
             rows: MediaSession.keyRows,
             onTap: (r, c) => s.pressKey(r, c),
+            selectedKeyBuilder: (child) => _revealSelection(true, child),
           ),
         ],
       );
