@@ -506,6 +506,10 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'dockRevealPeer') {
+        onDockRevealPeer?.call();
+        return;
+      }
       if (call.method == 'collectionHomePeer') {
         final value = call.arguments;
         final handler = onCollectionHomePeer;
@@ -937,6 +941,33 @@ class WindowsNativeBridge {
         'manage': manage,
         'remove': remove,
         'typing': typing,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// Home `dock-reveal-hit` peer Invoked (reveal the idle-hidden dock).
+  static void Function()? onDockRevealPeer;
+
+  static int _dockRevealPeerSeq = 0;
+
+  /// Show / hide the `dock-reveal-hit` button peer (x slot 200; 201-204
+  /// spare; Name `Show tabs`) while the tab dock is idle-hidden. Flutter's
+  /// strip Semantics never reaches UIA AutomationId on Windows. Carries a
+  /// rising `seq` like [setGameArtPeer].
+  static Future<void> setDockRevealPeer({required bool visible}) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_dockRevealPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setDockRevealPeer', <String, Object?>{
+        'visible': visible,
         'seq': seq,
       });
     } on MissingPluginException {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/gamepad.dart';
@@ -4099,6 +4100,80 @@ void main() {
       expect(find.byType(TabDock), findsOneWidget);
       expect(find.byKey(const Key('dock-allApps')), findsOneWidget);
       expect(find.byKey(const Key('library-folders')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'dock-reveal-hit native peer shows while the dock is hidden and reveals '
+    'it without moving focus',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final semantics = tester.ensureSemantics();
+
+      final harness = await createHarnessForWidgets(tester, seedDemo: true);
+      await pumpHomeDeck(tester, harness);
+      await tester.pump();
+      expect(find.byType(TabDock), findsOneWidget);
+      expect(HomeScreen.dockRevealPeerVisible, isFalse);
+
+      // Let the real idle delay elapse.
+      await tester.pump(
+        HomeScreen.dockIdleHideDelay + const Duration(milliseconds: 100),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(TabDock), findsNothing);
+      expect(HomeScreen.dockRevealPeerVisible, isTrue);
+
+      // The Flutter strip is one leaf button (no nameless tap child).
+      final node = tester.getSemantics(
+        find.byKey(const Key('dock-reveal-hit')),
+      );
+      expect(node.label, 'Show tabs');
+      expect(node.childrenCount, 0);
+      expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      semantics.dispose();
+
+      final focus = FocusManager.instance.primaryFocus;
+      final layout = HomeScreen.homeLayoutPeerStatus;
+      expect(layout, contains('focus='));
+      final launches = harness.adapter.launchCount;
+
+      // Native peer Invoke: dock back, same tab, same focus, no launch.
+      WindowsNativeBridge.onDockRevealPeer!();
+      await tester.pump();
+      expect(find.byType(TabDock), findsOneWidget);
+      expect(find.byKey(const Key('dock-home')), findsOneWidget);
+      expect(HomeScreen.dockRevealPeerVisible, isFalse);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(FocusManager.instance.primaryFocus, same(focus));
+      expect(HomeScreen.homeLayoutPeerStatus, layout);
+      expect(harness.adapter.launchCount, launches);
+
+      // A stale Invoke while the dock is up is a no-op.
+      WindowsNativeBridge.onDockRevealPeer!();
+      await tester.pump();
+      expect(find.byType(TabDock), findsOneWidget);
+
+      // Idle re-hides and the peer returns.
+      await tester.pump(
+        HomeScreen.dockIdleHideDelay + const Duration(milliseconds: 100),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(TabDock), findsNothing);
+      expect(HomeScreen.dockRevealPeerVisible, isTrue);
+
+      // An overlay hides the peer, and an Invoke then does nothing.
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
+      await tester.pump();
+      expect(HomeScreen.dockRevealPeerVisible, isFalse);
+      WindowsNativeBridge.onDockRevealPeer!();
+      await tester.pump();
+      expect(find.byKey(const Key('tile-menu')), findsOneWidget);
     },
   );
 

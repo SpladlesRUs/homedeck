@@ -2,8 +2,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/menu_playlist.dart';
+import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/home_screen.dart';
+import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/now_playing_tile.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -329,4 +331,145 @@ void main() {
       }
     }
   }
+
+  // 960x600 at 150% after one launch: the dock idle-hides 2.5s after the
+  // last activity, which gives the grid back the dock's height. The tile is
+  // only constrained while the dock is up (after a launch, or for
+  // dockIdleHideDelay after a reveal).
+  testWidgets(
+    'Home Now playing 960x600 @150% running: dock-hidden and dock-reveal',
+    (tester) async {
+      const size = Size(960, 600);
+      const ratio = 1.5;
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = ratio;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final h = await createHarnessForWidgets(tester);
+      await addSampleAppsForWidgets(tester, h, count: 3);
+      await pumpHomeDeck(tester, h);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('tile-app-1')));
+      await tester.pump();
+      await tester.pump();
+      await _settleConfirm(tester);
+      await tester.runAsync(() => h.controller.recents.idle);
+      await tester.pump();
+      await tester.pump();
+      expect(h.adapter.launchCount, 1);
+      expect(HomeScreen.jumpBackPeerStatus, startsWith('count=1 '));
+
+      Future<void> press(GamepadButton button) async {
+        h.gamepad.emit(button);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump();
+      }
+
+      for (var i = 0; i < 6 && !_tileFocused(tester); i++) {
+        await press(GamepadButton.dpadLeft);
+      }
+      expect(_tileFocused(tester), isTrue);
+
+      const scale = 0.72; // logical 640x400 is under the scale floor.
+      const fullControl = 36 * scale + 16;
+      Rect painted() => tester.getRect(
+        find
+            .descendant(of: find.byKey(_tile), matching: find.byType(Stack))
+            .first,
+      );
+
+      void check(String step, {required bool constrained}) {
+        final reason = 'dock $step';
+        expect(tester.takeException(), isNull, reason: reason);
+        expect(_tileFocused(tester), isTrue, reason: reason);
+        expect(
+          HomeScreen.homeLayoutPeerStatus,
+          contains('focus=now-playing '),
+          reason: reason,
+        );
+        final tile = painted();
+        final view = Offset.zero & (size / ratio);
+        expect(view.contains(tile.topLeft), isTrue, reason: reason);
+        expect(tile.bottom, lessThanOrEqualTo(view.bottom + 0.01));
+        expect(tile.right, lessThanOrEqualTo(view.right + 0.01));
+        final shown = _parts
+            .where((part) => find.byKey(Key(part)).evaluate().isNotEmpty)
+            .toList();
+        for (final part in shown) {
+          final rect = tester.getRect(find.byKey(Key(part)));
+          expect(
+            tile.inflate(0.01).contains(rect.topLeft) &&
+                tile.inflate(0.01).contains(rect.bottomRight),
+            isTrue,
+            reason: '$reason $part',
+          );
+        }
+        final title = find.byKey(const Key('now-playing-title'));
+        expect(tester.widget<Text>(title).maxLines, 1, reason: reason);
+        // Painted (focused 1.08) control and the tile's layout box.
+        final control = tester
+            .getRect(find.byKey(const Key('now-playing-toggle')))
+            .size;
+        final face = tester.getSize(
+          find.descendant(of: find.byKey(_tile), matching: find.byType(TileFace)),
+        );
+        if (constrained) {
+          // Label, one title line and ~32 logical controls.
+          expect(shown, [
+            'now-playing-label',
+            'now-playing-title',
+            'now-playing-toggle',
+            'now-playing-next',
+          ], reason: reason);
+          expect(control.width, closeTo(32.4, 1), reason: reason);
+          expect(control.width, lessThan(fullControl), reason: reason);
+          expect(face.height, closeTo(102.5, 1), reason: reason);
+        } else {
+          // A ~165 logical tall tile (~179 at the 1.08 focus scale), every
+          // row and full-size controls.
+          expect(shown, _parts, reason: reason);
+          expect(control.width, closeTo(fullControl * 1.08, 0.5));
+          expect(face.height, closeTo(165.3, 1), reason: reason);
+          expect(face.height * 1.08, closeTo(179, 1.5), reason: reason);
+        }
+      }
+
+      // Dock-hidden steady state.
+      await tester.pump(
+        HomeScreen.dockIdleHideDelay + const Duration(milliseconds: 100),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(TabDock), findsNothing);
+      expect(HomeScreen.dockRevealPeerVisible, isTrue);
+      check('hidden', constrained: false);
+
+      // Reveal through the native `dock-reveal-hit` peer: focus stays.
+      WindowsNativeBridge.onDockRevealPeer!();
+      await tester.pump();
+      expect(find.byType(TabDock), findsOneWidget);
+      expect(HomeScreen.dockRevealPeerVisible, isFalse);
+      await tester.pump(const Duration(milliseconds: 300));
+      check('revealed +0.3s', constrained: true);
+      await tester.pump(const Duration(milliseconds: 1900));
+      expect(find.byType(TabDock), findsOneWidget);
+      check('revealed +2.2s', constrained: true);
+
+      // Idle again: back to the dock-hidden layout.
+      await tester.pump(HomeScreen.dockIdleHideDelay);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(TabDock), findsNothing);
+      check('hidden again', constrained: false);
+
+      // The pointer strip reveals the same way.
+      await tester.tap(find.byKey(const Key('dock-reveal-hit')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(TabDock), findsOneWidget);
+      check('strip revealed +0.3s', constrained: true);
+      expect(h.adapter.launchCount, 1);
+    },
+  );
 }

@@ -76,8 +76,13 @@ pass thresholds.
    every resize, and the larger size returns to the unscrolled layout without
    a spring animation.
 7. **Pointer.** At 960×600 / 144 DPI, click the center of a root folder tile
-   and confirm it opens. Click a folder game once and confirm it is selected.
-   Do not double-click or press A on a game.
+   and confirm it opens. Click only folder tiles. A single mouse click or
+   touch tap on a game (app) tile both selects and launches it (existing main
+   behavior, kept by owner decision: `app_tile.dart` `onTap` runs
+   `requestFocus`, `onFocus` and `onActivate`). Controller A / Enter still
+   launches the focused tile. Never click or tap a game tile unless a fixture
+   launch is separately authorized for this pass; check game selection inside
+   the folder with the keyboard or D-pad instead (gates 3 and 4).
 8. **Long collection name.** Open a collection with a 32-character name at
    960×600 / 144 DPI. Confirm the breadcrumb ellipsizes inside the pane with no
    stripe.

@@ -1440,6 +1440,31 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setDockRevealPeer") {
+          bool visible = false;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("visible"));
+            if (it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&it->second)) {
+                visible = *flag;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetDockRevealPeer(seq, visible);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setCollectionHomePeers") {
           std::string status;
           int64_t seq = 0;
@@ -3607,6 +3632,22 @@ void HomedeckWin32::SetAchievementNotifyPeer(int64_t seq,
     achievement_notify_state_peer_.SetName(status);
   }
   achievement_notify_state_peer_.SetVisible(parent, visible, nullptr);
+}
+
+void HomedeckWin32::SetDockRevealPeer(int64_t seq, bool visible) {
+  if (seq <= dock_reveal_seq_) {
+    return;
+  }
+  dock_reveal_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  dock_reveal_peer_.SetVisible(parent, visible,
+                               [this]() { NotifyDockRevealPeer(); });
+}
+
+void HomedeckWin32::NotifyDockRevealPeer() {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod("dockRevealPeer", nullptr);
+  }
 }
 
 void HomedeckWin32::SetCollectionHomePeers(int64_t seq,
