@@ -14,6 +14,7 @@ class OnScreenKeyboard extends StatelessWidget {
     required this.onTap,
     this.doneLabel,
     this.rows = SearchKeys.rows,
+    this.selectedKeyBuilder,
   });
 
   final String keyPrefix;
@@ -27,6 +28,9 @@ class OnScreenKeyboard extends StatelessWidget {
 
   /// Key rows; M82 game settings add a symbol row for paths / arguments.
   final List<List<String>> rows;
+
+  /// Optional host behavior for the selected key, such as scroll reveal.
+  final Widget Function(Widget child)? selectedKeyBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -60,38 +64,41 @@ class OnScreenKeyboard extends StatelessWidget {
     final label = key == SearchKeys.done && doneLabel != null
         ? doneLabel!
         : SearchKeys.label(key);
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 3 * scale),
-      child: Semantics(
-        button: true,
-        selected: focused,
-        label: label,
-        child: GestureDetector(
-          key: Key('$keyPrefix-key-$key'),
-          onTap: () => onTap(r, c),
-          child: Container(
-            width: (wide ? 120 : 52) * scale,
-            height: 44 * scale,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: focused ? HomeDeckColors.cyan : HomeDeckColors.glass,
-              borderRadius: BorderRadius.circular(10 * scale),
-              border: Border.all(
-                color: focused ? HomeDeckColors.cyan : HomeDeckColors.glassEdge,
-                width: 2,
-              ),
+    final keyWidget = Semantics(
+      button: true,
+      selected: focused,
+      label: label,
+      child: GestureDetector(
+        key: Key('$keyPrefix-key-$key'),
+        onTap: () => onTap(r, c),
+        child: Container(
+          width: (wide ? 120 : 52) * scale,
+          height: 44 * scale,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: focused ? HomeDeckColors.cyan : HomeDeckColors.glass,
+            borderRadius: BorderRadius.circular(10 * scale),
+            border: Border.all(
+              color: focused ? HomeDeckColors.cyan : HomeDeckColors.glassEdge,
+              width: 2,
             ),
-            child: Text(
-              label,
-              style: TextStyle(
-                color: focused ? HomeDeckColors.canvasDeep : HomeDeckColors.ink,
-                fontSize: 16 * scale,
-                fontWeight: FontWeight.w700,
-              ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: focused ? HomeDeckColors.canvasDeep : HomeDeckColors.ink,
+              fontSize: 16 * scale,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),
       ),
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 3 * scale),
+      child: focused && selectedKeyBuilder != null
+          ? selectedKeyBuilder!(keyWidget)
+          : keyWidget,
     );
   }
 }

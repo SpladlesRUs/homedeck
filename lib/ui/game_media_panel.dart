@@ -207,6 +207,7 @@ class GameMediaPanel extends StatelessWidget {
     session.row,
     session.column,
     session.onlineRow,
+    session.keyFocus,
   );
 
   Widget _revealSelection(bool selected, Widget child) => Builder(
@@ -250,6 +251,7 @@ class GameMediaPanel extends StatelessWidget {
             scale: 0.8,
             rows: MediaSession.keyRows,
             onTap: (r, c) => s.pressKey(r, c),
+            selectedKeyBuilder: (child) => _revealSelection(true, child),
           ),
         ],
       );
