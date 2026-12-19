@@ -138,9 +138,12 @@ and Pencil remain covered. Independent review additionally reproduced a
 pre-edit callback reviving after Pencil editing ended through B or Done
 with unchanged pins. A monotonic edit epoch now retires callbacks across
 both edit transitions; no-injection and fresh-focus controls retain their
-intended fake launch targets. These are injected widget regressions with fake
-launch targets, not native UIA or physical controller qualification. The
-separate, unrun checks are in
+intended fake launch targets. With M89 "Start on: Library", Carousel is
+first built mid-session; a callback from that first Home visit is rejected at
+the Library root and on a return visit, while fresh focus still selects.
+These are injected widget regressions with fake launch targets, not native
+UIA or physical controller qualification. The separate, unrun keyboard + UIA
+device checks are in
 [`proof/carousel-focus-checklist.md`](proof/carousel-focus-checklist.md).
 
 ## Remaining gaps (ranked)

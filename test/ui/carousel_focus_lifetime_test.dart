@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/carousel_home.dart';
 import 'package:homedeck/ui/home_screen.dart';
@@ -234,6 +235,60 @@ void main() {
       expect(h.adapter.launched.single.value, target(h, expected));
       expect(_selected(t), expected);
       expect(nativeTarget, target(h, expected));
+    });
+  }
+
+  // M89 Start on Library: the first Carousel build happens mid-session, after
+  // the start page focused the first Library folder. A callback from that
+  // first Home visit must not revive at the Library root or on a return visit.
+  for (final delivery in ['root', 'old-return', 'fresh-return']) {
+    testWidgets('Start on Library then Carousel: $delivery callback', (
+      t,
+    ) async {
+      t.view.physicalSize = const Size(1280, 800);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final h = await createHarnessForWidgets(t);
+      await addSampleAppsForWidgets(t, h, count: 3);
+      await t.runAsync(() async {
+        await h.controller.updateAppearance(
+          (s) => s.copyWith(layoutSelection: 'carousel'),
+        );
+        await h.controller.setStartPage(kStartPageLibrary);
+      });
+      await pumpHomeDeck(t, h);
+      await _pump(t);
+      expect(find.byType(CarouselHome), findsNothing);
+      expect(focusOn(t, const Key('folder-native')), isTrue);
+      expect(HomeScreen.startPagePeerStatus, 'start=library tab=library');
+
+      await _tab(t, 'home');
+      expect(_selected(t), 'app-1');
+      final old = _focus(t, 'carousel-tile-app-3');
+      await _tab(t, 'allApps');
+      if (delivery == 'root') {
+        old();
+        await _pump(t);
+        expect(focusOn(t, const Key('folder-native')), isTrue);
+        // The root folder never hands the runner's Enter hook a launch target.
+        expect(nativeTarget, isNull);
+        await pad(t, h, GamepadButton.a);
+        // A opens the focused folder; the departed Tile 3 never launches.
+        expect(h.adapter.launched, isEmpty);
+        expect(find.byKey(const Key('folder-interior')), findsOneWidget);
+        return;
+      }
+      await _tab(t, 'home');
+      expect(_selected(t), 'app-1');
+      (delivery == 'old-return' ? old : _focus(t, 'carousel-tile-app-3'))();
+      await _pump(t);
+      final expected = delivery == 'fresh-return' ? 'app-3' : 'app-1';
+      await pad(t, h, GamepadButton.a);
+      expect(h.adapter.launched.single.value, target(h, expected));
+      expect(_selected(t), expected);
+      expect(nativeTarget, target(h, expected));
+      expect(t.takeException(), isNull);
     });
   }
 
