@@ -2,6 +2,7 @@ import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/core/art_file_image.dart';
 
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:homedeck/core/global_search.dart';
 import 'package:homedeck/core/library_controller.dart';
@@ -53,6 +54,8 @@ class GlobalSearchSheet extends StatefulWidget {
 class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
   final _scroll = ScrollController();
   final _focusedChipKey = GlobalKey();
+  Size? _viewport;
+  double? _listExtent;
 
   SearchSession get _session => widget.session;
   double get _rowExtent => 64 * widget.scale;
@@ -61,6 +64,17 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
   void initState() {
     super.initState();
     _session.addListener(_onSession);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A resize can shrink the list under the selection: reveal it again.
+    final viewport = MediaQuery.sizeOf(context);
+    if (_viewport != viewport) {
+      _viewport = viewport;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _revealFocused());
+    }
   }
 
   @override
@@ -121,7 +135,6 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
   @override
   Widget build(BuildContext context) {
     final scale = widget.scale;
-    final hits = _session.results;
     final keyboard = _session.keyboardVisible;
     final recentMode = _session.recentMode;
     final chips = _session.chipsFocused;
@@ -130,10 +143,9 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
       color: Colors.black.withValues(alpha: 0.45),
       child: Center(
         child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 880,
-            maxHeight: keyboard ? 760 : 640,
-          ),
+          // One height with or without the keyboard: toggling it resizes
+          // the list inside the sheet instead of re-centering the sheet.
+          constraints: const BoxConstraints(maxWidth: 880, maxHeight: 760),
           child: Material(
             key: const Key('global-search'),
             color: const Color(0xFF1B2433),
@@ -153,70 +165,68 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                     _chipRow(scale),
                   ],
                   SizedBox(height: 8 * scale),
-                  Text(
-                    keyboard
-                        ? recentMode
-                              ? 'A type   Y space   LB/RB recent searches   '
-                                    'B hide keyboard'
-                              : 'A type   X delete   Y space   '
-                                    'LB/RB results   B hide keyboard'
-                        : chips
-                        ? 'A pick filter   ◀ ▶ filters   X clear filter   '
-                              'B back to results'
-                        : recentMode
-                        ? 'A search again   X remove   Y keyboard   '
-                              'LB/RB filter   B close'
-                        : 'A open   − details   Y keyboard   '
-                              'LB/RB filter   X delete   '
-                              '${filtered ? 'B clear filter' : 'B close'}',
-                    key: const Key('search-hints'),
-                    style: TextStyle(
-                      color: HomeDeckColors.muted,
-                      fontSize: 12 * scale,
+                  // Fixed one-line slots: hints that change with the mode
+                  // or filter scale down instead of wrapping, so the list
+                  // below never moves.
+                  _line(
+                    scale,
+                    12,
+                    Text(
+                      keyboard
+                          ? recentMode
+                                ? 'A type   Y space   LB/RB recent searches   '
+                                      'B hide keyboard'
+                                : 'A type   X delete   Y space   '
+                                      'LB/RB results   B hide keyboard'
+                          : chips
+                          ? 'A pick filter   ◀ ▶ filters   X clear filter   '
+                                'B back to results'
+                          : recentMode
+                          ? 'A search again   X remove   Y keyboard   '
+                                'LB/RB filter   B close'
+                          : 'A open   − details   Y keyboard   '
+                                'LB/RB filter   X delete   '
+                                '${filtered ? 'B clear filter' : 'B close'}',
+                      key: const Key('search-hints'),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: HomeDeckColors.muted,
+                        fontSize: 12 * scale,
+                      ),
                     ),
                   ),
                   SizedBox(height: 8 * scale),
-                  if (recentMode)
-                    Padding(
-                      padding: EdgeInsets.only(bottom: 4 * scale),
-                      child: Text(
-                        'Recent searches',
-                        key: const Key('search-recent-heading'),
-                        style: TextStyle(
-                          color: HomeDeckColors.muted,
-                          fontSize: 13 * scale,
-                          fontWeight: FontWeight.w700,
-                        ),
+                  _line(
+                    scale,
+                    13,
+                    Text(
+                      recentMode
+                          ? 'Recent searches'
+                          : _session.filter == null
+                          ? 'Results'
+                          : '${_session.filter!.label} results',
+                      key: Key(
+                        recentMode
+                            ? 'search-recent-heading'
+                            : 'search-results-heading',
+                      ),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: HomeDeckColors.muted,
+                        fontSize: 13 * scale,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                  Expanded(
-                    child: recentMode
-                        ? ListView.builder(
-                            key: const Key('search-recent-list'),
-                            controller: _scroll,
-                            itemExtent: _rowExtent,
-                            itemCount: _session.recent.length,
-                            itemBuilder: (context, index) => _recentRow(
-                              _session.recent[index],
-                              index,
-                              scale,
-                            ),
-                          )
-                        : hits.isEmpty
-                        ? const Center(child: Text('No matches'))
-                        : ListView.builder(
-                            key: const Key('search-results'),
-                            controller: _scroll,
-                            itemExtent: _rowExtent,
-                            itemCount: hits.length,
-                            itemBuilder: (context, index) =>
-                                _hitRow(hits[index], index, scale),
-                          ),
                   ),
-                  if (keyboard) ...[
-                    SizedBox(height: 10 * scale),
-                    _keyboard(scale),
-                  ],
+                  SizedBox(height: 4 * scale),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) =>
+                          _listAndKeyboard(constraints.maxHeight, scale),
+                    ),
+                  ),
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
@@ -233,6 +243,73 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     );
   }
 
+  /// A one-line slot whose height depends only on [scale]; wider text
+  /// scales down to fit the width.
+  Widget _line(double scale, double fontSize, Text text) => SizedBox(
+    height: (fontSize * 1.4 * scale).ceilToDouble(),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: text,
+    ),
+  );
+
+  /// The list plus the on-screen keyboard in [height]. The list always keeps
+  /// at least one full row so the selection stays visible; a keyboard that
+  /// does not fit above that row scales down instead of overflowing.
+  Widget _listAndKeyboard(double height, double scale) {
+    final hits = _session.results;
+    final keyboard = _session.keyboardVisible;
+    final gap = 10 * scale;
+    // OnScreenKeyboard: each row is a 44 px key plus 3 px above and below.
+    final keyboardHeight = keyboard
+        ? math.min(
+            SearchKeys.rows.length * 50 * scale,
+            math.max(0.0, height - _rowExtent - gap),
+          )
+        : 0.0;
+    final showKeyboard = keyboardHeight > 0;
+    final listHeight = math.max(
+      0.0,
+      height - (showKeyboard ? keyboardHeight + gap : 0),
+    );
+    if (_listExtent != listHeight) {
+      _listExtent = listHeight;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _revealFocused());
+    }
+    final list = _session.recentMode
+        ? ListView.builder(
+            key: const Key('search-recent-list'),
+            controller: _scroll,
+            itemExtent: _rowExtent,
+            itemCount: _session.recent.length,
+            itemBuilder: (context, index) =>
+                _recentRow(_session.recent[index], index, scale),
+          )
+        : hits.isEmpty
+        ? const Center(child: Text('No matches'))
+        : ListView.builder(
+            key: const Key('search-results'),
+            controller: _scroll,
+            itemExtent: _rowExtent,
+            itemCount: hits.length,
+            itemBuilder: (context, index) => _hitRow(hits[index], index, scale),
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(height: listHeight, child: list),
+        if (showKeyboard) ...[
+          SizedBox(height: gap),
+          SizedBox(
+            height: keyboardHeight,
+            child: FittedBox(fit: BoxFit.scaleDown, child: _keyboard(scale)),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _queryBox(double scale) {
     final query = _session.query;
     return Container(
@@ -245,83 +322,95 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
         borderRadius: BorderRadius.circular(14 * scale),
         border: Border.all(color: HomeDeckColors.glassEdge),
       ),
-      child: Row(
-        children: [
-          const Icon(Icons.search_rounded, color: HomeDeckColors.muted),
-          SizedBox(width: 10 * scale),
-          Expanded(
-            child: Text(
-              query.isEmpty
-                  ? _session.filter == null
-                        ? 'Search games, apps, folders and collections'
-                        : 'Search ${_session.filter!.label}'
-                  : '$query▏',
-              key: const Key('search-query'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: query.isEmpty
-                    ? HomeDeckColors.muted
-                    : HomeDeckColors.ink,
-                fontSize: 18 * scale,
+      // Fixed height: the filter pill and the count must not change it.
+      child: SizedBox(
+        height: math.max(24, 28 * scale),
+        child: Row(
+          children: [
+            const Icon(Icons.search_rounded, color: HomeDeckColors.muted),
+            SizedBox(width: 10 * scale),
+            Expanded(
+              child: Text(
+                query.isEmpty
+                    ? _session.filter == null
+                          ? 'Search games, apps, folders and collections'
+                          : 'Search ${_session.filter!.label}'
+                    : '$query▏',
+                key: const Key('search-query'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: query.isEmpty
+                      ? HomeDeckColors.muted
+                      : HomeDeckColors.ink,
+                  fontSize: 18 * scale,
+                ),
               ),
             ),
-          ),
-          if (_session.filter case final filter?)
-            Padding(
-              padding: EdgeInsets.only(right: 10 * scale),
-              child: Semantics(
-                button: true,
-                label: 'Filter ${filter.label}, clear',
-                child: GestureDetector(
-                  key: const Key('search-filter-pill'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onClearFilter,
-                  child: Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 10 * scale,
-                      vertical: 4 * scale,
-                    ),
-                    decoration: BoxDecoration(
-                      color: HomeDeckColors.cyanDeep.withValues(alpha: 0.35),
-                      borderRadius: BorderRadius.circular(20 * scale),
-                      border: Border.all(color: HomeDeckColors.cyan),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.filter_alt_rounded,
-                          color: HomeDeckColors.ink,
-                          size: 16 * scale,
+            if (_session.filter case final filter?)
+              Padding(
+                padding: EdgeInsets.only(right: 10 * scale),
+                child: Semantics(
+                  button: true,
+                  label: 'Filter ${filter.label}, clear',
+                  child: GestureDetector(
+                    key: const Key('search-filter-pill'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onClearFilter,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 10 * scale,
+                          vertical: 4 * scale,
                         ),
-                        SizedBox(width: 4 * scale),
-                        Text(
-                          filter.label,
-                          style: TextStyle(
-                            color: HomeDeckColors.ink,
-                            fontSize: 13 * scale,
-                            fontWeight: FontWeight.w700,
+                        decoration: BoxDecoration(
+                          color: HomeDeckColors.cyanDeep.withValues(
+                            alpha: 0.35,
                           ),
+                          borderRadius: BorderRadius.circular(20 * scale),
+                          border: Border.all(color: HomeDeckColors.cyan),
                         ),
-                        SizedBox(width: 4 * scale),
-                        Icon(
-                          Icons.close_rounded,
-                          color: HomeDeckColors.ink,
-                          size: 14 * scale,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.filter_alt_rounded,
+                              color: HomeDeckColors.ink,
+                              size: 16 * scale,
+                            ),
+                            SizedBox(width: 4 * scale),
+                            Text(
+                              filter.label,
+                              style: TextStyle(
+                                color: HomeDeckColors.ink,
+                                fontSize: 13 * scale,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            SizedBox(width: 4 * scale),
+                            Icon(
+                              Icons.close_rounded,
+                              color: HomeDeckColors.ink,
+                              size: 14 * scale,
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
+            Text(
+              _session.recentMode ? '' : '${_session.results.length}',
+              key: const Key('search-count'),
+              style: TextStyle(
+                color: HomeDeckColors.muted,
+                fontSize: 14 * scale,
+              ),
             ),
-          Text(
-            _session.recentMode ? '' : '${_session.results.length}',
-            key: const Key('search-count'),
-            style: TextStyle(color: HomeDeckColors.muted, fontSize: 14 * scale),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
