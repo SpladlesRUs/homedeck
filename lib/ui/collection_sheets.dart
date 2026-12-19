@@ -139,7 +139,7 @@ class CollectionPickerSheet extends StatelessWidget {
 
   Widget _row(int index, CollectionPickRow row) {
     final focused = index == selected;
-    return Semantics(
+    final child = Semantics(
       key: Key('$rowKeyPrefix-$index'),
       button: true,
       selected: focused,
@@ -199,7 +199,54 @@ class CollectionPickerSheet extends StatelessWidget {
         ),
       ),
     );
+    return _RevealPickerSelection(selected: focused, child: child);
   }
+}
+
+/// Controller selection is model-driven, so it does not gain keyboard focus
+/// (and therefore does not get Focus's automatic scroll-into-view behavior).
+class _RevealPickerSelection extends StatefulWidget {
+  const _RevealPickerSelection({required this.selected, required this.child});
+
+  final bool selected;
+  final Widget child;
+
+  @override
+  State<_RevealPickerSelection> createState() => _RevealPickerSelectionState();
+}
+
+class _RevealPickerSelectionState extends State<_RevealPickerSelection> {
+  Size? _viewportSize;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final size = MediaQuery.sizeOf(context);
+    if (_viewportSize != size) {
+      _viewportSize = size;
+      _reveal();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_RevealPickerSelection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected && !oldWidget.selected) _reveal();
+  }
+
+  void _reveal() {
+    if (!widget.selected) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Rapid reversals or closing the sheet supersede earlier selections.
+      // Jump after layout rather than running competing scroll animations.
+      if (mounted && widget.selected) {
+        Scrollable.ensureVisible(context, alignment: 0.5);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Name a new collection or rename one: the text plus the on-screen

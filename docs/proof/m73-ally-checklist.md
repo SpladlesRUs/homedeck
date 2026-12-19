@@ -66,6 +66,31 @@ Picker rows: row 0 is New collection, then the collections in creation
 order. A check mark means the game is already in it, and A opens the
 remove confirm.
 
+### Controller picker viewport
+
+Use a synthetic game and at least twelve distinctly named collections with
+long labels. Record the tested SHA, Windows display scaling and screenshots.
+Repeat at **1280×800 physical pixels, 150% scaling**, then at 100%:
+
+1. From the focused Library game, View / `-` opens Details; Right twice,
+   A / Enter opens Add to collection. New collection must be fully visible.
+2. Down through every row, including rows 9, 10 and the last collection.
+   The selected row must stay inside **all four edges** of the scrolling
+   list, above its footer. Extra Down at the last row must not change target.
+3. Rapidly reverse Up / Down, then return to the first row. There must be
+   one visible selection and no delayed jump to an earlier selection.
+   With a later row selected, resize to 1600×900 and back to 1280×800;
+   the same selected collection must remain fully visible.
+4. B cancels without changing membership; B from Details returns focus to
+   the original game. Reopen the picker: New collection is selected and
+   visible. A opens naming; save once and verify exactly the new collection
+   contains the game. Separately pick the last existing collection and verify
+   that exact membership after reopening (other collections stay unchanged).
+5. Require **zero new launch dispatches / fixture launches** throughout.
+
+The widget regressions use synthetic targets and simulated device pixel
+ratios; they do not replace this Windows / physical-controller acceptance.
+
 Tile menu keys: `=` opens it (`tile-menu-state` `row=none index=-1`).
 `{DOWN}` from none selects the first row and `{UP}` from none the last;
 they stop at the ends. `{ENTER}` runs the selected row once and does
