@@ -32,6 +32,23 @@ public static class HdAuto {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
   [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int command);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  public static IntPtr[] TerminalWindows() {
+    var windows = new System.Collections.Generic.List<IntPtr>();
+    EnumWindows((h, l) => {
+      bool terminal = ClassName(h) == "CASCADIA_HOSTING_WINDOW_CLASS";
+      try {
+        using (var process = System.Diagnostics.Process.GetProcessById((int)ProcessId(h))) {
+          terminal |= String.Equals(process.ProcessName, "WindowsTerminal", StringComparison.OrdinalIgnoreCase);
+        }
+      } catch (ArgumentException) { } catch (System.ComponentModel.Win32Exception) { }
+      if (terminal) windows.Add(h);
+      return true;
+    }, IntPtr.Zero);
+    return windows.ToArray();
+  }
   public static string ClassName(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, s.Capacity); return s.ToString(); }
   public static string Title(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, s.Capacity); return s.ToString(); }
   public static uint ProcessId(IntPtr h) { uint pid; GetWindowThreadProcessId(h, out pid); return pid; }
@@ -83,6 +100,30 @@ function Test-ShellForeground() {
   return ($foreground -eq [IntPtr]::Zero -or $foreground -eq [HdAuto]::GetShellWindow() -or
     $foreground -eq [HdAuto]::GetDesktopWindow() -or
     [HdAuto]::ClassName($foreground) -in @('Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd'))
+}
+function Prepare-DesktopForeground() {
+  Log ("before desktop preparation: {0}" -f (Foreground-Diag))
+  $foreground = [HdAuto]::GetForegroundWindow()
+  if (-not (Test-ShellForeground) -and $foreground -ne [IntPtr]::Zero) {
+    [void][HdAuto]::ShowWindowAsync($foreground, 6) # SW_MINIMIZE
+  }
+  # Shell.Application.MinimizeAll alone leaves the hosted agent terminal up.
+  # Enumerate afresh on every attempt, including newly created terminal windows.
+  foreach ($terminal in [HdAuto]::TerminalWindows()) {
+    Log ("minimizing terminal hwnd=0x{0:X} title='{1}' class='{2}' pid={3}" -f [int64]$terminal, [HdAuto]::Title($terminal), [HdAuto]::ClassName($terminal), [HdAuto]::ProcessId($terminal))
+    [void][HdAuto]::ShowWindowAsync($terminal, 6)
+  }
+  (New-Object -ComObject Shell.Application).MinimizeAll()
+  if (WaitFor { Test-ShellForeground } 5) { return $true }
+  # Only activate the shell, before HomeDeck exists. The native claim must
+  # still acquire HomeDeck's foreground and retain it without harness help.
+  $shellWindow = [HdAuto]::GetShellWindow()
+  $activated = $false
+  if ($shellWindow -ne [IntPtr]::Zero) {
+    $activated = [HdAuto]::SetForegroundWindow($shellWindow)
+  }
+  Log ("shell foreground fallback hwnd=0x{0:X} accepted={1}: {2}" -f [int64]$shellWindow, $activated, (Foreground-Diag))
+  return (WaitFor { Test-ShellForeground } 10)
 }
 
 $proc = $null
@@ -202,8 +243,7 @@ try {
   $fg = $false
   $stable = $false
   for ($attempt = 1; $attempt -le 3; $attempt++) {
-    (New-Object -ComObject Shell.Application).MinimizeAll()
-    $desktopReady = WaitFor { Test-ShellForeground } 10
+    $desktopReady = Prepare-DesktopForeground
     Log ("autostart attempt={0} desktopReady={1} {2}" -f $attempt, $desktopReady, (Foreground-Diag))
     if (-not $desktopReady) {
       if ($attempt -lt 3) { continue }
