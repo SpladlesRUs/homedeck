@@ -28,6 +28,13 @@ public static class HdAuto {
     return sb.ToString();
   }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
+  [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();
+  public static string ClassName(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, s.Capacity); return s.ToString(); }
+  public static string Title(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, s.Capacity); return s.ToString(); }
+  public static uint ProcessId(IntPtr h) { uint pid; GetWindowThreadProcessId(h, out pid); return pid; }
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
 }
@@ -63,6 +70,19 @@ function WaitFor([scriptblock]$cond, [int]$timeoutSec) {
     Start-Sleep -Milliseconds 250
   }
   return [bool](& $cond)
+}
+
+function Foreground-Diag() {
+  $foreground = [HdAuto]::GetForegroundWindow()
+  $ownerId = [HdAuto]::ProcessId($foreground)
+  $owner = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+  return ("fg=0x{0:X} title='{1}' class='{2}' pid={3} process='{4}' hwnd=0x{5:X}" -f [int64]$foreground, [HdAuto]::Title($foreground), [HdAuto]::ClassName($foreground), $ownerId, $owner.ProcessName, [int64]$script:hwnd)
+}
+function Test-ShellForeground() {
+  $foreground = [HdAuto]::GetForegroundWindow()
+  return ($foreground -eq [IntPtr]::Zero -or $foreground -eq [HdAuto]::GetShellWindow() -or
+    $foreground -eq [HdAuto]::GetDesktopWindow() -or
+    [HdAuto]::ClassName($foreground) -in @('Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd'))
 }
 
 $proc = $null
@@ -176,10 +196,38 @@ try {
   Check 'run_key_resynced' $resynced ("run='{0}'" -f (RunValue))
   Stop-HomeDeck
 
-  # 5: flagged launch — no harness focus calls.
-  Start-HomeDeck @('--autostart')
-  $fg = WaitFor { [HdAuto]::GetForegroundWindow() -eq $hwnd } 15
-  Check 'autostart_foreground' $fg ("fg=0x{0:X} hwnd=0x{1:X}" -f [int64][HdAuto]::GetForegroundWindow(), [int64]$hwnd)
+  # 5: Native autostart claims only from the shell, never another app.
+  # Killing the preceding process can foreground an unrelated runner window.
+  # Establish the sign-in desktop precondition; never focus HomeDeck ourselves.
+  $fg = $false
+  $stable = $false
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    (New-Object -ComObject Shell.Application).MinimizeAll()
+    $desktopReady = WaitFor { Test-ShellForeground } 10
+    Log ("autostart attempt={0} desktopReady={1} {2}" -f $attempt, $desktopReady, (Foreground-Diag))
+    if (-not $desktopReady) {
+      if ($attempt -lt 3) { continue }
+      throw ("Autostart desktop precondition not met: {0}" -f (Foreground-Diag))
+    }
+    Start-HomeDeck @('--autostart')
+    $fg = WaitFor { [HdAuto]::GetForegroundWindow() -eq $hwnd } 15
+    Log ("autostart attempt={0} acquired={1} {2}" -f $attempt, $fg, (Foreground-Diag))
+    $stable = $fg
+    if ($fg) {
+      # Sample throughout the native 3-second retry window, not only its end.
+      $until = (Get-Date).AddSeconds(4)
+      while ((Get-Date) -lt $until) {
+        if ([HdAuto]::GetForegroundWindow() -ne $hwnd) { $stable = $false; break }
+        Start-Sleep -Milliseconds 250
+      }
+    }
+    if ($stable) { break }
+    Log ("autostart attempt={0} lost/not acquired: {1}" -f $attempt, (Foreground-Diag))
+    Dump-Diag ("autostart_attempt_{0}" -f $attempt)
+    if ($attempt -lt 3) { Stop-HomeDeck }
+  }
+  Check 'autostart_foreground' $fg (Foreground-Diag)
+  Check 'autostart_foreground_stable' $stable (Foreground-Diag)
   $screen = [Windows.Forms.Screen]::FromHandle($hwnd).Bounds
   $full = WaitFor {
     $r = New-Object HdAuto+RECT
@@ -188,8 +236,7 @@ try {
   } 15
   Check 'autostart_fullscreen' $full ("screen={0}" -f $screen)
   Check 'autostart_home' ($null -ne (Wait-Uia 'settings-open' 15) -and $null -eq (Find-Uia 'settings-autostart')) 'Home (Settings closed)'
-  Start-Sleep 4
-  Check 'autostart_foreground_stable' ([HdAuto]::GetForegroundWindow() -eq $hwnd) 'still foreground after retry window'
+  Check 'autostart_foreground_after_uia' ([HdAuto]::GetForegroundWindow() -eq $hwnd) (Foreground-Diag)
 } finally {
   Stop-HomeDeck
   Remove-ItemProperty -Path $runKey -Name $runName -ErrorAction SilentlyContinue
