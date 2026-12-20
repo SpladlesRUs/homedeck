@@ -233,7 +233,17 @@ class _HomeScreenState extends State<HomeScreen> {
   /// carried and [_editPickedFrom] the Home slots when it was picked up (B
   /// puts them back). [_editFromMove]: entered from the tile menu Move / M,
   /// so dropping or cancelling also leaves edit mode (the old move mode).
-  bool _homeEditing = false;
+  bool _currentHomeEditing = false;
+  int _homeEditEpoch = 0;
+  bool get _homeEditing => _currentHomeEditing;
+  set _homeEditing(bool value) {
+    // Restoring the same surface after B or Done must not revive a
+    // Carousel callback from before entering edit mode.
+    if (_currentHomeEditing != value) {
+      _homeEditEpoch++;
+    }
+    _currentHomeEditing = value;
+  }
   String? _editPickedId;
   List<String?>? _editPickedFrom;
   bool _editFromMove = false;
@@ -468,6 +478,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// M75 Carousel: last focused index, so an unpin lands on a neighbour.
   int _carouselIndex = 0;
+
+  // A rendered overlay ends the underlying Carousel callbacks' lifetime,
+  // even when closing it restores the same tab, layout and selected pin.
+  bool _carouselOverlayOpen = false;
+  int _carouselOverlayEpoch = 0;
 
   /// Last game selected in Home, independent of the Library tab selection.
   String? _homeGameFocus;
@@ -10234,6 +10249,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Invalidate before building the new callbacks, not in post-frame peer
+    // publication: fresh accessibility focus after closing must work at once.
+    if (_carouselOverlayOpen != _overlayOpen) {
+      _carouselOverlayOpen = _overlayOpen;
+      _carouselOverlayEpoch++;
+    }
     final size = MediaQuery.sizeOf(context);
     final metrics = HomeDeckMetrics.of(size);
     final pages = _pageCount(metrics);
@@ -10913,6 +10934,12 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         }
         if (_homeLayout == 'carousel') {
+          final focusEpoch = _libraryFocusEpoch;
+          final overlayEpoch = _carouselOverlayEpoch;
+          final editEpoch = _homeEditEpoch;
+          final focusState = _library.state;
+          final focusSurface =
+              (_homeEditing, _chromeIndex, _editBarIndex, _jumpBackId);
           return _withHomeEditBar(metrics, CarouselHome(
             controller: _library,
             metrics: metrics,
@@ -10926,7 +10953,26 @@ class _HomeScreenState extends State<HomeScreen> {
             hoveredId: _hoveredId,
             focusNodeFor: _nodeFor,
             onFocus: (id) {
-              if (_focusedId != id) {
+              // Retained accessibility focus belongs to the Home visit and
+              // pins that produced it. It must not select an unseen game in
+              // Library or revive after a tab/layout/overlay/pin round trip.
+              if (!mounted ||
+                  _tab != HomeTab.home ||
+                  _homeLayout != 'carousel' ||
+                  _overlayOpen ||
+                  focusEpoch != _libraryFocusEpoch ||
+                  overlayEpoch != _carouselOverlayEpoch ||
+                  editEpoch != _homeEditEpoch ||
+                  !identical(focusState, _library.state) ||
+                  focusSurface !=
+                      (_homeEditing, _chromeIndex, _editBarIndex, _jumpBackId) ||
+                  !_homePins.any((pin) => pin.id == id)) {
+                return;
+              }
+              if (_focusedId != id ||
+                  _chromeIndex != null ||
+                  _editBarIndex != null ||
+                  _jumpBackId != null) {
                 _focusId(id);
               }
             },

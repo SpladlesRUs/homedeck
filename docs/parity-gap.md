@@ -122,6 +122,30 @@ callbacks before and after redraw, fresh intentional focus and fake launch
 targets, plus a same-frame page round trip. A rendered subtree replacement
 is no longer required to invalidate the previous navigation lifetime.
 
+### Carousel focus follow-up (December 2026)
+
+The offline follow-up on `main` at `c7991bf` reproduced the same unseen-game
+launch through Carousel: retain a Tile 3 accessibility-focus callback,
+switch to Library root, render, deliver the callback, then press A. The
+fake adapter launched Tile 3 while the root was visible. An old Carousel
+callback could also override selection after returning Home. Standard and
+XMB rejected the same departed callback.
+
+Carousel now scopes focus to its Home visit, rendered overlay lifetime,
+library state and current pins. Old callbacks cannot revive across tab,
+layout, overlay or pin changes; fresh accessibility focus, one-tap launches
+and Pencil remain covered. Independent review additionally reproduced a
+pre-edit callback reviving after Pencil editing ended through B or Done
+with unchanged pins. A monotonic edit epoch now retires callbacks across
+both edit transitions; no-injection and fresh-focus controls retain their
+intended fake launch targets. With M89 "Start on: Library", Carousel is
+first built mid-session; a callback from that first Home visit is rejected at
+the Library root and on a return visit, while fresh focus still selects.
+These are injected widget regressions with fake launch targets, not native
+UIA or physical controller qualification. The separate, unrun keyboard + UIA
+device checks are in
+[`proof/carousel-focus-checklist.md`](proof/carousel-focus-checklist.md).
+
 ## Remaining gaps (ranked)
 
 Ranked by how much each one blocks "feels like iiSU on an Ally X". All of
