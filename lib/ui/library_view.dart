@@ -628,10 +628,15 @@ class RevealWhenSelected extends StatefulWidget {
     super.key,
     required this.selected,
     required this.child,
-  });
+    this.paintScale = 1,
+  }) : assert(paintScale >= 1);
 
   final bool selected;
   final Widget child;
+
+  /// Reserve the settled focus lift even while its paint animation starts.
+  /// Layout bounds alone omit this area outside the child's box.
+  final double paintScale;
 
   @override
   State<RevealWhenSelected> createState() => _RevealWhenSelectedState();
@@ -713,9 +718,19 @@ class _RevealWhenSelectedState extends State<RevealWhenSelected> {
       position.jumpTo(position.pixels);
     }
     final viewport = scrollable.context.findRenderObject()! as RenderBox;
-    final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
-    if (top < 0 || top + box.size.height > viewport.size.height) {
-      Scrollable.ensureVisible(context, alignment: top < 0 ? 0 : 1);
+    final outset = box.size.height * (widget.paintScale - 1) / 2;
+    final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy - outset;
+    final bottom = top + box.size.height + 2 * outset;
+    // The scroll viewport clips scaled paint as well as layout. Move only
+    // the missing extent, keeping fitting pages and saved offsets intact.
+    final delta = top < 0 ? top : math.max(0.0, bottom - viewport.size.height);
+    if (delta != 0) {
+      position.jumpTo(
+        (position.pixels + delta).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
     }
   }
 
@@ -944,6 +959,7 @@ class _FolderInteriorState extends State<FolderInterior> {
         key: ValueKey(app.id),
         builder: (context) => RevealWhenSelected(
           selected: widget.focusedId == app.id,
+          paintScale: TileFace.focusedScale,
           child: AppTile(
             key: ValueKey('tile-${app.id}'),
             app: app,
