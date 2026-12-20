@@ -1,4 +1,5 @@
 import 'package:homedeck/core/art_file_image.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -86,14 +87,17 @@ class LibraryView extends StatelessWidget {
   final ValueChanged<String?> onHover;
   final ValueChanged<AppRecord> onLaunch;
   final VoidCallback onAdd;
+
   /// Empty chrome CTA — prefer Add sheet (menu Add game), not Windows OFN.
   final VoidCallback? onEmptyAddGame;
   final VoidCallback? onRescanAll;
+
   /// First-pin CTA when Home is empty (same as menu Add to Home / bare `H`).
   final VoidCallback? onPinToHome;
   final ValueChanged<LibraryGroupMode> onMode;
   final ValueChanged<String>? onOpenFolder;
   final VoidCallback? onCloseFolder;
+
   /// Page the visible grid (root folders or folder games) by -1 / +1.
   final ValueChanged<int>? onPage;
   final FocusNode Function(String id) focusNodeFor;
@@ -485,8 +489,19 @@ class _LibraryGridScrollState extends State<LibraryGridScroll> {
   bool _clip = true;
   final _controller = ScrollController();
 
+  /// Fires whenever the viewport changes size (the dock showing or hiding,
+  /// a window resize) so the selected [RevealWhenSelected] re-checks itself.
+  final _viewportChanged = _ViewportChanged();
+  double? _dimension;
+
+  /// Offset and viewport height from before the viewport last shrank (the
+  /// dock showing). When it grows back with the same selection and no user
+  /// scroll in between, the page returns to exactly that layout.
+  ({double dimension, double pixels})? _resting;
+
   @override
   void dispose() {
+    _viewportChanged.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -500,43 +515,81 @@ class _LibraryGridScrollState extends State<LibraryGridScroll> {
     if (clip != _clip) {
       setState(() => _clip = clip);
     }
+    final dimension = metrics.viewportDimension;
+    final previous = _dimension;
+    _dimension = dimension;
+    var target = metrics.pixels;
+    final resting = _resting;
+    if (previous != null && dimension < previous) {
+      _resting ??= (dimension: previous, pixels: metrics.pixels);
+    } else if (resting != null && dimension >= resting.dimension) {
+      _resting = null;
+      target = resting.pixels;
+    }
     // A taller window can leave the old offset past the new end; settle at
     // once instead of springing the page back.
-    final clamped = metrics.pixels.clamp(
+    final clamped = target.clamp(
       metrics.minScrollExtent,
       metrics.maxScrollExtent,
     );
-    if (clamped != metrics.pixels && _controller.hasClients) {
+    final jumped = clamped != metrics.pixels && _controller.hasClients;
+    if (jumped) {
       _controller.jumpTo(clamped);
+    }
+    if (previous != null && previous != dimension) {
+      if (jumped) {
+        // Measure the selection once the jump has been laid out.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _viewportChanged.changed();
+          }
+        });
+      } else {
+        _viewportChanged.changed();
+      }
+    }
+    return false;
+  }
+
+  bool _onUserScroll(UserScrollNotification notification) {
+    if (notification.depth == 0) {
+      _resting = null;
     }
     return false;
   }
 
   @override
   Widget build(BuildContext context) {
-    final scroll = NotificationListener<ScrollMetricsNotification>(
-      onNotification: _onMetrics,
-      child: ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
-        child: CustomScrollView(
-          controller: _controller,
-          physics: const ClampingScrollPhysics(),
-          clipBehavior: _clip ? Clip.hardEdge : Clip.none,
-          slivers: [
-            for (final child in widget.header) SliverToBoxAdapter(child: child),
-            SliverLayoutBuilder(
-              builder: (context, constraints) => SliverToBoxAdapter(
-                child: SizedBox(
-                  height: math.max(
-                    constraints.viewportMainAxisExtent -
-                        constraints.precedingScrollExtent,
-                    widget.minFill,
+    final scroll = NotificationListener<UserScrollNotification>(
+      onNotification: _onUserScroll,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: _onMetrics,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+          child: _RevealScope(
+            state: this,
+            child: CustomScrollView(
+              controller: _controller,
+              physics: const ClampingScrollPhysics(),
+              clipBehavior: _clip ? Clip.hardEdge : Clip.none,
+              slivers: [
+                for (final child in widget.header)
+                  SliverToBoxAdapter(child: child),
+                SliverLayoutBuilder(
+                  builder: (context, constraints) => SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: math.max(
+                        constraints.viewportMainAxisExtent -
+                            constraints.precedingScrollExtent,
+                        widget.minFill,
+                      ),
+                      child: widget.fill,
+                    ),
                   ),
-                  child: widget.fill,
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -551,19 +604,39 @@ class _LibraryGridScrollState extends State<LibraryGridScroll> {
   }
 }
 
+class _ViewportChanged extends ChangeNotifier {
+  void changed() => notifyListeners();
+}
+
+/// Lets [RevealWhenSelected] follow its [LibraryGridScroll]'s viewport.
+class _RevealScope extends InheritedWidget {
+  const _RevealScope({required this.state, required super.child});
+
+  final _LibraryGridScrollState state;
+
+  @override
+  bool updateShouldNotify(_RevealScope oldWidget) => state != oldWidget.state;
+}
+
 /// Scrolls the enclosing [LibraryGridScroll] so a [selected] child is fully
-/// visible after selection, paging or a window resize. Selection is owned
-/// by HomeScreen, not Flutter focus, and only a clipped child moves the
-/// page, so pointer scrolling and fitting layouts stay put.
+/// visible after selection, paging, a window resize or the dock showing
+/// (any change of the scroll viewport's size). Selection is owned by
+/// HomeScreen, not Flutter focus, and only a clipped child moves the page,
+/// so pointer scrolling and fitting layouts stay put.
 class RevealWhenSelected extends StatefulWidget {
   const RevealWhenSelected({
     super.key,
     required this.selected,
     required this.child,
-  });
+    this.paintScale = 1,
+  }) : assert(paintScale >= 1);
 
   final bool selected;
   final Widget child;
+
+  /// Reserve the settled focus lift even while its paint animation starts.
+  /// Layout bounds alone omit this area outside the child's box.
+  final double paintScale;
 
   @override
   State<RevealWhenSelected> createState() => _RevealWhenSelectedState();
@@ -571,16 +644,24 @@ class RevealWhenSelected extends StatefulWidget {
 
 class _RevealWhenSelectedState extends State<RevealWhenSelected> {
   Size? _viewport;
+  _LibraryGridScrollState? _scroll;
 
   @override
   void initState() {
     super.initState();
-    _reveal();
+    _reveal(selection: true);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final scroll = context
+        .dependOnInheritedWidgetOfExactType<_RevealScope>()
+        ?.state;
+    if (scroll != _scroll) {
+      _scroll?._viewportChanged.removeListener(_onViewportChanged);
+      _scroll = scroll?.._viewportChanged.addListener(_onViewportChanged);
+    }
     final viewport = MediaQuery.sizeOf(context);
     if (_viewport != null && _viewport != viewport) {
       _reveal();
@@ -592,37 +673,65 @@ class _RevealWhenSelectedState extends State<RevealWhenSelected> {
   void didUpdateWidget(covariant RevealWhenSelected oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.selected && !oldWidget.selected) {
-      _reveal();
+      _reveal(selection: true);
     }
   }
 
-  void _reveal() {
+  @override
+  void dispose() {
+    _scroll?._viewportChanged.removeListener(_onViewportChanged);
+    super.dispose();
+  }
+
+  void _reveal({bool selection = false}) {
     if (!widget.selected) {
       return;
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !widget.selected) {
-        return;
-      }
-      final scrollable = Scrollable.maybeOf(context);
-      final box = context.findRenderObject();
-      if (scrollable == null || box is! RenderBox || !box.hasSize) {
-        return;
-      }
-      final position = scrollable.position;
-      if (position.maxScrollExtent <= 0) {
-        return;
-      }
-      // A controller move takes over from any pointer-scroll momentum.
-      if (position.isScrollingNotifier.value) {
-        position.jumpTo(position.pixels);
-      }
-      final viewport = scrollable.context.findRenderObject()! as RenderBox;
-      final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
-      if (top < 0 || top + box.size.height > viewport.size.height) {
-        Scrollable.ensureVisible(context, alignment: top < 0 ? 0 : 1);
-      }
-    });
+    // A new selection owns the page from here: the dock hiding must not
+    // put back an offset saved for the previous one.
+    if (selection) {
+      _scroll?._resting = null;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureVisible());
+  }
+
+  /// The viewport reports its new size after layout, from a post-frame
+  /// callback; check now, since no further frame may follow (the dock's
+  /// last animation frame).
+  void _onViewportChanged() => _ensureVisible();
+
+  void _ensureVisible() {
+    if (!mounted || !widget.selected) {
+      return;
+    }
+    final scrollable = Scrollable.maybeOf(context);
+    final box = context.findRenderObject();
+    if (scrollable == null || box is! RenderBox || !box.hasSize) {
+      return;
+    }
+    final position = scrollable.position;
+    if (position.maxScrollExtent <= 0) {
+      return;
+    }
+    // A controller move takes over from any pointer-scroll momentum.
+    if (position.isScrollingNotifier.value) {
+      position.jumpTo(position.pixels);
+    }
+    final viewport = scrollable.context.findRenderObject()! as RenderBox;
+    final outset = box.size.height * (widget.paintScale - 1) / 2;
+    final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy - outset;
+    final bottom = top + box.size.height + 2 * outset;
+    // The scroll viewport clips scaled paint as well as layout. Move only
+    // the missing extent, keeping fitting pages and saved offsets intact.
+    final delta = top < 0 ? top : math.max(0.0, bottom - viewport.size.height);
+    if (delta != 0) {
+      position.jumpTo(
+        (position.pixels + delta).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+    }
   }
 
   @override
@@ -652,6 +761,7 @@ class FolderInterior extends StatefulWidget {
   final String? pickedId;
 
   final LibrarySection section;
+
   /// Page the game grid by -1 / +1 (page indicator chevrons).
   final ValueChanged<int>? onPage;
   final LibraryController controller;
@@ -849,6 +959,7 @@ class _FolderInteriorState extends State<FolderInterior> {
         key: ValueKey(app.id),
         builder: (context) => RevealWhenSelected(
           selected: widget.focusedId == app.id,
+          paintScale: TileFace.focusedScale,
           child: AppTile(
             key: ValueKey('tile-${app.id}'),
             app: app,

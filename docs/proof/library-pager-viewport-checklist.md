@@ -86,9 +86,66 @@ pass thresholds.
 8. **Long collection name.** Open a collection with a 32-character name at
    960×600 / 144 DPI. Confirm the breadcrumb ellipsizes inside the pane with no
    stripe.
-9. **Zero unintended launches.** Across gates 1–8, no game may launch. Check
+9. **Dock reveal keeps the selection visible.** Ally X device smoke for PR
+   #108 (e7e1651, Library code equal to main c7991bf): at 960×600 / 144 DPI
+   with Pager Game 07 selected in the Native folder (Down twice) and the dock
+   idle-hidden for 3.2 s, a `dock-reveal-hit` Invoke left only 25 of ~52
+   physical px of the focus ring visible (y373, cut at y398) at 431 ms and
+   1119 ms. Repeat that route at 960×600 / 144 DPI, 1280×800 / 144 DPI and
+   1280×800 / 96 DPI, revealing the dock with each of: the `dock-reveal-hit`
+   UIA Invoke, a click on the bottom strip, and PageDown / LB. Do it for a top,
+   middle and bottom row tile on folder page 1 and a bottom row tile on page 2,
+   and on the paged root for a top, middle and bottom row folder, the Add tile
+   and the group chips. At about 431 ms and 1119 ms after the reveal, the
+   selected tile's whole focus ring is visible above the dock (measure it in a
+   screenshot), focus and the page indicator label are unchanged, the
+   indicator and both chevrons are fully on screen above the dock, and there
+   is no overflow stripe. At 1280×800 nothing scrolls. On the root, let the
+   dock idle-hide again: the page returns to the exact dock-hidden layout
+   (same offset and tile position) without moving focus or page. Inside a
+   folder the dock stays up until the folder closes, as before.
+10. **Zero unintended launches.** Across gates 1–9, no game may launch. Check
    the launch log and process list after each gate. Test launches only under
    separately authorized device launch qualification.
+
+## Dock reveal (follow-up)
+
+Cause: the dock sits in the Home column under the Library body, so showing it
+shrinks the Library's scroll viewport by the dock's height without changing
+the window size. `RevealWhenSelected` re-checked the selection only after a
+selection change, paging or a `MediaQuery` size change, so the viewport
+shrank under a bottom-row tile and clipped it. At 1280×800 nothing scrolls, so
+only the 960×600 / 144 DPI client showed it.
+
+Change: `LibraryGridScroll` reports every change of its viewport's height
+(the dock showing or hiding, a window resize) to the selected
+`RevealWhenSelected`, which scrolls a clipped selection fully into view at
+once (the same ensure-visible as header scroll-away in #105). When the
+viewport shrinks it remembers the dock-hidden offset; when it grows back with
+the same selection and no user scroll in between, it restores that offset, so
+the dock-hidden layout returns exactly. Focus, paging, page size, tap
+behavior (one tap selects and launches, by owner decision), the
+`dock-reveal-hit` peer and the M60 empty-rescan code are unchanged.
+
+`test/ui/library_dock_reveal_viewport_test.dart` covers all three sizes: with
+the dock hidden, then revealed through the `dock-reveal-hit` peer (plus the
+strip tap and PageDown for the device's Game 07 case), the selected tile is
+inside the scroll viewport, on screen and above the dock at 431 ms and
+1119 ms for the top, middle and bottom folder rows and a page 2 bottom row,
+and for the root's top, middle and bottom rows and Add tile; the indicator
+and chevrons stay above the dock, the page label and focus do not change, the
+group chips stay visible, and on the root the idle re-hide restores the
+dock-hidden offset and tile rect exactly. On main the five 960×600 / 144 DPI
+reveal cases that scroll fail (the device's Game 07 rect is cut at the
+viewport bottom); the others pass on both.
+
+No Windows CI smoke covers this yet. A draft that compared the focused
+tile's UIA bounds with the dock after a `dock-reveal-hit` Invoke ran on the
+CI runner but could not work: the runner's UIA tree under the Flutter view
+holds only the native peers (no Flutter semantics nodes, so no tile bounds),
+and an external resize to a 640×400 client was not applied (the client stayed
+944×561). A check would need a new native geometry peer fed by Dart, which
+would only restate the app's own layout. Gate 9 remains the device gate.
 
 ## Permanent synthetic coverage
 
