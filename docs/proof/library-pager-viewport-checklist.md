@@ -139,15 +139,13 @@ dock-hidden offset and tile rect exactly. On main the five 960×600 / 144 DPI
 reveal cases that scroll fail (the device's Game 07 rect is cut at the
 viewport bottom); the others pass on both.
 
-The Windows CI step "Library dock reveal smoke"
-(`tool/windows_library_dock_reveal_smoke.ps1`) resizes the release build's
-client to logical 640×400 (960×600 at 144 DPI) and, where the runner screen
-allows, 1280×800, imports a 30-game Epic fixture, opens the folder, walks to
-Pager Game 07, waits 3.2 s with the dock hidden, Invokes `dock-reveal-hit`,
-and at about 431 ms and 1119 ms checks that the tile's Flutter UIA bounds keep
-their dock-hidden height, lie inside the client and end above the dock's tab
-buttons, with `library-folder-page` unchanged. It does not qualify the Ally's
-144 DPI rendering; gate 9 remains a device gate.
+No Windows CI smoke covers this yet. A draft that compared the focused
+tile's UIA bounds with the dock after a `dock-reveal-hit` Invoke ran on the
+CI runner but could not work: the runner's UIA tree under the Flutter view
+holds only the native peers (no Flutter semantics nodes, so no tile bounds),
+and an external resize to a 640×400 client was not applied (the client stayed
+944×561). A check would need a new native geometry peer fed by Dart, which
+would only restate the app's own layout. Gate 9 remains the device gate.
 
 ## Permanent synthetic coverage
 
