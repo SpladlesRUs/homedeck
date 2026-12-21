@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/rendering.dart';
+
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/core/art_file_image.dart';
 import 'package:homedeck/core/notifications.dart';
@@ -267,14 +269,17 @@ class _NotificationListState extends State<_NotificationList> {
 
   GlobalKey _keyFor(String id) => _keys.putIfAbsent(id, GlobalKey.new);
 
+  Size? _viewportSize;
   TextScaler? _textScaler;
   bool _revealScheduled = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final size = MediaQuery.sizeOf(context);
     final textScaler = MediaQuery.textScalerOf(context);
-    if (_textScaler != textScaler) {
+    if (_viewportSize != size || _textScaler != textScaler) {
+      _viewportSize = size;
       _textScaler = textScaler;
       _scheduleReveal();
     }
@@ -319,30 +324,52 @@ class _NotificationListState extends State<_NotificationList> {
     }
   }
 
+  double _retainedOffset(ScrollMetrics position) {
+    if (widget.focus < 0 || widget.focus >= widget.entries.length) {
+      return position.pixels;
+    }
+    final row = _keys[widget.entries[widget.focus].id]?.currentContext
+        ?.findRenderObject();
+    if (row is! _NotificationGeometryBox || !row.hasSize) {
+      return position.pixels;
+    }
+    final viewport = RenderAbstractViewport.of(row);
+    final top = viewport.getOffsetToReveal(row, 0, rect: row.bounds).offset;
+    final bottom = viewport.getOffsetToReveal(row, 1, rect: row.bounds).offset;
+    if (bottom > top) return position.pixels;
+    return position.pixels.clamp(bottom, top);
+  }
+
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
+      physics: _RetainNotificationSelection(offsetFor: _retainedOffset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var index = 0; index < widget.entries.length; index++)
-            _NotificationRow(
+            _NotificationGeometry(
               key: _keyFor(widget.entries[index].id),
-              index: index,
-              entry: widget.entries[index],
-              focused: index == widget.focus,
-              fresh:
-                  widget.fresh.contains(widget.entries[index].id) ||
-                  !widget.entries[index].read,
-              scale: widget.scale,
-              time: notificationTimeLabel(widget.entries[index].at, widget.now),
-              art: widget.artFor?.call(widget.entries[index]),
-              onTap: widget.onActivate == null
-                  ? null
-                  : () => widget.onActivate!(index),
-              onDismiss: widget.onDismiss == null
-                  ? null
-                  : () => widget.onDismiss!(index),
+              child: _NotificationRow(
+                index: index,
+                entry: widget.entries[index],
+                focused: index == widget.focus,
+                fresh:
+                    widget.fresh.contains(widget.entries[index].id) ||
+                    !widget.entries[index].read,
+                scale: widget.scale,
+                time: notificationTimeLabel(
+                  widget.entries[index].at,
+                  widget.now,
+                ),
+                art: widget.artFor?.call(widget.entries[index]),
+                onTap: widget.onActivate == null
+                    ? null
+                    : () => widget.onActivate!(index),
+                onDismiss: widget.onDismiss == null
+                    ? null
+                    : () => widget.onDismiss!(index),
+              ),
             ),
         ],
       ),
@@ -350,9 +377,54 @@ class _NotificationListState extends State<_NotificationList> {
   }
 }
 
+class _NotificationGeometry extends SingleChildRenderObjectWidget {
+  const _NotificationGeometry({super.key, required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _NotificationGeometryBox();
+}
+
+class _NotificationGeometryBox extends RenderProxyBox {
+  Rect bounds = Rect.zero;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    // Capture during our own layout, where reading size is permitted.
+    bounds = Offset.zero & size;
+  }
+}
+
+/// Correct during viewport layout, before paint, even when a resize arrives
+/// while the scroll position is already being corrected or is out of range.
+/// Default range-maintaining physics can defer those cases to a ballistic
+/// activity, leaving the selected row clipped until that activity finishes.
+class _RetainNotificationSelection extends ScrollPhysics {
+  const _RetainNotificationSelection({required this.offsetFor, super.parent});
+
+  final double Function(ScrollMetrics) offsetFor;
+
+  @override
+  _RetainNotificationSelection applyTo(ScrollPhysics? ancestor) =>
+      _RetainNotificationSelection(
+        offsetFor: offsetFor,
+        parent: buildParent(ancestor),
+      );
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) =>
+      offsetFor(newPosition)
+          .clamp(newPosition.minScrollExtent, newPosition.maxScrollExtent);
+}
+
 class _NotificationRow extends StatelessWidget {
   const _NotificationRow({
-    super.key,
     required this.index,
     required this.entry,
     required this.focused,
