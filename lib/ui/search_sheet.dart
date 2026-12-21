@@ -56,9 +56,9 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
   final _focusedChipKey = GlobalKey();
   Size? _viewport;
   double? _listExtent;
+  double _rowExtent = 64;
 
   SearchSession get _session => widget.session;
-  double get _rowExtent => 64 * widget.scale;
 
   @override
   void initState() {
@@ -135,6 +135,21 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
   @override
   Widget build(BuildContext context) {
     final scale = widget.scale;
+    // Keep both result lines at the platform's accessibility text size.
+    // The extent includes the two 1.5-height lines, vertical margins and
+    // borders; the same extent drives list layout, keyboard space and reveal.
+    final textScaler = MediaQuery.textScalerOf(context);
+    final rowExtent = math.max(
+      64 * scale,
+      (1.5 * textScaler.scale(16 * scale)).ceilToDouble() +
+          (1.5 * textScaler.scale(12 * scale)).ceilToDouble() +
+          6 * scale +
+          4,
+    );
+    if (_rowExtent != rowExtent) {
+      _rowExtent = rowExtent;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _revealFocused());
+    }
     final keyboard = _session.keyboardVisible;
     final recentMode = _session.recentMode;
     final chips = _session.chipsFocused;
@@ -539,6 +554,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                       style: TextStyle(
                         color: HomeDeckColors.ink,
                         fontSize: 16 * scale,
+                        height: 1.5,
                         fontWeight: focused ? FontWeight.w700 : FontWeight.w500,
                       ),
                     ),
@@ -549,6 +565,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                       style: TextStyle(
                         color: HomeDeckColors.muted,
                         fontSize: 12 * scale,
+                        height: 1.5,
                       ),
                     ),
                   ],

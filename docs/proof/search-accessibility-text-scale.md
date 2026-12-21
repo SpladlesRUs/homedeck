@@ -1,0 +1,25 @@
+# Search result accessibility text scaling
+
+Base: main d2f5c37999d8c8f79fb18fc52d09fcbc7f3fad3c. Queue order: after #113 (82f0fe9) and #114 (56ca47a); this branch is based directly on main.
+
+## Reproduction and fix
+
+On Mac with Flutter 3.50.1, replayed the unchanged reviewer_search_visibility_test.dart from /tmp/hd-review114-56ca-independent/head/test/ui. Ordinary Y, physical typing of tile, and six Down presses select app-15. At 1280x800/DPR1 the result is initially visible; changing platform text scaling to 200% produces repeated 26px bottom overflows in search_sheet.dart on main. The resize control passes.
+
+Result extent now accommodates the title and subtitle at their platform-scaled font sizes, using explicit 1.5 line heights with each rounded upward, plus margins and borders. The same extent reserves keyboard space and calculates selection reveal offsets. Changing extent schedules a post-layout reveal using the current selection; callbacks check mounted and never activate results. Default 64px extent remains the minimum.
+
+## Automated evidence
+
+External logs: /tmp/hd-search-evidence. The unchanged fixture passes both cases after the fix (after.log); its source is retained there byte-for-byte. The permanent search_text_scale_test.dart independently fails against the original main Search source (permanent-before.log) and passes after. It uses ordinary keyboard controls, verifies selected identity and complete row visibility, repeated 100/150/200% text scaling, 960x600/DPR1.5 resize, navigation during scaling, closing, no framework exceptions and zero fake launches.
+
+Focused Search suite: 101 tests pass, including the temporary unchanged fixture. Existing tests cover filters, collection opening and return, game actions, keyboard and resize behavior. Full suite: 1043 passed, five skipped (full.log). Full flutter analyze reports seven pre-existing informational findings in unrelated files; focused dart analyze of search_sheet.dart and search_text_scale_test.dart reports no issues. Formatting and git diff --check pass.
+
+## Device checklist (not executed)
+
+- On the target Windows handheld, open Search with Y, type a query producing enough results to scroll, and select a middle and final result.
+- Change accessibility text size between 100%, 150% and 200%; verify readable title/subtitle, visible selection ring, same selected identity and no activation.
+- Resize between 1280x800 and 960x600 at 150% display scaling, with keyboard shown and hidden; repeat text-size changes and rapid Up/Down input.
+- Exercise filter chips, filter clearing, collections and return, game details and a deliberate launch using approved test data; ensure resize alone never launches.
+- Close/reopen Search and repeat with long titles and subtitles; inspect focus and pointer behavior.
+
+Limits: offline widget geometry and framework error assertions with the existing fake harness, not native device pixels or UIA evidence. No device, staging, real application launch, real credentials, CI retry, harness/gate change, packaging or merge performed. Queue integration with #113/#114 must be rechecked after those land.
