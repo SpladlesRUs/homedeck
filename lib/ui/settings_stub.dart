@@ -290,7 +290,8 @@ class SettingsStub extends StatelessWidget {
                     constraints: BoxConstraints(
                       maxHeight: MediaQuery.sizeOf(context).height * 0.86,
                     ),
-                    child: SingleChildScrollView(
+                    child: _KeepFocusedRowVisible(
+                      child: SingleChildScrollView(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -957,6 +958,7 @@ class SettingsStub extends StatelessWidget {
                         ],
                       ),
                     ),
+                    ),
                   ),
                 ),
               ),
@@ -967,6 +969,67 @@ class SettingsStub extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Keeps the focused Settings row (or the last one focused, while focus is
+/// elsewhere) in view when the window changes size. Focus moves already
+/// scroll their row into view; a resize kept the old offset, so shrinking
+/// the window with Settings open could hide the row (Ally @ ace05fb: Start
+/// on at 960x600, 144 DPI).
+class _KeepFocusedRowVisible extends StatefulWidget {
+  const _KeepFocusedRowVisible({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeepFocusedRowVisible> createState() => _KeepFocusedRowVisibleState();
+}
+
+class _KeepFocusedRowVisibleState extends State<_KeepFocusedRowVisible> {
+  Size? _size;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final size = MediaQuery.sizeOf(context);
+    if (_size != null && _size != size) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+    }
+    _size = size;
+  }
+
+  void _reveal() {
+    if (!mounted) {
+      return;
+    }
+    final scope = FocusScope.of(context);
+    final primary = FocusManager.instance.primaryFocus;
+    final node = primary != null &&
+            primary != scope &&
+            primary.ancestors.contains(scope)
+        ? primary
+        : scope.focusedChild;
+    final row = node?.context;
+    if (row == null || !row.mounted) {
+      return;
+    }
+    final box = row.findRenderObject();
+    final scrollable = Scrollable.maybeOf(row);
+    if (box is! RenderBox || !box.hasSize || scrollable == null) {
+      return;
+    }
+    final viewport = scrollable.context.findRenderObject();
+    if (viewport is! RenderBox || !viewport.hasSize) {
+      return;
+    }
+    final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+    if (top < 0 || top + box.size.height > viewport.size.height) {
+      Scrollable.ensureVisible(row, alignment: top < 0 ? 0 : 1);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Mirrors Settings open/closed and the autostart value into the runner's
