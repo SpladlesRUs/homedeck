@@ -13,6 +13,18 @@ those routes. Physical controller checks are owner-skipped.
 
 ## Recents viewport follow-up (December 2026; device gates unrun)
 
+Device follow-up on PR #113 at `e0a7817` failed continuous resize visibility
+at 96 DPI: row 20 was clipped in 5/7 targeted 560→680 growth cycles and
+recovered without input about one second later. Opening resets selection
+to row 01 by design. The follow-up corrects selection bounds during viewport
+layout instead of waiting for a post-frame reveal or ballistic recovery.
+Repeat the growth gate at 96 DPI, sampling each resize step (including
+~430 ms) and subsequent frames; delayed recovery is a FAIL. Record all
+seven cycles at 560→680→800 and back, with row 20 selected throughout.
+The widget regression samples completed layout before reveal callbacks,
+including synthetic out-of-range scroll state; it does not qualify native
+resize timing. Device revalidation on the new head remains unrun.
+
 Record the PR head SHA, EXE SHA256, client size, system text scale and row
 UIA BoundingRectangle before and after each change. Use a profile with 20
 Recents entries and long two-line game titles. Gate on row/tile GEOMETRY,

@@ -184,6 +184,12 @@ that revealing never launches and a single row tap launches once. Native
 Ally geometry gates remain unrun in
 [`proof/m67-ally-checklist.md`](proof/m67-ally-checklist.md).
 
+Native follow-up on PR #113 (`e0a7817`) found transient row-20 clipping
+during 96-DPI growth, recovering about one second later. Selection bounds
+are now clamped during viewport layout; a per-frame regression with
+synthetic transient scroll state fails on that head and passes with the
+correction. Device revalidation remains required by the M67 checklist.
+
 ### Online (out of scope while HomeDeck stays offline)
 
 - **Friends** — presence, chat and invites need an account service; the

@@ -4,6 +4,58 @@ import 'package:homedeck/ui/recents_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('bottom Recents row stays visible on every live resize frame', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 560);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final apps = List.generate(
+      20,
+      (i) => AppRecord(id: 'app-$i', displayName: 'Game $i', position: i),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RecentsPanel(scale: 1, selected: 19, apps: apps, onClose: () {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (var cycle = 0; cycle < 7; cycle++) {
+      for (final height in [680.0, 800.0, 680.0, 560.0]) {
+        // Inject the transient out-of-range position that live native resize
+        // can leave behind. Default physics defers it to ballistic recovery.
+        // This is synthetic scroll-state coverage, not native qualification.
+        final position = tester
+            .state<ScrollableState>(find.byType(Scrollable))
+            .position;
+        position.correctPixels(position.maxScrollExtent + 58);
+        tester.view.physicalSize = Size(1280, height);
+        for (var frame = 0; frame < 70; frame++) {
+          late Rect viewport;
+          late Rect row;
+          // Sample the completed layout before reveal callbacks registered
+          // during this frame can repair it for a later paint.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            viewport = tester.getRect(find.byType(SingleChildScrollView));
+            row = tester.getRect(find.byKey(const Key('recents-line-19')));
+          });
+          WidgetsBinding.instance.scheduleFrame();
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(
+            row.top,
+            greaterThanOrEqualTo(viewport.top),
+            reason: 'cycle=$cycle height=$height frame=$frame',
+          );
+          expect(
+            row.bottom,
+            lessThanOrEqualTo(viewport.bottom),
+            reason: 'cycle=$cycle height=$height frame=$frame',
+          );
+        }
+      }
+    }
+  });
   for (final change in ['open', 'resize', 'text scale']) {
     testWidgets('Recents reveals the selected row after $change', (
       tester,
