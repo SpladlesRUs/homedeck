@@ -167,6 +167,13 @@ waiting on the owner or needs the network.
    platform filters in Search closed in **M87**. iiSU's "Default launch
    page" setting (found on a re-read of the iiSU study) closed in **M89**.
 
+### Collections text scaling follow-up (December 2026)
+
+Small offline follow-up: the Collections picker now re-reveals its selected row
+when live system text scaling changes, in addition to navigation and window
+resize. The widget regression fails on `6dd8b9e`; Ally geometry gates remain
+unrun in [`proof/m73-ally-checklist.md`](proof/m73-ally-checklist.md).
+
 ### Online (out of scope while HomeDeck stays offline)
 
 - **Friends** — presence, chat and invites need an account service; the
