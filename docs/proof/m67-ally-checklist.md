@@ -11,7 +11,7 @@ scan codes through the runner's bare-key hook, screenshots, and WM_NULL
 probes. SendKeys cannot drive shortcuts on device; use raw scan codes for
 those routes. Physical controller checks are owner-skipped.
 
-## Recents viewport follow-up (December 2026; device gates unrun)
+## Recents viewport follow-up (December 2026; corrected-head device gates unrun)
 
 Device follow-up on PR #113 at `e0a7817` failed continuous resize visibility
 at 96 DPI: row 20 was clipped in 5/7 targeted 560→680 growth cycles and
@@ -25,20 +25,37 @@ The widget regression samples completed layout before reveal callbacks,
 including synthetic out-of-range scroll state; it does not qualify native
 resize timing. Device revalidation on the new head remains unrun.
 
+The original reopen expectation of retaining a lower selection was a spec
+error, not a product defect. Ordinary HomeScreen D/open and Escape/D/reopen
+reset selection to row 01. Lower initial selections in standalone panel
+tests are injected geometry cases, not the ordinary open contract. Retention
+applies only while the drawer remains open.
+
 Record the PR head SHA, EXE SHA256, client size, system text scale and row
 UIA BoundingRectangle before and after each change. Use a profile with 20
 Recents entries and long two-line game titles. Gate on row/tile GEOMETRY,
-not painted pixels: the animated focus sweep shifts paint by 1 px.
+not painted pixels: the animated focus sweep shifts paint by 1 px. If UIA
+row geometry is not exposed, document painted bounds and screenshots as
+BLOCKED-instrumentation fallback; that instrumentation limit alone is not
+a product FAIL. Use the achieved system text scale (the earlier requested
+250% applied as 225%), and record both requested and achieved values.
 
+- Check client 960×600 at 144 DPI, 1280×800 at 144 DPI and 1280×800 at
+  96 DPI. Ordinary open must select and reveal row 01. Select rows 10 and
+  20 with arrows and confirm each is fully visible.
 - Open Recents at 1280×800. Move to a lower row using arrows, then shrink
   to 1280×480 without moving selection. The selected row's entire UIA
   BoundingRectangle must stay inside the list viewport, below its header
-  and above the drawer's bottom padding. Repeat shrink/grow three times.
+  and above the drawer's bottom padding at every sampled step and frame.
+  Repeat shrink/grow with rows 10 and 20 selected. Include the seven-cycle
+  96-DPI 1280×560→680→800→680→560 growth gate above; delayed recovery fails.
 - Leave a lower row selected and change live system text scaling from
   100% to 250% and back. Selection and launch count must stay unchanged;
   its rectangle must remain within the viewport after layout settles.
-- Close and reopen Recents at each size; its current selected row must
-  be visible immediately after layout without a navigation nudge.
+- Close with Escape and reopen with D at each size; selection must reset
+  to row 01 and row 01 must be fully visible immediately after layout,
+  without a navigation nudge or activation. Keyboard navigation must still
+  work after each resize and scale change.
 - Confirm the visible selection once: exactly that game launches once.
   Also tap a game row once: one tap must still launch once. Resize and
   text scaling alone must never launch anything. Close during a resize
@@ -50,9 +67,17 @@ not painted pixels: the animated focus sweep shifts paint by 1 px.
   set SPI foreground timeout to zero and restore it, and use F24 plus
   ASFW_ANY. Physical controller qualification stays owner-skipped.
 
-Widget evidence against `d2f5c37`: the three new open/resize/text-scale
-geometry cases fail; the 11 existing Recents cases pass. Widget results
-do not qualify native UIA geometry or physical controller behavior.
+Historical widget evidence against `d2f5c37`: three injected panel
+open/resize/text-scale geometry cases fail; the 11 existing Recents cases
+pass. The later transient-scroll regression fails on pre-correction
+`e0a7817`. The permanent ordinary HomeScreen keyboard regression now covers
+D, navigation to row 20, seven repeated 96-DPI-equivalent logical-size
+growth/shrink cycles sampled per frame, and Escape/D resetting and revealing
+row 01 without launching. It injects no scroll offset or lower initial
+selection. Widget results do not qualify native UIA geometry, Windows DPI
+behavior or physical controller behavior; corrected-head device revalidation
+remains required. Earlier device gates passing on `e0a7817` do not erase its
+continuous-growth failure or qualify the corrected head.
 
 **Peers.**
 
