@@ -104,6 +104,10 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     if (!mounted) {
       return;
     }
+    // Selection can change without invalidating viewport dimensions. Reveal
+    // against the existing layout now, before the next frame is painted.
+    // Layout-time correction still handles any simultaneous geometry change.
+    _revealFocused();
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) => _revealFocused());
   }

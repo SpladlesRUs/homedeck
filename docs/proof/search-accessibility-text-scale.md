@@ -36,3 +36,16 @@ The permanent regression samples repeated 100/150/200% scale transitions without
 Follow-up evidence: /tmp/hd-search-frames-evidence. The independent scaled Steam tap investigation is separate and unchanged here. Automated frame assertions observe widget layout/virtualization before repair callbacks; this remains no device-raster or native UIA claim.
 
 Follow-up validation: all 105 focused Search tests pass (including four temporary unchanged reviewer cases); final full suite passes 1045 tests with five skips. Full analysis reports the same seven existing unrelated informational findings; focused analysis is clean. Formatting and diff checks pass.
+
+
+## Follow-up: selection-only first frame
+
+At exact 52a6164, unchanged reviewer_search_selection_frames_test.dart passes the large-client text scenario and fails the settled 960x600/DPR1.5 scenario: Down selects app-16 but the row is absent in the next completed layout. The permanent search_selection_frames_test.dart reproduces the same failing-before small-client case with ordinary keyboard selection and no injected selection or scroll offset.
+
+Search now reveals session focus synchronously against the existing layout before requesting its rebuild; selection alone need not invalidate viewport layout. Existing layout-time correction remains responsible for simultaneous scale/resize, and post-frame reveal remains a fallback for content replacement. Unrelated widget rebuilds do not call this session listener and therefore do not force the pointer-scrolled list back to selection.
+
+The permanent regression samples Down and Up before repair callbacks, checks each ordinary selection index change, rapidly alternates text factors 100/150/200%, checks identity and zero fake launches, then drags away and forces an unrelated Search rebuild while sampling 40 frames without snapback. Evidence: /tmp/hd-search-nav-evidence, including the unchanged reviewer fixture and before/after logs.
+
+Device checklist addition (not executed): at settled 960x600 with DPR1.5, walk both directions across viewport edges and alternate rapid Down/Up with text-size changes; inspect the first presented frame and identity. Drag away, trigger an unrelated redraw and verify the list remains under pointer control; then deliberate keyboard navigation must reveal its newly selected row without activation. Offline layout evidence only, not native raster or UIA qualification; no device, real launch, credentials, staging, CI retry, harness/gate change or merge.
+
+Selection follow-up validation: 105 focused Search cases pass, including both unchanged reviewer cases; final full suite passes 1047 tests with five skips. Focused analysis is clean, full analysis has seven existing unrelated infos, and formatting/diff checks pass.
