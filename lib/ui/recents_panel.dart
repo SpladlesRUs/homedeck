@@ -174,24 +174,43 @@ class _RecentsList extends StatefulWidget {
 
 class _RecentsListState extends State<_RecentsList> {
   final _keys = <int, GlobalKey>{};
+  Size? _viewportSize;
+  TextScaler? _textScaler;
 
   GlobalKey _keyFor(int index) => _keys.putIfAbsent(index, GlobalKey.new);
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final size = MediaQuery.sizeOf(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    if (_viewportSize != size || _textScaler != textScaler) {
+      _viewportSize = size;
+      _textScaler = textScaler;
+      _reveal();
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant _RecentsList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selected != widget.selected) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final context = _keys[widget.selected]?.currentContext;
-        if (context != null && context.mounted) {
-          Scrollable.ensureVisible(
-            context,
-            alignment: 0.5,
-            duration: const Duration(milliseconds: 120),
-          );
-        }
-      });
+    if (oldWidget.selected != widget.selected ||
+        oldWidget.scale != widget.scale ||
+        oldWidget.apps != widget.apps) {
+      _reveal();
     }
+  }
+
+  void _reveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final context = _keys[widget.selected]?.currentContext;
+      if (context != null && context.mounted) {
+        // Use the latest selection after layout; rapid moves and resizes
+        // must not leave competing scroll animations targeting old rows.
+        Scrollable.ensureVisible(context, alignment: 0.5);
+      }
+    });
   }
 
   @override

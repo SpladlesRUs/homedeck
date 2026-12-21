@@ -6,9 +6,41 @@ the report. M67 records every successful launch in `recents.json` (next to
 lists the last 20 games, most recent first. See `docs/DECISIONS.md`
 ("M67-core").
 
-Everything below is automatable: UIA Invoke / Find, SendKeys through the
-runner's bare-key hook, screenshots, and WM_NULL probes. No physical
-controller presses.
+Everything below is automatable: UIA Invoke / Find, raw `keybd_event`
+scan codes through the runner's bare-key hook, screenshots, and WM_NULL
+probes. SendKeys cannot drive shortcuts on device; use raw scan codes for
+those routes. Physical controller checks are owner-skipped.
+
+## Recents viewport follow-up (December 2026; device gates unrun)
+
+Record the PR head SHA, EXE SHA256, client size, system text scale and row
+UIA BoundingRectangle before and after each change. Use a profile with 20
+Recents entries and long two-line game titles. Gate on row/tile GEOMETRY,
+not painted pixels: the animated focus sweep shifts paint by 1 px.
+
+- Open Recents at 1280×800. Move to a lower row using arrows, then shrink
+  to 1280×480 without moving selection. The selected row's entire UIA
+  BoundingRectangle must stay inside the list viewport, below its header
+  and above the drawer's bottom padding. Repeat shrink/grow three times.
+- Leave a lower row selected and change live system text scaling from
+  100% to 250% and back. Selection and launch count must stay unchanged;
+  its rectangle must remain within the viewport after layout settles.
+- Close and reopen Recents at each size; its current selected row must
+  be visible immediately after layout without a navigation nudge.
+- Confirm the visible selection once: exactly that game launches once.
+  Also tap a game row once: one tap must still launch once. Resize and
+  text scaling alone must never launch anything. Close during a resize
+  and reopen; no stale scroll callback or error may survive the close.
+- At Library root, never use PageDown to reveal the dock: on main it
+  switches to Home. Use pointer movement over the dock or its UIA route.
+- Keep all Autostart smoke hardening intact: rounds 2–3 minimize runner
+  and agent windows, wait for shell desktop, accept ghost foreground,
+  set SPI foreground timeout to zero and restore it, and use F24 plus
+  ASFW_ANY. Physical controller qualification stays owner-skipped.
+
+Widget evidence against `d2f5c37`: the three new open/resize/text-scale
+geometry cases fail; the 11 existing Recents cases pass. Widget results
+do not qualify native UIA geometry or physical controller behavior.
 
 **Peers.**
 
