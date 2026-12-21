@@ -267,26 +267,55 @@ class _NotificationListState extends State<_NotificationList> {
 
   GlobalKey _keyFor(String id) => _keys.putIfAbsent(id, GlobalKey.new);
 
+  TextScaler? _textScaler;
+  bool _revealScheduled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final textScaler = MediaQuery.textScalerOf(context);
+    if (_textScaler != textScaler) {
+      _textScaler = textScaler;
+      _scheduleReveal();
+    }
+  }
+
+  void _scheduleReveal() {
+    if (_revealScheduled) return;
+    _revealScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealScheduled = false;
+      if (!mounted ||
+          widget.focus < 0 ||
+          widget.focus >= widget.entries.length) {
+        return;
+      }
+      // Read the latest selection after layout, including rapid updates or
+      // dismissal of the previously selected entry.
+      final rowContext = _keys[widget.entries[widget.focus].id]?.currentContext;
+      if (rowContext != null && rowContext.mounted) {
+        Scrollable.ensureVisible(rowContext, alignment: 0.5);
+      }
+    });
+  }
+
   @override
   void didUpdateWidget(covariant _NotificationList oldWidget) {
     super.didUpdateWidget(oldWidget);
     _keys.removeWhere(
       (id, _) => !widget.entries.any((entry) => entry.id == id),
     );
-    if (oldWidget.focus != widget.focus &&
-        widget.focus >= 0 &&
-        widget.focus < widget.entries.length) {
-      final id = widget.entries[widget.focus].id;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final context = _keys[id]?.currentContext;
-        if (context != null && context.mounted) {
-          Scrollable.ensureVisible(
-            context,
-            alignment: 0.5,
-            duration: const Duration(milliseconds: 120),
-          );
-        }
-      });
+    final oldId =
+        oldWidget.focus >= 0 && oldWidget.focus < oldWidget.entries.length
+        ? oldWidget.entries[oldWidget.focus].id
+        : null;
+    final newId = widget.focus >= 0 && widget.focus < widget.entries.length
+        ? widget.entries[widget.focus].id
+        : null;
+    if (oldWidget.focus != widget.focus ||
+        oldWidget.scale != widget.scale ||
+        oldId != newId) {
+      _scheduleReveal();
     }
   }
 
