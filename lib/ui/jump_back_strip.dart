@@ -248,6 +248,19 @@ class _JumpBackCard extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final coverHeight = constraints.maxHeight;
+              // Reserve the last-played line before choosing title lines. The
+              // full name stays on the card semantics even when ellipsized.
+              final textScaler = MediaQuery.textScalerOf(context);
+              final playedHeight = played.isEmpty
+                  ? 0.0
+                  : textScaler.scale((large ? 12.5 : 11) * scale) * 1.2 +
+                        4 * scale;
+              final titleLines =
+                  ((coverHeight - playedHeight) /
+                          (textScaler.scale((large ? 15 : 12.5) * scale) *
+                              1.15))
+                      .floor()
+                      .clamp(1, large ? 3 : 2);
               final coverWidth = (coverHeight * 0.75).clamp(
                 0.0,
                 constraints.maxWidth * 0.55,
@@ -268,16 +281,20 @@ class _JumpBackCard extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          app.displayName,
-                          key: Key('jump-back-title-$index'),
-                          maxLines: large ? 3 : 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: (large ? 15 : 12.5) * scale,
-                            height: 1.15,
+                        Flexible(
+                          child: Text(
+                            app.displayName,
+                            key: Key('jump-back-title-$index'),
+                            maxLines: textScaler.scale(14) <= 14
+                                ? (large ? 3 : 2)
+                                : titleLines,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: (large ? 15 : 12.5) * scale,
+                              height: 1.15,
+                            ),
                           ),
                         ),
                         if (played.isNotEmpty) ...[
