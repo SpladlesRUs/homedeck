@@ -174,6 +174,24 @@ when live system text scaling changes, in addition to navigation and window
 resize. The widget regression fails on `6dd8b9e`; Ally geometry gates remain
 unrun in [`proof/m73-ally-checklist.md`](proof/m73-ally-checklist.md).
 
+### Recents viewport follow-up (December 2026)
+
+The offline geometry audit on `d2f5c37` reproduced a selected Recents row
+clipped with an injected lower initial selection, after window shrink, and
+after live text scaling. Ordinary HomeScreen open/reopen resets to row 01;
+retaining a lower selection on reopen was an incorrect spec expectation.
+Recents now reveals the current selection after layout on those changes as well as
+navigation. Three widget regressions fail on that main tip; each also checks
+that revealing never launches and a single row tap launches once.
+Corrected-head Ally geometry revalidation remains required in
+[`proof/m67-ally-checklist.md`](proof/m67-ally-checklist.md).
+
+Native follow-up on PR #113 (`e0a7817`) found transient row-20 clipping
+during 96-DPI growth, recovering about one second later. Selection bounds
+are now clamped during viewport layout; a per-frame regression with
+synthetic transient scroll state fails on that head and passes with the
+correction. Device revalidation remains required by the M67 checklist.
+
 ### Online (out of scope while HomeDeck stays offline)
 
 - **Friends** — presence, chat and invites need an account service; the

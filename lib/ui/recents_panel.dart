@@ -3,6 +3,7 @@ import 'package:homedeck/core/art_file_image.dart';
 
 import 'dart:io';
 
+import 'package:flutter/rendering.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/intents.dart';
@@ -174,44 +175,76 @@ class _RecentsList extends StatefulWidget {
 
 class _RecentsListState extends State<_RecentsList> {
   final _keys = <int, GlobalKey>{};
+  Size? _viewportSize;
+  TextScaler? _textScaler;
 
   GlobalKey _keyFor(int index) => _keys.putIfAbsent(index, GlobalKey.new);
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final size = MediaQuery.sizeOf(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    if (_viewportSize != size || _textScaler != textScaler) {
+      _viewportSize = size;
+      _textScaler = textScaler;
+      _reveal();
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant _RecentsList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selected != widget.selected) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final context = _keys[widget.selected]?.currentContext;
-        if (context != null && context.mounted) {
-          Scrollable.ensureVisible(
-            context,
-            alignment: 0.5,
-            duration: const Duration(milliseconds: 120),
-          );
-        }
-      });
+    if (oldWidget.selected != widget.selected ||
+        oldWidget.scale != widget.scale ||
+        oldWidget.apps != widget.apps) {
+      _reveal();
     }
+  }
+
+  void _reveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final context = _keys[widget.selected]?.currentContext;
+      if (context != null && context.mounted) {
+        // Use the latest selection after layout; rapid moves and resizes
+        // must not leave competing scroll animations targeting old rows.
+        Scrollable.ensureVisible(context, alignment: 0.5);
+      }
+    });
+  }
+
+  double _retainedOffset(ScrollMetrics position) {
+    final row = _keys[widget.selected]?.currentContext?.findRenderObject();
+    if (row is! _RecentGeometryBox || !row.hasSize) return position.pixels;
+    final viewport = RenderAbstractViewport.of(row);
+    final top = viewport.getOffsetToReveal(row, 0, rect: row.bounds).offset;
+    final bottom = viewport.getOffsetToReveal(row, 1, rect: row.bounds).offset;
+    if (bottom > top) return position.pixels;
+    return position.pixels.clamp(bottom, top);
   }
 
   @override
   Widget build(BuildContext context) {
     final scale = widget.scale;
     return SingleChildScrollView(
+      physics: _RetainRecentSelection(offsetFor: _retainedOffset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var index = 0; index < widget.apps.length; index++)
-            _RecentRow(
+            _RecentGeometry(
               key: _keyFor(index),
-              index: index,
-              app: widget.apps[index],
-              selected: index == widget.selected,
-              scale: scale,
-              cover: widget.coverFor?.call(widget.apps[index]),
-              onTap: widget.onLaunch == null
-                  ? null
-                  : () => widget.onLaunch!(widget.apps[index]),
+              child: _RecentRow(
+                index: index,
+                app: widget.apps[index],
+                selected: index == widget.selected,
+                scale: scale,
+                cover: widget.coverFor?.call(widget.apps[index]),
+                onTap: widget.onLaunch == null
+                    ? null
+                    : () => widget.onLaunch!(widget.apps[index]),
+              ),
             ),
         ],
       ),
@@ -219,9 +252,53 @@ class _RecentsListState extends State<_RecentsList> {
   }
 }
 
+class _RecentGeometry extends SingleChildRenderObjectWidget {
+  const _RecentGeometry({super.key, required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RecentGeometryBox();
+}
+
+class _RecentGeometryBox extends RenderProxyBox {
+  Rect bounds = Rect.zero;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    // Capture during our own layout, where reading size is permitted.
+    bounds = Offset.zero & size;
+  }
+}
+
+/// Correct during viewport layout, before paint, even when a resize arrives
+/// while the scroll position is already being corrected or is out of range.
+/// Default range-maintaining physics can defer those cases to a ballistic
+/// activity, leaving the selected row clipped until that activity finishes.
+class _RetainRecentSelection extends ScrollPhysics {
+  const _RetainRecentSelection({required this.offsetFor, super.parent});
+
+  final double Function(ScrollMetrics) offsetFor;
+
+  @override
+  _RetainRecentSelection applyTo(ScrollPhysics? ancestor) =>
+      _RetainRecentSelection(
+        offsetFor: offsetFor,
+        parent: buildParent(ancestor),
+      );
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) =>
+      offsetFor(newPosition)
+          .clamp(newPosition.minScrollExtent, newPosition.maxScrollExtent);
+}
+
 class _RecentRow extends StatelessWidget {
   const _RecentRow({
-    super.key,
     required this.index,
     required this.app,
     required this.selected,
