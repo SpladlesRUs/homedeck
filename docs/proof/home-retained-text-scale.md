@@ -24,3 +24,20 @@ Mac widget rendering is synthetic framework evidence, not native UIA/device qual
 - Focused Home/Jump back in/menu and header suite: `/tmp/hd-home-focused.log`, 138 passing tests.
 - Analysis with CI policy (`--no-fatal-infos`): `/tmp/hd-home-analysis-final.log`, exit 0 with seven existing informational findings in unchanged files.
 - Full suite: `/tmp/hd-home-full.log`, 1,066 passed and five skipped; exit 0.
+
+
+## Empty Home interaction follow-up
+
+The original #116 header reflow exposed a fixed-column HomeEmptyView overflow with one inert Library app, zero Home pins, and no navigation at physical 960×600 / DPR 1.5 / text 140%. `/tmp/hd116-empty-before.log` reproduces the 12px failure before the follow-up. The permanent `home_empty_text_scale_test.dart` copies the inert profile into a temporary writable directory and leaves framework errors unconsumed.
+
+Keep the Open Library CTA outside a flexible scrolling explanation so its target stays visible without reducing text size. At sufficient height the explanation retains its intrinsic height and the whole empty state remains centered. The previous card/header files are unchanged in this follow-up.
+
+Boundary controls cover 100%, 101% (immediately above the header reflow threshold), 140% and 200% at both client sizes. Ordinary Home checks one-tap CTA opening with zero fake launches; its Library destination renders at 100% to isolate Home. Notification-open controls retain the reduction range through 140%; the original 200% card/header tests remain included separately. NotificationsStore preactivation is geometry-only and makes no startup gate claim.
+
+Disposable combined replay: `/tmp/hd116-empty-combined` copies the reduction combined #114/#115/#116 profile, test and production files, changing only HomeEmptyView. The unchanged reviewer profile Home and metric tests retain notification identity, clipping, hit, metric-transition and zero-launch assertions. This is offline widget evidence, not device/native UIA qualification.
+
+Follow-up synthetic checklist: at 960×600/DPR1.5 retain 140% text on ordinary zero-pin Home with the inert one-app profile; read/scroll the explanation, verify Open Library stays visible and opens with one tap and zero adapter launches. Repeat the 100%/101% threshold controls and 200% ordinary Home; keep original seeded/activation card and header checks.
+
+Follow-up focused suite: 135 passed (`/tmp/hd116-empty-focused-final.log`); unchanged combined profile suite: 12 passed (`/tmp/hd116-empty-combined.log`); CI-policy analysis: exit 0 with the same seven existing infos (`/tmp/hd116-empty-analysis-final.log`).
+
+Final follow-up validation: 1,080 full-suite tests passed, five skipped (`/tmp/hd116-empty-full.log`); combined boundary plus unchanged profile matrix: 26 passed (`/tmp/hd116-empty-combined-boundaries.log`). No changes to harnesses/gates or CI retries.

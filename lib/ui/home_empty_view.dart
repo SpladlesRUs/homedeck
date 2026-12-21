@@ -34,42 +34,53 @@ class HomeEmptyView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.home_rounded,
-              color: HomeDeckColors.muted,
-              size: 48 * metrics.scale,
-            ),
-            SizedBox(height: 12 * metrics.scale),
-            Text(
-              'Home',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w800,
-                fontSize: 22 * metrics.scale,
-              ),
-            ),
-            SizedBox(height: 6 * metrics.scale),
-            Semantics(
-              key: const Key('home-empty-copy'),
-              label: kHomeEmptyCopy,
-              excludeSemantics: true,
-              child: Text(
-                kHomeEmptyCopy,
-                style: TextStyle(
-                  color: HomeDeckColors.muted,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 14 * metrics.scale,
+            // Keep the CTA visible when enlarged chrome leaves little height.
+            // Only the explanatory content scrolls; its text scale is retained.
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.home_rounded,
+                      color: HomeDeckColors.muted,
+                      size: 48 * metrics.scale,
+                    ),
+                    SizedBox(height: 12 * metrics.scale),
+                    Text(
+                      'Home',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 22 * metrics.scale,
+                      ),
+                    ),
+                    SizedBox(height: 6 * metrics.scale),
+                    Semantics(
+                      key: const Key('home-empty-copy'),
+                      label: kHomeEmptyCopy,
+                      excludeSemantics: true,
+                      child: Text(
+                        kHomeEmptyCopy,
+                        style: TextStyle(
+                          color: HomeDeckColors.muted,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14 * metrics.scale,
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: 4 * metrics.scale),
+                    Text(
+                      kHomeEmptyHelp,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: HomeDeckColors.muted,
+                        fontWeight: FontWeight.w500,
+                        fontSize: 13 * metrics.scale,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ),
-            SizedBox(height: 4 * metrics.scale),
-            Text(
-              kHomeEmptyHelp,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: HomeDeckColors.muted,
-                fontWeight: FontWeight.w500,
-                fontSize: 13 * metrics.scale,
               ),
             ),
             SizedBox(height: 18 * metrics.scale),
