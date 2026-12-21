@@ -52,7 +52,14 @@ class GlobalSearchSheet extends StatefulWidget {
 }
 
 class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
-  final _scroll = ScrollController();
+  late final _scroll = _SearchScrollController(
+    rowExtent: () => _rowExtent,
+    selectedIndex: () => _session.chipsFocused
+        ? null
+        : _session.recentMode
+        ? _session.recentIndex
+        : _session.resultIndex,
+  );
   final _focusedChipKey = GlobalKey();
   Size? _viewport;
   double? _listExtent;
@@ -694,4 +701,69 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     scale: scale,
     onTap: _session.pressAt,
   );
+}
+
+// Correct geometry during viewport layout so virtualization and paint use the
+// selected row immediately. Ordinary scrolling keeps the standard physics.
+class _SearchScrollController extends ScrollController {
+  _SearchScrollController({
+    required this.rowExtent,
+    required this.selectedIndex,
+  });
+  final double Function() rowExtent;
+  final int? Function() selectedIndex;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _SearchScrollPosition(
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+    rowExtent: rowExtent,
+    selectedIndex: selectedIndex,
+  );
+}
+
+class _SearchScrollPosition extends ScrollPositionWithSingleContext {
+  _SearchScrollPosition({
+    required super.physics,
+    required super.context,
+    super.oldPosition,
+    required this.rowExtent,
+    required this.selectedIndex,
+  }) : _previousExtent = rowExtent();
+  final double Function() rowExtent;
+  final int? Function() selectedIndex;
+  double _previousExtent;
+
+  double? _previousViewport;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    final extent = rowExtent();
+    final changed =
+        extent != _previousExtent || viewportDimension != _previousViewport;
+    _previousExtent = extent;
+    _previousViewport = viewportDimension;
+    final index = selectedIndex();
+    if (changed && index != null) {
+      final top = index * extent;
+      final bottom = top + extent;
+      final target =
+          (top < pixels
+                  ? top
+                  : bottom > pixels + viewportDimension
+                  ? bottom - viewportDimension
+                  : pixels)
+              .clamp(minScrollExtent, maxScrollExtent);
+      if (target != pixels) {
+        correctPixels(target);
+        return false;
+      }
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+  }
 }

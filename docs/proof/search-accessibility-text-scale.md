@@ -23,3 +23,16 @@ Focused Search suite: 101 tests pass, including the temporary unchanged fixture.
 - Close/reopen Search and repeat with long titles and subtitles; inspect focus and pointer behavior.
 
 Limits: offline widget geometry and framework error assertions with the existing fake harness, not native device pixels or UIA evidence. No device, staging, real application launch, real credentials, CI retry, harness/gate change, packaging or merge performed. Queue integration with #113/#114 must be rechecked after those land.
+
+
+## Follow-up: first-frame selection visibility
+
+Independent review of 2c6d9ec found that settled tests missed a frame where the selected virtualized row was absent after text scaling or resize. Replayed unchanged reviewer_search_frames_test.dart and reviewer_search_visibility_test.dart: both frame cases fail, both settled cases pass. New permanent search_frames_test.dart fails before in both modes, sampling 35 frames with the assertion callback registered before production reveal callbacks.
+
+Search now uses a dedicated scroll position to correct offsets during content-dimension negotiation, returning false when correction requires another viewport layout before paint. It covers the first layout of a newly attached position as well as changes in row extent or viewport height. The callback reads the current selected index and extent. With unchanged geometry it delegates to standard scrolling, so pointer scrolling is not repeatedly pulled back to keyboard selection. Existing post-frame reveal remains for ordinary navigation.
+
+The permanent regression samples repeated 100/150/200% scale transitions without settling waits, preserves identity and zero fake launches, and verifies an ordinary drag scrolls away from the selection over 40 further frames. Updated device checklist: inspect the very first presented frame during resize/scale and rapid alternating changes, then drag the results away from keyboard selection and verify scrolling remains under user control.
+
+Follow-up evidence: /tmp/hd-search-frames-evidence. The independent scaled Steam tap investigation is separate and unchanged here. Automated frame assertions observe widget layout/virtualization before repair callbacks; this remains no device-raster or native UIA claim.
+
+Follow-up validation: all 105 focused Search tests pass (including four temporary unchanged reviewer cases); final full suite passes 1045 tests with five skips. Full analysis reports the same seven existing unrelated informational findings; focused analysis is clean. Formatting and diff checks pass.
