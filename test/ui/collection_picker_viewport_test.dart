@@ -4,6 +4,7 @@ import 'package:homedeck/core/game_detail_info.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/ui/home_screen.dart';
+import 'package:homedeck/ui/collection_sheets.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../helpers/test_harness.dart';
@@ -91,6 +92,44 @@ void _visibleSelection(WidgetTester tester, int index) {
 }
 
 void main() {
+  testWidgets('picker keeps selection visible after text scaling changes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    Future<void> show(double textScale) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: const Size(1280, 800),
+              textScaler: TextScaler.linear(textScale),
+            ),
+            child: CollectionPickerSheet(
+              gameName: 'Game',
+              rows: List.generate(
+                13,
+                (i) => CollectionPickRow(label: 'Shelf $i'),
+              ),
+              selected: 12,
+              scale: 1,
+              onPick: (_) {},
+              onClose: () {},
+            ),
+          ),
+        ),
+      );
+      await _pump(tester);
+    }
+
+    await show(1);
+    _visibleSelection(tester, 12);
+    await show(1.5);
+    _visibleSelection(tester, 12);
+    expect(tester.takeException(), isNull);
+  });
   for (final ratio in [1.5, 1.0]) {
     testWidgets('Details collection picker reveals every row at ${ratio}x', (
       tester,

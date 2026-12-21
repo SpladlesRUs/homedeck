@@ -217,13 +217,16 @@ class _RevealPickerSelection extends StatefulWidget {
 
 class _RevealPickerSelectionState extends State<_RevealPickerSelection> {
   Size? _viewportSize;
+  TextScaler? _textScaler;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final size = MediaQuery.sizeOf(context);
-    if (_viewportSize != size) {
+    final textScaler = MediaQuery.textScalerOf(context);
+    if (_viewportSize != size || _textScaler != textScaler) {
       _viewportSize = size;
+      _textScaler = textScaler;
       _reveal();
     }
   }

@@ -35,6 +35,39 @@ public static class HdAuto {
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
   [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int command);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll", SetLastError=true)] public static extern bool SystemParametersInfo(uint action, uint param, ref uint value, uint flags);
+  [DllImport("user32.dll", EntryPoint="SystemParametersInfoW", SetLastError=true)] public static extern bool SetForegroundTimeout(uint action, uint param, UIntPtr value, uint flags);
+  [DllImport("user32.dll", SetLastError=true)] public static extern bool AllowSetForegroundWindow(uint pid);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  public static bool GhostForeground(IntPtr foreground) {
+    // A message-only HWND is not a desktop application. Verify that neither
+    // it nor its root is a visible top-level app before accepting this state.
+    bool realApp = false;
+    bool enumerated = false;
+    IntPtr root = GetAncestor(foreground, 2); // GA_ROOT
+    EnumWindows((h, l) => {
+      if (h == foreground || h == root) {
+        enumerated = true;
+        RECT r;
+        if (IsWindowVisible(h) && GetWindowRect(h, out r) && r.R > r.L && r.B > r.T)
+          realApp = true;
+      }
+      return true;
+    }, IntPtr.Zero);
+    if (realApp) return false;
+    bool csrssMessage = false;
+    try {
+      using (var process = System.Diagnostics.Process.GetProcessById((int)ProcessId(foreground))) {
+        csrssMessage = ClassName(foreground) == "Message" &&
+          String.Equals(process.ProcessName, "csrss", StringComparison.OrdinalIgnoreCase);
+      }
+    } catch (ArgumentException) { } catch (System.ComponentModel.Win32Exception) { }
+    // Re-read: do not bless a ghost if a real app took foreground during enumeration.
+    return GetForegroundWindow() == foreground &&
+      (csrssMessage || !IsWindow(foreground) || !enumerated || !IsWindowVisible(foreground));
+  }
   public static IntPtr[] TerminalWindows() {
     var windows = new System.Collections.Generic.List<IntPtr>();
     EnumWindows((h, l) => {
@@ -99,7 +132,16 @@ function Test-ShellForeground() {
   $foreground = [HdAuto]::GetForegroundWindow()
   return ($foreground -eq [IntPtr]::Zero -or $foreground -eq [HdAuto]::GetShellWindow() -or
     $foreground -eq [HdAuto]::GetDesktopWindow() -or
-    [HdAuto]::ClassName($foreground) -in @('Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd'))
+    [HdAuto]::ClassName($foreground) -in @('Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd') -or
+    [HdAuto]::GhostForeground($foreground))
+}
+function Unlock-Foreground([string]$stage) {
+  # Supply a harmless last-input event from this harness before shell activation
+  # or process creation; never activate or send input to HomeDeck after launch.
+  [HdAuto]::keybd_event(0x87, 0, 0, [UIntPtr]::Zero) # F24 down
+  [HdAuto]::keybd_event(0x87, 0, 2, [UIntPtr]::Zero) # F24 up
+  $allowed = [HdAuto]::AllowSetForegroundWindow([uint32]::MaxValue) # ASFW_ANY
+  Log ("foreground unlock stage={0} ASFW_ANY={1} F24=injected: {2}" -f $stage, $allowed, (Foreground-Diag))
 }
 function Prepare-DesktopForeground() {
   Log ("before desktop preparation: {0}" -f (Foreground-Diag))
@@ -114,12 +156,16 @@ function Prepare-DesktopForeground() {
     [void][HdAuto]::ShowWindowAsync($terminal, 6)
   }
   (New-Object -ComObject Shell.Application).MinimizeAll()
-  if (WaitFor { Test-ShellForeground } 5) { return $true }
+  if (WaitFor { Test-ShellForeground } 5) {
+    Log ("desktop ready ghostForeground={0}: {1}" -f [HdAuto]::GhostForeground([HdAuto]::GetForegroundWindow()), (Foreground-Diag))
+    return $true
+  }
   # Only activate the shell, before HomeDeck exists. The native claim must
   # still acquire HomeDeck's foreground and retain it without harness help.
   $shellWindow = [HdAuto]::GetShellWindow()
   $activated = $false
   if ($shellWindow -ne [IntPtr]::Zero) {
+    Unlock-Foreground 'shell fallback'
     $activated = [HdAuto]::SetForegroundWindow($shellWindow)
   }
   Log ("shell foreground fallback hwnd=0x{0:X} accepted={1}: {2}" -f [int64]$shellWindow, $activated, (Foreground-Diag))
@@ -129,6 +175,7 @@ function Prepare-DesktopForeground() {
 $proc = $null
 $hwnd = [IntPtr]::Zero
 function Start-HomeDeck([string[]]$arguments) {
+  Unlock-Foreground 'before launch'
   if ($arguments) { $script:proc = Start-Process $Exe -ArgumentList $arguments -PassThru }
   else { $script:proc = Start-Process $Exe -PassThru }
   $script:hwnd = [IntPtr]::Zero
@@ -205,7 +252,16 @@ function Open-SettingsAutostart() {
   return $toggle
 }
 
+$savedForegroundTimeout = [uint32]0
+$restoreForegroundTimeout = $false
 try {
+  $readTimeout = [HdAuto]::SystemParametersInfo(0x2000, 0, [ref]$savedForegroundTimeout, 0)
+  if ($readTimeout) {
+    $restoreForegroundTimeout = [HdAuto]::SetForegroundTimeout(0x2001, 0, [UIntPtr]::Zero, 0)
+    $observedTimeout = [uint32]0
+    $readBack = [HdAuto]::SystemParametersInfo(0x2000, 0, [ref]$observedTimeout, 0)
+    Log ("foreground timeout original={0} setZero={1} readBack={2} effective={3}" -f $savedForegroundTimeout, $restoreForegroundTimeout, $readBack, $observedTimeout)
+  } else { Log 'foreground timeout read failed; retaining setting, using ASFW_ANY and F24' }
   Remove-ItemProperty -Path $runKey -Name $runName -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force (Join-Path $env:APPDATA 'Horton Press\HomeDeck') -ErrorAction SilentlyContinue
 
@@ -278,6 +334,10 @@ try {
   Check 'autostart_home' ($null -ne (Wait-Uia 'settings-open' 15) -and $null -eq (Find-Uia 'settings-autostart')) 'Home (Settings closed)'
   Check 'autostart_foreground_after_uia' ([HdAuto]::GetForegroundWindow() -eq $hwnd) (Foreground-Diag)
 } finally {
+  if ($restoreForegroundTimeout) {
+    $restored = [HdAuto]::SetForegroundTimeout(0x2001, 0, [UIntPtr]::new($savedForegroundTimeout), 0)
+    Log ("foreground timeout restored={0} value={1}" -f $restored, $savedForegroundTimeout)
+  }
   Stop-HomeDeck
   Remove-ItemProperty -Path $runKey -Name $runName -ErrorAction SilentlyContinue
 }

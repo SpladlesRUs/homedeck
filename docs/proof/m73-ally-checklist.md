@@ -1,5 +1,36 @@
 # M73-core Ally X checklist: Collections (iiSU parity gap 8)
 
+## December 2026 text scaling follow-up (pending Ally validation)
+
+The picker already reveals selection on navigation and window resize. This
+follow-up also reveals it when system text scaling changes while open, without
+a selection or window-size change. The new widget regression on main `6dd8b9e`
+failed: row 12 ended at y=930 outside the viewport ending at y=704 after a
+100% → 150% text scale change. Device checks below are unrun.
+
+- [ ] Record PR head SHA, EXE SHA256, Windows display and text scale settings.
+  Seed at least 13 named collections and one harmless game in an isolated profile.
+- [ ] At 1280×800, open the game's Details with the bare minus key or UIA,
+  invoke `collection-add`, and use bare Down keys to reach the last collection.
+  Record the selected row's UIA BoundingRectangle and the picker scroll viewport;
+  require the entire row rectangle inside it. Do not compare painted focus pixels.
+- [ ] Keep the picker open and increase Windows Accessibility text size from
+  100% to 150%, apply, then return focus to HomeDeck. If Windows delivers text
+  scaling live, require the selected row's full geometry to remain in the viewport
+  without a navigation key. Record whether the text scaler actually changed;
+  an unchanged scaler does not qualify this gate. Restore the original text size.
+- [ ] Reverse Up/Down, resize to 960×600 logical at 150% display scaling, and
+  repeat the geometry check. A toggles membership only in the named selected
+  collection; B cancels and restores the game tile. A on that tile still launches
+  in one tap. Use a harmless launch target and record the launch count.
+- [ ] Physical controller checks remain owner-skipped; these keyboard/UIA gates
+  do not qualify physical buttons. No PageDown dock route or SendKeys Ctrl+comma
+  is required for this slice.
+
+Automated coverage: `test/ui/collection_picker_viewport_test.dart` (text scaling,
+navigation, reversals, resize, membership, cancel, New collection), plus Collections,
+Home collections, layout collections and offline rename suites.
+
 Tip under test: the M73-core PR head. Record the full SHA and the EXE SHA256
 in the report. Before this change there were no named collections: the Home
 menu's "New Collection" only added an empty Home page. Now a game's detail
