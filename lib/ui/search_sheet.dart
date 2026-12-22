@@ -348,28 +348,48 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
         borderRadius: BorderRadius.circular(14 * scale),
         border: Border.all(color: HomeDeckColors.glassEdge),
       ),
-      // Fixed height: the filter pill and the count must not change it.
+      // Reserve the scaled line height so query/caret paint fits the slot.
       child: SizedBox(
-        height: math.max(24, 28 * scale),
+        height: math.max(
+          24,
+          math.max(
+            (MediaQuery.textScalerOf(context).scale(18 * scale) * 1.5)
+                    .ceilToDouble() +
+                2,
+            (MediaQuery.textScalerOf(context).scale(13 * scale) * 1.4)
+                    .ceilToDouble() +
+                8 * scale +
+                2,
+          ),
+        ),
         child: Row(
           children: [
             const Icon(Icons.search_rounded, color: HomeDeckColors.muted),
             SizedBox(width: 10 * scale),
             Expanded(
-              child: Text(
-                query.isEmpty
-                    ? _session.filter == null
-                          ? 'Search games, apps, folders and collections'
-                          : 'Search ${_session.filter!.label}'
-                    : '$query▏',
-                key: const Key('search-query'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: query.isEmpty
-                      ? HomeDeckColors.muted
-                      : HomeDeckColors.ink,
-                  fontSize: 18 * scale,
+              child: SingleChildScrollView(
+                reverse: query.isNotEmpty,
+                scrollDirection: Axis.horizontal,
+                physics: const NeverScrollableScrollPhysics(),
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: Text(
+                    query.isEmpty
+                        ? _session.filter == null
+                              ? 'Search games, apps, folders and collections'
+                              : 'Search ${_session.filter!.label}'
+                        : '$query▏',
+                    key: const Key('search-query'),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      color: query.isEmpty
+                          ? HomeDeckColors.muted
+                          : HomeDeckColors.ink,
+                      fontSize: 18 * scale,
+                      height: 1.5,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -383,8 +403,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                     key: const Key('search-filter-pill'),
                     behavior: HitTestBehavior.opaque,
                     onTap: widget.onClearFilter,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
+                    child: SizedBox(
                       child: Container(
                         padding: EdgeInsets.symmetric(
                           horizontal: 10 * scale,
@@ -411,6 +430,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                               style: TextStyle(
                                 color: HomeDeckColors.ink,
                                 fontSize: 13 * scale,
+                                height: 1.4,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -486,6 +506,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                       ? HomeDeckColors.ink
                       : HomeDeckColors.muted,
                   fontSize: 13 * scale,
+                  height: 1.5,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
@@ -496,7 +517,13 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     }
 
     return SizedBox(
-      height: 34 * scale,
+      height: math.max(
+        34 * scale,
+        (MediaQuery.textScalerOf(context).scale(13 * scale) * 1.5)
+                .ceilToDouble() +
+            12 * scale +
+            4,
+      ),
       child: SingleChildScrollView(
         key: const Key('search-chips'),
         scrollDirection: Axis.horizontal,

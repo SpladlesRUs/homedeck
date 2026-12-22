@@ -49,3 +49,20 @@ The permanent regression samples Down and Up before repair callbacks, checks eac
 Device checklist addition (not executed): at settled 960x600 with DPR1.5, walk both directions across viewport edges and alternate rapid Down/Up with text-size changes; inspect the first presented frame and identity. Drag away, trigger an unrelated redraw and verify the list remains under pointer control; then deliberate keyboard navigation must reveal its newly selected row without activation. Offline layout evidence only, not native raster or UIA qualification; no device, real launch, credentials, staging, CI retry, harness/gate change or merge.
 
 Selection follow-up validation: 105 focused Search cases pass, including both unchanged reviewer cases; final full suite passes 1047 tests with five skips. Focused analysis is clean, full analysis has seven existing unrelated infos, and formatting/diff checks pass.
+
+
+## Ally regression at23d4d48: query and filter painted clips
+
+Item270 evente8134 reports exact device FAIL at23d4d484acd071942397bff0c16e29c32cf31951:960x600 physical,144DPI (640x400 logical), achieved accessibility text200%. Query text and filter chips remained visibly clipped; result content stayed visible. Merge remains held pending fresh native qualification. This is the device regression addressed here; earlier result-row checks did not qualify these header glyphs.
+
+On exact prior source the permanent search_text_clip_test.dart fails both query and chip checks (permanent-before.log under /tmp/hd-search-clipping). Query tile/caret painted line reaches31.427px inside a24px paragraph slot. Tests use RenderParagraph selection boxes transformed into logical global coordinates and actual ancestor paint clips, rather than relying on a containing row being visible.
+
+Search now reserves scaled query/pill and chip line heights including padding/borders. Query overflow scrolls horizontally to its displayed caret for nonempty input, with2px trailing paint room; empty prompt remains left aligned. The filter-clear pill keeps its actual text size instead of a FittedBox scale-down. No text-scaler clamp or disabled accessibility scaling is introduced.
+
+Permanent controls retain100/150/200/225% text while resizing960x600↔1280x800 at DPR1.5, keyboard shown and hidden. They check query/caret glyphs against ancestor clips, rendered height without transform shrinkage, chip lines, late selected result identity/visibility, pointer Steam filtering and clear pill, keyboard scrolling to the full Other/Standalone chip, keyboard filter activation, pointer on-screen typing, long query/caret visibility and Backspace, with zero fake launches. Separate chip-only check fails before at200%. Existing first-frame/selection and collection/game action tests remain in the focused suite.
+
+At225%, unchanged Home behind Search has the known20px menu_chrome.dart:399 header overflow, separately owned by #116. Only that exact pre-existing background error is isolated in this Search test; every Search geometry assertion, Search error and other framework error remains fatal. This does not qualify the Home header or weaken Search clipping tolerances.
+
+Device checklist addition (not executed here): rerun exact failed960x600/144DPI achieved200% case; inspect stable painted query, caret and each chip, not only UIA row bounds. Retain100/150/200/225% through resize, keyboard show/hide, pointer and controller filter navigation, clear-filter, long text and editing; verify no title/subtitle/query/chip clipping, full usable label when scrolled into view, selected identity/visibility and no accidental launch. Recheck1280x800 and existing first-frame/collection/game actions. Home coordinates Ally re-smoke and merge; Mac geometry is not a native raster qualification.
+
+Clipping follow-up verification: final permanent file fails both cases against exact23d4d48 (final-before.log); fixed-source focused Search105 pass, full suite1062 pass/five skips, focused analysis clean and CI-equivalent full analysis succeeds with seven existing infos. Format and diff checks pass. No native device qualification claimed.
