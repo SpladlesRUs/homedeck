@@ -148,7 +148,10 @@ class FolderTile extends StatelessWidget {
                   ),
                 ),
                 SizedBox(
-                  height: 36 * metrics.scale,
+                  height: folderCaptionHeight(
+                    metrics,
+                    MediaQuery.textScalerOf(context),
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Column(
@@ -187,6 +190,12 @@ class FolderTile extends StatelessWidget {
     );
   }
 }
+
+/// Reserve both scaled caption lines without reducing accessible text.
+double folderCaptionHeight(HomeDeckMetrics metrics, TextScaler scaler) =>
+    ((1.1 * scaler.scale(12 * metrics.scale)).ceilToDouble() +
+            (1.1 * scaler.scale(11 * metrics.scale)).ceilToDouble())
+        .clamp(36 * metrics.scale, double.infinity);
 
 class _CoverMosaic extends StatelessWidget {
   const _CoverMosaic({required this.covers});

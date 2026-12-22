@@ -250,7 +250,10 @@ class _GroupChips extends StatelessWidget {
             ? Border.all(color: HomeDeckColors.cyan.withValues(alpha: 0.7))
             : null,
       ),
-      child: Row(
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final value in LibraryGroupMode.values)
             Padding(
@@ -262,7 +265,6 @@ class _GroupChips extends StatelessWidget {
                 onSelected: (_) => onMode(value),
               ),
             ),
-          const Spacer(),
           const HintBadge(label: 'X'),
         ],
       ),
@@ -328,7 +330,13 @@ class _FolderGrid extends StatelessWidget {
       minFill:
           8 * metrics.scale +
           (paged ? 0 : bottom) +
-          rows * minLibraryFolderRowHeight(metrics) +
+          rows *
+              (minLibraryFolderRowHeight(metrics) +
+                  folderCaptionHeight(
+                    metrics,
+                    MediaQuery.textScalerOf(context),
+                  ) -
+                  36 * metrics.scale) +
           (rows - 1) * metrics.gap,
       fill: Padding(
         key: const Key('library-folders'),

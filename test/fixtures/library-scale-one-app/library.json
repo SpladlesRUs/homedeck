@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "apps": [
+    {
+      "id": "inert-notifications-seed",
+      "displayName": "Offline notification IO seed (no launch target)",
+      "position": 0,
+      "kind": "native",
+      "store": "other",
+      "targets": {}
+    }
+  ],
+  "layout": {
+    "orderedIds": [
+      "inert-notifications-seed"
+    ]
+  },
+  "home": {
+    "slots": []
+  },
+  "window": {
+    "fullscreen": false,
+    "borderless": false,
+    "fullscreenOnLaunch": true,
+    "restoreOnExit": true,
+    "startAtSignIn": false
+  },
+  "audio": {
+    "musicEnabled": true,
+    "musicVolume": 0.35,
+    "uiClicksEnabled": false
+  },
+  "hideEmptyPlatforms": true,
+  "dynamicBorders": false,
+  "manageMediaHints": false,
+  "layoutSelection": "standard",
+  "fontSelection": "system",
+  "glassBlur": true,
+  "heroesEnabled": false,
+  "darkModePlatformIcons": true,
+  "backgroundOpacity": 25,
+  "appearance": {
+    "preset": "homedeck",
+    "accent": 4286244863,
+    "background": 4279112734,
+    "text": 4294244347,
+    "blurStrength": 10,
+    "selectionStyle": "sweep",
+    "selectionStart": 0,
+    "selectionEnd": 4294296898
+  },
+  "showJumpBack": true
+}

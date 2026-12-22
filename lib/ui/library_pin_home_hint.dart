@@ -6,8 +6,7 @@ import 'package:material_ui/material_ui.dart';
 const String kLibraryPinHomeCopy = 'No games on Home yet';
 
 /// Help line under [kLibraryPinHomeCopy].
-const String kLibraryPinHomeHelp =
-    'Focus a game, then pin it with Add to Home';
+const String kLibraryPinHomeHelp = 'Focus a game, then pin it with Add to Home';
 
 /// CTA label — same path as menu / Details Add to Home and bare `H`.
 const String kLibraryPinHomeCtaLabel = 'Add to Home';
@@ -57,78 +56,97 @@ class LibraryPinHomeHint extends StatelessWidget {
               horizontal: 14 * metrics.scale,
               vertical: 10 * metrics.scale,
             ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.push_pin_outlined,
-                  color: HomeDeckColors.cyan,
-                  size: 20 * metrics.scale,
-                ),
-                SizedBox(width: 10 * metrics.scale),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Semantics(
-                        key: const Key('library-pin-home-copy'),
-                        label: kLibraryPinHomeCopy,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final stacked =
+                    constraints.maxWidth <
+                    MediaQuery.textScalerOf(context).scale(400 * metrics.scale);
+                return Flex(
+                  direction: stacked ? Axis.vertical : Axis.horizontal,
+                  crossAxisAlignment: stacked
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.push_pin_outlined,
+                      color: HomeDeckColors.cyan,
+                      size: 20 * metrics.scale,
+                    ),
+                    SizedBox(
+                      width: stacked ? 0 : 10 * metrics.scale,
+                      height: stacked ? 10 * metrics.scale : 0,
+                    ),
+                    Flexible(
+                      flex: stacked ? 0 : 1,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Semantics(
+                            key: const Key('library-pin-home-copy'),
+                            label: kLibraryPinHomeCopy,
+                            excludeSemantics: true,
+                            child: Text(
+                              kLibraryPinHomeCopy,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13 * metrics.scale,
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: 2 * metrics.scale),
+                          Text(
+                            kLibraryPinHomeHelp,
+                            style: TextStyle(
+                              color: HomeDeckColors.muted,
+                              fontWeight: FontWeight.w500,
+                              fontSize: 12 * metrics.scale,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      width: stacked ? 0 : 10 * metrics.scale,
+                      height: stacked ? 10 * metrics.scale : 0,
+                    ),
+                    // ExcludeFocus: CTA must not steal tile focus before pin
+                    // (Ally UIA Invoke / tap would clear Shortcuts focus).
+                    // excludeSemantics: one UIA button with onTap (M30/M52).
+                    ExcludeFocus(
+                      child: Semantics(
+                        key: const Key('library-pin-home-cta'),
+                        button: true,
+                        label: kLibraryPinHomeCtaLabel,
                         excludeSemantics: true,
-                        child: Text(
-                          kLibraryPinHomeCopy,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13 * metrics.scale,
+                        onTap: onAddToHome,
+                        child: FilledButton(
+                          onPressed: onAddToHome,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: HomeDeckColors.cyanDeep,
+                            foregroundColor: Colors.white,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 14 * metrics.scale,
+                              vertical: 8 * metrics.scale,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            kLibraryPinHomeCtaLabel,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13 * metrics.scale,
+                            ),
                           ),
                         ),
                       ),
-                      SizedBox(height: 2 * metrics.scale),
-                      Text(
-                        kLibraryPinHomeHelp,
-                        style: TextStyle(
-                          color: HomeDeckColors.muted,
-                          fontWeight: FontWeight.w500,
-                          fontSize: 12 * metrics.scale,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(width: 10 * metrics.scale),
-                // ExcludeFocus: CTA must not steal tile focus before pin
-                // (Ally UIA Invoke / tap would clear Shortcuts focus).
-                // excludeSemantics: one UIA button with onTap (M30/M52).
-                ExcludeFocus(
-                  child: Semantics(
-                    key: const Key('library-pin-home-cta'),
-                    button: true,
-                    label: kLibraryPinHomeCtaLabel,
-                    excludeSemantics: true,
-                    onTap: onAddToHome,
-                    child: FilledButton(
-                      onPressed: onAddToHome,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: HomeDeckColors.cyanDeep,
-                        foregroundColor: Colors.white,
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 14 * metrics.scale,
-                          vertical: 8 * metrics.scale,
-                        ),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: Text(
-                        kLibraryPinHomeCtaLabel,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13 * metrics.scale,
-                        ),
-                      ),
                     ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ),
