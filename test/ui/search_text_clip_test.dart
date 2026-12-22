@@ -9,6 +9,140 @@ import 'package:material_ui/material_ui.dart';
 import '../helpers/test_harness.dart';
 
 void main() {
+  for (final viewport in [
+    (const Size(960, 600), 1.5),
+    (const Size(1280, 800), 1.5),
+    (const Size(1280, 800), 1.0),
+  ]) {
+    testWidgets('Search keyboard labels fit at retained 225% $viewport', (
+      t,
+    ) async {
+      t.view.physicalSize = viewport.$1;
+      t.view.devicePixelRatio = viewport.$2;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      final originalError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        final context = details.toDiagnosticsNode().toStringDeep();
+        // Known unchanged Home header issue, separately owned by #116.
+        // Keep every Search error and every other framework error fatal.
+        if (details.exception.toString().contains(
+              'overflowed by 20 pixels on the right',
+            ) &&
+            context.contains('menu_chrome.dart:399')) {
+          return;
+        }
+        originalError?.call(details);
+      };
+      addTearDown(() => FlutterError.onError = originalError);
+      final h = await createHarnessForWidgets(t);
+      await addSampleAppsForWidgets(t, h);
+      await pumpHomeDeck(t, h);
+      Future<void> key(LogicalKeyboardKey k) async {
+        await t.sendKeyEvent(k);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 200));
+      }
+
+      await key(LogicalKeyboardKey.keyY);
+      await key(LogicalKeyboardKey.keyT);
+      t.platformDispatcher.textScaleFactorTestValue = 2.25;
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 200));
+      void labels(Finder scope) {
+        for (final element
+            in find
+                .descendant(of: scope, matching: find.byType(Text))
+                .evaluate()) {
+          final p = element.renderObject! as RenderParagraph;
+          final text = p.text.toPlainText();
+          expect(p.didExceedMaxLines, isFalse, reason: text);
+          for (final box in p.getBoxesForSelection(
+            TextSelection(baseOffset: 0, extentOffset: text.length),
+          )) {
+            final rect = box.toRect();
+            expect(rect.top, greaterThanOrEqualTo(-.1), reason: text);
+            expect(
+              rect.bottom,
+              lessThanOrEqualTo(p.size.height + .1),
+              reason: text,
+            );
+            final glyph = MatrixUtils.transformRect(
+              p.getTransformTo(null),
+              rect,
+            );
+            RenderObject child = p;
+            while (child.parent is RenderObject) {
+              final parent = child.parent!;
+              final clip = parent.describeApproximatePaintClip(child);
+              if (clip != null) {
+                final bounds = MatrixUtils.transformRect(
+                  parent.getTransformTo(null),
+                  clip,
+                );
+                expect(
+                  glyph.top,
+                  greaterThanOrEqualTo(bounds.top - .1),
+                  reason: text,
+                );
+                expect(
+                  glyph.bottom,
+                  lessThanOrEqualTo(bounds.bottom + .1),
+                  reason: text,
+                );
+              }
+              child = parent;
+            }
+          }
+        }
+      }
+
+      final sheet = find.byType(GlobalSearchSheet);
+      void checkLabels() {
+        final session = t.widget<GlobalSearchSheet>(sheet).session;
+        for (final name in [
+          'search-query',
+          'search-chips',
+          'search-hints',
+          'search-results-heading',
+          'search-keyboard',
+          'search-hit-${session.results[session.resultIndex].id}',
+        ]) {
+          final scope = find.byKey(Key(name));
+          if (name == 'search-query' ||
+              name == 'search-hints' ||
+              name == 'search-results-heading') {
+            labels(
+              find.ancestor(of: scope, matching: find.byType(SizedBox)).first,
+            );
+          } else {
+            labels(scope);
+          }
+        }
+      }
+
+      h.gamepad.emit(GamepadButton.y);
+      await t.pump();
+
+      checkLabels();
+      // Exercise focused action labels through the keyboard route.
+      for (var i = 0; i < 3; i++) {
+        await key(LogicalKeyboardKey.arrowDown);
+      }
+      checkLabels();
+      for (var i = 0; i < 4; i++) {
+        await key(LogicalKeyboardKey.arrowRight);
+        checkLabels();
+      }
+      await t.tap(find.byKey(const Key('search-key-t')));
+      await t.pump();
+      checkLabels();
+      expect(t.widget<GlobalSearchSheet>(sheet).session.query, 'tt');
+      expect(h.adapter.launchCount, 0);
+      expect(t.takeException(), isNull);
+    });
+  }
   testWidgets(
     'Search painted query, caret and filter labels fit retained text sizes',
     (t) async {
