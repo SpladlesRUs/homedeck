@@ -95,7 +95,16 @@ void AppendScanTrace(const std::string& event) {
   NativeTraceWriter().Append(std::to_string(epoch_ms) + " " + event + "\n");
 }
 recents_diagnostic::Snapshot& RecentsDiagnostic() {
-  static auto env = [](const char* key) { const char* v = std::getenv(key); return std::string(v ? v : ""); };
+  static auto env = [](const char* key) {
+    const DWORD required = GetEnvironmentVariableA(key, nullptr, 0);
+    if (required == 0 || required > 32768) return std::string();
+    std::string value(required, char{});
+    const DWORD written = GetEnvironmentVariableA(key, value.data(), required);
+    // Fail closed if the environment changed between the two reads.
+    if (written == 0 || written >= required) return std::string();
+    value.resize(written);
+    return value;
+  };
   static recents_diagnostic::Snapshot snapshot(recents_diagnostic::Allowed(
       true, env("GITHUB_ACTIONS"), env("CI"), env("HOMEDECK_STORES_FIXTURE_ONLY"),
       env("HOMEDECK_EPIC_ROOT"), env("HOMEDECK_START_MENU_ROOT")));

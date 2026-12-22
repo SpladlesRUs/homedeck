@@ -1,7 +1,6 @@
 #ifndef RECENTS_FIXTURE_DIAGNOSTIC_H_
 #define RECENTS_FIXTURE_DIAGNOSTIC_H_
 #include <algorithm>
-#include <cctype>
 #include <string>
 namespace recents_diagnostic {
 inline bool Allowed(bool windows, const std::string& github, const std::string& ci,
@@ -9,7 +8,10 @@ inline bool Allowed(bool windows, const std::string& github, const std::string& 
   auto suffix = [](std::string value, const std::string& end) {
     std::replace(value.begin(), value.end(), '\\', '/');
     std::transform(value.begin(), value.end(), value.begin(),
-                   [](unsigned char c) { return std::tolower(c); });
+                   [](char c) {
+                     return c >= 'A' && c <= 'Z'
+                         ? static_cast<char>(c + ('a' - 'A')) : c;
+                   });
     return value.size() >= end.size() &&
         value.compare(value.size() - end.size(), end.size(), end) == 0;
   };
