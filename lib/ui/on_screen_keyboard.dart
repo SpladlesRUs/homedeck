@@ -83,12 +83,26 @@ class OnScreenKeyboard extends StatelessWidget {
               width: 2,
             ),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: focused ? HomeDeckColors.canvasDeep : HomeDeckColors.ink,
-              fontSize: 16 * scale,
-              fontWeight: FontWeight.w700,
+          // The keyboard already scales to the available sheet space. Fit
+          // each complete label too: large platform text otherwise receives
+          // a tight key height and clips before the outer keyboard is fitted.
+          child: Padding(
+            padding: const EdgeInsets.all(2),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  color: focused
+                      ? HomeDeckColors.canvasDeep
+                      : HomeDeckColors.ink,
+                  fontSize: 16 * scale,
+                  height: 1.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ),
         ),

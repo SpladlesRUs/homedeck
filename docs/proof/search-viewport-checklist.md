@@ -109,3 +109,34 @@ Scope limit: at logical 640×400 the Home "Now playing" tile behind Search
 overflows by 15–20 px on its own, before Search opens. That tile is not
 changed here. The tests clear errors raised before Search opens, and during
 resize they only allow errors that don't come from `search_sheet.dart`.
+
+## Retained 225% keyboard labels (#115)
+
+Device evidence reference: Ally X `run-b06cc07` (head `b06cc07`):
+200% query/chips passed; retained 225% keyboard-path labels clipped = **FAIL**.
+225% is the achieved WinRT text-scale cap on that device and remains a
+DEVICE-SPEC gate. The unrelated Library `amdxx64.dll+0x12477b` crash in that
+run is adjudicated a random AMD driver fault (M78); it does not waive this gate.
+
+At every client size/DPI in the table above, retain the achieved 225% text
+scale and record it with the executable hash and screenshots. Open Search
+using the physical keyboard, type a query, move focus through all on-screen
+keyboard rows including Space, Clear and Done, then hide/show the keyboard.
+Check the entire query and caret vertically (and the trailing caret
+horizontally), filter chips including their focus borders, active filter pill,
+hints, headings, keyboard labels and both selected result lines. No label may
+clip vertically. Exercise chip focus and activation with the keyboard and
+repeat via pointer taps. Preserve the selected result through resize and
+filter changes. Recheck 200% before signing off; the earlier pass remains a
+regression gate. Synthetic tests supplement, but do not replace, this device
+qualification.
+
+`search_text_clip_test.dart` adds three retained-225% cases, one for each
+client/DPI pair. They check glyph boxes against paragraph height and every
+ancestor paint clip for keyboard labels, query, chips, hints, heading and the
+selected result. They cover keyboard focus movement and pointer typing. All
+three fail on `b06cc07` because even the `1` key glyph exceeds its paragraph
+height (31.43 vs 27.78 logical px at 144 DPI; 43.26 vs 40 at 96 DPI).
+The shared keyboard fits each complete single-line label inside its key before
+the existing whole-keyboard fit, covering character, accent and action keys.
+The query, chip and result text retain platform text scaling.

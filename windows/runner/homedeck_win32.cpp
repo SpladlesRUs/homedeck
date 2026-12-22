@@ -25,6 +25,7 @@
 #include "utils.h"
 #include "async_trace_writer.h"
 #include "native_trace_sink.h"
+#include "recents_fixture_diagnostic.h"
 
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
@@ -93,6 +94,30 @@ void AppendScanTrace(const std::string& event) {
   const ULONGLONG epoch_ms = (ticks - 116444736000000000ULL) / 10000ULL;
   NativeTraceWriter().Append(std::to_string(epoch_ms) + " " + event + "\n");
 }
+recents_diagnostic::Snapshot& RecentsDiagnostic() {
+  static auto env = [](const char* key) {
+    const DWORD required = GetEnvironmentVariableA(key, nullptr, 0);
+    if (required == 0 || required > 32768) return std::string();
+    std::string value(required, char{});
+    const DWORD written = GetEnvironmentVariableA(key, value.data(), required);
+    // Fail closed if the environment changed between the two reads.
+    if (written == 0 || written >= required) return std::string();
+    value.resize(written);
+    return value;
+  };
+  static recents_diagnostic::Snapshot snapshot(recents_diagnostic::Allowed(
+      true, env("GITHUB_ACTIONS"), env("CI"), env("HOMEDECK_STORES_FIXTURE_ONLY"),
+      env("HOMEDECK_EPIC_ROOT"), env("HOMEDECK_START_MENU_ROOT")));
+  return snapshot;
+}
+void RecordRecentsDiagnostic(recents_diagnostic::Event event, HWND parent, unsigned pending) {
+  if (!RecentsDiagnostic().active()) return;
+  const HWND fg = GetForegroundWindow();
+  const auto line = RecentsDiagnostic().Record(event,
+      parent != nullptr && (fg == parent || IsChild(parent, fg)), pending);
+  if (!line.empty()) AppendScanTrace(line);
+}
+
 
 // M66 empty-rescan request: timer id shared with FlutterWindow WM_TIMER.
 constexpr UINT_PTR kEmptyRescanRetimerId = 0x4552;  // 'ER'
@@ -2833,6 +2858,8 @@ void HomedeckWin32::HandleGameExit(uint64_t generation) {
                   (fullscreen_ ? "true" : "false") + " entered=" +
                   (entered_fullscreen_for_launch_ ? "true" : "false") +
                   " restore=" + (restore_on_exit_ ? "true" : "false"));
+  RecentsDiagnostic().NoteReturn();
+  RecordRecentsDiagnostic(recents_diagnostic::Event::returned, window_ ? window_->GetHandle() : nullptr, peer_navigation_pending_);
   NotifyGameSessionEnded();
   if (!restore_on_exit_) {
     entered_fullscreen_for_launch_ = false;
@@ -2890,6 +2917,7 @@ bool HomedeckWin32::SetAutostart(bool enabled, const std::wstring& command) {
 }
 
 void HomedeckWin32::SetSettingsPeers(bool settings_open, bool autostart) {
+  if (!settings_open) RecentsDiagnostic().Close();
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   autostart_peer_.SetToggleState(autostart);
   settings_open_peer_.SetOnInvokeNow([this]() {
@@ -3355,6 +3383,7 @@ void HomedeckWin32::NotifyNavigationPeer(const char* method, const char* action,
       std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
           [this](const flutter::EncodableValue*) {
             EndPeerNavigation();
+            RecordRecentsDiagnostic(recents_diagnostic::Event::navigation_ack, window_ ? window_->GetHandle() : nullptr, peer_navigation_pending_);
             AppendScanTrace("focus_navigation acknowledged pending=" +
                             std::to_string(peer_navigation_pending_));
           },
@@ -3374,6 +3403,8 @@ void HomedeckWin32::NotifyLibraryPeer(const char* action, bool prearmed) {
 }
 
 void HomedeckWin32::HandleSettingsOpenInvoke() {
+  RecentsDiagnostic().Open();
+  RecordRecentsDiagnostic(recents_diagnostic::Event::open, window_ ? window_->GetHandle() : nullptr, peer_navigation_pending_);
   // Native peer publication may pump messages. Enqueue the destination first
   // so immediate/reentrant Down+Enter cannot precede Settings in Dart.
   if (channel_ != nullptr) {
@@ -4729,10 +4760,12 @@ void HomedeckWin32::HandleNudgeKey(WPARAM vk) {
     layout_nudge_tick_ = GetTickCount64();
     AppendScanTrace(std::string("layout_nudge direction=") + direction);
   }
+  RecordRecentsDiagnostic(recents_diagnostic::Event::navigation_sent, window_ ? window_->GetHandle() : nullptr, peer_navigation_pending_);
   NotifyNavigationPeer("nudge", direction, true);
 }
 
 void HomedeckWin32::HandleConfirmKey() {
+  RecordRecentsDiagnostic(recents_diagnostic::Event::confirm, window_ ? window_->GetHandle() : nullptr, peer_navigation_pending_);
   if (picking_file_) {
     return;
   }

@@ -52,13 +52,20 @@ class GlobalSearchSheet extends StatefulWidget {
 }
 
 class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
-  final _scroll = ScrollController();
+  late final _scroll = _SearchScrollController(
+    rowExtent: () => _rowExtent,
+    selectedIndex: () => _session.chipsFocused
+        ? null
+        : _session.recentMode
+        ? _session.recentIndex
+        : _session.resultIndex,
+  );
   final _focusedChipKey = GlobalKey();
   Size? _viewport;
   double? _listExtent;
+  double _rowExtent = 64;
 
   SearchSession get _session => widget.session;
-  double get _rowExtent => 64 * widget.scale;
 
   @override
   void initState() {
@@ -97,6 +104,10 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     if (!mounted) {
       return;
     }
+    // Selection can change without invalidating viewport dimensions. Reveal
+    // against the existing layout now, before the next frame is painted.
+    // Layout-time correction still handles any simultaneous geometry change.
+    _revealFocused();
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) => _revealFocused());
   }
@@ -135,6 +146,21 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
   @override
   Widget build(BuildContext context) {
     final scale = widget.scale;
+    // Keep both result lines at the platform's accessibility text size.
+    // The extent includes the two 1.5-height lines, vertical margins and
+    // borders; the same extent drives list layout, keyboard space and reveal.
+    final textScaler = MediaQuery.textScalerOf(context);
+    final rowExtent = math.max(
+      64 * scale,
+      (1.5 * textScaler.scale(16 * scale)).ceilToDouble() +
+          (1.5 * textScaler.scale(12 * scale)).ceilToDouble() +
+          6 * scale +
+          4,
+    );
+    if (_rowExtent != rowExtent) {
+      _rowExtent = rowExtent;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _revealFocused());
+    }
     final keyboard = _session.keyboardVisible;
     final recentMode = _session.recentMode;
     final chips = _session.chipsFocused;
@@ -322,28 +348,48 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
         borderRadius: BorderRadius.circular(14 * scale),
         border: Border.all(color: HomeDeckColors.glassEdge),
       ),
-      // Fixed height: the filter pill and the count must not change it.
+      // Reserve the scaled line height so query/caret paint fits the slot.
       child: SizedBox(
-        height: math.max(24, 28 * scale),
+        height: math.max(
+          24,
+          math.max(
+            (MediaQuery.textScalerOf(context).scale(18 * scale) * 1.5)
+                    .ceilToDouble() +
+                2,
+            (MediaQuery.textScalerOf(context).scale(13 * scale) * 1.4)
+                    .ceilToDouble() +
+                8 * scale +
+                2,
+          ),
+        ),
         child: Row(
           children: [
             const Icon(Icons.search_rounded, color: HomeDeckColors.muted),
             SizedBox(width: 10 * scale),
             Expanded(
-              child: Text(
-                query.isEmpty
-                    ? _session.filter == null
-                          ? 'Search games, apps, folders and collections'
-                          : 'Search ${_session.filter!.label}'
-                    : '$query▏',
-                key: const Key('search-query'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: query.isEmpty
-                      ? HomeDeckColors.muted
-                      : HomeDeckColors.ink,
-                  fontSize: 18 * scale,
+              child: SingleChildScrollView(
+                reverse: query.isNotEmpty,
+                scrollDirection: Axis.horizontal,
+                physics: const NeverScrollableScrollPhysics(),
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: Text(
+                    query.isEmpty
+                        ? _session.filter == null
+                              ? 'Search games, apps, folders and collections'
+                              : 'Search ${_session.filter!.label}'
+                        : '$query▏',
+                    key: const Key('search-query'),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      color: query.isEmpty
+                          ? HomeDeckColors.muted
+                          : HomeDeckColors.ink,
+                      fontSize: 18 * scale,
+                      height: 1.5,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -357,8 +403,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                     key: const Key('search-filter-pill'),
                     behavior: HitTestBehavior.opaque,
                     onTap: widget.onClearFilter,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
+                    child: SizedBox(
                       child: Container(
                         padding: EdgeInsets.symmetric(
                           horizontal: 10 * scale,
@@ -385,6 +430,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                               style: TextStyle(
                                 color: HomeDeckColors.ink,
                                 fontSize: 13 * scale,
+                                height: 1.4,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -460,6 +506,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                       ? HomeDeckColors.ink
                       : HomeDeckColors.muted,
                   fontSize: 13 * scale,
+                  height: 1.5,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
@@ -470,7 +517,13 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     }
 
     return SizedBox(
-      height: 34 * scale,
+      height: math.max(
+        34 * scale,
+        (MediaQuery.textScalerOf(context).scale(13 * scale) * 1.5)
+                .ceilToDouble() +
+            12 * scale +
+            4,
+      ),
       child: SingleChildScrollView(
         key: const Key('search-chips'),
         scrollDirection: Axis.horizontal,
@@ -539,6 +592,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                       style: TextStyle(
                         color: HomeDeckColors.ink,
                         fontSize: 16 * scale,
+                        height: 1.5,
                         fontWeight: focused ? FontWeight.w700 : FontWeight.w500,
                       ),
                     ),
@@ -549,6 +603,7 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
                       style: TextStyle(
                         color: HomeDeckColors.muted,
                         fontSize: 12 * scale,
+                        height: 1.5,
                       ),
                     ),
                   ],
@@ -677,4 +732,69 @@ class _GlobalSearchSheetState extends State<GlobalSearchSheet> {
     scale: scale,
     onTap: _session.pressAt,
   );
+}
+
+// Correct geometry during viewport layout so virtualization and paint use the
+// selected row immediately. Ordinary scrolling keeps the standard physics.
+class _SearchScrollController extends ScrollController {
+  _SearchScrollController({
+    required this.rowExtent,
+    required this.selectedIndex,
+  });
+  final double Function() rowExtent;
+  final int? Function() selectedIndex;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _SearchScrollPosition(
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+    rowExtent: rowExtent,
+    selectedIndex: selectedIndex,
+  );
+}
+
+class _SearchScrollPosition extends ScrollPositionWithSingleContext {
+  _SearchScrollPosition({
+    required super.physics,
+    required super.context,
+    super.oldPosition,
+    required this.rowExtent,
+    required this.selectedIndex,
+  }) : _previousExtent = rowExtent();
+  final double Function() rowExtent;
+  final int? Function() selectedIndex;
+  double _previousExtent;
+
+  double? _previousViewport;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    final extent = rowExtent();
+    final changed =
+        extent != _previousExtent || viewportDimension != _previousViewport;
+    _previousExtent = extent;
+    _previousViewport = viewportDimension;
+    final index = selectedIndex();
+    if (changed && index != null) {
+      final top = index * extent;
+      final bottom = top + extent;
+      final target =
+          (top < pixels
+                  ? top
+                  : bottom > pixels + viewportDimension
+                  ? bottom - viewportDimension
+                  : pixels)
+              .clamp(minScrollExtent, maxScrollExtent);
+      if (target != pixels) {
+        correctPixels(target);
+        return false;
+      }
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+  }
 }

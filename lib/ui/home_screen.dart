@@ -1,3 +1,4 @@
+import 'package:homedeck/core/recents_fixture_diagnostic.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -4540,6 +4541,16 @@ class _HomeScreenState extends State<HomeScreen> {
     _syncNativeFocusedLaunch();
   }
 
+  void _recentsDiagnostic(RecentsDiagnosticEvent event) {
+    if (!mounted) return;
+    if (event == RecentsDiagnosticEvent.returnEntry || event == RecentsDiagnosticEvent.returnDone) {
+      RecentsFixtureDiagnostic.instance.noteReturn(event == RecentsDiagnosticEvent.returnDone);
+    }
+    if (!_settingsOpen || !RecentsFixtureDiagnostic.instance.enabled) return;
+    RecentsFixtureDiagnostic.instance.record(event, focused: _settingsHasFocus,
+      ready: _settingsRowsReady, queued: _settingsKeyQueue.length);
+  }
+
   bool get _settingsHasFocus {
     final node = FocusManager.instance.primaryFocus;
     return node != null &&
@@ -4561,6 +4572,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _settingsKeyQueue.add(action);
+    _recentsDiagnostic(RecentsDiagnosticEvent.queued);
     _scheduleSettingsKeyQueue(0);
   }
 
@@ -4606,6 +4618,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Up/down (and left/right) step through the Settings rows in reading
   /// order; the first press focuses the first row.
   void _moveSettingsFocus(TraversalDirection direction) {
+    _recentsDiagnostic(RecentsDiagnosticEvent.move);
     final forward =
         direction == TraversalDirection.down ||
         direction == TraversalDirection.right;
@@ -4613,6 +4626,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ? FocusManager.instance.primaryFocus!
         : _settingsFocus;
     final moved = forward ? from.nextFocus() : from.previousFocus();
+    _recentsDiagnostic(RecentsDiagnosticEvent.moved);
     if (moved) {
       _click(UiClick.move);
     }
@@ -4621,6 +4635,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// A on Settings: activate the focused row (button, switch). False when
   /// no row is focused.
   bool _activateSettingsRow() {
+    _recentsDiagnostic(RecentsDiagnosticEvent.confirm);
     if (!_settingsHasFocus) {
       return false;
     }
@@ -4633,6 +4648,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return false;
     }
     _click(UiClick.select);
+    _recentsDiagnostic(RecentsDiagnosticEvent.activate);
     Actions.invoke(context, const ActivateIntent());
     return true;
   }
@@ -5286,6 +5302,8 @@ class _HomeScreenState extends State<HomeScreen> {
       _markMenuClosed();
       _settingsOpen = true;
     });
+    RecentsFixtureDiagnostic.instance.open();
+    _recentsDiagnostic(RecentsDiagnosticEvent.open);
   }
 
   /// Native `settings-autostart` peer Toggled; the runner already updated
@@ -5488,6 +5506,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Runner waited on a tracked local process and restored chrome/foreground.
   Future<void> _gameExitedFromNative() async {
+    _recentsDiagnostic(RecentsDiagnosticEvent.returnEntry);
     if (!mounted) {
       return;
     }
@@ -5496,6 +5515,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) {
       setState(() {});
       _achievementsReturned('game_exit');
+      _recentsDiagnostic(RecentsDiagnosticEvent.returnDone);
     }
   }
 
