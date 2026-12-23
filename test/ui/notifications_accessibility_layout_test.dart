@@ -132,7 +132,7 @@ void main() {
         visible();
       }
 
-      for (final factor in [2.25, 1.0, 1.4, 2.0, 2.25, 1.0, 2.25]) {
+      for (final factor in [2.50, 2.25, 1.0, 1.4, 2.0, 2.50, 1.0, 2.25]) {
         t.platformDispatcher.textScaleFactorTestValue = factor;
         await frames();
         for (final target in [

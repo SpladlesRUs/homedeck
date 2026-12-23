@@ -110,11 +110,13 @@ class NotificationsPanel extends StatelessWidget {
                 ),
                 child: SafeArea(
                   child: Padding(
+                    // Reserve list height as enlarged text consumes chrome
+                    // height, preserving the delivered text scale.
                     padding: EdgeInsets.fromLTRB(
                       22 * scale,
-                      20 * scale,
+                      20 * scale / textScale,
                       22 * scale,
-                      18 * scale,
+                      18 * scale / textScale,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
