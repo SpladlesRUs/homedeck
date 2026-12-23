@@ -92,6 +92,40 @@ class JumpBackStrip extends StatelessWidget {
   /// Height the strip wants at [scale] (label + cards).
   static double heightFor(double scale) => 150 * scale;
 
+  double _height(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    if (scaler.scale(14) <= 28) return heightFor(scale);
+    double line(double size, FontWeight weight, [double? height]) {
+      final p = TextPainter(
+        text: TextSpan(
+          text: 'Ag',
+          style: DefaultTextStyle.of(context).style.merge(
+            TextStyle(
+              fontSize: size * scale,
+              fontWeight: weight,
+              height: height,
+            ),
+          ),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final h = p.height;
+      p.dispose();
+      return h;
+    }
+
+    final needed =
+        line(15, FontWeight.w800) +
+        6 * scale +
+        line(15, FontWeight.w800, 1.15) +
+        line(12.5, FontWeight.w600) +
+        10 * scale +
+        4;
+    return (needed > heightFor(scale) ? needed : heightFor(scale)) + 4 * scale;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (apps.isEmpty) {
@@ -104,7 +138,7 @@ class JumpBackStrip extends StatelessWidget {
       container: true,
       label: 'Jump back in',
       child: SizedBox(
-        height: heightFor(scale),
+        height: _height(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -253,14 +287,33 @@ class _JumpBackCard extends StatelessWidget {
               // Reserve the last-played line before choosing title lines. The
               // full name stays on the card semantics even when ellipsized.
               final textScaler = MediaQuery.textScalerOf(context);
+              double line(double size, FontWeight weight, [double? height]) {
+                final p = TextPainter(
+                  text: TextSpan(
+                    text: 'Ag',
+                    style: DefaultTextStyle.of(context).style.merge(
+                      TextStyle(
+                        fontSize: size * scale,
+                        fontWeight: weight,
+                        height: height,
+                      ),
+                    ),
+                  ),
+                  textDirection: Directionality.of(context),
+                  textScaler: textScaler,
+                  maxLines: 1,
+                )..layout();
+                final h = p.height;
+                p.dispose();
+                return h;
+              }
+
               final playedHeight = played.isEmpty
                   ? 0.0
-                  : textScaler.scale((large ? 12.5 : 11) * scale) * 1.2 +
-                        4 * scale;
+                  : line(large ? 12.5 : 11, FontWeight.w600) + 4 * scale;
               final titleLines =
                   ((coverHeight - playedHeight) /
-                          (textScaler.scale((large ? 15 : 12.5) * scale) *
-                              1.15))
+                          line(large ? 15 : 12.5, FontWeight.w800, 1.15))
                       .floor()
                       .clamp(1, large ? 3 : 2);
               final coverWidth = (coverHeight * 0.75).clamp(

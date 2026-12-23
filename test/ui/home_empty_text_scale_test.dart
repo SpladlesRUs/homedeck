@@ -10,8 +10,8 @@ import '../helpers/test_harness.dart';
 
 void main() {
   for (final small in [false, true]) {
-    for (final factor in [1.0, 1.01, 1.4, 2.0]) {
-      for (final panel in factor == 2 ? [false] : [false, true]) {
+    for (final factor in [1.0, 1.01, 1.4, 2.0, 2.25, 2.5]) {
+      for (final panel in factor >= 2 ? [false] : [false, true]) {
         testWidgets('one app small=$small text=$factor notifications=$panel', (
           t,
         ) async {

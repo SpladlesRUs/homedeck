@@ -374,7 +374,8 @@ class HomeTopBar extends StatelessWidget {
     // the edit/bell targets remain visible without reducing the text scaler.
     final reflow =
         MediaQuery.textScalerOf(context).scale(14) > 14 &&
-        MediaQuery.sizeOf(context).width < 900;
+        ((homeLayout && MediaQuery.textScalerOf(context).scale(14) > 28) ||
+            MediaQuery.sizeOf(context).width < (homeLayout ? 1100 : 900));
     if (reflow && homeLayout) {
       return Padding(
         padding: EdgeInsets.fromLTRB(
@@ -390,12 +391,14 @@ class HomeTopBar extends StatelessWidget {
               children: [
                 ProfileCluster(metrics: metrics, onFriends: onFriends),
                 const Spacer(),
-                TitlePill(
-                  title: title,
-                  metrics: metrics,
-                  pageCount: pageCount,
-                  page: page,
-                  onSelectPage: onSelectPage,
+                Flexible(
+                  child: TitlePill(
+                    title: title,
+                    metrics: metrics,
+                    pageCount: pageCount,
+                    page: page,
+                    onSelectPage: onSelectPage,
+                  ),
                 ),
                 SizedBox(width: 8 * metrics.scale),
                 const HintBadge(label: 'RT'),

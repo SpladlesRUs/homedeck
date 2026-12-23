@@ -38,6 +38,7 @@ class AppTile extends StatelessWidget {
     this.picked = false,
     this.hidden = false,
     this.homeBadge = false,
+    this.homeFace = false,
   });
 
   final AppRecord app;
@@ -49,6 +50,7 @@ class AppTile extends StatelessWidget {
   /// a hidden badge.
   final bool hidden;
   final bool homeBadge;
+  final bool homeFace;
 
   /// False on M75 Carousel / XMB rows: a FocusNode that gains focus on its
   /// own (Flutter restoring focus to a node the same game shares with
@@ -73,7 +75,29 @@ class AppTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    var badgeWidth = 0.0;
+    if (homeFace && AppearanceScope.of(context).platformIcons) {
+      final p = TextPainter(
+        text: TextSpan(
+          text: platformBadgeLabel(app),
+          style: DefaultTextStyle.of(context).style.merge(
+            const TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ),
+        textScaler: MediaQuery.textScalerOf(context),
+        textDirection: Directionality.of(context),
+        maxLines: 1,
+      )..layout();
+      badgeWidth = p.width + 18;
+      p.dispose();
+    }
     final base = TileFace(
+      minContentWidth: badgeWidth,
+      wide: homeBadge,
       metrics: metrics,
       focused: focused,
       hovered: hovered,
@@ -383,7 +407,13 @@ class TileFace extends StatefulWidget {
     required this.focused,
     required this.hovered,
     required this.child,
+    this.wide = false,
+    this.minContentWidth = 0,
   });
+
+  /// Enlarged Home cells retain their width when height limits the face.
+  final bool wide;
+  final double minContentWidth;
 
   /// Lift when keyboard / gamepad / mouse focus lands on a tile.
   static const focusedScale = 1.08;
@@ -484,7 +514,12 @@ class TileFaceState extends State<TileFace>
                   key: focused
                       ? const ValueKey('tile-focus-ring')
                       : const ValueKey('tile-face-calm'),
-                  width: side,
+                  width: widget.wide
+                      ? constraints.maxWidth
+                      : math.min(
+                          constraints.maxWidth,
+                          math.max(side, widget.minContentWidth),
+                        ),
                   height: side,
                   padding: EdgeInsets.all(focused ? ring : 0),
                   decoration: BoxDecoration(
@@ -555,10 +590,13 @@ class PlatformBadge extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           color: Colors.white,
           fontWeight: FontWeight.w800,
           fontSize: 9,
+          // Keep the requested font size while removing surplus line leading
+          // from short Home cells; raster tests guard the actual glyph ink.
+          height: compact ? 1 : null,
           letterSpacing: 0.5,
         ),
       ),

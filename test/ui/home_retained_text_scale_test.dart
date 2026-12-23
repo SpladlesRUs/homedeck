@@ -8,7 +8,7 @@ import '../helpers/test_harness.dart';
 
 void main() {
   for (final small in [false, true]) {
-    for (final factor in [1.0, 2.0, 2.25]) {
+    for (final factor in [1.0, 2.0, 2.25, 2.5]) {
       for (final route in ['home', 'home-seeded', 'escape', 'activate']) {
         testWidgets('Home scale=$factor small=$small route=$route', (t) async {
           t.view.physicalSize = small
