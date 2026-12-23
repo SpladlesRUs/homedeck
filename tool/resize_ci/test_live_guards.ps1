@@ -1,12 +1,18 @@
 param([Parameter(Mandatory)][string]$Report)
 $ErrorActionPreference='Stop'
-@{status='started';matched_trials=$false;pixels='none'}|ConvertTo-Json|Set-Content $Report
-trap { @{status='failed-or-unsupported';error=$_.Exception.Message;matched_trials=$false;pixels='none'}|ConvertTo-Json|Set-Content $Report;break }
+[IO.File]::WriteAllText($Report,'{"status":"entered","pixels":"none","matched_trials":false}')
+. (Join-Path $PSScriptRoot 'guard-receipts.ps1')
+$events=Join-Path (Split-Path $Report) 'child-stages.jsonl'
+Write-GuardReceipt $events 'child-entry'
+trap { Write-GuardReceipt $events 'child-error' $_.Exception.GetType().Name;Write-GuardResult $Report @{status='failed-or-unsupported';error_type=$_.Exception.GetType().FullName;pixels='none';matched_trials=$false};break }
+Write-GuardReceipt $events 'compile-metadata'
 Add-Type -Path (Join-Path $PSScriptRoot 'MetadataResize.cs')
+Write-GuardReceipt $events 'compile-metadata' 'returned'
+Write-GuardReceipt $events 'compile-window-interop'
 Add-Type @'
 using System;using System.Runtime.InteropServices;
 public static class SyntheticGuards {
- public delegate IntPtr Proc(IntPtr h,uint m,IntPtr w,IntPtr l);
+ [UnmanagedFunctionPointer(CallingConvention.Winapi)]public delegate IntPtr Proc(IntPtr h,uint m,IntPtr w,IntPtr l);
  [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]public struct WC{public uint style;public Proc proc;public int cls,win;public IntPtr instance,icon,cursor,brush;public string menu,name;}
  static Proc callback=DefWindowProc;
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern ushort RegisterClass(ref WC c);
@@ -26,36 +32,66 @@ public static class SyntheticGuards {
  public static bool Unregister(){return UnregisterClass("FLUTTERVIEW",IntPtr.Zero);}
 }
 '@
+Write-GuardReceipt $events 'compile-window-interop' 'returned'
 $root=[IntPtr]::Zero;$child=[IntPtr]::Zero;$probe=$null;$registered=$false
+Write-GuardReceipt $events 'set-dpi'
 $prior=[SyntheticGuards]::SetThreadDpiAwarenessContext([IntPtr](-4))
+Write-GuardReceipt $events 'set-dpi' 'returned'
 try{
  if($prior -eq [IntPtr]::Zero -or -not [SyntheticGuards]::AreDpiAwarenessContextsEqual([SyntheticGuards]::GetThreadDpiAwarenessContext(),[IntPtr](-4))){throw 'Unsupported PMv2 thread context'}
+Write-GuardReceipt $events 'register-class'
  [SyntheticGuards]::Register();$registered=$true
- $root=[SyntheticGuards]::CreateWindowEx(0,'STATIC','Owned guard control',0x90000000,40,40,200,100,[IntPtr]::Zero,[IntPtr]::Zero,[IntPtr]::Zero,[IntPtr]::Zero)
+Write-GuardReceipt $events 'register-class' 'returned'
+Write-GuardReceipt $events 'create-root'
+ $root=[SyntheticGuards]::CreateWindowEx(0,'STATIC','Owned guard control',([Convert]::ToUInt32('90000000',16)),40,40,200,100,[IntPtr]::Zero,[IntPtr]::Zero,[IntPtr]::Zero,[IntPtr]::Zero)
+Write-GuardReceipt $events 'create-root' 'returned'
+Write-GuardReceipt $events 'create-child'
  $child=[SyntheticGuards]::CreateWindowEx(0,'FLUTTERVIEW','',0x50000000,0,0,200,100,$root,[IntPtr]::Zero,[IntPtr]::Zero,[IntPtr]::Zero)
+Write-GuardReceipt $events 'create-child' 'returned'
  if($root -eq [IntPtr]::Zero -or $child -eq [IntPtr]::Zero){throw 'Synthetic windows unavailable'}
+Write-GuardReceipt $events 'foreground-and-focus'
  [void][SyntheticGuards]::SetForegroundWindow($root);[void][SyntheticGuards]::SetFocus($child)
+Write-GuardReceipt $events 'foreground-and-focus' 'returned'
  $self=[Diagnostics.Process]::GetCurrentProcess()
+Write-GuardReceipt $events 'create-probe'
  $probe=[ResizeMetadata.NativeSession]::new($PID,$self.StartTime.ToUniversalTime().Ticks,$self.MainModule.FileName,$root.ToInt64())
+Write-GuardReceipt $events 'create-probe' 'returned'
+Write-GuardReceipt $events 'read-positive'
  $a=$probe.Read();$b=$probe.Read()
+Write-GuardReceipt $events 'read-positive' 'returned'
  if([ResizeMetadata.Qualification]::Reject($a,$b,$false) -ne 'coherent-metadata-only'){throw 'Synthetic positive guard unavailable'}
+Write-GuardReceipt $events 'clear-focus'
  [void][SyntheticGuards]::SetFocus([IntPtr]::Zero)
+Write-GuardReceipt $events 'clear-focus' 'returned'
  if([SyntheticGuards]::GetForegroundWindow() -ne $root -or [SyntheticGuards]::GetFocus() -ne [IntPtr]::Zero){throw 'Unsupported focus-only loss'}
+Write-GuardReceipt $events 'read-focus-loss'
  $a=$probe.Read();$b=$probe.Read()
+Write-GuardReceipt $events 'read-focus-loss' 'returned'
  if([ResizeMetadata.Qualification]::Reject($a,$b,$false) -ne 'foreign-focus'){throw 'Focus-only loss accepted'}
  'PASS live focus-only loss with unchanged foreground rejected per sample'
+Write-GuardReceipt $events 'regain-focus'
  [void][SyntheticGuards]::SetFocus($child)
+Write-GuardReceipt $events 'regain-focus' 'returned'
+Write-GuardReceipt $events 'read-regain'
  if([ResizeMetadata.Qualification]::Reject($probe.Read(),$probe.Read(),$false) -ne 'coherent-metadata-only'){throw 'Synthetic regain failed'}
+Write-GuardReceipt $events 'read-regain' 'returned'
+Write-GuardReceipt $events 'destroy-child'
  if(-not [SyntheticGuards]::DestroyWindow($child)){throw 'Child destruction failed'};$child=[IntPtr]::Zero
+Write-GuardReceipt $events 'destroy-child' 'returned'
  if($probe.Read().Nonce){throw 'Destroyed child nonce accepted'}
  'PASS destroyed same-PID child rejected; actual numeric HWND recycling UNSUPPORTED (not forced or claimed)'
-}finally{
- if($probe){$probe.Dispose()}
- if($child -ne [IntPtr]::Zero){[void][SyntheticGuards]::DestroyWindow($child)}
- if($root -ne [IntPtr]::Zero){if(-not [SyntheticGuards]::DestroyWindow($root)){throw 'Root teardown failed'};if([SyntheticGuards]::IsWindow($root)){throw 'Root still live'}}
- if($registered -and -not [SyntheticGuards]::Unregister()){throw 'Class teardown failed'}
- if($prior -ne [IntPtr]::Zero){[void][SyntheticGuards]::SetThreadDpiAwarenessContext($prior);if(-not [SyntheticGuards]::AreDpiAwarenessContextsEqual([SyntheticGuards]::GetThreadDpiAwarenessContext(),$prior)){throw 'DPI restoration failed'}}
+ }finally{
+ $cleanup=[ordered]@{}
+ Invoke-GuardCleanupStep $events 'cleanup-probe' {if($probe){$probe.Dispose()}} $cleanup
+ Invoke-GuardCleanupStep $events 'cleanup-child' {if($child -ne [IntPtr]::Zero){if(-not [SyntheticGuards]::DestroyWindow($child)){throw 'Child teardown failed'}}} $cleanup
+ Invoke-GuardCleanupStep $events 'cleanup-root' {if($root -ne [IntPtr]::Zero){if(-not [SyntheticGuards]::DestroyWindow($root)){throw 'Root teardown failed'};if([SyntheticGuards]::IsWindow($root)){throw 'Root still live'}}} $cleanup
+ Invoke-GuardCleanupStep $events 'cleanup-class' {if($registered -and -not [SyntheticGuards]::Unregister()){throw 'Class teardown failed'}} $cleanup
+ Invoke-GuardCleanupStep $events 'cleanup-dpi' {if($prior -ne [IntPtr]::Zero){[void][SyntheticGuards]::SetThreadDpiAwarenessContext($prior);if(-not [SyntheticGuards]::AreDpiAwarenessContextsEqual([SyntheticGuards]::GetThreadDpiAwarenessContext(),$prior)){throw 'DPI restoration failed'}}} $cleanup
+ Write-GuardResult (Join-Path (Split-Path $Report) 'child-cleanup.json') $cleanup
+ if(@($cleanup.Values|Where-Object{$_ -ne 'returned'}).Count -ne 0){throw 'Child cleanup incomplete'}
 }
+
 'PASS PMv2 context set/verified/restored and owned windows/class removed; no real DPI transition'
 
-@{status='synthetic-guards-qualified';focus_only_loss=$true;focus_regain=$true;destroyed_child_rejected=$true;dpi_context_restored=$true;owned_windows_removed=$true;actual_hwnd_reuse='unsupported-not-forced';real_dpi_transition='unobserved';matched_trials=$false;pixels='none'}|ConvertTo-Json|Set-Content $Report
+Write-GuardReceipt $events 'child-complete' 'returned'
+Write-GuardResult $Report @{status='synthetic-guards-qualified';focus_only_loss=$true;focus_regain=$true;destroyed_child_rejected=$true;dpi_context_restored=$true;owned_windows_removed=$true;actual_hwnd_reuse='unsupported-not-forced';real_dpi_transition='unobserved';matched_trials=$false;pixels='none'}

@@ -33,6 +33,7 @@ jobs:
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/resize-admission" | Out-Null
           python tool/resize_ci/test_dart_stream.py (Get-Command dart).Source 2>&1 | Tee-Object "$env:RUNNER_TEMP/resize-admission/dart.log"
           if ($LASTEXITCODE -ne 0) { throw 'Independent Dart transport failed' }
+          & ./tool/resize_ci/test_guard_receipts.ps1 2>&1 | Tee-Object "$env:RUNNER_TEMP/resize-admission/receipt-tests.log"
           & ./tool/resize_ci/supervise-live-guards.ps1 2>&1 | Tee-Object "$env:RUNNER_TEMP/resize-admission/guards.log"
           if ($LASTEXITCODE -ne 0) { throw 'Synthetic live guards failed or unsupported' }
       - name: Preserve independent admission evidence
