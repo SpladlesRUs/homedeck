@@ -1,4 +1,5 @@
 $ErrorActionPreference='Stop'
+& (Join-Path $PSScriptRoot 'test_early_lifetime.ps1')
 . (Join-Path $PSScriptRoot 'lifecycle.ps1')
 . (Join-Path $PSScriptRoot 'guard-receipts.ps1')
 Add-Type -Path (Join-Path $PSScriptRoot 'OwnedClient.cs')
@@ -46,6 +47,7 @@ foreach($mode in $modes){
  foreach($path in @($script,$dir)){if($path.Contains('"')){throw 'Unsupported quote'}}
  $sampler=$null;$client=$null;$receipt=[ordered]@{mode=$mode;status='failed-closed';nonce=$nonce;wait_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none'}
  Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
+ $phase='arguments';$events=Join-Path $dir 'parent-stages.jsonl'
  try{
   $argsText='-NoProfile -NonInteractive -STA -File "'+$script+'" -Directory "'+$dir+'" -Mode '+$mode+' -Nonce '+$nonce
   $block=$envBlock
@@ -61,24 +63,38 @@ foreach($mode in $modes){
    $expected=if($mode -eq 'bad-assembly'){'0'*64}else{$build.dll_sha256}
    $argsText+=' -Assembly "'+$dll+'" -AssemblyHash '+$expected
   }
+  $phase='target-start';Write-GuardReceipt $events $phase
   $client=[OwnedClient]::Start($exe,$argsText,$block);$receipt.pid=$client.Pid
+  Write-GuardReceipt $events $phase 'returned'
   if($mode -in @('resolve-addtype','lookup-missing') -and $waitReady){
+   $phase='target-process-lookup';Write-GuardReceipt $events $phase
    $target=[Diagnostics.Process]::GetProcessById($client.Pid)
+   Write-GuardReceipt $events $phase 'returned'
    try{
+    $phase='target-start-time';Write-GuardReceipt $events $phase
+    $receipt.already_exited=$target.HasExited
     $ticks=$target.StartTime.ToUniversalTime().Ticks
+    Write-GuardReceipt $events $phase 'returned'
+    $phase='target-image';Write-GuardReceipt $events $phase
     if(-not [string]::Equals($target.MainModule.FileName,$exe,[StringComparison]::OrdinalIgnoreCase)){throw 'Sampler target mismatch'}
+    Write-GuardReceipt $events $phase 'returned'
+    $phase='sampler-arguments';Write-GuardReceipt $events $phase
     $sampleFile=Join-Path $dir 'owned-waits.txt'
     $sampleArgs=([string]$client.Pid)+' '+$ticks+' "'+$exe+'" "'+$sampleFile+'" '+$nonce
+    Write-GuardReceipt $events $phase 'returned'
+    $phase='sampler-start';Write-GuardReceipt $events $phase
     $sampler=[OwnedClient]::Start($waitExe,$sampleArgs,$envBlock)
-    $receipt.sampler_pid=$sampler.Pid;$receipt.sampler_sha256=(Get-FileHash $waitExe).Hash
+    $receipt.sampler_pid=$sampler.Pid;Write-GuardReceipt $events $phase 'returned'
+    $phase='sampler-hash';Write-GuardReceipt $events $phase
+    $receipt.sampler_sha256=(Get-FileHash $waitExe).Hash
    }finally{$target.Dispose()}
   }
-  $receipt.exited=$client.Wait(20000)
-  if($receipt.exited){$receipt.exit_code=$client.ExitCode}
- }catch{$receipt.error_type=$_.Exception.GetType().Name}
+ }catch{$receipt.setup_error=Get-GuardError $_ $phase}
  finally{
-  try{if($client){try{$receipt.job_empty=$client.StopAndDrain(5000)}finally{$client.Dispose();$receipt.disposed=$true}}}
-  finally{if($sampler){try{$receipt.sampler_job_empty=$sampler.StopAndDrain(5000)}finally{$sampler.Dispose();$receipt.sampler_disposed=$true}}}
+  if($client){Wait-GuardTarget $client $receipt $events}
+  if($client){Stop-GuardClient $client $receipt ''}
+  if($sampler){Stop-GuardClient $sampler $receipt 'sampler_'}
+  Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
   try{
    $path=Join-Path $dir 'raw.jsonl'
    if(-not (Test-Path $path) -or (Get-Item $path).Length -gt 8192){throw 'Missing/bounded raw evidence'}
@@ -87,8 +103,8 @@ foreach($mode in $modes){
    $receipt.stages=@($rows|ForEach-Object{$_.stage})
    $receipt.order_index=$order
    $good=if($mode -eq 'blocked'){-not $receipt.exited -and $rows[-1].stage -eq 'injected-block'}elseif($mode -eq 'bad-assembly'){$receipt.exited -and $receipt.exit_code -eq 9 -and $rows[-1].stage -eq 'assembly-hash-rejected'}elseif($mode -in @('failure','pair-json-shadow')){$receipt.exited -and $receipt.exit_code -eq 7 -and $rows[-1].stage -eq 'failed'}else{$receipt.exited -and $receipt.exit_code -eq 0 -and $rows[-1].stage -eq 'complete'}
-   if($good -and $receipt.job_empty -and $receipt.disposed -and (-not $sampler -or ($receipt.sampler_job_empty -and $receipt.sampler_disposed))){$receipt.status='control-passed'}
-  }catch{$receipt.evidence_error=$_.Exception.GetType().Name}
+   if($good -and -not $receipt.setup_error -and -not $receipt.wait_error -and $receipt.job_empty -and $receipt.disposed -and (-not $sampler -or ($receipt.sampler_job_empty -and $receipt.sampler_disposed))){$receipt.status='control-passed'}
+  }catch{$receipt.evidence_error=Get-GuardError $_ 'raw-evidence'}
   Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
  }
  if($receipt.status -ne 'control-passed'){$failed=$true}

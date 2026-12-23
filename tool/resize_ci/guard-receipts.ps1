@@ -65,3 +65,21 @@ function Invoke-GuardCleanupStep([string]$Events,[string]$Stage,[scriptblock]$Ac
  try{Write-GuardReceipt $Events $Stage $(if($failed){'failed'}else{'returned'})}catch{$failed=$true}
  $Ledger[$Stage]=if($failed){'failed'}else{'returned'}
 }
+function Get-GuardError($Record,[string]$Phase) {
+ # No raw message/stack/paths/environment; retain types, code and owned script line.
+ $id=[string]$Record.FullyQualifiedErrorId
+ if($id.Length -gt 160){$id=$id.Substring(0,160)}
+ return @{phase=$Phase;type=$Record.Exception.GetType().FullName;hresult=$Record.Exception.HResult;id=$id;line=$Record.InvocationInfo.ScriptLineNumber;category=[string]$Record.CategoryInfo.Category;inner_type=$(if($Record.Exception.InnerException){$Record.Exception.InnerException.GetType().FullName}else{'none'})}
+}
+function Wait-GuardTarget($Client,$Receipt,[string]$Events) {
+ try{
+  Write-GuardReceipt $Events 'target-wait'
+  $Receipt.wait_performed=$true;$Receipt.exited=$Client.Wait(20000)
+  if($Receipt.exited){$Receipt.exit_code=$Client.ExitCode}
+  Write-GuardReceipt $Events 'target-wait' 'returned'
+ }catch{$Receipt.wait_error=Get-GuardError $_ 'target-wait'}
+}
+function Stop-GuardClient($Client,$Receipt,[string]$Prefix) {
+ try{$Receipt[$Prefix+'job_empty']=$Client.StopAndDrain(5000)}catch{$Receipt[$Prefix+'drain_error']=Get-GuardError $_ ($Prefix+'drain')}
+ finally{try{$Client.Dispose();$Receipt[$Prefix+'disposed']=$true}catch{$Receipt[$Prefix+'dispose_error']=Get-GuardError $_ ($Prefix+'dispose')}}
+}
