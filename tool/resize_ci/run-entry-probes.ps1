@@ -59,6 +59,7 @@ foreach($item in $modes){
  if($item -in @('resolve-addtype','lookup-missing','pair-compile-u','pair-compile-u2','pair-json-u','pair-json-u2','pair-path-u','pair-path-u2','pair-json-shadow')){$cases+=@{mode=$item;setup='Trusted'}}
 }
 $cases+=@{mode='raw';setup='TrustedBadHash'}
+foreach($missing in @('lookup-missing-qualified','lookup-missing-ignore','lookup-missing-api','lookup-missing-target')){$cases+=@{mode=$missing;setup='Trusted'}}
 foreach($spec in $cases){
  $mode=$spec.mode;$setup=$spec.setup;$caseName=if($setup -eq 'Baseline'){$mode}else{$setup+'-'+$mode}
  $order++
@@ -86,14 +87,14 @@ foreach($spec in $cases){
    $expected=if($mode -eq 'bad-assembly'){'0'*64}else{$build.dll_sha256}
    $argsText+=' -Assembly "'+$dll+'" -AssemblyHash '+$expected
   }
-  if($mode -in @('resolve-addtype','lookup-missing')){
+  if($mode -eq 'resolve-addtype' -or $mode.StartsWith('lookup-missing')){
    if(-not $hooksReady){throw 'Lookup hooks unqualified'}
    $argsText+=' -LookupHooks "'+$hooks+'" -LookupHash '+(Get-FileHash $hooks).Hash.ToLowerInvariant()
   }
   $phase='target-start';Write-GuardReceipt $events $phase
   $client=[OwnedClient]::Start($exe,$argsText,$block);$receipt.pid=$client.Pid
   Write-GuardReceipt $events $phase 'returned'
-  if($mode -in @('resolve-addtype','lookup-missing') -and $waitReady){
+  if(($mode -eq 'resolve-addtype' -or $mode.StartsWith('lookup-missing')) -and $waitReady){
    $phase='target-process-lookup';Write-GuardReceipt $events $phase
    $target=[Diagnostics.Process]::GetProcessById($client.Pid)
    Write-GuardReceipt $events $phase 'returned'
@@ -120,7 +121,7 @@ foreach($spec in $cases){
  finally{
   if($client){Wait-GuardTarget $client $receipt $events}
   if($client){Stop-GuardClient $client $receipt ''}
-  if($sampler){Stop-GuardClient $sampler $receipt 'sampler_'}
+  if($sampler){try{$receipt.sampler_exited=$sampler.Wait(0);if($receipt.sampler_exited){$receipt.sampler_exit_code=$sampler.ExitCode}}catch{$receipt.sampler_exit_error=Get-GuardError $_ 'sampler-exit'};Stop-GuardClient $sampler $receipt 'sampler_'}
   Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
   try{
    $path=Join-Path $dir 'raw.jsonl'

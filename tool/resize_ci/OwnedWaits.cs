@@ -25,7 +25,7 @@ public static class OwnedWaits {
    using(var p=Process.GetProcessById(pid)){
     Own(p,ticks,exe);Log("identity-verified");
     // Wait for an owned process to exit, not a timing gate or success heuristic.
-    if(p.WaitForExit(5000)){Log("target-exited-before-sample");return 0;}
+    if(p.WaitForExit(5000)){Log("target-exited-before-sample");Log("collector-complete reason=target-exited");return 0;}
     for(int round=1;round<=3;round++){
     Own(p,ticks,exe);Log("round="+round);
     IntPtr s=OpenThreadWaitChainSession(0,IntPtr.Zero);

@@ -82,10 +82,22 @@ try{
   if($command.ImplementingType.FullName -ne 'Microsoft.PowerShell.Commands.AddTypeCommand'){throw 'wrong implementation'}
   Raw 'complete';exit 0
  }
- if($Mode -eq 'lookup-missing'){
+ if($Mode.StartsWith('lookup-missing')){
+  $name='OwnedMissing_'+$Nonce;$beforeErrors=$Error.Count
   Raw 'before-missing-imported-lookup'
-  $command=Get-Command ('OwnedMissing_'+$Nonce) -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue
+  if($Mode -eq 'lookup-missing-qualified'){
+   $command=Microsoft.PowerShell.Core\Get-Command $name -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue
+  }elseif($Mode -eq 'lookup-missing-ignore'){
+   $command=Get-Command $name -CommandType Cmdlet -ListImported -ErrorAction Ignore
+  }elseif($Mode -eq 'lookup-missing-api'){
+   $command=$ExecutionContext.SessionState.InvokeCommand.GetCommand($name,[Management.Automation.CommandTypes]::Cmdlet)
+  }elseif($Mode -eq 'lookup-missing-target'){
+   $command=Microsoft.PowerShell.Core\Get-Command ('Microsoft.PowerShell.Utility\'+$name) -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue
+  }elseif($Mode -eq 'lookup-missing'){
+   $command=Get-Command $name -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue
+  }else{throw 'Unknown missing control'}
   Raw 'after-missing-imported-lookup'
+  Raw $(if($Error.Count -gt $beforeErrors){'error-record-added'}else{'no-error-record-added'})
   if($null -ne $command){throw 'missing command accepted'}
   Raw 'complete';exit 0
  }
