@@ -73,6 +73,11 @@ class NotificationsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final clearFocused = entries.isNotEmpty && focus == entries.length;
+    // Let enlarged text use more of the window before wrapping the fixed
+    // header/footer into the list's height. Parent constraints cap the width.
+    final textScale =
+        (MediaQuery.textScalerOf(context).scale(22 * scale) / (22 * scale))
+            .clamp(1.0, double.infinity);
     return Actions(
       actions: {
         DismissOverlayIntent: CallbackAction<DismissOverlayIntent>(
@@ -90,7 +95,7 @@ class NotificationsPanel extends StatelessWidget {
             alignment: Alignment.centerRight,
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: 440 * scale,
+                maxWidth: 440 * scale * textScale,
                 minWidth: 320 * scale,
               ),
               child: Material(
