@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][string]$Mode,[Parameter(Mandatory)][string]$Nonce,[string]$Assembly,[string]$AssemblyHash,[string]$LookupHooks,[string]$LookupHash)
+param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][string]$Mode,[Parameter(Mandatory)][string]$Nonce,[string]$Assembly,[string]$AssemblyHash,[string]$LookupHooks,[string]$LookupHash,[string]$Setup='Baseline',[string]$UtilityHash,[string]$ManagementHash)
 $ErrorActionPreference='Stop'
 # Intentionally no cmdlet, module autoload, pipeline or JSON serializer in raw path.
 function Raw([string]$stage){
@@ -18,6 +18,22 @@ try{
   $null=[Reflection.Assembly]::LoadFile($LookupHooks)
   [LookupHooks]::Install($ExecutionContext.InvokeCommand,[IO.Path]::Combine($Directory,'lookup-events.txt'))
   Raw 'after-hook-load'
+ }
+ if($Setup -ne 'Baseline'){
+  if($Setup -ne 'Trusted' -and $Setup -ne 'TrustedBadHash'){throw 'unknown setup'}
+  foreach($name in @('Microsoft.PowerShell.Utility','Microsoft.PowerShell.Management')){
+   $manifest=[IO.Path]::Combine($PSHOME,'Modules',$name,($name+'.psd1'))
+   $expected=if($name -eq 'Microsoft.PowerShell.Utility'){$UtilityHash}else{$ManagementHash}
+   Raw ('before-manifest-hash-'+$name.Replace('.','-'))
+   $f=[IO.File]::OpenRead($manifest);$hasher=[Security.Cryptography.SHA256]::Create()
+   try{$actual=[BitConverter]::ToString($hasher.ComputeHash($f)).Replace('-','').ToLowerInvariant()}finally{$f.Dispose();$hasher.Dispose()}
+   if($actual -ne $expected){Raw 'manifest-hash-rejected';throw 'manifest mismatch'}
+   Raw ('before-trusted-import-'+$name.Replace('.','-'))
+   $loaded=Microsoft.PowerShell.Core\Import-Module -Name $manifest -PassThru -ErrorAction Stop
+   Raw ('after-trusted-import-'+$name.Replace('.','-'))
+   if($loaded.Name -ne $name -or -not [string]::Equals($loaded.Path,$manifest,[StringComparison]::OrdinalIgnoreCase)){throw 'foreign module'}
+  }
+  Raw 'trusted-setup-complete'
  }
  if($Mode.StartsWith('pair-')){
   $qualified=$Mode.EndsWith('-q') -or $Mode.EndsWith('-q2')

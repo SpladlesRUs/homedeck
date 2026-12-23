@@ -48,15 +48,31 @@ $modes=@('raw','resolve-addtype','compile-tiny','compile-tiny-modules','streams'
 $modes+=@('pair-compile-q','pair-compile-u','pair-compile-u2','pair-compile-q2',
  'pair-json-u','pair-json-q','pair-json-q2','pair-json-u2',
  'pair-path-q','pair-path-u','pair-path-u2','pair-path-q2','pair-json-shadow')
-foreach($mode in $modes){
+$moduleRoot=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/Modules'
+$utilityManifest=Join-Path $moduleRoot 'Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1'
+$managementManifest=Join-Path $moduleRoot 'Microsoft.PowerShell.Management/Microsoft.PowerShell.Management.psd1'
+$utilityHash=(Get-FileHash $utilityManifest).Hash.ToLowerInvariant();$managementHash=(Get-FileHash $managementManifest).Hash.ToLowerInvariant()
+Write-GuardResult (Join-Path $out 'trusted-manifests.json') @{utility=$utilityManifest;utility_sha256=$utilityHash;management=$managementManifest;management_sha256=$managementHash;trust='system-PowerShell-location-pinned-by-parent';pixels='none'}
+$cases=@()
+foreach($item in $modes){
+ $cases+=@{mode=$item;setup='Baseline'}
+ if($item -in @('resolve-addtype','lookup-missing','pair-compile-u','pair-compile-u2','pair-json-u','pair-json-u2','pair-path-u','pair-path-u2','pair-json-shadow')){$cases+=@{mode=$item;setup='Trusted'}}
+}
+$cases+=@{mode='raw';setup='TrustedBadHash'}
+foreach($spec in $cases){
+ $mode=$spec.mode;$setup=$spec.setup;$caseName=if($setup -eq 'Baseline'){$mode}else{$setup+'-'+$mode}
  $order++
- $dir=Join-Path $out $mode;New-Item -ItemType Directory $dir|Out-Null;$nonce=[guid]::NewGuid().ToString('N')
+ $dir=Join-Path $out $caseName;New-Item -ItemType Directory $dir|Out-Null;$nonce=[guid]::NewGuid().ToString('N')
  foreach($path in @($script,$dir)){if($path.Contains('"')){throw 'Unsupported quote'}}
- $sampler=$null;$client=$null;$receipt=[ordered]@{mode=$mode;status='failed-closed';nonce=$nonce;wait_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none'}
+ $sampler=$null;$client=$null;$receipt=[ordered]@{mode=$mode;setup=$setup;status='failed-closed';nonce=$nonce;wait_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none'}
  Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
  $phase='arguments';$events=Join-Path $dir 'parent-stages.jsonl'
  try{
   $argsText='-NoProfile -NonInteractive -STA -File "'+$script+'" -Directory "'+$dir+'" -Mode '+$mode+' -Nonce '+$nonce
+  if($setup -ne 'Baseline'){
+   $u=if($setup -eq 'TrustedBadHash'){'0'*64}else{$utilityHash}
+   $argsText+=' -Setup '+$setup+' -UtilityHash '+$u+' -ManagementHash '+$managementHash
+  }
   $block=$envBlock
   if($mode -eq 'compile-tiny-modules'){
    $modules=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/Modules'
@@ -113,7 +129,7 @@ foreach($mode in $modes){
    foreach($row in $rows){if($row.pid -ne $receipt.pid -or $row.nonce -ne $nonce){throw 'Foreign raw writer'}}
    $receipt.stages=@($rows|ForEach-Object{$_.stage})
    $receipt.order_index=$order
-   $good=if($mode -eq 'blocked'){-not $receipt.exited -and $rows[-1].stage -eq 'injected-block'}elseif($mode -eq 'bad-assembly'){$receipt.exited -and $receipt.exit_code -eq 9 -and $rows[-1].stage -eq 'assembly-hash-rejected'}elseif($mode -in @('failure','pair-json-shadow')){$receipt.exited -and $receipt.exit_code -eq 7 -and $rows[-1].stage -eq 'failed'}else{$receipt.exited -and $receipt.exit_code -eq 0 -and $rows[-1].stage -eq 'complete'}
+   $good=if($setup -eq 'TrustedBadHash'){$receipt.exited -and $receipt.exit_code -eq 7 -and $receipt.stages -contains 'manifest-hash-rejected'}elseif($mode -eq 'blocked'){-not $receipt.exited -and $rows[-1].stage -eq 'injected-block'}elseif($mode -eq 'bad-assembly'){$receipt.exited -and $receipt.exit_code -eq 9 -and $rows[-1].stage -eq 'assembly-hash-rejected'}elseif($mode -in @('failure','pair-json-shadow')){$receipt.exited -and $receipt.exit_code -eq 7 -and $rows[-1].stage -eq 'failed'}else{$receipt.exited -and $receipt.exit_code -eq 0 -and $rows[-1].stage -eq 'complete'}
    if($good -and -not $receipt.setup_error -and -not $receipt.wait_error -and $receipt.job_empty -and $receipt.disposed -and (-not $sampler -or ($receipt.sampler_job_empty -and $receipt.sampler_disposed))){$receipt.status='control-passed'}
   }catch{$receipt.evidence_error=Get-GuardError $_ 'raw-evidence'}
   Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
