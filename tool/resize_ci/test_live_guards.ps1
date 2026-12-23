@@ -1,9 +1,25 @@
 param([Parameter(Mandatory)][string]$Report)
 $ErrorActionPreference='Stop'
-[IO.File]::WriteAllText($Report,'{"status":"entered","pixels":"none","matched_trials":false}')
-. (Join-Path $PSScriptRoot 'guard-receipts.ps1')
+[IO.File]::WriteAllText($Report,('{"status":"entered","pid":'+$PID+',"pixels":"none","matched_trials":false}'))
+# No cmdlets or JSON pipeline until checkpoints isolate the original interval.
+$script:GuardBootstrapPath=[IO.Path]::Combine([IO.Path]::GetDirectoryName($Report),'child-bootstrap.txt')
+function Boot([string]$stage){
+ $bytes=[Text.Encoding]::UTF8.GetBytes($stage+' pid='+$PID+"`n")
+ $f=[IO.FileStream]::new($script:GuardBootstrapPath,[IO.FileMode]::Append,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite,4096,[IO.FileOptions]::WriteThrough)
+ try{$f.Write($bytes,0,$bytes.Length);$f.Flush($true)}finally{$f.Dispose()}
+}
+Boot 'before-helper-joinpath'
+$helper=Join-Path $PSScriptRoot 'guard-receipts.ps1'
+Boot 'after-helper-joinpath'
+Boot 'before-helper-load'
+. $helper
+Boot 'after-helper-load'
+Boot 'before-event-path'
 $events=Join-Path (Split-Path $Report) 'child-stages.jsonl'
+Boot 'after-event-path'
+Boot 'before-first-event'
 Write-GuardReceipt $events 'child-entry'
+Boot 'after-first-event'
 trap { Write-GuardReceipt $events 'child-error' $_.Exception.GetType().Name;Write-GuardResult $Report @{status='failed-or-unsupported';error_type=$_.Exception.GetType().FullName;pixels='none';matched_trials=$false};break }
 Write-GuardReceipt $events 'compile-metadata'
 Add-Type -Path (Join-Path $PSScriptRoot 'MetadataResize.cs')

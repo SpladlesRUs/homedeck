@@ -1,9 +1,13 @@
 # Each file has exactly one owned writer. Flush(true) survives external job kill.
 function Write-GuardReceipt([string]$Path,[string]$Stage,[string]$State='enter') {
  if($Stage.Length -gt 96 -or $State.Length -gt 160){throw 'Guard receipt bound'}
+ if($script:GuardBootstrapPath){Boot 'receipt-before-json'}
  $line=(@{stage=$Stage;state=$State;pid=$PID;thread=[Threading.Thread]::CurrentThread.ManagedThreadId;qpc=[Diagnostics.Stopwatch]::GetTimestamp();qpf=[Diagnostics.Stopwatch]::Frequency;pixels='none';matched_trials=$false}|ConvertTo-Json -Compress)+"`n"
+ if($script:GuardBootstrapPath){Boot 'receipt-after-json'}
  $bytes=[Text.Encoding]::UTF8.GetBytes($line)
+ if($script:GuardBootstrapPath){Boot 'receipt-before-open'}
  $file=[IO.FileStream]::new($Path,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite,4096,[IO.FileOptions]::WriteThrough)
+ if($script:GuardBootstrapPath){Boot 'receipt-after-open'}
  try{if($file.Length -gt 65536){throw 'Guard receipt file bound'};$null=$file.Seek(0,[IO.SeekOrigin]::End);$file.Write($bytes,0,$bytes.Length);$file.Flush($true)}finally{$file.Dispose()}
 }
 function Write-GuardResult([string]$Path,$Value) {
