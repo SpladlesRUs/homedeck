@@ -1,0 +1,291 @@
+--- /dev/null
++++ b/windows/runner/resize_diagnostics.h
+@@ -0,0 +1,19 @@
++#pragma once
++#include <windows.h>
++#include <string>
++// Implemented beside the existing bounded asynchronous trace producer.
++void AppendResizeDiagnostic(const std::string& event);
++namespace resize_diagnostics {
++bool Enabled();
++void Record(const char* stage, HWND parent, HWND child, UINT message);
++class MessageScope {
++ public:
++  MessageScope(HWND p, HWND c, UINT m) : parent_(p), child_(c), message_(m),
++      active_(Enabled() && (m == WM_SIZE || m == WM_DPICHANGED)) {
++    if (active_) Record("message_enter", parent_, child_, message_);
++  }
++  ~MessageScope() { if (active_) Record("message_exit", parent_, child_, message_); }
++ private:
++  HWND parent_, child_; UINT message_; bool active_;
++};
++}
+--- /dev/null
++++ b/windows/runner/resize_diagnostics.cpp
+@@ -0,0 +1,43 @@
++#include "resize_diagnostics.h"
++#include <sstream>
++#include <cstdint>
++namespace resize_diagnostics {
++bool Enabled() {
++  static const bool enabled = [] {
++    const DWORD saved = GetLastError(); wchar_t value[2] = {};
++    const bool result = GetEnvironmentVariableW(L"HOMEDECK_RESIZE_DIAGNOSTICS", value, 2) == 1 && value[0] == L'1';
++    SetLastError(saved); return result;
++  }();
++  return enabled;
++}
++void Record(const char* stage, HWND parent, HWND child, UINT message) {
++  if (!Enabled()) return;
++  const DWORD saved = GetLastError();
++  LARGE_INTEGER begin{}, freq{}, end{}; QueryPerformanceCounter(&begin); QueryPerformanceFrequency(&freq);
++  FILETIME utc{}; GetSystemTimePreciseAsFileTime(&utc);
++  RECT pc{}, cw{}; POINT origin{};
++  const BOOL parent_ok = GetClientRect(parent, &pc);
++  const BOOL origin_ok = ClientToScreen(parent, &origin);
++  const BOOL child_ok = child && GetWindowRect(child, &cw);
++  QueryPerformanceCounter(&end);
++  const uint64_t ticks = (static_cast<uint64_t>(utc.dwHighDateTime) << 32) | utc.dwLowDateTime;
++  std::ostringstream s;
++  s << "resize_native stage=" << stage << " msg=" << message
++    << " utc_us=" << (ticks - 116444736000000000ULL) / 10
++    << " qpc=" << begin.QuadPart << " qpf=" << freq.QuadPart
++    << " query_qpc=" << end.QuadPart - begin.QuadPart
++    << " tid=" << GetCurrentThreadId()
++    << " parent=" << reinterpret_cast<uintptr_t>(parent)
++    << " child=" << reinterpret_cast<uintptr_t>(child)
++    << " parent_ok=" << parent_ok << " origin_ok=" << origin_ok << " child_ok=" << child_ok
++    << " client=" << pc.right-pc.left << "," << pc.bottom-pc.top
++    << " origin=" << origin.x << "," << origin.y
++    << " child_screen=" << cw.left << "," << cw.top << "," << cw.right-cw.left << "," << cw.bottom-cw.top
++    << " parent_dpi=" << GetDpiForWindow(parent)
++    << " child_dpi=" << (child ? GetDpiForWindow(child) : 0)
++    << " awareness=" << reinterpret_cast<intptr_t>(GetThreadDpiAwarenessContext())
++    << " presentation=unobserved";
++  AppendResizeDiagnostic(s.str());
++  SetLastError(saved);
++}
++}
+--- a/windows/runner/homedeck_win32.cpp
++++ b/windows/runner/homedeck_win32.cpp
+@@ -818,6 +818,8 @@
+ }
+ 
+ }  // namespace
++
++void AppendResizeDiagnostic(const std::string& event) { AppendScanTrace(event); }
+ 
+ HomedeckWin32* HomedeckWin32::instance_ = nullptr;
+ 
+--- a/windows/runner/CMakeLists.txt
++++ b/windows/runner/CMakeLists.txt
+@@ -15,6 +15,7 @@
+   "main.cpp"
+   "utils.cpp"
+   "win32_window.cpp"
++  "resize_diagnostics.cpp"
+   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
+   "Runner.rc"
+   "runner.exe.manifest"
+--- a/windows/runner/win32_window.cpp
++++ b/windows/runner/win32_window.cpp
+@@ -4,6 +4,7 @@
+ #include <flutter_windows.h>
+ 
+ #include "resource.h"
++#include "resize_diagnostics.h"
+ 
+ namespace {
+ 
+@@ -201,8 +202,10 @@
+       RECT rect = GetClientArea();
+       if (child_content_ != nullptr) {
+         // Size and position the child window.
++        resize_diagnostics::Record("before_child_move", hwnd, child_content_, message);
+         MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
+                    rect.bottom - rect.top, TRUE);
++        resize_diagnostics::Record("after_child_move", hwnd, child_content_, message);
+       }
+       return 0;
+     }
+--- a/windows/runner/flutter_window.cpp
++++ b/windows/runner/flutter_window.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include "flutter/generated_plugin_registrant.h"
+ #include "utils.h"
++#include "resize_diagnostics.h"
+ 
+ FlutterWindow::FlutterWindow(const flutter::DartProject& project)
+     : project_(project) {}
+@@ -54,6 +55,7 @@
+ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
+                               WPARAM const wparam,
+                               LPARAM const lparam) noexcept {
++  resize_diagnostics::MessageScope resize_scope(hwnd, flutter_controller_ ? flutter_controller_->view()->GetNativeWindow() : nullptr, message);
+   // M60 FIX4/FIX6/FIX7: Ally's cross-thread WM_GETOBJECT SendMessage flood
+   // starves FlutterTaskRunnerWindow PostMessage wakes. Force-wake + drain
+   // on every top-level message so Epic-first async continuations run inside
+--- /dev/null
++++ b/lib/core/resize_diagnostics.dart
+@@ -0,0 +1,94 @@
++import 'dart:io';
++import 'dart:ui' as ui;
++
++import 'package:flutter/rendering.dart';
++import 'package:flutter/widgets.dart';
++
++import 'scan_trace.dart';
++
++/// Opt-in observation only: no setState, scheduleFrame, redraw or waiting.
++class ResizeDiagnostics with WidgetsBindingObserver {
++  ResizeDiagnostics(this.context);
++  final BuildContext Function() context;
++  static final enabled =
++      Platform.environment['HOMEDECK_RESIZE_DIAGNOSTICS'] == '1';
++  var _disposed = false, _pending = false;
++  var _epoch = 0, _remaining = 0;
++  final _frames = <int, int>{};
++  void start() {
++    if (!enabled) return;
++    WidgetsBinding.instance.addObserver(this);
++    WidgetsBinding.instance.addTimingsCallback(_timings);
++    _epoch++;
++    _remaining = 48;
++    _pending = true;
++    WidgetsBinding.instance.addPostFrameCallback(_frame);
++  }
++
++  void dispose() {
++    _disposed = true;
++    if (!enabled) return;
++    WidgetsBinding.instance.removeObserver(this);
++    WidgetsBinding.instance.removeTimingsCallback(_timings);
++  }
++
++  @override
++  void didChangeMetrics() {
++    _epoch++;
++    _remaining = 48;
++    _record('notification'); // MediaQuery can legitimately still be old here.
++    if (!_pending) {
++      _pending = true;
++      WidgetsBinding.instance.addPostFrameCallback(_frame);
++    }
++  }
++
++  void _frame(Duration _) {
++    _pending = false;
++    if (_disposed || _remaining-- <= 0) return;
++    final frame =
++        WidgetsBinding.instance.platformDispatcher.frameData.frameNumber;
++    _frames[frame] = _epoch;
++    if (_frames.length > 96) _frames.remove(_frames.keys.first);
++    _record('post_frame');
++    // Registers observation of an already-requested future frame; does not
++    // request another frame and does not turn a stalled view into a redraw.
++    if (_remaining > 0) {
++      _pending = true;
++      WidgetsBinding.instance.addPostFrameCallback(_frame);
++    }
++  }
++
++  void _record(String stage) {
++    final c = context();
++    if (!c.mounted) return;
++    final view = View.of(c);
++    final mq = MediaQuery.maybeOf(c);
++    final root = RendererBinding.instance.renderViews.firstWhere(
++      (r) => r.flutterView.viewId == view.viewId,
++    );
++    ScanTrace.write(
++      'resize_dart stage=$stage utc_us=${DateTime.now().microsecondsSinceEpoch} '
++      'epoch=$_epoch frame=${WidgetsBinding.instance.platformDispatcher.frameData.frameNumber} '
++      'view=${view.physicalSize} dpr=${view.devicePixelRatio} root=${root.size} '
++      'physical_constraints=${root.configuration.physicalConstraints} '
++      'mq=${mq?.size} mq_dpr=${mq?.devicePixelRatio} scaler=${mq?.textScaler.scale(10)} '
++      'presentation=unobserved',
++    );
++  }
++
++  void _timings(List<ui.FrameTiming> times) {
++    for (final t in times) {
++      final epoch = _frames.remove(t.frameNumber);
++      if (epoch == null) continue;
++      ScanTrace.write(
++        'resize_raster utc_us=${DateTime.now().microsecondsSinceEpoch} '
++        'epoch=$epoch frame=${t.frameNumber} build_us=${t.buildDuration.inMicroseconds} '
++        'raster_us=${t.rasterDuration.inMicroseconds} span_us=${t.totalSpan.inMicroseconds} '
++        'build_start_raw=${t.timestampInMicroseconds(ui.FramePhase.buildStart)} '
++        'raster_finish_raw=${t.timestampInMicroseconds(ui.FramePhase.rasterFinish)} '
++        'presentation=unobserved',
++      );
++    }
++  }
++}
+--- a/lib/ui/home_screen.dart
++++ b/lib/ui/home_screen.dart
+@@ -1,3 +1,4 @@
++import 'package:homedeck/core/resize_diagnostics.dart';
+ import 'package:homedeck/core/recents_fixture_diagnostic.dart';
+ import 'dart:async';
+ import 'dart:io';
+@@ -494,6 +495,8 @@
+   String? _layoutTimedId;
+   final _layoutRasterFrames = <int, String>{};
+ 
++  late final _resizeDiagnostics = ResizeDiagnostics(() => context);
++
+   LibraryController get _library => widget.controller;
+   WindowModeController get _window => widget.windowMode;
+   GamepadSource get _gamepad => widget.gamepad ?? IdleGamepadSource();
+@@ -502,6 +505,7 @@
+   @override
+   void initState() {
+     super.initState();
++    _resizeDiagnostics.start();
+     if (_layoutTiming) {
+       WidgetsBinding.instance.addTimingsCallback(_onLayoutRasterTiming);
+     }
+@@ -640,6 +644,7 @@
+ 
+   @override
+   void dispose() {
++    _resizeDiagnostics.dispose();
+     if (_layoutTiming) {
+       WidgetsBinding.instance.removeTimingsCallback(_onLayoutRasterTiming);
+     }
+--- /dev/null
++++ b/test/ui/resize_diagnostics_probe_test.dart
+@@ -0,0 +1,31 @@
++import 'package:flutter/material.dart';
++import 'package:flutter/scheduler.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:homedeck/core/resize_diagnostics.dart';
++import 'package:homedeck/core/scan_trace.dart';
++void main() {
++ testWidgets('opt-in observes metrics without scheduling frames and disposes', (t) async {
++  final lines=<String>[]; final wasEnabled=ScanTrace.enabled;
++  ScanTrace.enabled=true;
++  ScanTrace.appendForTest=(p,line) async {lines.add(line);};
++  addTearDown(() {ScanTrace.enabled=wasEnabled;ScanTrace.appendForTest=null;});
++  late BuildContext context;
++  await t.pumpWidget(MaterialApp(home:Builder(builder:(c){context=c;return const SizedBox();})));
++  await t.pumpAndSettle();
++  final observer=ResizeDiagnostics(()=>context);
++  expect(ResizeDiagnostics.enabled,isTrue);
++  expect(SchedulerBinding.instance.hasScheduledFrame,isFalse);
++  observer.start();
++  expect(SchedulerBinding.instance.hasScheduledFrame,isFalse);
++  t.view.devicePixelRatio=1.5;
++  addTearDown(t.view.resetDevicePixelRatio);
++  await t.pump();await t.runAsync(()=>ScanTrace.idle);
++  expect(lines.any((s)=>s.contains('stage=notification')),isTrue);
++  expect(lines.any((s)=>s.contains('stage=post_frame')&&s.contains('presentation=unobserved')),isTrue);
++  expect(SchedulerBinding.instance.hasScheduledFrame,isFalse);
++  observer.dispose();final count=lines.length;
++  t.view.devicePixelRatio=1;
++  await t.pump();await t.runAsync(()=>ScanTrace.idle);
++  expect(lines.length,count);
++ });
++}
