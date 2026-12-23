@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][string]$Mode,[Parameter(Mandatory)][string]$Nonce)
+param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][string]$Mode,[Parameter(Mandatory)][string]$Nonce,[string]$Assembly,[string]$AssemblyHash)
 $ErrorActionPreference='Stop'
 # Intentionally no cmdlet, module autoload, pipeline or JSON serializer in raw path.
 function Raw([string]$stage){
@@ -10,10 +10,29 @@ function Raw([string]$stage){
 }
 Raw 'entered'
 try{
- if($Mode -eq 'streams'){
-  Raw 'before-handle-interop'
-  Add-Type 'using System;using System.Runtime.InteropServices;public static class ProbeHandles{[DllImport("kernel32.dll")]public static extern IntPtr GetStdHandle(int which);[DllImport("kernel32.dll")]public static extern uint GetFileType(IntPtr h);}'
-  Raw 'after-handle-interop'
+ if($Mode -eq 'resolve-addtype'){
+  Raw 'before-command-resolution';$command=Get-Command Add-Type -CommandType Cmdlet;Raw 'after-command-resolution'
+  if($command.ModuleName -ne 'Microsoft.PowerShell.Utility'){throw 'unexpected compiler command'}
+  Raw 'complete';exit 0
+ }
+ if($Mode -in @('compile-tiny','compile-tiny-modules')){
+  Raw 'before-tiny-compile';Add-Type 'public static class TinyProbe {public static int Value(){return 17;}}';Raw 'after-tiny-compile'
+  if([TinyProbe]::Value() -ne 17){throw 'compiled code failed'}
+  Raw 'complete';exit 0
+ }
+ if($Mode -in @('streams','load-only','precompiled','bad-assembly')){
+  if($Mode -eq 'streams'){
+   Raw 'before-handle-interop'
+   Add-Type 'using System;using System.Runtime.InteropServices;public static class ProbeHandles{[DllImport("kernel32.dll")]public static extern IntPtr GetStdHandle(int which);[DllImport("kernel32.dll")]public static extern uint GetFileType(IntPtr h);}'
+   Raw 'after-handle-interop'
+  }else{
+   Raw 'before-assembly-hash'
+   $stream=[IO.File]::OpenRead($Assembly);$hasher=[Security.Cryptography.SHA256]::Create()
+   try{$actual=[BitConverter]::ToString($hasher.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$stream.Dispose();$hasher.Dispose()}
+   if($actual -ne $AssemblyHash){Raw 'assembly-hash-rejected';exit 9}
+   Raw 'before-assembly-load';$null=[Reflection.Assembly]::LoadFile($Assembly);Raw 'after-assembly-load'
+  }
+  if($Mode -eq 'load-only'){Raw 'complete';exit 0}
   foreach($id in @(-10,-11,-12)){
    Raw ('before-handle-'+(-$id))
    $handle=[ProbeHandles]::GetStdHandle($id)

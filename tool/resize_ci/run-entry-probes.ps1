@@ -7,15 +7,43 @@ $info=New-Object Diagnostics.ProcessStartInfo;Set-IsolatedChildEnvironment $info
 $exe=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
 $script=Join-Path $PSScriptRoot 'entry-probe.ps1'
 $envBlock=(@($info.EnvironmentVariables.Keys|Sort-Object|ForEach-Object{$_+'='+$info.EnvironmentVariables[$_]}) -join "`0")+"`0`0"
-$failed=$false
-foreach($mode in @('raw','streams','helpers','autoload','failure','blocked')){
+# Independent .NET Framework compiler, never PS7-produced assembly for PS5.1.
+$csc=Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+$source=Join-Path $PSScriptRoot 'ProbeHandles.cs';$dll=Join-Path $out 'ProbeHandles.dll'
+$build=[ordered]@{status='failed-closed';compiler_sha256=(Get-FileHash $csc).Hash;source_sha256=(Get-FileHash $source).Hash;wait_ms=20000;drain_ms=5000;pixels='none'}
+Write-GuardResult (Join-Path $out 'independent-compiler.json') $build
+$compiler=$null
+try{
+ $compiler=[OwnedClient]::Start($csc,('/nologo /target:library /out:"'+$dll+'" "'+$source+'"'),$envBlock)
+ $build.pid=$compiler.Pid;$build.exited=$compiler.Wait(20000)
+ if($build.exited){$build.exit_code=$compiler.ExitCode}
+}finally{
+ if($compiler){try{$build.job_empty=$compiler.StopAndDrain(5000)}finally{$compiler.Dispose();$build.disposed=$true}}
+ if($build.exited -and $build.exit_code -eq 0 -and $build.job_empty -and $build.disposed -and (Test-Path $dll)){$build.status='compiled';$build.dll_sha256=(Get-FileHash $dll).Hash.ToLowerInvariant()}
+ Write-GuardResult (Join-Path $out 'independent-compiler.json') $build
+}
+$failed=($build.status -ne 'compiled')
+foreach($mode in @('raw','resolve-addtype','compile-tiny','compile-tiny-modules','streams','load-only','precompiled','bad-assembly','helpers','autoload','failure','blocked')){
  $dir=Join-Path $out $mode;New-Item -ItemType Directory $dir|Out-Null;$nonce=[guid]::NewGuid().ToString('N')
  foreach($path in @($script,$dir)){if($path.Contains('"')){throw 'Unsupported quote'}}
  $client=$null;$receipt=[ordered]@{mode=$mode;status='failed-closed';nonce=$nonce;wait_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none'}
  Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
  try{
   $argsText='-NoProfile -NonInteractive -STA -File "'+$script+'" -Directory "'+$dir+'" -Mode '+$mode+' -Nonce '+$nonce
-  $client=[OwnedClient]::Start($exe,$argsText,$envBlock);$receipt.pid=$client.Pid
+  $block=$envBlock
+  if($mode -eq 'compile-tiny-modules'){
+   $modules=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/Modules'
+   $info.EnvironmentVariables['PSModulePath']=$modules
+   $block=(@($info.EnvironmentVariables.Keys|Sort-Object|ForEach-Object{$_+'='+$info.EnvironmentVariables[$_]}) -join "`0")+"`0`0"
+   $info.EnvironmentVariables.Remove('PSModulePath')
+   $receipt.environment='same-allowlist-plus-system-modules'
+  }else{$receipt.environment='original-allowlist'}
+  if($mode -in @('load-only','precompiled','bad-assembly')){
+   if($build.status -ne 'compiled'){throw 'Independent compiler unqualified'}
+   $expected=if($mode -eq 'bad-assembly'){'0'*64}else{$build.dll_sha256}
+   $argsText+=' -Assembly "'+$dll+'" -AssemblyHash '+$expected
+  }
+  $client=[OwnedClient]::Start($exe,$argsText,$block);$receipt.pid=$client.Pid
   $receipt.exited=$client.Wait(20000)
   if($receipt.exited){$receipt.exit_code=$client.ExitCode}
  }catch{$receipt.error_type=$_.Exception.GetType().Name}
@@ -27,7 +55,7 @@ foreach($mode in @('raw','streams','helpers','autoload','failure','blocked')){
    $rows=@(Get-Content $path|ForEach-Object{$_|ConvertFrom-Json})
    foreach($row in $rows){if($row.pid -ne $receipt.pid -or $row.nonce -ne $nonce){throw 'Foreign raw writer'}}
    $receipt.stages=@($rows|ForEach-Object{$_.stage})
-   $good=if($mode -eq 'blocked'){-not $receipt.exited -and $rows[-1].stage -eq 'injected-block'}elseif($mode -eq 'failure'){$receipt.exited -and $receipt.exit_code -eq 7 -and $rows[-1].stage -eq 'failed'}else{$receipt.exited -and $receipt.exit_code -eq 0 -and $rows[-1].stage -eq 'complete'}
+   $good=if($mode -eq 'blocked'){-not $receipt.exited -and $rows[-1].stage -eq 'injected-block'}elseif($mode -eq 'bad-assembly'){$receipt.exited -and $receipt.exit_code -eq 9 -and $rows[-1].stage -eq 'assembly-hash-rejected'}elseif($mode -eq 'failure'){$receipt.exited -and $receipt.exit_code -eq 7 -and $rows[-1].stage -eq 'failed'}else{$receipt.exited -and $receipt.exit_code -eq 0 -and $rows[-1].stage -eq 'complete'}
    if($good -and $receipt.job_empty -and $receipt.disposed){$receipt.status='control-passed'}
   }catch{$receipt.evidence_error=$_.Exception.GetType().Name}
   Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
