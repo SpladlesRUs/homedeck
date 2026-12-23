@@ -3,16 +3,46 @@ $ErrorActionPreference='Stop'
 # Intentionally no cmdlet, module autoload, pipeline or JSON serializer in raw path.
 function Raw([string]$stage){
  $path=[IO.Path]::Combine($Directory,'raw.jsonl')
- $line='{"stage":"'+$stage+'","pid":'+$PID+',"nonce":"'+$Nonce+'","ps":"'+$PSVersionTable.PSVersion.ToString()+'"}'+"`n"
+ $line='{"stage":"'+$stage+'","pid":'+$PID+',"nonce":"'+$Nonce+'","qpc":'+[Diagnostics.Stopwatch]::GetTimestamp()+',"ps":"'+$PSVersionTable.PSVersion.ToString()+'"}'+"`n"
  $bytes=[Text.Encoding]::UTF8.GetBytes($line)
  $f=[IO.FileStream]::new($path,[IO.FileMode]::Append,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite,4096,[IO.FileOptions]::WriteThrough)
  try{$f.Write($bytes,0,$bytes.Length);$f.Flush($true)}finally{$f.Dispose()}
 }
 Raw 'entered'
 try{
- if($Mode -eq 'resolve-addtype'){
+ if($Mode -eq 'lookup-qualified'){
+  Raw 'before-qualified-lookup'
+  $command=Microsoft.PowerShell.Core\Get-Command 'Microsoft.PowerShell.Utility\Add-Type' -CommandType Cmdlet
+  Raw 'after-qualified-lookup'
+  if($command.ImplementingType.FullName -ne 'Microsoft.PowerShell.Commands.AddTypeCommand'){throw 'wrong implementation'}
+  Raw 'complete';exit 0
+ }
+ if($Mode -eq 'lookup-api'){
+  Raw 'before-sessionstate-lookup'
+  $command=$ExecutionContext.SessionState.InvokeCommand.GetCommand('Add-Type',[Management.Automation.CommandTypes]::Cmdlet)
+  Raw 'after-sessionstate-lookup'
+  if($null -eq $command -or $command.ImplementingType.FullName -ne 'Microsoft.PowerShell.Commands.AddTypeCommand'){throw 'wrong implementation'}
+  Raw 'complete';exit 0
+ }
+ if($Mode -eq 'lookup-imported'){
+  Raw 'before-qualified-invocation'
+  Microsoft.PowerShell.Utility\Add-Type 'public static class ImportedProbe {public static int Value(){return 31;}}'
+  Raw 'after-qualified-invocation'
+  if([ImportedProbe]::Value() -ne 31){throw 'invocation failed'}
+  Raw 'before-imported-lookup';$command=Get-Command Add-Type -CommandType Cmdlet -ListImported;Raw 'after-imported-lookup'
+  if($command.ImplementingType.FullName -ne 'Microsoft.PowerShell.Commands.AddTypeCommand'){throw 'wrong implementation'}
+  Raw 'complete';exit 0
+ }
+ if($Mode -eq 'lookup-missing'){
+  Raw 'before-missing-imported-lookup'
+  $command=Get-Command ('OwnedMissing_'+$Nonce) -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue
+  Raw 'after-missing-imported-lookup'
+  if($null -ne $command){throw 'missing command accepted'}
+  Raw 'complete';exit 0
+ }
+ if($Mode -in @('resolve-addtype','resolve-after-direct')){
   Raw 'before-command-resolution';$command=Get-Command Add-Type -CommandType Cmdlet;Raw 'after-command-resolution'
-  if($command.ModuleName -ne 'Microsoft.PowerShell.Utility'){throw 'unexpected compiler command'}
+  if($command.ModuleName -ne 'Microsoft.PowerShell.Utility' -or $command.ImplementingType.FullName -ne 'Microsoft.PowerShell.Commands.AddTypeCommand'){throw 'unexpected compiler command'}
   Raw 'complete';exit 0
  }
  if($Mode -in @('compile-tiny','compile-tiny-modules')){

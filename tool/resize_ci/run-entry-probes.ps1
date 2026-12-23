@@ -23,7 +23,9 @@ try{
  Write-GuardResult (Join-Path $out 'independent-compiler.json') $build
 }
 $failed=($build.status -ne 'compiled')
-foreach($mode in @('raw','resolve-addtype','compile-tiny','compile-tiny-modules','streams','load-only','precompiled','bad-assembly','helpers','autoload','failure','blocked')){
+$order=0
+foreach($mode in @('raw','resolve-addtype','compile-tiny','compile-tiny-modules','streams','load-only','precompiled','bad-assembly','lookup-qualified','lookup-api','lookup-imported','lookup-missing','resolve-after-direct','helpers','autoload','failure','blocked')){
+ $order++
  $dir=Join-Path $out $mode;New-Item -ItemType Directory $dir|Out-Null;$nonce=[guid]::NewGuid().ToString('N')
  foreach($path in @($script,$dir)){if($path.Contains('"')){throw 'Unsupported quote'}}
  $client=$null;$receipt=[ordered]@{mode=$mode;status='failed-closed';nonce=$nonce;wait_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none'}
@@ -55,6 +57,7 @@ foreach($mode in @('raw','resolve-addtype','compile-tiny','compile-tiny-modules'
    $rows=@(Get-Content $path|ForEach-Object{$_|ConvertFrom-Json})
    foreach($row in $rows){if($row.pid -ne $receipt.pid -or $row.nonce -ne $nonce){throw 'Foreign raw writer'}}
    $receipt.stages=@($rows|ForEach-Object{$_.stage})
+   $receipt.order_index=$order
    $good=if($mode -eq 'blocked'){-not $receipt.exited -and $rows[-1].stage -eq 'injected-block'}elseif($mode -eq 'bad-assembly'){$receipt.exited -and $receipt.exit_code -eq 9 -and $rows[-1].stage -eq 'assembly-hash-rejected'}elseif($mode -eq 'failure'){$receipt.exited -and $receipt.exit_code -eq 7 -and $rows[-1].stage -eq 'failed'}else{$receipt.exited -and $receipt.exit_code -eq 0 -and $rows[-1].stage -eq 'complete'}
    if($good -and $receipt.job_empty -and $receipt.disposed){$receipt.status='control-passed'}
   }catch{$receipt.evidence_error=$_.Exception.GetType().Name}
