@@ -10,6 +10,30 @@ function Raw([string]$stage){
 }
 Raw 'entered'
 try{
+ if($Mode.StartsWith('pair-')){
+  $qualified=$Mode.EndsWith('-q') -or $Mode.EndsWith('-q2')
+  if($Mode -eq 'pair-json-shadow'){function ConvertTo-Json {param([switch]$Compress) '{"answer":0}'}}
+  if($Mode.StartsWith('pair-json')){
+   Raw 'before-json-execution'
+   if($qualified){$actual=@{answer=17}|Microsoft.PowerShell.Utility\ConvertTo-Json -Compress}
+   else{$actual=@{answer=17}|ConvertTo-Json -Compress}
+   Raw 'after-json-execution'
+   if($actual -ne '{"answer":17}'){throw 'JSON execution validation failed'}
+  }elseif($Mode.StartsWith('pair-path')){
+   Raw 'before-path-execution'
+   if($qualified){$actual=Microsoft.PowerShell.Management\Join-Path $Directory 'owned-fixture'}
+   else{$actual=Join-Path $Directory 'owned-fixture'}
+   Raw 'after-path-execution'
+   if($actual -ne [IO.Path]::Combine($Directory,'owned-fixture')){throw 'Path execution validation failed'}
+  }elseif($Mode.StartsWith('pair-compile')){
+   $source='public static class PairedTiny {public static int Value(){return 17;}}'
+   Raw 'before-compile-execution'
+   if($qualified){Microsoft.PowerShell.Utility\Add-Type $source}else{Add-Type $source}
+   Raw 'after-compile-execution'
+   if([PairedTiny]::Value() -ne 17){throw 'Compiled execution validation failed'}
+  }else{throw 'Unknown pair'}
+  Raw 'complete';exit 0
+ }
  if($Mode -eq 'lookup-qualified'){
   Raw 'before-qualified-lookup'
   $command=Microsoft.PowerShell.Core\Get-Command 'Microsoft.PowerShell.Utility\Add-Type' -CommandType Cmdlet

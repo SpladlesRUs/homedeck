@@ -24,7 +24,12 @@ try{
 }
 $failed=($build.status -ne 'compiled')
 $order=0
-foreach($mode in @('raw','resolve-addtype','compile-tiny','compile-tiny-modules','streams','load-only','precompiled','bad-assembly','lookup-qualified','lookup-api','lookup-imported','lookup-missing','resolve-after-direct','helpers','autoload','failure','blocked')){
+$modes=@('raw','resolve-addtype','compile-tiny','compile-tiny-modules','streams','load-only','precompiled','bad-assembly','lookup-qualified','lookup-api','lookup-imported','lookup-missing','resolve-after-direct','helpers','autoload','failure','blocked')
+# Matched work in fresh processes, complementary ABBA order across pairs.
+$modes+=@('pair-compile-q','pair-compile-u','pair-compile-u2','pair-compile-q2',
+ 'pair-json-u','pair-json-q','pair-json-q2','pair-json-u2',
+ 'pair-path-q','pair-path-u','pair-path-u2','pair-path-q2','pair-json-shadow')
+foreach($mode in $modes){
  $order++
  $dir=Join-Path $out $mode;New-Item -ItemType Directory $dir|Out-Null;$nonce=[guid]::NewGuid().ToString('N')
  foreach($path in @($script,$dir)){if($path.Contains('"')){throw 'Unsupported quote'}}
@@ -58,7 +63,7 @@ foreach($mode in @('raw','resolve-addtype','compile-tiny','compile-tiny-modules'
    foreach($row in $rows){if($row.pid -ne $receipt.pid -or $row.nonce -ne $nonce){throw 'Foreign raw writer'}}
    $receipt.stages=@($rows|ForEach-Object{$_.stage})
    $receipt.order_index=$order
-   $good=if($mode -eq 'blocked'){-not $receipt.exited -and $rows[-1].stage -eq 'injected-block'}elseif($mode -eq 'bad-assembly'){$receipt.exited -and $receipt.exit_code -eq 9 -and $rows[-1].stage -eq 'assembly-hash-rejected'}elseif($mode -eq 'failure'){$receipt.exited -and $receipt.exit_code -eq 7 -and $rows[-1].stage -eq 'failed'}else{$receipt.exited -and $receipt.exit_code -eq 0 -and $rows[-1].stage -eq 'complete'}
+   $good=if($mode -eq 'blocked'){-not $receipt.exited -and $rows[-1].stage -eq 'injected-block'}elseif($mode -eq 'bad-assembly'){$receipt.exited -and $receipt.exit_code -eq 9 -and $rows[-1].stage -eq 'assembly-hash-rejected'}elseif($mode -in @('failure','pair-json-shadow')){$receipt.exited -and $receipt.exit_code -eq 7 -and $rows[-1].stage -eq 'failed'}else{$receipt.exited -and $receipt.exit_code -eq 0 -and $rows[-1].stage -eq 'complete'}
    if($good -and $receipt.job_empty -and $receipt.disposed){$receipt.status='control-passed'}
   }catch{$receipt.evidence_error=$_.Exception.GetType().Name}
   Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
