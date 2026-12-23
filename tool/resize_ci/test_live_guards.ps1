@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Report)
+param([Parameter(Mandatory)][string]$Report,[string]$DiscoverySetup='Baseline',[string]$UtilityHash,[string]$ManagementHash)
 $ErrorActionPreference='Stop'
 [IO.File]::WriteAllText($Report,('{"status":"entered","pid":'+$PID+',"pixels":"none","matched_trials":false}'))
 # No cmdlets or JSON pipeline until checkpoints isolate the original interval.
@@ -8,6 +8,15 @@ function Boot([string]$stage){
  $f=[IO.FileStream]::new($script:GuardBootstrapPath,[IO.FileMode]::Append,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite,4096,[IO.FileOptions]::WriteThrough)
  try{$f.Write($bytes,0,$bytes.Length);$f.Flush($true)}finally{$f.Dispose()}
 }
+$setupApplied='Baseline'
+if($DiscoverySetup -eq 'TrustedNone'){
+ Boot 'before-trusted-setup'
+ . ([IO.Path]::Combine($PSScriptRoot,'trusted-guard-setup.ps1'))
+ $setupReceipt=Initialize-TrustedGuard $UtilityHash $ManagementHash
+ if($setupReceipt.status -ne 'applied' -or $setupReceipt.policy -ne 'None'){throw 'Setup not applied'}
+ [IO.File]::WriteAllText([IO.Path]::Combine([IO.Path]::GetDirectoryName($Report),'discovery-setup.json'),($setupReceipt|Microsoft.PowerShell.Utility\ConvertTo-Json -Depth 6))
+ $setupApplied='TrustedNone';Boot 'after-trusted-setup'
+}elseif($DiscoverySetup -ne 'Baseline'){throw 'Unsupported discovery setup'}
 Boot 'before-helper-joinpath'
 $helper=Join-Path $PSScriptRoot 'guard-receipts.ps1'
 Boot 'after-helper-joinpath'
@@ -110,4 +119,4 @@ Write-GuardReceipt $events 'destroy-child' 'returned'
 'PASS PMv2 context set/verified/restored and owned windows/class removed; no real DPI transition'
 
 Write-GuardReceipt $events 'child-complete' 'returned'
-Write-GuardResult $Report @{status='synthetic-guards-qualified';focus_only_loss=$true;focus_regain=$true;destroyed_child_rejected=$true;dpi_context_restored=$true;owned_windows_removed=$true;actual_hwnd_reuse='unsupported-not-forced';real_dpi_transition='unobserved';matched_trials=$false;pixels='none'}
+Write-GuardResult $Report @{status='synthetic-guards-qualified';discovery_setup=$setupApplied;focus_only_loss=$true;focus_regain=$true;destroyed_child_rejected=$true;dpi_context_restored=$true;owned_windows_removed=$true;actual_hwnd_reuse='unsupported-not-forced';real_dpi_transition='unobserved';matched_trials=$false;pixels='none'}

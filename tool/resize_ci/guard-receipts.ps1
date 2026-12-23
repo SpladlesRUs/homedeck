@@ -16,7 +16,7 @@ function Write-GuardResult([string]$Path,$Value) {
  $file=[IO.FileStream]::new($Path,[IO.FileMode]::Create,[IO.FileAccess]::Write,[IO.FileShare]::Read,4096,[IO.FileOptions]::WriteThrough)
  try{$file.Write($bytes,0,$bytes.Length);$file.Flush($true)}finally{$file.Dispose()}
 }
-function Complete-GuardSupervision($Client,[string]$Directory) {
+function Complete-GuardSupervision($Client,[string]$Directory,[string]$ExpectedSetup='') {
  $events=Join-Path $Directory 'supervisor-stages.jsonl'
  $status=[ordered]@{status='failed-closed';deadline_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none';matched_trials=$false}
  try{
@@ -29,6 +29,7 @@ function Complete-GuardSupervision($Client,[string]$Directory) {
   if(-not (Test-Path $report) -or (Get-Item $report).Length -gt 16384){throw 'Missing or oversized guard result'}
   $result=Get-Content $report -Raw|ConvertFrom-Json
   if($result.status -ne 'synthetic-guards-qualified' -or -not $result.owned_windows_removed -or -not $result.dpi_context_restored){throw 'Incomplete live guard result'}
+  if($ExpectedSetup -and $result.discovery_setup -ne $ExpectedSetup){throw 'Unverified discovery setup'}
   $cleanupPath=Join-Path $Directory 'child-cleanup.json'
   if(-not (Test-Path $cleanupPath) -or (Get-Item $cleanupPath).Length -gt 16384){throw 'Missing/oversized child cleanup receipt'}
   $cleanup=Get-Content $cleanupPath -Raw|ConvertFrom-Json
