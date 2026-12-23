@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][string]$Mode,[Parameter(Mandatory)][string]$Nonce,[string]$Assembly,[string]$AssemblyHash,[string]$LookupHooks,[string]$LookupHash,[string]$Setup='Baseline',[string]$UtilityHash,[string]$ManagementHash)
+param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][string]$Mode,[Parameter(Mandatory)][string]$Nonce,[string]$Assembly,[string]$AssemblyHash,[string]$LookupHooks,[string]$LookupHash,[string]$Setup='Baseline',[string]$UtilityHash,[string]$ManagementHash,[string]$AutoLoad='Default')
 $ErrorActionPreference='Stop'
 # Intentionally no cmdlet, module autoload, pipeline or JSON serializer in raw path.
 function Raw([string]$stage){
@@ -34,6 +34,11 @@ try{
    if($loaded.Name -ne $name -or -not [string]::Equals($loaded.Path,$manifest,[StringComparison]::OrdinalIgnoreCase)){throw 'foreign module'}
   }
   Raw 'trusted-setup-complete'
+ }
+ if($AutoLoad -ne 'Default'){
+  if($Setup -ne 'Trusted' -or $AutoLoad -notin @('None','ModuleQualified')){throw 'unsupported autoload control'}
+  $global:PSModuleAutoLoadingPreference=$AutoLoad
+  Raw ('autoload-policy-'+$global:PSModuleAutoLoadingPreference)
  }
  if($Mode.StartsWith('pair-')){
   $qualified=$Mode.EndsWith('-q') -or $Mode.EndsWith('-q2')

@@ -35,10 +35,19 @@ public sealed class OwnedClient : IDisposable {
  }
  public bool Wait(int ms){if(ms<0||ms>90000)throw new ArgumentOutOfRangeException();var result=WaitForSingleObject(process,(uint)ms);if(result==0)return true;if(result==258)return false;throw new InvalidOperationException("client-wait");}
  public int ExitCode{get{uint code;if(!GetExitCodeProcess(process,out code)||code==259)throw new InvalidOperationException("client-live");return (int)code;}}
- public bool StopAndDrain(int ms){
+ public bool NaturalExitObserved{get;private set;}
+ public int ObservedExitCode{get;private set;}
+ public bool FinishAndDrain(int ms){return Drain(ms,true);}
+ public bool StopAndDrain(int ms){return Drain(ms,false);}
+ bool Drain(int ms,bool finish){
+  if(ms<1||ms>5000)throw new ArgumentOutOfRangeException("ms");
   if(job==IntPtr.Zero)return false;
+  var clock=Stopwatch.StartNew();
+  if(finish && WaitForSingleObject(process,(uint)(ms/2))==0){
+   uint code;if(GetExitCodeProcess(process,out code)){NaturalExitObserved=true;ObservedExitCode=(int)code;}
+  }
   if(!TerminateJobObject(job,3))return false;
-  var clock=Stopwatch.StartNew();do{Accounting state;if(!QueryInformationJobObject(job,1,out state,(uint)Marshal.SizeOf(typeof(Accounting)),IntPtr.Zero))return false;if(state.active==0)return true;Thread.Sleep(20);}while(clock.ElapsedMilliseconds<ms);return false;
+  do{Accounting state;if(!QueryInformationJobObject(job,1,out state,(uint)Marshal.SizeOf(typeof(Accounting)),IntPtr.Zero))return false;if(state.active==0)return true;Thread.Sleep(20);}while(clock.ElapsedMilliseconds<ms);return false;
  }
  public void Dispose(){if(job!=IntPtr.Zero){CloseHandle(job);job=IntPtr.Zero;}if(process!=IntPtr.Zero){CloseHandle(process);process=IntPtr.Zero;}}
 }

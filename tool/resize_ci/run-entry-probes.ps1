@@ -4,6 +4,7 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'guard-receipts.ps1')
 Add-Type -Path (Join-Path $PSScriptRoot 'OwnedClient.cs')
 $out=Join-Path $env:RUNNER_TEMP 'resize-admission/entry-probes';New-Item -ItemType Directory $out|Out-Null
+& (Join-Path $PSScriptRoot 'test_finish_drain.ps1') -OutputDirectory $out
 $info=New-Object Diagnostics.ProcessStartInfo;Set-IsolatedChildEnvironment $info
 $exe=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
 $script=Join-Path $PSScriptRoot 'entry-probe.ps1'
@@ -60,12 +61,16 @@ foreach($item in $modes){
 }
 $cases+=@{mode='raw';setup='TrustedBadHash'}
 foreach($missing in @('lookup-missing-qualified','lookup-missing-ignore','lookup-missing-api','lookup-missing-target')){$cases+=@{mode=$missing;setup='Trusted'}}
+foreach($missing in @('lookup-missing','lookup-missing-qualified','lookup-missing-ignore','lookup-missing-api','lookup-missing-target','pair-json-shadow')){$cases+=@{mode=$missing;setup='Trusted';policy='None'}}
+$cases+=@{mode='lookup-missing';setup='Trusted';policy='ModuleQualified'}
 foreach($spec in $cases){
  $mode=$spec.mode;$setup=$spec.setup;$caseName=if($setup -eq 'Baseline'){$mode}else{$setup+'-'+$mode}
+ $policy=if($spec.policy){$spec.policy}else{'Default'}
+ if($policy -ne 'Default'){$caseName+='-'+$policy}
  $order++
  $dir=Join-Path $out $caseName;New-Item -ItemType Directory $dir|Out-Null;$nonce=[guid]::NewGuid().ToString('N')
  foreach($path in @($script,$dir)){if($path.Contains('"')){throw 'Unsupported quote'}}
- $sampler=$null;$client=$null;$receipt=[ordered]@{mode=$mode;setup=$setup;status='failed-closed';nonce=$nonce;wait_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none'}
+ $sampler=$null;$client=$null;$receipt=[ordered]@{mode=$mode;setup=$setup;autoload=$policy;status='failed-closed';nonce=$nonce;wait_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none'}
  Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
  $phase='arguments';$events=Join-Path $dir 'parent-stages.jsonl'
  try{
@@ -74,6 +79,7 @@ foreach($spec in $cases){
    $u=if($setup -eq 'TrustedBadHash'){'0'*64}else{$utilityHash}
    $argsText+=' -Setup '+$setup+' -UtilityHash '+$u+' -ManagementHash '+$managementHash
   }
+  if($policy -ne 'Default'){$argsText+=' -AutoLoad '+$policy}
   $block=$envBlock
   if($mode -eq 'compile-tiny-modules'){
    $modules=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/Modules'
@@ -121,7 +127,14 @@ foreach($spec in $cases){
  finally{
   if($client){Wait-GuardTarget $client $receipt $events}
   if($client){Stop-GuardClient $client $receipt ''}
-  if($sampler){try{$receipt.sampler_exited=$sampler.Wait(0);if($receipt.sampler_exited){$receipt.sampler_exit_code=$sampler.ExitCode}}catch{$receipt.sampler_exit_error=Get-GuardError $_ 'sampler-exit'};Stop-GuardClient $sampler $receipt 'sampler_'}
+  if($sampler){
+   try{
+    $receipt.sampler_job_empty=$sampler.FinishAndDrain(5000)
+    $receipt.sampler_natural_exit=$sampler.NaturalExitObserved
+    if($sampler.NaturalExitObserved){$receipt.sampler_exit_code=$sampler.ObservedExitCode}
+   }catch{$receipt.sampler_drain_error=Get-GuardError $_ 'sampler-finish'}
+   finally{try{$sampler.Dispose();$receipt.sampler_disposed=$true}catch{$receipt.sampler_dispose_error=Get-GuardError $_ 'sampler-dispose'}}
+  }
   Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
   try{
    $path=Join-Path $dir 'raw.jsonl'
