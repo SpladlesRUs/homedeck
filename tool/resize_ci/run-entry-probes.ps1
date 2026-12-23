@@ -22,7 +22,18 @@ try{
  if($build.exited -and $build.exit_code -eq 0 -and $build.job_empty -and $build.disposed -and (Test-Path $dll)){$build.status='compiled';$build.dll_sha256=(Get-FileHash $dll).Hash.ToLowerInvariant()}
  Write-GuardResult (Join-Path $out 'independent-compiler.json') $build
 }
-$failed=($build.status -ne 'compiled')
+# Independent read-only sampler executable; compiled for Windows Framework.
+$waitExe=Join-Path $out 'OwnedWaits.exe';$waitSource=Join-Path $PSScriptRoot 'OwnedWaits.cs'
+$waitBuild=$null;$waitReady=$false
+try{
+ $waitBuild=[OwnedClient]::Start($csc,('/nologo /target:exe /out:"'+$waitExe+'" "'+$waitSource+'"'),$envBlock)
+ $waitReady=$waitBuild.Wait(20000) -and $waitBuild.ExitCode -eq 0
+}finally{
+ if($waitBuild){try{$waitEmpty=$waitBuild.StopAndDrain(5000)}finally{$waitBuild.Dispose()}}
+ Write-GuardResult (Join-Path $out 'wait-compiler.json') @{ready=$waitReady;job_empty=$waitEmpty;source_sha256=(Get-FileHash $waitSource).Hash;pixels='none'}
+}
+$waitReady=$waitReady -and $waitEmpty
+$failed=($build.status -ne 'compiled' -or -not $waitReady)
 $order=0
 $modes=@('raw','resolve-addtype','compile-tiny','compile-tiny-modules','streams','load-only','precompiled','bad-assembly','lookup-qualified','lookup-api','lookup-imported','lookup-missing','resolve-after-direct','helpers','autoload','failure','blocked')
 # Matched work in fresh processes, complementary ABBA order across pairs.
@@ -33,7 +44,7 @@ foreach($mode in $modes){
  $order++
  $dir=Join-Path $out $mode;New-Item -ItemType Directory $dir|Out-Null;$nonce=[guid]::NewGuid().ToString('N')
  foreach($path in @($script,$dir)){if($path.Contains('"')){throw 'Unsupported quote'}}
- $client=$null;$receipt=[ordered]@{mode=$mode;status='failed-closed';nonce=$nonce;wait_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none'}
+ $sampler=$null;$client=$null;$receipt=[ordered]@{mode=$mode;status='failed-closed';nonce=$nonce;wait_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none'}
  Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
  try{
   $argsText='-NoProfile -NonInteractive -STA -File "'+$script+'" -Directory "'+$dir+'" -Mode '+$mode+' -Nonce '+$nonce
@@ -51,11 +62,23 @@ foreach($mode in $modes){
    $argsText+=' -Assembly "'+$dll+'" -AssemblyHash '+$expected
   }
   $client=[OwnedClient]::Start($exe,$argsText,$block);$receipt.pid=$client.Pid
+  if($mode -in @('resolve-addtype','lookup-missing') -and $waitReady){
+   $target=[Diagnostics.Process]::GetProcessById($client.Pid)
+   try{
+    $ticks=$target.StartTime.ToUniversalTime().Ticks
+    if(-not [string]::Equals($target.MainModule.FileName,$exe,[StringComparison]::OrdinalIgnoreCase)){throw 'Sampler target mismatch'}
+    $sampleFile=Join-Path $dir 'owned-waits.txt'
+    $sampleArgs=([string]$client.Pid)+' '+$ticks+' "'+$exe+'" "'+$sampleFile+'" '+$nonce
+    $sampler=[OwnedClient]::Start($waitExe,$sampleArgs,$envBlock)
+    $receipt.sampler_pid=$sampler.Pid;$receipt.sampler_sha256=(Get-FileHash $waitExe).Hash
+   }finally{$target.Dispose()}
+  }
   $receipt.exited=$client.Wait(20000)
   if($receipt.exited){$receipt.exit_code=$client.ExitCode}
  }catch{$receipt.error_type=$_.Exception.GetType().Name}
  finally{
-  if($client){try{$receipt.job_empty=$client.StopAndDrain(5000)}finally{$client.Dispose();$receipt.disposed=$true}}
+  try{if($client){try{$receipt.job_empty=$client.StopAndDrain(5000)}finally{$client.Dispose();$receipt.disposed=$true}}}
+  finally{if($sampler){try{$receipt.sampler_job_empty=$sampler.StopAndDrain(5000)}finally{$sampler.Dispose();$receipt.sampler_disposed=$true}}}
   try{
    $path=Join-Path $dir 'raw.jsonl'
    if(-not (Test-Path $path) -or (Get-Item $path).Length -gt 8192){throw 'Missing/bounded raw evidence'}
@@ -64,7 +87,7 @@ foreach($mode in $modes){
    $receipt.stages=@($rows|ForEach-Object{$_.stage})
    $receipt.order_index=$order
    $good=if($mode -eq 'blocked'){-not $receipt.exited -and $rows[-1].stage -eq 'injected-block'}elseif($mode -eq 'bad-assembly'){$receipt.exited -and $receipt.exit_code -eq 9 -and $rows[-1].stage -eq 'assembly-hash-rejected'}elseif($mode -in @('failure','pair-json-shadow')){$receipt.exited -and $receipt.exit_code -eq 7 -and $rows[-1].stage -eq 'failed'}else{$receipt.exited -and $receipt.exit_code -eq 0 -and $rows[-1].stage -eq 'complete'}
-   if($good -and $receipt.job_empty -and $receipt.disposed){$receipt.status='control-passed'}
+   if($good -and $receipt.job_empty -and $receipt.disposed -and (-not $sampler -or ($receipt.sampler_job_empty -and $receipt.sampler_disposed))){$receipt.status='control-passed'}
   }catch{$receipt.evidence_error=$_.Exception.GetType().Name}
   Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
  }
