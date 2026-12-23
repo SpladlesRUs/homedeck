@@ -12,6 +12,13 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      - name: Verify sealed checkout before setup or compilation
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/resize-stage1" | Out-Null
+          'Preflight entered; no compilation or runtime operation' | Set-Content "$env:RUNNER_TEMP/resize-stage1/preflight-bootstrap.log"
+          python tool/resize_ci/verify_inputs.py --output "$env:RUNNER_TEMP/resize-stage1/input-verification-preflight.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Input verification failed; evidence retained' }
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: '3.50.1'

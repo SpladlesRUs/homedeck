@@ -1,2 +1,5 @@
 # M78: synthetic Steam fixtures are compared byte for byte.
 test/fixtures/** -text
+# Reviewed diagnostic inputs are sealed byte-for-byte, including on Windows.
+tool/resize_ci/resize-diagnostics.patch -text
+tool/resize_ci/resize-synthetic.cs -text

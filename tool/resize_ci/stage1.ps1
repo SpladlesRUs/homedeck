@@ -1,6 +1,9 @@
 $ErrorActionPreference='Stop'
 $out=Join-Path $env:RUNNER_TEMP 'resize-stage1'
-New-Item -ItemType Directory $out|Out-Null
+New-Item -ItemType Directory -Force $out|Out-Null
+'Stage 1 entered; no compilation or runtime operation yet'|Set-Content (Join-Path $out 'bootstrap.log')
+python (Join-Path $PSScriptRoot 'verify_inputs.py') --output (Join-Path $out 'input-verification-build.json')
+if($LASTEXITCODE -ne 0){throw 'Input verification failed; receipt retained'}
 $patch=Join-Path $PSScriptRoot 'resize-diagnostics.patch'
 $driver=Join-Path $PSScriptRoot 'resize-synthetic.cs'
 if((Get-FileHash $patch).Hash.ToLower() -ne '16bdfe391629463f48fb66b2d9e1f5a3c6e0bfd0cb2a245eb6edcf69ede720fe'){throw 'Patch hash mismatch'}
