@@ -34,7 +34,14 @@ try{
  Write-GuardResult (Join-Path $out 'wait-compiler.json') @{ready=$waitReady;job_empty=$waitEmpty;source_sha256=(Get-FileHash $waitSource).Hash;pixels='none'}
 }
 $waitReady=$waitReady -and $waitEmpty
-$failed=($build.status -ne 'compiled' -or -not $waitReady)
+$hooks=Join-Path $out 'LookupHooks.dll';$hookCompiler=$null;$hooksReady=$false
+try{
+ $hookCompiler=[OwnedClient]::Start($csc,('/nologo /target:library /r:System.Core.dll /out:"'+$hooks+'" "'+(Join-Path $PSScriptRoot 'LookupHooks.cs')+'"'),$envBlock)
+ $hooksReady=$hookCompiler.Wait(20000) -and $hookCompiler.ExitCode -eq 0
+}finally{if($hookCompiler){try{$hookEmpty=$hookCompiler.StopAndDrain(5000)}finally{$hookCompiler.Dispose()}}}
+Write-GuardResult (Join-Path $out 'hook-compiler.json') @{ready=$hooksReady;job_empty=$hookEmpty;pixels='none'}
+$hooksReady=$hooksReady -and $hookEmpty
+$failed=($build.status -ne 'compiled' -or -not $waitReady -or -not $hooksReady)
 $order=0
 $modes=@('raw','resolve-addtype','compile-tiny','compile-tiny-modules','streams','load-only','precompiled','bad-assembly','lookup-qualified','lookup-api','lookup-imported','lookup-missing','resolve-after-direct','helpers','autoload','failure','blocked')
 # Matched work in fresh processes, complementary ABBA order across pairs.
@@ -62,6 +69,10 @@ foreach($mode in $modes){
    if($build.status -ne 'compiled'){throw 'Independent compiler unqualified'}
    $expected=if($mode -eq 'bad-assembly'){'0'*64}else{$build.dll_sha256}
    $argsText+=' -Assembly "'+$dll+'" -AssemblyHash '+$expected
+  }
+  if($mode -in @('resolve-addtype','lookup-missing')){
+   if(-not $hooksReady){throw 'Lookup hooks unqualified'}
+   $argsText+=' -LookupHooks "'+$hooks+'" -LookupHash '+(Get-FileHash $hooks).Hash.ToLowerInvariant()
   }
   $phase='target-start';Write-GuardReceipt $events $phase
   $client=[OwnedClient]::Start($exe,$argsText,$block);$receipt.pid=$client.Pid

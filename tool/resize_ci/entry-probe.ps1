@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][string]$Mode,[Parameter(Mandatory)][string]$Nonce,[string]$Assembly,[string]$AssemblyHash)
+param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][string]$Mode,[Parameter(Mandatory)][string]$Nonce,[string]$Assembly,[string]$AssemblyHash,[string]$LookupHooks,[string]$LookupHash)
 $ErrorActionPreference='Stop'
 # Intentionally no cmdlet, module autoload, pipeline or JSON serializer in raw path.
 function Raw([string]$stage){
@@ -10,6 +10,15 @@ function Raw([string]$stage){
 }
 Raw 'entered'
 try{
+ if($LookupHooks){
+  Raw 'before-hook-load'
+  $f=[IO.File]::OpenRead($LookupHooks);$hash=[Security.Cryptography.SHA256]::Create()
+  try{$actual=[BitConverter]::ToString($hash.ComputeHash($f)).Replace('-','').ToLowerInvariant()}finally{$f.Dispose();$hash.Dispose()}
+  if($actual -ne $LookupHash){throw 'hook hash mismatch'}
+  $null=[Reflection.Assembly]::LoadFile($LookupHooks)
+  [LookupHooks]::Install($ExecutionContext.InvokeCommand,[IO.Path]::Combine($Directory,'lookup-events.txt'))
+  Raw 'after-hook-load'
+ }
  if($Mode.StartsWith('pair-')){
   $qualified=$Mode.EndsWith('-q') -or $Mode.EndsWith('-q2')
   if($Mode -eq 'pair-json-shadow'){function ConvertTo-Json {param([switch]$Compress) '{"answer":0}'}}

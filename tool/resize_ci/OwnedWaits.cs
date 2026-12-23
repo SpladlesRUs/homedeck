@@ -16,7 +16,7 @@ public static class OwnedWaits {
   if(node.Type==8)return node.Pid==(uint)pid?"owned-thread="+node.Tid+" status="+node.Status:"foreign-thread-redacted";
   return "wait-object type="+node.Type+" status="+node.Status;
  }
- static string output;static void Log(string text){using(var f=new FileStream(output,FileMode.Append,FileAccess.Write,FileShare.ReadWrite,4096,FileOptions.WriteThrough))using(var w=new StreamWriter(f)){w.WriteLine(text);w.Flush();f.Flush(true);}}
+ static string output;static void Log(string text){using(var f=new FileStream(output,FileMode.Append,FileAccess.Write,FileShare.ReadWrite,4096,FileOptions.WriteThrough))using(var w=new StreamWriter(f)){w.WriteLine("qpc="+Stopwatch.GetTimestamp()+" "+text);w.Flush();f.Flush(true);}}
  static void Own(Process p,long ticks,string exe){p.Refresh();if(p.HasExited||p.StartTime.ToUniversalTime().Ticks!=ticks||!String.Equals(p.MainModule.FileName,exe,StringComparison.OrdinalIgnoreCase))throw new Exception("ownership");}
  public static int Main(string[] a){
   try{
@@ -26,7 +26,9 @@ public static class OwnedWaits {
     Own(p,ticks,exe);Log("identity-verified");
     // Wait for an owned process to exit, not a timing gate or success heuristic.
     if(p.WaitForExit(5000)){Log("target-exited-before-sample");return 0;}
-    Own(p,ticks,exe);IntPtr s=OpenThreadWaitChainSession(0,IntPtr.Zero);
+    for(int round=1;round<=3;round++){
+    Own(p,ticks,exe);Log("round="+round);
+    IntPtr s=OpenThreadWaitChainSession(0,IntPtr.Zero);
     if(s==IntPtr.Zero){Log("unsupported-wct error="+Marshal.GetLastWin32Error());return 2;}
     try{
      int n=0;foreach(ProcessThread t in p.Threads){
@@ -46,6 +48,8 @@ public static class OwnedWaits {
       }finally{CloseHandle(pinned);}
      }
     }finally{CloseThreadWaitChainSession(s);}
+    if(round<3 && p.WaitForExit(5000)){Log("target-exited-between-rounds");break;}
+    }
    }
    Log("collector-complete");return 0;
   }catch{if(output!=null)Log("collector-failed-or-unsupported");return 3;}
