@@ -1,4 +1,5 @@
 import 'package:homedeck/core/art_file_image.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -279,7 +280,11 @@ class ProfileCluster extends StatelessWidget {
       // Ally UIA Invoke needs Semantics.onTap;
       // GestureDetector alone is Name-only.
       onTap: onFriends,
-      child: GestureDetector(onTap: onFriends, child: cluster),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onFriends,
+        child: cluster,
+      ),
     );
   }
 }
@@ -324,6 +329,7 @@ class HomeTopBar extends StatelessWidget {
     required this.metrics,
     required this.title,
     required this.now,
+    this.homeLayout = false,
     this.batteryPercent,
     this.fullscreen = false,
     this.pageCount,
@@ -339,6 +345,7 @@ class HomeTopBar extends StatelessWidget {
   });
 
   final HomeDeckMetrics metrics;
+  final bool homeLayout;
   final String title;
   final DateTime now;
   final int? batteryPercent;
@@ -368,6 +375,68 @@ class HomeTopBar extends StatelessWidget {
     final reflow =
         MediaQuery.textScalerOf(context).scale(14) > 14 &&
         MediaQuery.sizeOf(context).width < 900;
+    if (reflow && homeLayout) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          metrics.padding,
+          8 * metrics.scale,
+          metrics.padding,
+          8 * metrics.scale,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                ProfileCluster(metrics: metrics, onFriends: onFriends),
+                const Spacer(),
+                TitlePill(
+                  title: title,
+                  metrics: metrics,
+                  pageCount: pageCount,
+                  page: page,
+                  onSelectPage: onSelectPage,
+                ),
+                SizedBox(width: 8 * metrics.scale),
+                const HintBadge(label: 'RT'),
+                SizedBox(width: 8 * metrics.scale),
+                ClipOval(child: HomeDeckMark(size: 32 * metrics.scale)),
+              ],
+            ),
+            SizedBox(height: 4 * metrics.scale),
+            SizedBox(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (onEdit != null) ...[
+                    HomeEditButton(
+                      metrics: metrics,
+                      active: editActive,
+                      focused: editFocused,
+                      onTap: onEdit!,
+                    ),
+                    SizedBox(width: 8 * metrics.scale),
+                  ],
+                  Flexible(
+                    child: StatusCluster(
+                      reflow: true,
+                      showTail: false,
+                      metrics: metrics,
+                      now: now,
+                      batteryPercent: batteryPercent,
+                      fullscreen: fullscreen,
+                      onNotifications: onNotifications,
+                      bellFocused: bellFocused,
+                      unreadNotifications: unreadNotifications,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: EdgeInsets.fromLTRB(
         metrics.padding,
@@ -491,6 +560,7 @@ class StatusCluster extends StatelessWidget {
     this.batteryPercent,
     this.fullscreen = false,
     this.reflow = false,
+    this.showTail = true,
     this.onNotifications,
     this.bellFocused = false,
     this.unreadNotifications = 0,
@@ -501,6 +571,7 @@ class StatusCluster extends StatelessWidget {
   final int? batteryPercent;
   final bool fullscreen;
   final bool reflow;
+  final bool showTail;
   final VoidCallback? onNotifications;
 
   /// M79: the Home chrome D-pad focus is on the bell.
@@ -645,18 +716,20 @@ class StatusCluster extends StatelessWidget {
           ],
         ]),
       ),
-      SizedBox(width: 8 * metrics.scale),
-      const HintBadge(label: 'RT'),
-      SizedBox(width: 8 * metrics.scale),
-      Container(
-        width: 32 * metrics.scale,
-        height: 32 * metrics.scale,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 2),
+      if (showTail) ...[
+        SizedBox(width: 8 * metrics.scale),
+        const HintBadge(label: 'RT'),
+        SizedBox(width: 8 * metrics.scale),
+        Container(
+          width: 32 * metrics.scale,
+          height: 32 * metrics.scale,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 2),
+          ),
+          child: ClipOval(child: HomeDeckMark(size: 32 * metrics.scale)),
         ),
-        child: ClipOval(child: HomeDeckMark(size: 32 * metrics.scale)),
-      ),
+      ],
     ];
     return reflow
         ? Wrap(
@@ -842,6 +915,23 @@ class TabDock extends StatelessWidget {
 }
 
 class CornerHints extends StatelessWidget {
+  static double reservedHeight(BuildContext context, HomeDeckMetrics metrics) {
+    final p = TextPainter(
+      text: TextSpan(
+        text: 'Ag',
+        style: TextStyle(
+          fontSize: 13 * metrics.scale,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final height = p.height + 16 + 14 * metrics.scale;
+    p.dispose();
+    return height > 52 * metrics.scale ? height : 52 * metrics.scale;
+  }
+
   const CornerHints({
     super.key,
     required this.metrics,

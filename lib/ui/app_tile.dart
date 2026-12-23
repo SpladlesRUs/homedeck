@@ -37,6 +37,7 @@ class AppTile extends StatelessWidget {
     this.selectOnFocusGain = true,
     this.picked = false,
     this.hidden = false,
+    this.homeBadge = false,
   });
 
   final AppRecord app;
@@ -47,6 +48,7 @@ class AppTile extends StatelessWidget {
   /// M82: a hidden game shown because of "Show hidden games": dimmed, with
   /// a hidden badge.
   final bool hidden;
+  final bool homeBadge;
 
   /// False on M75 Carousel / XMB rows: a FocusNode that gains focus on its
   /// own (Flutter restoring focus to a node the same game shares with
@@ -112,9 +114,12 @@ class AppTile extends StatelessWidget {
               ),
             if (AppearanceScope.of(context).platformIcons)
               Positioned(
-                left: 6,
-                bottom: 6,
-                child: PlatformBadge(label: platformBadgeLabel(app)),
+                left: homeBadge ? 2 : 6,
+                bottom: homeBadge ? 2 : 6,
+                child: PlatformBadge(
+                  label: platformBadgeLabel(app),
+                  compact: homeBadge,
+                ),
               ),
             if (hidden)
               Positioned(
@@ -533,15 +538,16 @@ class TileFaceState extends State<TileFace>
 
 /// Store / console badge in a tile corner (Appearance → Platform icons).
 class PlatformBadge extends StatelessWidget {
-  const PlatformBadge({super.key, required this.label});
+  const PlatformBadge({super.key, required this.label, this.compact = false});
 
   final String label;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       key: const ValueKey('tile-platform-badge'),
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      padding: EdgeInsets.symmetric(horizontal: 5, vertical: compact ? 0 : 2),
       decoration: BoxDecoration(
         color: const Color(0xCC0F1722),
         borderRadius: BorderRadius.circular(5),

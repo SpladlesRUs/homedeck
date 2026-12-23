@@ -226,7 +226,9 @@ class _JumpBackCard extends StatelessWidget {
         child: AnimatedContainer(
           key: focused ? const Key('jump-back-focus-ring') : null,
           duration: const Duration(milliseconds: 120),
-          padding: EdgeInsets.all(6 * scale),
+          padding: EdgeInsets.all(
+            (MediaQuery.textScalerOf(context).scale(14) > 28 ? 3 : 6) * scale,
+          ),
           decoration: BoxDecoration(
             color: focused
                 ? accent.withValues(alpha: 0.22)

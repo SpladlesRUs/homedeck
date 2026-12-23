@@ -88,7 +88,7 @@ class HomeGrid extends StatelessWidget {
                 children: [
                   for (var col = 0; col < columns; col++) ...[
                     if (col > 0) SizedBox(width: metrics.gap),
-                    Expanded(child: _cell(row * columns + col)),
+                    Expanded(child: _cell(context, row * columns + col)),
                   ],
                 ],
               ),
@@ -108,7 +108,7 @@ class HomeGrid extends StatelessWidget {
     );
   }
 
-  Widget _cell(int local) {
+  Widget _cell(BuildContext context, int local) {
     final index = pageStart + local;
     final id = local < slots.length ? slots[local] : null;
     if (id != null) {
@@ -135,6 +135,9 @@ class HomeGrid extends StatelessWidget {
         return AppTile(
           key: ValueKey('tile-${app.id}'),
           app: app,
+          homeBadge:
+              metrics.size.height < 500 &&
+              MediaQuery.textScalerOf(context).scale(14) > 14,
           metrics: metrics,
           iconFile: controller.iconFile(app),
           coverFile: controller.artFor(app)?.artCover,

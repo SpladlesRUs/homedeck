@@ -114,119 +114,133 @@ class _NowPlayingTileState extends State<NowPlayingTile>
               },
               // Content does not depend on the motion; keep it (and its
               // text measurement) out of the per-frame rebuild.
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  22 * scale,
-                  20 * scale,
-                  22 * scale,
-                  16 * scale,
-                ),
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final labelStyle = TextStyle(
-                      color: HomeDeckColors.muted,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13 * scale,
-                    );
-                    final subtitleStyle = TextStyle(
-                      color: HomeDeckColors.cyan,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14 * scale,
-                    );
-                    final indexStyle = TextStyle(
-                      color: HomeDeckColors.muted,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13 * scale,
-                    );
-                    double line(TextStyle style) => _lineHeight(context, style);
-                    final fit = NowPlayingFit.of(
-                      size: box.biggest,
-                      scale: scale,
-                      labelLine: line(labelStyle),
-                      titleLine: line(titleStyle),
-                      subtitleLine: line(subtitleStyle),
-                      indexLine: line(indexStyle),
-                    );
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: LayoutBuilder(
+                builder: (context, outer) {
+                  final compact =
+                      MediaQuery.textScalerOf(context).scale(14) > 14;
+                  double inset(double value) => compact
+                      ? math.min(value * scale, outer.maxWidth * 0.08)
+                      : value * scale;
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      inset(22),
+                      inset(20),
+                      inset(22),
+                      inset(16),
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final labelStyle = TextStyle(
+                          color: HomeDeckColors.muted,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13 * scale,
+                        );
+                        final subtitleStyle = TextStyle(
+                          color: HomeDeckColors.cyan,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14 * scale,
+                        );
+                        final indexStyle = TextStyle(
+                          color: HomeDeckColors.muted,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13 * scale,
+                        );
+                        double line(TextStyle style) =>
+                            _lineHeight(context, style);
+                        final fit = NowPlayingFit.of(
+                          size: box.biggest,
+                          scale: scale,
+                          labelLine: line(labelStyle),
+                          titleLine: line(titleStyle),
+                          subtitleLine: line(subtitleStyle),
+                          indexLine: line(indexStyle),
+                        );
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Flexible(
-                              child: Text(
-                                enabled ? 'Now playing' : 'Last played',
-                                key: const Key('now-playing-label'),
-                                maxLines: 1,
+                            if (box.maxHeight >= line(labelStyle) &&
+                                box.maxHeight >= 22 * scale &&
+                                box.maxWidth >= 22 * scale)
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      enabled ? 'Now playing' : 'Last played',
+                                      key: const Key('now-playing-label'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: labelStyle,
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.music_note_rounded,
+                                    color: HomeDeckColors.cyan.withValues(
+                                      alpha: 0.85,
+                                    ),
+                                    size: 22 * scale,
+                                  ),
+                                ],
+                              ),
+                            if (fit.titleLines > 0) ...[
+                              SizedBox(height: fit.titleGap),
+                              Text(
+                                title,
+                                key: const Key('now-playing-title'),
+                                maxLines: fit.titleLines,
                                 overflow: TextOverflow.ellipsis,
-                                style: labelStyle,
-                              ),
-                            ),
-                            Icon(
-                              Icons.music_note_rounded,
-                              color: HomeDeckColors.cyan.withValues(
-                                alpha: 0.85,
-                              ),
-                              size: 22 * scale,
-                            ),
-                          ],
-                        ),
-                        if (fit.titleLines > 0) ...[
-                          SizedBox(height: fit.titleGap),
-                          Text(
-                            title,
-                            key: const Key('now-playing-title'),
-                            maxLines: fit.titleLines,
-                            overflow: TextOverflow.ellipsis,
-                            style: titleStyle,
-                          ),
-                        ],
-                        if (fit.subtitle) ...[
-                          SizedBox(height: 8 * scale),
-                          Text(
-                            'HomeDeck Menu Music',
-                            key: const Key('now-playing-subtitle'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: subtitleStyle,
-                          ),
-                        ],
-                        if (fit.index) ...[
-                          SizedBox(height: 4 * scale),
-                          Text(
-                            '$n / $total',
-                            key: const Key('now-playing-index'),
-                            maxLines: 1,
-                            style: indexStyle,
-                          ),
-                        ],
-                        const Spacer(),
-                        if (fit.control > 0)
-                          Row(
-                            children: [
-                              _ControlButton(
-                                key: const Key('now-playing-toggle'),
-                                icon: playing
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                extent: fit.control,
-                                size: fit.controlIcon,
-                                onPressed: () => music?.togglePause(),
-                              ),
-                              SizedBox(width: 8 * scale),
-                              _ControlButton(
-                                key: const Key('now-playing-next'),
-                                icon: Icons.skip_next_rounded,
-                                extent: fit.control,
-                                size: fit.controlIcon,
-                                onPressed: () => music?.skipNext(),
+                                style: titleStyle,
                               ),
                             ],
-                          ),
-                      ],
-                    );
-                  },
-                ),
+                            if (fit.subtitle) ...[
+                              SizedBox(height: 8 * scale),
+                              Text(
+                                'HomeDeck Menu Music',
+                                key: const Key('now-playing-subtitle'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: subtitleStyle,
+                              ),
+                            ],
+                            if (fit.index) ...[
+                              SizedBox(height: 4 * scale),
+                              Text(
+                                '$n / $total',
+                                key: const Key('now-playing-index'),
+                                maxLines: 1,
+                                style: indexStyle,
+                              ),
+                            ],
+                            const Spacer(),
+                            if (fit.control > 0)
+                              Row(
+                                children: [
+                                  _ControlButton(
+                                    key: const Key('now-playing-toggle'),
+                                    icon: playing
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    extent: fit.control,
+                                    size: fit.controlIcon,
+                                    onPressed: () => music?.togglePause(),
+                                  ),
+                                  SizedBox(width: 8 * scale),
+                                  _ControlButton(
+                                    key: const Key('now-playing-next'),
+                                    icon: Icons.skip_next_rounded,
+                                    extent: fit.control,
+                                    size: fit.controlIcon,
+                                    onPressed: () => music?.skipNext(),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  );
+                },
               ),
             ),
           ),

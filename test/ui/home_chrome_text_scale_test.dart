@@ -25,6 +25,7 @@ void main() {
               body: Column(
                 children: [
                   HomeTopBar(
+                    homeLayout: true,
                     metrics: HomeDeckMetrics.of(size),
                     title: 'Home',
                     now: DateTime(2026, 12, 21, 12, 34),

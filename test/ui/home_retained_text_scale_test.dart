@@ -1,13 +1,14 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/ui/search_sheet.dart';
+import 'package:homedeck/ui/home_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../helpers/test_harness.dart';
 
 void main() {
   for (final small in [false, true]) {
-    for (final factor in [1.0, 2.0]) {
+    for (final factor in [1.0, 2.0, 2.25]) {
       for (final route in ['home', 'home-seeded', 'escape', 'activate']) {
         testWidgets('Home scale=$factor small=$small route=$route', (t) async {
           t.view.physicalSize = small
@@ -90,6 +91,15 @@ void main() {
             await t.pump();
           }
           expect(find.byType(GlobalSearchSheet), findsNothing);
+          if (!route.startsWith('home')) {
+            final focus = FocusManager.instance.primaryFocus;
+            expect(focus, isNotNull);
+            expect(
+              focus!.context?.findAncestorWidgetOfExactType<HomeScreen>(),
+              isNotNull,
+              reason: 'keyboard focus returned to Home',
+            );
+          }
           expect(h.adapter.launchCount, route == 'activate' ? 1 : 0);
           if (route == 'activate') {
             expect(h.adapter.launched.single.value, expected);

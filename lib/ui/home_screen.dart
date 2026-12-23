@@ -10404,6 +10404,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Column(
                       children: [
                         HomeTopBar(
+                          homeLayout: _tab == HomeTab.home,
                           metrics: metrics,
                           title: _selectedTitle,
                           now: _now,
@@ -10464,7 +10465,12 @@ class _HomeScreenState extends State<HomeScreen> {
                               ? Padding(
                                   padding: EdgeInsets.only(
                                     top: 8 * metrics.scale,
-                                    bottom: 52 * metrics.scale,
+                                    bottom: _tab == HomeTab.home
+                                        ? CornerHints.reservedHeight(
+                                            context,
+                                            metrics,
+                                          )
+                                        : 52 * metrics.scale,
                                   ),
                                   child: DockEntrance(
                                     key: const ValueKey('dock-entrance'),
@@ -10495,7 +10501,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                           forceInsideFolder: true,
                                         ),
                                     child: SizedBox(
-                                      height: 52 * metrics.scale,
+                                      height: _tab == HomeTab.home
+                                          ? CornerHints.reservedHeight(
+                                              context,
+                                              metrics,
+                                            )
+                                          : 52 * metrics.scale,
                                       width: double.infinity,
                                     ),
                                   ),
