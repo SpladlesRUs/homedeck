@@ -27,6 +27,17 @@ jobs:
       - name: Compile exact baselines and verify off/on observer contracts
         shell: pwsh
         run: ./tool/resize_ci/stage1.ps1
+      - name: Qualify metadata-only owned lifecycle (matched resize trials disabled)
+        id: stage2
+        shell: pwsh
+        run: ./tool/resize_ci/qualify-controller.ps1
+      - name: Preserve metadata lifecycle qualification
+        if: ${{ always() && steps.stage2.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resize-stage2-qualification-${{ github.sha }}
+          path: ${{ runner.temp }}/resize-stage2
+          if-no-files-found: error
       - name: Preserve synthetic compile and contract evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
