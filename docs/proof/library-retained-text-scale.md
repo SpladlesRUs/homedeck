@@ -60,3 +60,49 @@ and its permanent tests. This is separate from the earlier menu-file-only contro
 - Standalone and complete integration analysis both pass with seven existing infos.
 - Retained route file-only focused control: four passed, no framework errors or missed taps.
 - Evidence bundle: /tmp/hd-library-evidence (local synthetic logs and this report).
+
+## Pager30 recheck, 2026-12-25
+
+Verified local and draft #117 head `d08ac320b5140f1247336f616ac852540e79d2af`.
+Compared with main `bd846364d26aabac5d6c3720025abfe2a4ebbddd` in a disposable
+archive, without changing either branch or overlaying Home files.
+
+Both failed CI runs (`50968347533`, pull request, and `50968340620`, push)
+tested that same #117 head. Both fail the two small retained route cases at
+the unchanged `HomeTopBar` row in `menu_chrome.dart:399`, with 105/178-pixel
+horizontal overflows. Both artifact APIs return `total_count: 0`; builds and
+native smoke did not run because the test step failed. Full logs and artifact
+manifests are preserved under
+`/Users/grokbot/homedeck-evidence/hd117-library-20261225`.
+
+The permanent `library_pager_retained_scale_test.dart` loads an inert copy of
+the exact packaged pager30 records and persisted collections used in
+`/Users/grokbot/homedeck-evidence/hd116-library-scroll/report.md`. Targets are
+cleared and icons use the generated fallback; no extra games are introduced.
+The original evidence and package remain untouched. Tests use production
+Library widgets within a constrained Material surface so shared Home chrome
+does not obscure Library attribution. Existing full-app tests remain unchanged
+and continue to report that dependency failure.
+
+At physical 960×600/1.5, 1280×800/1.5 and 1280×800/1, mount at 100% and change
+the platform text scale while Library remains mounted to 100%, 200%, 225%, or
+250%. All 12 cases pass on #117. The same test and fixture on main pass the
+three 100% controls and fail all nine retained cases with rendering errors.
+The existing caption reservations, wrapped group chips and stacked pin hint
+already fix the Library overflows; this recheck adds coverage without a
+speculative production change.
+
+Assertions cover both group selections, actual wheel offset at positive extent,
+zero extent for the wide/default root controls, selection reveal inside the
+actual scroll viewport, fixed pager bounds and page identity during recovery,
+root page 2, Native page 4, scaled text retained in both surfaces, and reachable
+root/folder pin actions. All app targets stay inert and launch count stays zero.
+These are synthetic Mac/Ahem widget checks, not native Segoe/UIA acceptance.
+Serial rebase, native smoke and device qualification remain coordinator-owned.
+
+Focused results: `pager-reveal-final.log` (12 passed), `main-pager-final.log`
+(3 passed, 9 failed). Diagnostic setup failures are retained separately;
+they are not counted as passing evidence. Analysis reports the same seven
+existing informational diagnostics and no warnings or errors.
+The standalone full suite (`full-suite.log`) finishes with 1,065 passed,
+five skipped and exactly the two unchanged small retained Home header failures.
