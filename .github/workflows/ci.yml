@@ -2,6 +2,9 @@ name: CI
 
 on:
   push:
+    branches-ignore:
+      - spladlesrus/windows-focus-diagnostics-home
+      - spladlesrus/windows-focus-diagnostics-home-lf
   pull_request:
 
 jobs:

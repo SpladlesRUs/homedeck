@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:homedeck/core/focus_diagnostics.dart';
 
 import 'package:homedeck/core/menu_music.dart';
 import 'package:homedeck/core/menu_playlist.dart';
@@ -53,6 +54,7 @@ class _NowPlayingTileState extends State<NowPlayingTile>
 
   @override
   Widget build(BuildContext context) {
+    final diagnosticCreation = FocusDiagnostics.generation;
     final music = widget.music;
     final title = music?.currentTitle ?? 'Menu music';
     final playing = music?.isPlaying ?? false;
@@ -71,11 +73,13 @@ class _NowPlayingTileState extends State<NowPlayingTile>
       focusNode: widget.focusNode,
       onFocusChange: (hasFocus) {
         if (hasFocus) {
+          FocusDiagnostics.note('passive_np', node: widget.focusNode.hashCode, created: diagnosticCreation);
           widget.onFocus();
         }
       },
       child: GestureDetector(
         onTap: () {
+          FocusDiagnostics.note('tap_np', node: widget.focusNode.hashCode);
           widget.focusNode.requestFocus();
           widget.onFocus();
           widget.onActivate();

@@ -1,3 +1,4 @@
+import 'package:homedeck/core/focus_diagnostics.dart';
 import 'package:homedeck/core/art_file_image.dart';
 
 import 'dart:io';
@@ -210,6 +211,7 @@ class AppTile extends StatelessWidget {
       focusNode: focusNode,
       autofocus: autofocus,
       onFocusChange: (hasFocus) {
+        if (hasFocus) FocusDiagnostics.note('passive_game', node: focusNode.hashCode);
         if (hasFocus && !focused && selectOnFocusGain) {
           onFocus();
         }
@@ -222,6 +224,7 @@ class AppTile extends StatelessWidget {
             cursor: SystemMouseCursors.click,
             child: GestureDetector(
               onTap: () {
+                FocusDiagnostics.note('tap_game', node: focusNode.hashCode);
                 Focus.of(context).requestFocus();
                 onFocus();
                 onActivate();
@@ -230,7 +233,10 @@ class AppTile extends StatelessWidget {
                 label: app.displayName,
                 button: true,
                 // Ally UIA SetFocus must update app focus id (bare H / CTA).
-                onDidGainAccessibilityFocus: onFocus,
+                onDidGainAccessibilityFocus: () {
+                  FocusDiagnostics.note('accessibility_game', node: focusNode.hashCode);
+                  onFocus();
+                },
                 child: LongPressDraggable<String>(
                   data: app.id,
                   onDragStarted: onDragStarted,

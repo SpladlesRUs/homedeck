@@ -391,7 +391,7 @@ class HomedeckWin32 {
   void HandleGameExit(uint64_t generation);
 
   // Ask Dart to launch the focused tile when [focused_path_] is empty.
-  void RequestDartLaunch();
+  void RequestDartLaunch(int64_t diagnostic_input = 0);
 
   // Enter: ShellExecute mirrored path, else ask Dart. Always returns true
   // while HomeDeck should own the key (caller still checks foreground).
@@ -503,11 +503,15 @@ class HomedeckWin32 {
 
   // UI-thread handler for WM_HOMEDECK_NUDGE: ask Dart to nudge focus /
   // reorder in the given direction (wParam = VK_LEFT/UP/RIGHT/DOWN).
-  void HandleNudgeKey(WPARAM vk);
+  void HandleNudgeKey(WPARAM vk, LPARAM diagnostic_id = 0);
+  void TraceFocusMessage(UINT message, WPARAM wparam, LPARAM lparam,
+                         bool child = false);
+  void AttachFocusDiagnosticChild(HWND child);
+  void DetachFocusDiagnosticChild();
 
   // UI-thread handler for WM_HOMEDECK_CONFIRM: ask Dart `_handleConfirm`
   // (Library remove Enter) without ShellExecute.
-  void HandleConfirmKey();
+  void HandleConfirmKey(LPARAM diagnostic_input = 0);
 
   // Ally Delete→Enter: while armed, Enter confirms remove instead of launch.
   void SetRemoveArmed(bool armed);
@@ -840,6 +844,13 @@ class HomedeckWin32 {
   void NotifyLibraryPeer(const char* action, bool prearmed = false);
   void BeginPeerNavigation();
   void EndPeerNavigation();
+  int64_t focus_diag_dispatch_id_ = 0;
+  HWND focus_diag_child_ = nullptr;
+  bool focus_diag_child_failed_ = false;
+  static LRESULT CALLBACK FocusDiagnosticChildProc(
+      HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
+      UINT_PTR subclass_id, DWORD_PTR reference);
+  void PostFocusDiagnosticConfirm(HWND hwnd, int route, bool from_hook);
   void NotifyNavigationPeer(const char* method, const char* action,
                             bool prearmed = false);
   void NotifySetupPeer(const char* action);

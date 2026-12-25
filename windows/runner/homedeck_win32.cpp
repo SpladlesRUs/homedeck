@@ -1,8 +1,10 @@
+#include "focus_diagnostics.h"
 #include "homedeck_win32.h"
 
 #include <flutter/standard_method_codec.h>
 #include <flutter/method_result_functions.h>
 #include <commdlg.h>
+#include <commctrl.h>
 #include <objidl.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -31,6 +33,7 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "comctl32.lib")
 
 namespace {
 
@@ -93,6 +96,29 @@ void AppendScanTrace(const std::string& event) {
       (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
   const ULONGLONG epoch_ms = (ticks - 116444736000000000ULL) / 10000ULL;
   NativeTraceWriter().Append(std::to_string(epoch_ms) + " " + event + "\n");
+}
+bool FocusDiagEnabled() {
+  static const bool enabled = [] { wchar_t flag[2] = {}; return GetEnvironmentVariableW(L"HOMEDECK_FOCUS_DIAG", flag, 2) == 1 && flag[0] == L'1'; }();
+  return enabled;
+}
+uint64_t focus_diag_input_id = 0;
+int FocusDiagScope(HWND root) {
+  HWND focused = GetFocus(); if (!focused) return 0;
+  DWORD pid = 0; GetWindowThreadProcessId(focused, &pid);
+  if (pid != GetCurrentProcessId()) return 4;  // Never inspect another process.
+  if (focused == root) return 1;
+  wchar_t kind[64] = {}; GetClassNameW(focused, kind, 64);
+  return std::wstring(kind) == L"FLUTTERVIEW" ? 2 : 3;
+}
+void FocusDiagLine(bool foreground, const std::string& data) {
+  static focus_diagnostics::Budget budget;
+  if (!budget.Take(FocusDiagEnabled(), foreground)) return;
+  AppendScanTrace("focus_diag seq=" + std::to_string(budget.count()) + " " + data);
+}
+std::unique_ptr<flutter::EncodableValue> FocusConfirmPayload(int64_t input) {
+  if (!FocusDiagEnabled()) return nullptr;
+  return std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+      {flutter::EncodableValue("focusDiagInput"), flutter::EncodableValue(input)}});
 }
 recents_diagnostic::Snapshot& RecentsDiagnostic() {
   static auto env = [](const char* key) {
@@ -852,6 +878,23 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
         const std::string& method = call.method_name();
+      if (method == "focusDiagnosticEvent") {
+        const auto* map = call.arguments() ? std::get_if<flutter::EncodableMap>(call.arguments()) : nullptr;
+        if (map && FocusDiagEnabled() && IsOurForeground()) {
+          auto get = [&](const char* key) -> int64_t {
+            auto it = map->find(flutter::EncodableValue(key)); if (it == map->end()) return 0;
+            if (auto n = std::get_if<int32_t>(&it->second)) return *n;
+            if (auto n = std::get_if<int64_t>(&it->second)) return *n;
+            return 0;
+          };
+          auto it = map->find(flutter::EncodableValue("source"));
+          const auto* source = it == map->end() ? nullptr : std::get_if<std::string>(&it->second);
+          if (source && focus_diagnostics::AllowedSource(*source) && focus_diagnostics::AllowedKey(get("key"))) {
+            FocusDiagLine(true, "source=dart event=" + *source + " input=" + std::to_string(get("input")) + " context=" + std::to_string(get("context")) + " dseq=" + std::to_string(get("seq")) + " key=" + std::to_string(get("key")) + " node=" + std::to_string(get("node") & 0x7fffffff) + " owner=" + std::to_string(get("owner") & 15) + " selected=" + std::to_string(get("selected") & 3) + " detail=" + std::to_string(get("detail") & 0xffff) + " generation=" + std::to_string(get("generation") & 0x7fffffff) + " created=" + std::to_string(get("created") & 0x7fffffff) + " focus_scope=" + std::to_string(FocusDiagScope(window_ ? window_->GetHandle() : nullptr)) + " child_errors=" + std::to_string(focus_diag_child_failed_) + " child_observer=" + std::to_string(focus_diag_child_ != nullptr));
+          }
+        }
+        result->Success(); return;
+      }
         if (method == "setFullscreen") {
           bool fullscreen = false;
           if (const auto* args =
@@ -2182,6 +2225,13 @@ bool modifierHeld() { return HomedeckWin32::ModifierHeld(); }
 LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
                                                      WPARAM w_param,
                                                      LPARAM l_param) {
+  if (n_code == HC_ACTION && instance_ && FocusDiagEnabled() && instance_->IsOurForeground()) {
+    const auto* observed = reinterpret_cast<KBDLLHOOKSTRUCT*>(l_param);
+    if (observed && focus_diagnostics::AllowedKey(observed->vkCode) && observed->vkCode != 0) {
+      ++focus_diag_input_id;
+      FocusDiagLine(true, "source=hook input=" + std::to_string(focus_diag_input_id) + " key=" + std::to_string(observed->vkCode) + " message=" + std::to_string(w_param) + " scan=" + std::to_string(observed->scanCode) + " flags=" + std::to_string(observed->flags) + " tick=" + std::to_string(observed->time) + " focus_scope=" + std::to_string(FocusDiagScope(instance_->window_ ? instance_->window_->GetHandle() : nullptr)));
+    }
+  }
   if (n_code == HC_ACTION && instance_ != nullptr &&
       (w_param == WM_KEYDOWN || w_param == WM_SYSKEYDOWN)) {
     const auto* info = reinterpret_cast<KBDLLHOOKSTRUCT*>(l_param);
@@ -2212,7 +2262,7 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
                           ? instance_->window_->GetHandle()
                           : nullptr;
           if (hwnd != nullptr) {
-            PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+            instance_->PostFocusDiagnosticConfirm(hwnd, 1, true);
             return 1;
           }
         }
@@ -2520,9 +2570,9 @@ LRESULT CALLBACK HomedeckWin32::LowLevelKeyboardProc(int n_code,
                         : nullptr;
         if (hwnd != nullptr) {
           instance_->BeginPeerNavigation();
-          if (!PostMessageW(hwnd, WM_HOMEDECK_NUDGE, info->vkCode, 0)) {
-            instance_->EndPeerNavigation();
-          }
+          const bool posted = PostMessageW(hwnd, WM_HOMEDECK_NUDGE, info->vkCode, FocusDiagEnabled() ? static_cast<LPARAM>(focus_diag_input_id) : 0) != 0;
+          if (!posted) instance_->EndPeerNavigation();
+          if (FocusDiagEnabled()) FocusDiagLine(true, "source=hook_consumed input=" + std::to_string(focus_diag_input_id) + " posted=" + std::to_string(posted));
           return 1;
         }
       }
@@ -2545,6 +2595,13 @@ bool HomedeckWin32::HandleWindowEnter() {
 }
 
 bool HomedeckWin32::HandleEnter(bool from_hook) {
+  if (FocusDiagEnabled()) FocusDiagLine(IsOurForeground(),
+      "source=enter_guard input=" + std::to_string(from_hook ? focus_diag_input_id : 0) +
+      " hook=" + std::to_string(from_hook) +
+      " mirror_present=" + std::to_string(!focused_path_.empty()) +
+      " dismiss_pending=" + std::to_string(dismiss_pending_) +
+      " peer_pending=" + std::to_string(peer_navigation_pending_) +
+      " editing=" + std::to_string(home_edit_open_));
   // Preserve order while queued Escape, UIA navigation or arrows reach Dart.
   // Confirm stays behind that action, never a cached launch.
   // This ends on the actual Dart acknowledgement, not a timing heuristic.
@@ -2554,7 +2611,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
       AppendScanTrace("focus_enter route=confirm dismiss_pending=" +
                       std::to_string(dismiss_pending_) +
                       " peer_pending=" + std::to_string(peer_navigation_pending_));
-      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      PostFocusDiagnosticConfirm(hwnd, 2, from_hook);
       return true;
     }
   }
@@ -2568,7 +2625,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   if (remove_armed_ || settings_opening) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
-      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      PostFocusDiagnosticConfirm(hwnd, 3, from_hook);
       return true;
     }
   }
@@ -2581,7 +2638,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
       game_settings_open_) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
-      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      PostFocusDiagnosticConfirm(hwnd, 4, from_hook);
       return true;
     }
   }
@@ -2594,7 +2651,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
     if (hwnd != nullptr) {
       AppendScanTrace(std::string("enter_confirm target=home_edit src=") +
                       (from_hook ? "hook" : "key"));
-      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      PostFocusDiagnosticConfirm(hwnd, 5, from_hook);
       return true;
     }
   }
@@ -2604,7 +2661,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   if (search_open_) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
-      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      PostFocusDiagnosticConfirm(hwnd, 6, from_hook);
       return true;
     }
   }
@@ -2617,7 +2674,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   if (collection_overlay_ || collection_opening) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
-      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      PostFocusDiagnosticConfirm(hwnd, 7, from_hook);
       return true;
     }
   }
@@ -2631,7 +2688,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
                       (collection_reordering_ ? "collection_reorder"
                                               : "collection_home") +
                       " src=" + (from_hook ? "hook" : "key"));
-      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      PostFocusDiagnosticConfirm(hwnd, 8, from_hook);
       return true;
     }
   }
@@ -2641,7 +2698,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   if (recents_open_) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
-      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      PostFocusDiagnosticConfirm(hwnd, 9, from_hook);
       return true;
     }
   }
@@ -2653,7 +2710,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
     if (hwnd != nullptr) {
       AppendScanTrace(std::string("enter_confirm target=achievements src=") +
                       (from_hook ? "hook" : "key"));
-      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      PostFocusDiagnosticConfirm(hwnd, 10, from_hook);
       return true;
     }
   }
@@ -2666,7 +2723,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
     if (hwnd != nullptr) {
       AppendScanTrace(std::string("enter_confirm target=tile_menu src=") +
                       (from_hook ? "hook" : "key"));
-      PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
+      PostFocusDiagnosticConfirm(hwnd, 11, from_hook);
       return true;
     }
   }
@@ -2690,7 +2747,7 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   if (LaunchFocused()) {
     return true;
   }
-  RequestDartLaunch();
+  RequestDartLaunch(FocusDiagEnabled() && from_hook ? static_cast<int64_t>(focus_diag_input_id) : 0);
   return false;
 }
 
@@ -2874,11 +2931,12 @@ void HomedeckWin32::HandleGameExit(uint64_t generation) {
   NotifyGameExited();
 }
 
-void HomedeckWin32::RequestDartLaunch() {
+void HomedeckWin32::RequestDartLaunch(int64_t diagnostic_input) {
   if (channel_ == nullptr) {
     return;
   }
-  channel_->InvokeMethod("launchFocused", nullptr);
+  if (FocusDiagEnabled()) FocusDiagLine(IsOurForeground(), "source=enter_send route=20 input=" + std::to_string(diagnostic_input));
+  channel_->InvokeMethod("launchFocused", FocusConfirmPayload(diagnostic_input));
 }
 
 void HomedeckWin32::SetEmptyRescanPeer(bool visible) {
@@ -2902,6 +2960,8 @@ void HomedeckWin32::SetLibraryRescanningPeer(bool visible) {
 }
 
 bool HomedeckWin32::SetAutostart(bool enabled, const std::wstring& command) {
+  // Isolated diagnostics must not change the real user Run key.
+  if (FocusDiagEnabled()) return false;
   if (!command.empty()) {
     autostart_command_ = command;
   }
@@ -3378,10 +3438,19 @@ void HomedeckWin32::NotifyNavigationPeer(const char* method, const char* action,
   }
   AppendScanTrace(std::string("focus_navigation sent method=") + method +
                   " action=" + action);
+  auto diagnostic_payload = std::make_unique<flutter::EncodableValue>(std::string(action));
+  if (FocusDiagEnabled() && std::string(method) == "nudge") {
+    diagnostic_payload = std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+      {flutter::EncodableValue("direction"), flutter::EncodableValue(std::string(action))},
+      {flutter::EncodableValue("focusDiagInput"), flutter::EncodableValue(focus_diag_dispatch_id_)} });
+    FocusDiagLine(IsOurForeground(), "source=channel_send input=" + std::to_string(focus_diag_dispatch_id_));
+  }
+  const auto diagnostic_input = focus_diag_dispatch_id_;
   channel_->InvokeMethod(
-      method, std::make_unique<flutter::EncodableValue>(std::string(action)),
+      method, std::move(diagnostic_payload),
       std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
-          [this](const flutter::EncodableValue*) {
+          [this, diagnostic_input](const flutter::EncodableValue*) {
+            if (FocusDiagEnabled()) FocusDiagLine(IsOurForeground(), "source=channel_ack input=" + std::to_string(diagnostic_input));
             EndPeerNavigation();
             RecordRecentsDiagnostic(recents_diagnostic::Event::navigation_ack, window_ ? window_->GetHandle() : nullptr, peer_navigation_pending_);
             AppendScanTrace("focus_navigation acknowledged pending=" +
@@ -4722,7 +4791,9 @@ void HomedeckWin32::HandleDismissKey() {
           }));
 }
 
-void HomedeckWin32::HandleNudgeKey(WPARAM vk) {
+void HomedeckWin32::HandleNudgeKey(WPARAM vk, LPARAM diagnostic_id) {
+  focus_diag_dispatch_id_ = diagnostic_id;
+  if (FocusDiagEnabled()) FocusDiagLine(IsOurForeground(), "source=native_nudge input=" + std::to_string(diagnostic_id) + " key=" + std::to_string(vk));
   if (picking_file_) {
     EndPeerNavigation();
     return;
@@ -4764,7 +4835,7 @@ void HomedeckWin32::HandleNudgeKey(WPARAM vk) {
   NotifyNavigationPeer("nudge", direction, true);
 }
 
-void HomedeckWin32::HandleConfirmKey() {
+void HomedeckWin32::HandleConfirmKey(LPARAM diagnostic_input) {
   RecordRecentsDiagnostic(recents_diagnostic::Event::confirm, window_ ? window_->GetHandle() : nullptr, peer_navigation_pending_);
   if (picking_file_) {
     return;
@@ -4774,7 +4845,8 @@ void HomedeckWin32::HandleConfirmKey() {
   }
   OutputDebugStringW(
       L"homedeck: HandleConfirmKey → Dart confirmFocused\n");
-  channel_->InvokeMethod("confirmFocused", nullptr);
+  if (FocusDiagEnabled()) FocusDiagLine(IsOurForeground(), "source=enter_send route=21 input=" + std::to_string(diagnostic_input));
+  channel_->InvokeMethod("confirmFocused", FocusConfirmPayload(diagnostic_input));
 }
 
 void HomedeckWin32::NotifyPickedPath(const std::wstring& path) {
@@ -5176,4 +5248,64 @@ void HomedeckWin32::NotifyLaunchedFocused(const std::wstring& path) {
   channel_->InvokeMethod(
       "launchedFocused",
       std::make_unique<flutter::EncodableValue>(Utf8FromUtf16(path.c_str())));
+}
+
+void HomedeckWin32::TraceFocusMessage(UINT message, WPARAM wparam, LPARAM lparam,
+                                     bool child) {
+  if (!FocusDiagEnabled() || !IsOurForeground()) return;
+  const std::string source = child ? "source=child_window" : "source=window";
+  if ((message == WM_KEYDOWN || message == WM_KEYUP || message == WM_SYSKEYDOWN || message == WM_SYSKEYUP) && focus_diagnostics::AllowedKey(wparam) && wparam != 0) {
+    // No native token is invented for a child/root message. A matching tick
+    // alone does not prove which hook input produced this delivery.
+    FocusDiagLine(true, source + " key=" + std::to_string(wparam) + " message=" + std::to_string(message) + " tick=" + std::to_string(GetMessageTime()) + " repeat=" + std::to_string(static_cast<uint64_t>(lparam) & 0xffff));
+  } else if (message == WM_SETFOCUS || message == WM_KILLFOCUS) {
+    // WPARAM is an HWND and is deliberately neither inspected nor logged.
+    FocusDiagLine(true, source + " message=" + std::to_string(message) +
+        " focus_scope=" + std::to_string(FocusDiagScope(window_ ? window_->GetHandle() : nullptr)));
+  }
+}
+
+void HomedeckWin32::PostFocusDiagnosticConfirm(HWND hwnd, int route, bool from_hook) {
+  const auto input = FocusDiagEnabled() && from_hook ?
+      static_cast<LPARAM>(focus_diag_input_id) : 0;
+  const bool posted = PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, input) != 0;
+  if (FocusDiagEnabled()) FocusDiagLine(IsOurForeground(),
+      "source=enter_post route=" + std::to_string(route) +
+      " input=" + std::to_string(input) + " posted=" + std::to_string(posted));
+}
+
+LRESULT CALLBACK HomedeckWin32::FocusDiagnosticChildProc(
+    HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
+    UINT_PTR subclass_id, DWORD_PTR reference) {
+  auto* self = reinterpret_cast<HomedeckWin32*>(reference);
+  try {
+    self->TraceFocusMessage(message, wparam, lparam, true);
+  } catch (...) {
+    self->focus_diag_child_failed_ = true;
+  }
+  if (message == WM_NCDESTROY) {
+    RemoveWindowSubclass(hwnd, FocusDiagnosticChildProc, subclass_id);
+    self->focus_diag_child_ = nullptr;
+  }
+  // Exactly one transparent pass-through. Never consume, resend or repair.
+  return DefSubclassProc(hwnd, message, wparam, lparam);
+}
+
+void HomedeckWin32::AttachFocusDiagnosticChild(HWND child) {
+  if (!FocusDiagEnabled() || !child || focus_diag_child_) return;
+  DWORD pid = 0;
+  const DWORD thread = GetWindowThreadProcessId(child, &pid);
+  if (pid != GetCurrentProcessId() || thread != GetCurrentThreadId() ||
+      !window_ || !IsChild(window_->GetHandle(), child)) return;
+  if (SetWindowSubclass(child, FocusDiagnosticChildProc, reinterpret_cast<UINT_PTR>(this),
+                        reinterpret_cast<DWORD_PTR>(this))) {
+    focus_diag_child_ = child;
+  }
+}
+
+void HomedeckWin32::DetachFocusDiagnosticChild() {
+  if (!focus_diag_child_) return;
+  if (RemoveWindowSubclass(focus_diag_child_, FocusDiagnosticChildProc, reinterpret_cast<UINT_PTR>(this))) {
+    focus_diag_child_ = nullptr;
+  }
 }

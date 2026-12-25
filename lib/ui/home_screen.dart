@@ -1,3 +1,4 @@
+import 'package:homedeck/core/focus_diagnostics.dart';
 import 'package:homedeck/core/recents_fixture_diagnostic.dart';
 import 'dart:async';
 import 'dart:io';
@@ -502,6 +503,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    FocusDiagnostics.start();
     if (_layoutTiming) {
       WidgetsBinding.instance.addTimingsCallback(_onLayoutRasterTiming);
     }
@@ -640,6 +642,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    FocusDiagnostics.stop();
     if (_layoutTiming) {
       WidgetsBinding.instance.removeTimingsCallback(_onLayoutRasterTiming);
     }
@@ -990,6 +993,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Runner WH_KEYBOARD_LL / WM_KEYDOWN Enter when mirrored path was empty.
   Future<void> _launchFocusedFromNative() async {
+    FocusDiagnostics.note('confirm_entry', key: 13, detail: 1);
     if (!mounted) {
       return;
     }
@@ -1004,7 +1008,12 @@ class _HomeScreenState extends State<HomeScreen> {
         _appearancePanel != null ||
         _menuOpen ||
         !_overlayOpen;
-    if (!confirms || _isSecondConfirmOfPress(fromNative: true)) {
+    if (!confirms) {
+      FocusDiagnostics.note('confirm_guard', key: 13, detail: 1);
+      return;
+    }
+    if (_isSecondConfirmOfPress(fromNative: true)) {
+      FocusDiagnostics.note('confirm_guard', key: 13, detail: 2);
       return;
     }
     _handleConfirm();
@@ -1024,6 +1033,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final last = _lastConfirmMs;
     final duplicate =
         last != null && _lastConfirmNative != fromNative && now - last < 300;
+    FocusDiagnostics.note('confirm_guard', key: 13, detail: duplicate ? 3 : 4);
     if (duplicate) {
       _lastConfirmMs = null;
       return true;
@@ -1071,6 +1081,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Runner WH_KEYBOARD_LL Enter while remove-armed / WM_HOMEDECK_CONFIRM.
   Future<void> _confirmFocusedFromNative() async {
+    FocusDiagnostics.note('confirm_entry', key: 13, detail: 2);
     if (!mounted) {
       return;
     }
@@ -1883,6 +1894,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// `_onDirection` (move-mode folder / home nudge or focus move). Ally
   /// SendKeys {RIGHT} never reached HardwareKeyboard @1c87412.
   Future<void> _nudgeFromNative(String direction) async {
+    FocusDiagnostics.note('nudge');
     if (!mounted) {
       return;
     }
@@ -2769,6 +2781,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// tile that is gone moves focus to the first one. Overlays and the
   /// Library chips keep their own focus. Returns the `heal=` value.
   String _healFocusAfterResume() {
+    FocusDiagnostics.note('power_heal');
     if (!mounted) {
       return 'none';
     }
@@ -2932,6 +2945,7 @@ class _HomeScreenState extends State<HomeScreen> {
           if (!mounted || _focusedId != id) {
             return;
           }
+          FocusDiagnostics.note('dock_request', node: _nodeFor(id).hashCode);
           _nodeFor(id).requestFocus();
         });
       }
@@ -3356,6 +3370,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   bool _onHardwareKey(KeyEvent event) {
+    final diagnosticKey = {LogicalKeyboardKey.tab:9,LogicalKeyboardKey.enter:13,LogicalKeyboardKey.shiftLeft:16,LogicalKeyboardKey.shiftRight:16,LogicalKeyboardKey.arrowLeft:37,LogicalKeyboardKey.arrowUp:38,LogicalKeyboardKey.arrowRight:39,LogicalKeyboardKey.arrowDown:40}[event.logicalKey];
+    if (diagnosticKey != null) FocusDiagnostics.note('hardware', key: diagnosticKey, detail: (event is KeyUpEvent ? 0 : event is KeyRepeatEvent ? 2 : 1) | (event.synthesized ? 4 : 0));
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return false;
     }
@@ -5522,6 +5538,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// [fromRunner]: the runner's consumed Enter (WM_HOMEDECK_CONFIRM), which
   /// arrives exactly once per press.
   void _handleConfirm({bool fromRunner = false}) {
+    FocusDiagnostics.note('confirm_entry', key: 13, detail: fromRunner ? 4 : 3,
+      selected: FocusDiagnostics.selection(_focusedId),
+      owner: (_chromeIndex != null ? 1 : _editBarIndex != null ? 2 : _jumpBackId != null ? 3 : 0),
+      node: FocusManager.instance.primaryFocus?.hashCode ?? 0);
     final now = HomeScreen.confirmationClock();
     if (_media case final media?) {
       if (!fromRunner &&
@@ -5596,6 +5616,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (now.difference(_lastConfirm) < const Duration(milliseconds: 220)) {
+      FocusDiagnostics.note('confirm_guard', key: 13, detail: 5);
       return;
     }
     _lastConfirm = now;
@@ -5604,12 +5625,14 @@ class _HomeScreenState extends State<HomeScreen> {
     // the unconsumed key); a late second copy must not re-run the action.
     if (now.difference(_detailConfirmedAt) <
         const Duration(milliseconds: 450)) {
+      FocusDiagnostics.note('confirm_guard', key: 13, detail: 6);
       return;
     }
     // Same for a Search result: a late copy must not launch the tile that
     // got focus back when Search closed.
     if (now.difference(_searchConfirmedAt) <
         const Duration(milliseconds: 450)) {
+      FocusDiagnostics.note('confirm_guard', key: 13, detail: 7);
       return;
     }
     // Same for Appearance rows: one Enter must cycle a value once.
@@ -5704,10 +5727,12 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_tab == HomeTab.home && _chromeIndex != null) {
+      FocusDiagnostics.note('confirm_action', key: 13, owner: 1, detail: 1);
       _activateChrome();
       return;
     }
     if (_homeEditing) {
+      FocusDiagnostics.note('confirm_action', key: 13, detail: 2);
       _editConfirm();
       return;
     }
@@ -8781,7 +8806,18 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _traceTraversalRequest(FocusNode node, {
+    ScrollPositionAlignmentPolicy? alignmentPolicy, double? alignment,
+    Duration? duration, Curve? curve,
+  }) {
+    FocusDiagnostics.note('traversal', node: node.hashCode);
+    FocusTraversalPolicy.defaultTraversalRequestFocusCallback(node,
+      alignmentPolicy: alignmentPolicy, alignment: alignment,
+      duration: duration, curve: curve);
+  }
+
   void _focusId(String id, {bool click = true}) {
+    FocusDiagnostics.note('focus_id', selected: FocusDiagnostics.selection(id), owner: (_chromeIndex != null ? 1 : _editBarIndex != null ? 2 : _jumpBackId != null ? 3 : 0), node: _focusNodes[id]?.hashCode ?? 0);
     if (_layoutTiming && _tab == HomeTab.home && _homeLayout != 'standard') {
       _layoutTimedId = id;
       _layoutFocusClock = Stopwatch()..start();
@@ -9920,6 +9956,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// [prefer] (the game focused before a layout switch, a detail page or
   /// an unpin) when the layout has it.
   void _healHomeLayoutFocus({String? prefer, bool click = false}) {
+    FocusDiagnostics.note('layout_heal');
     if (!mounted || _tab != HomeTab.home) {
       return;
     }
@@ -10269,6 +10306,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (FocusDiagnostics.enabled) FocusDiagnostics.generation++;
     // Invalidate before building the new callbacks, not in post-frame peer
     // publication: fresh accessibility focus after closing must work at once.
     if (_carouselOverlayOpen != _overlayOpen) {
@@ -10323,6 +10361,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncJumpBackPeers();
         _healHomeEdit();
         _syncHomeEditPeers();
+        FocusDiagnostics.note('frame', selected: FocusDiagnostics.selection(_focusedId), owner: (_chromeIndex != null ? 1 : _editBarIndex != null ? 2 : _jumpBackId != null ? 3 : 0), node: FocusManager.instance.primaryFocus?.hashCode ?? 0);
         _syncGameDetailPeers();
         _syncGameSettingsPeers();
         _syncNotificationsPeers();
@@ -10348,7 +10387,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Actions(
         actions: _actions(metrics),
         child: FocusTraversalGroup(
-          policy: ReadingOrderTraversalPolicy(),
+          policy: ReadingOrderTraversalPolicy(requestFocusCallback: _traceTraversalRequest),
           child: Focus(
             autofocus: true,
             child: Scaffold(
@@ -11062,6 +11101,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final slots = _library.homeSlots(
           minLength: HomePager.slotCount(pages, metrics),
         );
+        final diagnosticCallbackGeneration = FocusDiagnostics.generation;
         final homeFocusEpoch = _libraryFocusEpoch;
         final focusState = _library.state;
         final focusSurface = (
@@ -11096,6 +11136,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 music: widget.music,
                 header: _jumpBackStrip(metrics),
                 onFocus: (id) {
+                  FocusDiagnostics.note('callback_home', created: diagnosticCallbackGeneration, selected: FocusDiagnostics.selection(id));
                   // Home and Library reuse game FocusNodes. A callback from
                   // before the Search/collection round trip is no longer input
                   // from this Home surface, even after its overlay is gone.

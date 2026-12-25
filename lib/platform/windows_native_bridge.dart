@@ -1,3 +1,4 @@
+import 'package:homedeck/core/focus_diagnostics.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -230,7 +231,9 @@ class WindowsNativeBridge {
       }
       if (call.method == 'launchFocused') {
         final handler = onLaunchFocused;
-        if (handler != null) {
+        if (FocusDiagnostics.enabled) {
+          await FocusDiagnostics.deliverConfirm(call.arguments, handler, 1);
+        } else if (handler != null) {
           await handler();
         }
         return;
@@ -382,10 +385,14 @@ class WindowsNativeBridge {
       }
       if (call.method == 'nudge') {
         final raw = call.arguments;
-        final direction = raw is String ? raw : '';
+        final direction = FocusDiagnostics.direction(raw);
         final handler = onNudge;
-        if (handler != null && direction.isNotEmpty) {
-          await handler(direction);
+        if (FocusDiagnostics.enabled) {
+          await FocusDiagnostics.withInput(raw, () async {
+            if (handler != null && direction.isNotEmpty) await handler(direction);
+          });
+        } else {
+          if (handler != null && direction.isNotEmpty) await handler(direction);
         }
         return;
       }
@@ -400,7 +407,9 @@ class WindowsNativeBridge {
       }
       if (call.method == 'confirmFocused') {
         final handler = onConfirmFocused;
-        if (handler != null) {
+        if (FocusDiagnostics.enabled) {
+          await FocusDiagnostics.deliverConfirm(call.arguments, handler, 2);
+        } else if (handler != null) {
           await handler();
         }
         return;
