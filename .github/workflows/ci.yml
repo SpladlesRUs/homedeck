@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches-ignore:
+      - spladlesrus/investigate-homedeck-windows-resize
   pull_request:
 
 jobs:

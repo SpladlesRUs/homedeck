@@ -75,12 +75,15 @@ function Get-GuardError($Record,[string]$Phase) {
 function Wait-GuardTarget($Client,$Receipt,[string]$Events) {
  try{
   Write-GuardReceipt $Events 'target-wait'
+  $Receipt.wait_started_qpc=[Diagnostics.Stopwatch]::GetTimestamp()
+  $Receipt.qpf=[Diagnostics.Stopwatch]::Frequency
   $Receipt.wait_performed=$true;$Receipt.exited=$Client.Wait(20000)
+  $Receipt.wait_returned_qpc=[Diagnostics.Stopwatch]::GetTimestamp()
   if($Receipt.exited){$Receipt.exit_code=$Client.ExitCode}
   Write-GuardReceipt $Events 'target-wait' 'returned'
  }catch{$Receipt.wait_error=Get-GuardError $_ 'target-wait'}
 }
 function Stop-GuardClient($Client,$Receipt,[string]$Prefix) {
- try{$Receipt[$Prefix+'job_empty']=$Client.StopAndDrain(5000)}catch{$Receipt[$Prefix+'drain_error']=Get-GuardError $_ ($Prefix+'drain')}
+ try{$Receipt[$Prefix+'drain_started_qpc']=[Diagnostics.Stopwatch]::GetTimestamp();$Receipt[$Prefix+'job_empty']=$Client.StopAndDrain(5000);$Receipt[$Prefix+'drain_returned_qpc']=[Diagnostics.Stopwatch]::GetTimestamp()}catch{$Receipt[$Prefix+'drain_error']=Get-GuardError $_ ($Prefix+'drain')}
  finally{try{$Client.Dispose();$Receipt[$Prefix+'disposed']=$true}catch{$Receipt[$Prefix+'dispose_error']=Get-GuardError $_ ($Prefix+'dispose')}}
 }

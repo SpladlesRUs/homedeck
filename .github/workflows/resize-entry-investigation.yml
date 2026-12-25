@@ -1,0 +1,41 @@
+name: Isolated resize entry investigation
+on:
+  push:
+    branches: [spladlesrus/investigate-homedeck-windows-resize]
+permissions:
+  contents: read
+concurrency:
+  group: resize-entry-investigation-arapaima
+  cancel-in-progress: false
+jobs:
+  entry-only:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Local receipt corruption and cleanup contracts
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tool/resize_ci -p test_entry_evidence.py
+          if ($LASTEXITCODE -ne 0) { throw 'Independent evidence validator failed' }
+          ./tool/resize_ci/test_guard_receipts.ps1
+          ./tool/resize_ci/test_early_lifetime.ps1
+      - name: All 51 binding probes followed by supplemental positive None workloads
+        shell: pwsh
+        run: ./tool/resize_ci/run-entry-probes.ps1 -IncludePositiveNone
+      - name: Independently audit every individual veto
+        if: always()
+        shell: pwsh
+        run: |
+          $root = "$env:RUNNER_TEMP/resize-admission/entry-probes"
+          python tool/resize_ci/entry_evidence.py --baseline $root --current $root --require-positive-none --output "$env:RUNNER_TEMP/resize-admission/audit"
+          if ($LASTEXITCODE -ne 0) { throw 'Individual controls veto admission; evidence preserved' }
+      - name: Preserve complete entry evidence without application launches
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resize-entry-investigation-${{ github.sha }}
+          path: ${{ runner.temp }}/resize-admission
+          if-no-files-found: error

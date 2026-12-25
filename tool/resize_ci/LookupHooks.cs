@@ -5,9 +5,10 @@ public static class LookupHooks {
   if(++count>128)return;
   var p=e.GetType().GetProperty("CommandName");string name=p==null?"unavailable":Convert.ToString(p.GetValue(e,null));
   if(name.StartsWith("OwnedMissing_")||name.StartsWith("Microsoft.PowerShell.Utility\\OwnedMissing_"))name="owned-missing-name";
-  if(name!="owned-missing-name"&&name!="Get-Command"&&name!="Add-Type"&&name!="Microsoft.PowerShell.Core\\Get-Command")name="redacted-command";
+  // Only fixed built-in dependency operations; never emit arbitrary lookup names.
+  if(name!="owned-missing-name"&&Array.IndexOf(new[]{"Get-Command","Add-Type","Microsoft.PowerShell.Core\\Get-Command","Import-Module","Microsoft.PowerShell.Core\\Import-Module","Get-Module","Microsoft.PowerShell.Core\\Get-Module","Join-Path","ConvertTo-Json","Get-ChildItem","Test-Path","Get-Item","Get-Content","Get-Command","Microsoft.PowerShell.Utility\\Add-Type","Microsoft.PowerShell.Management\\Join-Path","Microsoft.PowerShell.Utility\\ConvertTo-Json"},name)<0)name="redacted-command";
   var resolved=e.GetType().GetProperty("Command");string outcome=before?"entry":(resolved==null?"unavailable":(resolved.GetValue(e,null)==null?"none":"present"));
-  var line=(before?"pre":"post")+" command="+name+" result="+outcome+" qpc="+Stopwatch.GetTimestamp()+"\n";
+  var line=(before?"pre":"post")+" command="+name+" result="+outcome+" qpc="+Stopwatch.GetTimestamp()+" qpf="+Stopwatch.Frequency+" thread="+System.Threading.Thread.CurrentThread.ManagedThreadId+"\n";
   using(var f=new FileStream(path,FileMode.Append,FileAccess.Write,FileShare.ReadWrite,4096,FileOptions.WriteThrough))using(var w=new StreamWriter(f)){w.Write(line);w.Flush();f.Flush(true);}
  }
  public static void Install(object invoker,string output){

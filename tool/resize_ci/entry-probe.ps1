@@ -3,17 +3,38 @@ $ErrorActionPreference='Stop'
 # Intentionally no cmdlet, module autoload, pipeline or JSON serializer in raw path.
 function Raw([string]$stage){
  $path=[IO.Path]::Combine($Directory,'raw.jsonl')
- $line='{"stage":"'+$stage+'","pid":'+$PID+',"nonce":"'+$Nonce+'","qpc":'+[Diagnostics.Stopwatch]::GetTimestamp()+',"ps":"'+$PSVersionTable.PSVersion.ToString()+'"}'+"`n"
+ $policy=if($null -eq $global:PSModuleAutoLoadingPreference){'Default'}else{[string]$global:PSModuleAutoLoadingPreference}
+ $line='{"stage":"'+$stage+'","pid":'+$PID+',"nonce":"'+$Nonce+'","qpc":'+[Diagnostics.Stopwatch]::GetTimestamp()+',"qpf":'+[Diagnostics.Stopwatch]::Frequency+',"thread":'+[Threading.Thread]::CurrentThread.ManagedThreadId+',"policy":"'+$policy+'","ps":"'+$PSVersionTable.PSVersion.ToString()+'"}'+"`n"
  $bytes=[Text.Encoding]::UTF8.GetBytes($line)
  $f=[IO.FileStream]::new($path,[IO.FileMode]::Append,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite,4096,[IO.FileOptions]::WriteThrough)
  try{$f.Write($bytes,0,$bytes.Length);$f.Flush($true)}finally{$f.Dispose()}
 }
 Raw 'entered'
+$dependencyPins=[Collections.Generic.List[IO.FileStream]]::new()
+function Pin-Dependency([string]$path,[string]$expected,[string]$label){
+ $canonical=[IO.Path]::GetFullPath($path)
+ if($canonical -ne $path){throw 'noncanonical dependency'}
+ $part=$canonical
+ while($part){
+  if(([IO.File]::GetAttributes($part) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'redirected dependency'}
+  $part=[IO.Path]::GetDirectoryName($part)
+ }
+ # Keep the read handle through imports and workload. This blocks replacement of
+ # this file, but does not establish independent origin or full dependency closure.
+ $file=[IO.File]::Open($canonical,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+ $dependencyPins.Add($file)
+ $hash=[Security.Cryptography.SHA256]::Create()
+ try{$actual=[BitConverter]::ToString($hash.ComputeHash($file)).Replace('-','').ToLowerInvariant()}finally{$hash.Dispose()}
+ if($expected -and $actual -ne $expected){Raw 'manifest-hash-rejected';throw 'manifest mismatch'}
+ $escaped=$canonical.Replace('\','\\').Replace('"','\"')
+ $line='{"label":"'+$label+'","path":"'+$escaped+'","sha256":"'+$actual+'","pid":'+$PID+',"nonce":"'+$Nonce+'","trust":"observed-not-independently-approved","held_read_only":true}'+"`n"
+ [IO.File]::AppendAllText([IO.Path]::Combine($Directory,'dependency-identities.jsonl'),$line,[Text.UTF8Encoding]::new($false))
+}
 try{
  if($LookupHooks){
   Raw 'before-hook-load'
-  $f=[IO.File]::OpenRead($LookupHooks);$hash=[Security.Cryptography.SHA256]::Create()
-  try{$actual=[BitConverter]::ToString($hash.ComputeHash($f)).Replace('-','').ToLowerInvariant()}finally{$f.Dispose();$hash.Dispose()}
+  $f=[IO.File]::Open($LookupHooks,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$dependencyPins.Add($f);$hash=[Security.Cryptography.SHA256]::Create()
+  try{$actual=[BitConverter]::ToString($hash.ComputeHash($f)).Replace('-','').ToLowerInvariant()}finally{$hash.Dispose()}
   if($actual -ne $LookupHash){throw 'hook hash mismatch'}
   $null=[Reflection.Assembly]::LoadFile($LookupHooks)
   [LookupHooks]::Install($ExecutionContext.InvokeCommand,[IO.Path]::Combine($Directory,'lookup-events.txt'))
@@ -21,17 +42,27 @@ try{
  }
  if($Setup -ne 'Baseline'){
   if($Setup -ne 'Trusted' -and $Setup -ne 'TrustedBadHash'){throw 'unknown setup'}
+  # Verify both manifests before the first import, even for a bad second hash.
   foreach($name in @('Microsoft.PowerShell.Utility','Microsoft.PowerShell.Management')){
    $manifest=[IO.Path]::Combine($PSHOME,'Modules',$name,($name+'.psd1'))
    $expected=if($name -eq 'Microsoft.PowerShell.Utility'){$UtilityHash}else{$ManagementHash}
    Raw ('before-manifest-hash-'+$name.Replace('.','-'))
-   $f=[IO.File]::OpenRead($manifest);$hasher=[Security.Cryptography.SHA256]::Create()
-   try{$actual=[BitConverter]::ToString($hasher.ComputeHash($f)).Replace('-','').ToLowerInvariant()}finally{$f.Dispose();$hasher.Dispose()}
-   if($actual -ne $expected){Raw 'manifest-hash-rejected';throw 'manifest mismatch'}
+   Pin-Dependency $manifest $expected $name
+  }
+  $import=$ExecutionContext.SessionState.InvokeCommand.GetCommand('Microsoft.PowerShell.Core\Import-Module',[Management.Automation.CommandTypes]::Cmdlet)
+  if($null -eq $import -or $import.CommandType -ne 'Cmdlet' -or $import.ImplementingType.FullName -ne 'Microsoft.PowerShell.Commands.ImportModuleCommand'){throw 'unexpected Core importer'}
+  Pin-Dependency $import.ImplementingType.Assembly.Location '' 'Core-importer-assembly'
+  foreach($name in @('Microsoft.PowerShell.Utility','Microsoft.PowerShell.Management')){
+   $manifest=[IO.Path]::Combine($PSHOME,'Modules',$name,($name+'.psd1'))
    Raw ('before-trusted-import-'+$name.Replace('.','-'))
    $loaded=Microsoft.PowerShell.Core\Import-Module -Name $manifest -PassThru -ErrorAction Stop
    Raw ('after-trusted-import-'+$name.Replace('.','-'))
    if($loaded.Name -ne $name -or -not [string]::Equals($loaded.Path,$manifest,[StringComparison]::OrdinalIgnoreCase)){throw 'foreign module'}
+  }
+  foreach($spec in @(@('Add-Type','Microsoft.PowerShell.Commands.AddTypeCommand','Microsoft.PowerShell.Utility'),@('ConvertTo-Json','Microsoft.PowerShell.Commands.ConvertToJsonCommand','Microsoft.PowerShell.Utility'),@('Join-Path','Microsoft.PowerShell.Commands.JoinPathCommand','Microsoft.PowerShell.Management'))){
+   $command=$ExecutionContext.SessionState.InvokeCommand.GetCommand($spec[0],[Management.Automation.CommandTypes]::All)
+   if($null -eq $command -or $command.CommandType -ne 'Cmdlet' -or $command.Source -ne $spec[2] -or $command.ModuleName -ne $spec[2] -or $command.ImplementingType.FullName -ne $spec[1]){throw 'unexpected workload implementation'}
+   Pin-Dependency $command.ImplementingType.Assembly.Location '' ($spec[0]+'-implementation-assembly')
   }
   Raw 'trusted-setup-complete'
  }
@@ -104,6 +135,9 @@ try{
   Raw 'after-missing-imported-lookup'
   Raw $(if($Error.Count -gt $beforeErrors){'error-record-added'}else{'no-error-record-added'})
   if($null -ne $command){throw 'missing command accepted'}
+  # Absence alone cannot qualify Ignore/API: those forms must preserve Error.
+  $expectedErrors=if($Mode -in @('lookup-missing-ignore','lookup-missing-api')){0}else{1}
+  if(($Error.Count-$beforeErrors) -ne $expectedErrors){throw 'wrong missing-command error record count'}
   Raw 'complete';exit 0
  }
  if($Mode -in @('resolve-addtype','resolve-after-direct')){
@@ -151,3 +185,4 @@ try{
  Raw 'before-helper';Write-GuardReceipt $events 'probe';Raw 'after-helper'
  Raw 'complete'
 }catch{Raw 'failed';exit 7}
+finally{foreach($pin in $dependencyPins){$pin.Dispose()}}

@@ -1,3 +1,4 @@
+param([switch]$IncludePositiveNone)
 $ErrorActionPreference='Stop'
 & (Join-Path $PSScriptRoot 'test_early_lifetime.ps1')
 . (Join-Path $PSScriptRoot 'lifecycle.ps1')
@@ -9,6 +10,17 @@ $info=New-Object Diagnostics.ProcessStartInfo;Set-IsolatedChildEnvironment $info
 $exe=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
 $script=Join-Path $PSScriptRoot 'entry-probe.ps1'
 $envBlock=(@($info.EnvironmentVariables.Keys|Sort-Object|ForEach-Object{$_+'='+$info.EnvironmentVariables[$_]}) -join "`0")+"`0`0"
+$sourceIdentities=@{}
+foreach($name in @('run-entry-probes.ps1','entry-probe.ps1','lifecycle.ps1','guard-receipts.ps1','OwnedClient.cs','OwnedWaits.cs','LookupHooks.cs','ProbeHandles.cs')){
+ $sourceIdentities[$name]=(Get-FileHash (Join-Path $PSScriptRoot $name)).Hash.ToLowerInvariant()
+}
+Write-GuardResult (Join-Path $out 'bootstrap-observations.json') @{
+ trust='same-host-observations-not-approved-image-or-transitive-closure';
+ image_os=$env:ImageOS;image_version=$env:ImageVersion;
+ os_version=[Environment]::OSVersion.VersionString;clr=[Environment]::Version.ToString();
+ architecture=$env:PROCESSOR_ARCHITECTURE;engine_sha256=(Get-FileHash $exe).Hash;
+ sources=$sourceIdentities;pixels='none';clearance=$false
+}
 # Independent .NET Framework compiler, never PS7-produced assembly for PS5.1.
 $csc=Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $source=Join-Path $PSScriptRoot 'ProbeHandles.cs';$dll=Join-Path $out 'ProbeHandles.dll'
@@ -40,7 +52,7 @@ try{
  $hookCompiler=[OwnedClient]::Start($csc,('/nologo /target:library /r:System.Core.dll /out:"'+$hooks+'" "'+(Join-Path $PSScriptRoot 'LookupHooks.cs')+'"'),$envBlock)
  $hooksReady=$hookCompiler.Wait(20000) -and $hookCompiler.ExitCode -eq 0
 }finally{if($hookCompiler){try{$hookEmpty=$hookCompiler.StopAndDrain(5000)}finally{$hookCompiler.Dispose()}}}
-Write-GuardResult (Join-Path $out 'hook-compiler.json') @{ready=$hooksReady;job_empty=$hookEmpty;pixels='none'}
+Write-GuardResult (Join-Path $out 'hook-compiler.json') @{ready=$hooksReady;job_empty=$hookEmpty;source_sha256=$sourceIdentities['LookupHooks.cs'];output_sha256=$(if(Test-Path $hooks){(Get-FileHash $hooks).Hash}else{'missing'});compiler_sha256=(Get-FileHash $csc).Hash;pixels='none'}
 $hooksReady=$hooksReady -and $hookEmpty
 $failed=($build.status -ne 'compiled' -or -not $waitReady -or -not $hooksReady)
 $order=0
@@ -53,7 +65,7 @@ $moduleRoot=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/Modules'
 $utilityManifest=Join-Path $moduleRoot 'Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1'
 $managementManifest=Join-Path $moduleRoot 'Microsoft.PowerShell.Management/Microsoft.PowerShell.Management.psd1'
 $utilityHash=(Get-FileHash $utilityManifest).Hash.ToLowerInvariant();$managementHash=(Get-FileHash $managementManifest).Hash.ToLowerInvariant()
-Write-GuardResult (Join-Path $out 'trusted-manifests.json') @{utility=$utilityManifest;utility_sha256=$utilityHash;management=$managementManifest;management_sha256=$managementHash;trust='system-PowerShell-location-pinned-by-parent';pixels='none'}
+Write-GuardResult (Join-Path $out 'trusted-manifests.json') @{utility=$utilityManifest;utility_sha256=$utilityHash;management=$managementManifest;management_sha256=$managementHash;trust='same-host-comparison-anchors-not-independent-origin';pixels='none'}
 $cases=@()
 foreach($item in $modes){
  $cases+=@{mode=$item;setup='Baseline'}
@@ -63,6 +75,15 @@ $cases+=@{mode='raw';setup='TrustedBadHash'}
 foreach($missing in @('lookup-missing-qualified','lookup-missing-ignore','lookup-missing-api','lookup-missing-target')){$cases+=@{mode=$missing;setup='Trusted'}}
 foreach($missing in @('lookup-missing','lookup-missing-qualified','lookup-missing-ignore','lookup-missing-api','lookup-missing-target','pair-json-shadow')){$cases+=@{mode=$missing;setup='Trusted';policy='None'}}
 $cases+=@{mode='lookup-missing';setup='Trusted';policy='ModuleQualified'}
+if($IncludePositiveNone){
+ # Supplemental fresh-process positive workloads. Never replace or renumber 1–51.
+ foreach($positive in @('raw','resolve-addtype','compile-tiny','streams','lookup-qualified','lookup-api','lookup-imported','resolve-after-direct','helpers','autoload',
+  'pair-compile-q','pair-compile-u','pair-compile-u2','pair-compile-q2',
+  'pair-json-u','pair-json-q','pair-json-q2','pair-json-u2',
+  'pair-path-q','pair-path-u','pair-path-u2','pair-path-q2')){
+  $cases+=@{mode=$positive;setup='Trusted';policy='None'}
+ }
+}
 foreach($spec in $cases){
  $mode=$spec.mode;$setup=$spec.setup;$caseName=if($setup -eq 'Baseline'){$mode}else{$setup+'-'+$mode}
  $policy=if($spec.policy){$spec.policy}else{'Default'}
@@ -70,7 +91,7 @@ foreach($spec in $cases){
  $order++
  $dir=Join-Path $out $caseName;New-Item -ItemType Directory $dir|Out-Null;$nonce=[guid]::NewGuid().ToString('N')
  foreach($path in @($script,$dir)){if($path.Contains('"')){throw 'Unsupported quote'}}
- $sampler=$null;$client=$null;$receipt=[ordered]@{mode=$mode;setup=$setup;autoload=$policy;status='failed-closed';nonce=$nonce;wait_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none'}
+ $sampler=$null;$client=$null;$scriptPin=$null;$receipt=[ordered]@{mode=$mode;setup=$setup;autoload=$policy;status='failed-closed';nonce=$nonce;wait_ms=20000;drain_ms=5000;job_empty=$false;disposed=$false;pixels='none'}
  Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
  $phase='arguments';$events=Join-Path $dir 'parent-stages.jsonl'
  try{
@@ -98,7 +119,13 @@ foreach($spec in $cases){
    $argsText+=' -LookupHooks "'+$hooks+'" -LookupHash '+(Get-FileHash $hooks).Hash.ToLowerInvariant()
   }
   $phase='target-start';Write-GuardReceipt $events $phase
+  $scriptPin=[IO.File]::Open($script,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+  $hasher=[Security.Cryptography.SHA256]::Create()
+  try{$receipt.script_sha256=[BitConverter]::ToString($hasher.ComputeHash($scriptPin)).Replace('-','').ToLowerInvariant()}finally{$hasher.Dispose()}
+  $receipt.script_identity='parent-observed-read-handle-held-through-target-use-not-origin-proof'
+  $receipt.start_entered_qpc=[Diagnostics.Stopwatch]::GetTimestamp()
   $client=[OwnedClient]::Start($exe,$argsText,$block);$receipt.pid=$client.Pid
+  $receipt.start_returned_qpc=[Diagnostics.Stopwatch]::GetTimestamp()
   Write-GuardReceipt $events $phase 'returned'
   if(($mode -eq 'resolve-addtype' -or $mode.StartsWith('lookup-missing')) -and $waitReady){
    $phase='target-process-lookup';Write-GuardReceipt $events $phase
@@ -127,6 +154,7 @@ foreach($spec in $cases){
  finally{
   if($client){Wait-GuardTarget $client $receipt $events}
   if($client){Stop-GuardClient $client $receipt ''}
+  if($scriptPin){$scriptPin.Dispose()}
   if($sampler){
    try{
     $receipt.sampler_job_empty=$sampler.FinishAndDrain(5000)
