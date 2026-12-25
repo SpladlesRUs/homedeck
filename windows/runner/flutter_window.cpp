@@ -28,6 +28,7 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   win32_.Register(flutter_controller_->engine()->messenger(), this);
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  win32_.AttachFocusDiagnosticChild(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -43,6 +44,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  win32_.DetachFocusDiagnosticChild();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -54,6 +56,7 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  win32_.TraceFocusMessage(message, wparam, lparam);
   // M60 FIX4/FIX6/FIX7: Ally's cross-thread WM_GETOBJECT SendMessage flood
   // starves FlutterTaskRunnerWindow PostMessage wakes. Force-wake + drain
   // on every top-level message so Epic-first async continuations run inside
@@ -186,11 +189,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
   if (message == WM_HOMEDECK_NUDGE) {
-    win32_.HandleNudgeKey(wparam);
+    win32_.HandleNudgeKey(wparam, lparam);
     return 0;
   }
   if (message == WM_HOMEDECK_CONFIRM) {
-    win32_.HandleConfirmKey();
+    win32_.HandleConfirmKey(lparam);
     return 0;
   }
   if (message == WM_HOMEDECK_LAUNCH_FOCUSED) {

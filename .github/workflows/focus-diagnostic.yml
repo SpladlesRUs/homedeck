@@ -1,0 +1,66 @@
+name: Isolated Home focus diagnostic qualification
+on:
+  push:
+    branches: [spladlesrus/windows-focus-diagnostics-home]
+permissions:
+  contents: read
+concurrency:
+  group: isolated-home-focus-diagnostic
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: github.repository == 'SpladlesRUs/homedeck' && github.ref == 'refs/heads/spladlesrus/windows-focus-diagnostics-home'
+    runs-on: windows-2022
+    timeout-minutes: 25
+    outputs:
+      qualified: ${{ steps.qualification.outputs.qualified }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact baseline and unchanged smoke
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((git rev-parse HEAD^) -ne 'eaa52175250783057b4069a32e9f6bfd76192a2b') { throw 'Wrong parent baseline' }
+          if ((Get-FileHash tool/windows_home_edit_smoke.ps1 -Algorithm SHA256).Hash.ToLowerInvariant() -ne '8f8b910cb2ee7483420aaed993169a357288ac03d302fe0491a88646ebb2f3df') { throw 'Original smoke changed' }
+          git rev-parse HEAD
+          New-Item -ItemType Directory focus-evidence | Out-Null
+          $source=@(git diff --name-only HEAD^ HEAD | ForEach-Object { @{file=$_;sha256=(Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant()} })
+          @{head=(git rev-parse HEAD);baseline=(git rev-parse HEAD^);run_id=$env:GITHUB_RUN_ID;runner_os=$env:RUNNER_OS;runner_environment=$env:RUNNER_ENVIRONMENT;source=$source}|ConvertTo-Json -Depth 6|Set-Content -Encoding UTF8 focus-evidence/source-provenance.json
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: false
+      - name: Single diagnostic release compile
+        run: flutter build windows --release --dart-define=HOMEDECK_FOCUS_DIAG=true
+      - name: Record compiled bundle provenance
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $files=@('homedeck.exe','flutter_windows.dll','data/app.so')
+          $hashes=@($files|ForEach-Object{ @{file=$_;sha256=(Get-FileHash (Join-Path 'build/windows/x64/runner/Release' $_) -Algorithm SHA256).Hash.ToLowerInvariant()} })
+          @{flutter=(flutter --version --machine|ConvertFrom-Json);bundle=$hashes;diagnostic_compile_define=$true}|ConvertTo-Json -Depth 6|Set-Content -Encoding UTF8 focus-evidence/build-provenance.json
+      - name: Ownership privacy watchdog and teardown qualification
+        id: qualification
+        shell: powershell
+        run: powershell.exe -NoProfile -STA -File tool/focus_diagnostic/qualify_hosted.ps1 -Exe build/windows/x64/runner/Release/homedeck.exe
+      - name: Preserve allowlisted qualification receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: home-focus-qualification
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            focus-evidence/source-provenance.json
+            focus-evidence/build-provenance.json
+            focus-evidence/qualification.json
+            focus-evidence/watchdog/watchdog-result.json
+            focus-evidence/startup/watchdog-result.json
+            focus-evidence/startup/case/result.json
+            focus-evidence/startup/case/trace-status.json
+            focus-evidence/startup/case/terminal-status.json
+            focus-evidence/startup/case/focus-diag*.log

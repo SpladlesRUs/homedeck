@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:homedeck/core/focus_diagnostics.dart';
 import 'dart:math';
 
 import 'package:flutter/widgets.dart';
@@ -36,7 +37,12 @@ Future<void> main(List<String> args) async {
   ScanTrace.write(
     'renderer ${rendererChoice(args, Platform.environment).traceName}',
   );
-  final support = await getApplicationSupportDirectory();
+  if (FocusDiagnostics.profileRequested && !FocusDiagnostics.compiled) {
+    throw StateError('Focus diagnostic build flag required');
+  }
+  final support = FocusDiagnostics.profileRequested
+      ? FocusDiagnostics.profileOverride()
+      : await getApplicationSupportDirectory();
   final paths = AppPaths(support);
   // Dual-write icons via runner CreateFile so Ally's AppData watcher sees
   // bytes even if dart:io flush is unreliable on the handheld.
