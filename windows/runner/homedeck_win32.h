@@ -579,6 +579,7 @@ class HomedeckWin32 {
   // M62: `settings-open` (Settings closed) / `settings-autostart` (Settings
   // open) UIA peers. |autostart| is the persisted toggle value.
   void SetSettingsPeers(bool settings_open, bool autostart);
+  void NoteSettingsOpen(bool settings_open);
 
   // M68: `game-detail-open` Button (shown while |open_visible|) and, while a
   // detail page is open (non-empty |status|), the `game-detail-state` Text
@@ -1419,10 +1420,16 @@ class HomedeckWin32 {
   DWORD media_opening_tick_ = 0;
   // M67 Recents drawer open: Enter posts one WM_HOMEDECK_CONFIRM, consumed.
   bool recents_open_ = false;
-  // Set inside the `settings-open` Invoke, cleared when Dart empties the
-  // launch mirror; meanwhile Enter confirms in Settings instead of launching.
+  // Set inside the `settings-open` Invoke and handed over to
+  // settings_open_ when Dart reports Settings mounted (or expired after
+  // kSettingsOpeningMs); meanwhile Enter confirms in Settings.
   bool settings_opening_ = false;
   DWORD settings_opening_tick_ = 0;
+  // Dart's setSettingsPeers(settingsOpen): while Settings is up, Enter posts
+  // one WM_HOMEDECK_CONFIRM and is consumed, like every other overlay. The
+  // unconsumed key only reached Settings through Flutter keyboard focus,
+  // which is absent after a game returns (CI Recents recents_cleared_by_keys).
+  bool settings_open_ = false;
   // Set when the hook ran HandleEnter for a press it did not consume.
   bool hook_enter_pending_ = false;
   DWORD hook_enter_tick_ = 0;
