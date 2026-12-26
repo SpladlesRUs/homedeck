@@ -514,6 +514,10 @@ class WindowsNativeBridge {
         onStartPagePeer?.call();
         return;
       }
+      if (call.method == 'swapButtonsPeer') {
+        onSwapButtonsPeer?.call();
+        return;
+      }
       if (call.method == 'homeMusicPeer') {
         onHomeMusicPeer?.call();
         return;
@@ -1025,7 +1029,7 @@ class WindowsNativeBridge {
 
   static int _homeMusicPeerSeq = 0;
 
-  /// M90 Settings "Home music" peers (x slots 210-211; 212-214 spare):
+  /// M90 Settings "Home music" peers (x slots 210-211; 212-213 M91, 214 spare):
   /// `settings-home-music` Button (Name [rowName]) while [rowVisible], and
   /// the `home-music-state` Text (Name [status]) while [status] is not
   /// empty. Carries a rising `seq` like [setStartPagePeers].
@@ -1041,6 +1045,42 @@ class WindowsNativeBridge {
     _ensureListening();
     try {
       await _channel.invokeMethod<void>('setHomeMusicPeers', <String, Object?>{
+        'rowVisible': rowVisible,
+        'rowName': rowName,
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M91 Settings `settings-swap-buttons` peer Invoked (toggle "Swap A/B
+  /// and X/Y").
+  static void Function()? onSwapButtonsPeer;
+
+  static int _swapButtonsPeerSeq = 0;
+
+  /// M91 Settings "Swap A/B and X/Y" peers (x slots 212-213; 214 spare):
+  /// `settings-swap-buttons` Button (Name [rowName], e.g.
+  /// `Swap A/B and X/Y: On`) while [rowVisible], and the
+  /// `face-buttons-state` Text (Name [status], e.g.
+  /// `swap=on select=B back=A search=X group=Y`) while [status] is not
+  /// empty. Carries a rising `seq` like [setStartPagePeers].
+  static Future<void> setSwapButtonsPeers({
+    required bool rowVisible,
+    required String rowName,
+    required String status,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_swapButtonsPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setSwapButtonsPeers', <String, Object?>{
         'rowVisible': rowVisible,
         'rowName': rowName,
         'status': status,

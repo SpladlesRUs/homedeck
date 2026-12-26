@@ -8,6 +8,7 @@ import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/appearance_scope.dart';
+import 'package:homedeck/ui/face_button_scope.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/intents.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,6 +44,8 @@ class SettingsStub extends StatelessWidget {
     this.onHomeTrack,
     this.musicVolume = 0.35,
     this.uiClicksEnabled = true,
+    this.swapFaceButtons = false,
+    this.onSwapFaceButtons,
     this.onMusicEnabled,
     this.onMusicVolume,
     this.onUiClicksEnabled,
@@ -115,6 +118,11 @@ class SettingsStub extends StatelessWidget {
   final ValueChanged<int>? onHomeTrack;
   final double musicVolume;
   final bool uiClicksEnabled;
+
+  /// M91 "Swap A/B and X/Y" (iiSU Input); null [onSwapFaceButtons] hides
+  /// the row. A / Enter / tap toggles it.
+  final bool swapFaceButtons;
+  final ValueChanged<bool>? onSwapFaceButtons;
   final ValueChanged<bool>? onMusicEnabled;
   final ValueChanged<double>? onMusicVolume;
   final ValueChanged<bool>? onUiClicksEnabled;
@@ -424,6 +432,32 @@ class SettingsStub extends StatelessWidget {
                               ],
                             ),
                           ),
+                          // M91: after the existing rows, so their D-pad
+                          // order (and every smoke that walks it) stays.
+                          if (onSwapFaceButtons != null) ...[
+                            const SizedBox(height: 16),
+                            Text(
+                              'Controller',
+                              style: TextStyle(
+                                color: look.panelHeading,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 18 * scale,
+                              ),
+                            ),
+                            _ToggleRow(
+                              key: const Key(kSettingsSwapButtonsId),
+                              identifier: kSettingsSwapButtonsId,
+                              label: 'Swap A/B and X/Y',
+                              hint: swapFaceButtons
+                                  ? 'B selects, A goes back, X opens Search '
+                                      '(Nintendo-style). Keyboard keys do '
+                                      'not change'
+                                  : 'A selects, B goes back, Y opens Search. '
+                                      'Turn on for the Nintendo-style layout',
+                              value: swapFaceButtons,
+                              onChanged: onSwapFaceButtons!,
+                            ),
+                          ],
                           const SizedBox(height: 16),
                           Text(
                             'Steam library',
@@ -1152,6 +1186,10 @@ class _RunSetupRow extends StatelessWidget {
   }
 }
 
+/// Key of the M91 Settings "Swap A/B and X/Y" row (the native UIA peer of
+/// the same AutomationId is driven by HomeScreen).
+const String kSettingsSwapButtonsId = 'settings-swap-buttons';
+
 /// Key of the Settings "Start on" row (the native UIA peer of the same
 /// AutomationId is driven by HomeScreen).
 const String kSettingsStartPageId = 'settings-start-page';
@@ -1180,8 +1218,9 @@ class _StartPageRow extends StatelessWidget {
           ),
         ),
         subtitle: Text(
-          'Where HomeDeck opens when it starts or you sign in. A switches '
-          'between Home and Library',
+          'Where HomeDeck opens when it starts or you sign in. '
+          '${FaceButtonScope.of(context).select} switches between Home and '
+          'Library',
           style: TextStyle(color: look.panelMuted),
         ),
         trailing: Row(
@@ -1237,7 +1276,8 @@ class _HomeMusicRow extends StatelessWidget {
           ),
         ),
         subtitle: Text(
-          'Shuffle the playlist or loop one track. A picks the next one',
+          'Shuffle the playlist or loop one track. '
+          '${FaceButtonScope.of(context).select} picks the next one',
           style: TextStyle(color: look.panelMuted),
         ),
         // Track titles are long; the value takes what the title leaves and

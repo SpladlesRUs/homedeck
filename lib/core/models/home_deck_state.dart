@@ -114,6 +114,7 @@ class HomeDeckState {
     this.gameOverrides = const {},
     this.showHiddenGames = false,
     this.startPage = kStartPageHome,
+    this.swapFaceButtons = false,
   });
 
   static const currentVersion = 1;
@@ -191,6 +192,10 @@ class HomeDeckState {
   /// fresh start opens on (see `lib/core/start_page.dart`).
   final String startPage;
 
+  /// M91 Settings "Swap A/B and X/Y" (iiSU Input): controller B selects,
+  /// A goes back, X / Y trade places (see `lib/core/face_buttons.dart`).
+  final bool swapFaceButtons;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -231,6 +236,7 @@ class HomeDeckState {
     Map<String, GameOverrides>? gameOverrides,
     bool? showHiddenGames,
     String? startPage,
+    bool? swapFaceButtons,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -259,6 +265,7 @@ class HomeDeckState {
       startPage: startPage == null
           ? this.startPage
           : normalizeStartPage(startPage),
+      swapFaceButtons: swapFaceButtons ?? this.swapFaceButtons,
     );
   }
 
@@ -298,6 +305,8 @@ class HomeDeckState {
     if (showHiddenGames) 'showHiddenGames': true,
     // Home is the default; only a non-default start page is written.
     if (startPage != kStartPageHome) 'startPage': startPage,
+    // Off is the default; only an enabled swap is written.
+    if (swapFaceButtons) 'swapFaceButtons': true,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -398,6 +407,7 @@ class HomeDeckState {
       showHiddenGames: json['showHiddenGames'] as bool? ?? false,
       // Missing / unknown key → Home.
       startPage: normalizeStartPage(json['startPage']),
+      swapFaceButtons: json['swapFaceButtons'] == true,
     );
   }
 
@@ -425,6 +435,7 @@ class HomeDeckState {
         other.showJumpBack == showJumpBack &&
         other.showHiddenGames == showHiddenGames &&
         other.startPage == startPage &&
+        other.swapFaceButtons == swapFaceButtons &&
         _overridesEqual(other.gameOverrides, gameOverrides) &&
         _appsEqual(other.apps, apps);
   }
@@ -453,6 +464,7 @@ class HomeDeckState {
       showJumpBack,
       showHiddenGames,
       startPage,
+      swapFaceButtons,
       Object.hashAll(
         gameOverrides.entries.map((e) => Object.hash(e.key, e.value)),
       ),
