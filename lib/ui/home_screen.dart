@@ -37,6 +37,7 @@ import 'package:homedeck/core/face_buttons.dart';
 import 'package:homedeck/core/right_stick.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/home_music.dart';
+import 'package:homedeck/core/custom_music.dart';
 import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/core/ui_clicks.dart';
 import 'package:homedeck/core/window_mode.dart';
@@ -75,6 +76,7 @@ import 'package:homedeck/ui/settled_art.dart';
 import 'package:homedeck/ui/search_sheet.dart';
 import 'package:homedeck/ui/jump_back_strip.dart';
 import 'package:homedeck/ui/settings_stub.dart';
+import 'package:homedeck/ui/custom_music_picker.dart';
 import 'package:homedeck/ui/tile_menu.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/widgets_panel.dart';
@@ -164,6 +166,19 @@ class HomeScreen extends StatefulWidget {
   /// Last M93 `settings-right-stick` peer Name computed (empty = hidden);
   /// read by tests.
   static String rightStickRowPeerName = '';
+
+  /// Last `custom-music-state` Name computed (e.g. `file=none
+  /// picker=closed`); read by tests.
+  static String customMusicPeerStatus = '';
+
+  /// Last `settings-custom-music` peer Name computed (empty = hidden);
+  /// read by tests.
+  static String customMusicRowPeerName = '';
+
+  /// Test seams for the M92 custom music browser: its starting places and
+  /// one folder's listing (null = the real disk, listed off-thread).
+  static List<String> Function()? musicRoots;
+  static Future<List<MusicEntry>> Function(String path)? musicLister;
 
   /// Last `appearance-state` Name computed; read by tests.
   static String appearancePeerStatus = '';
@@ -572,6 +587,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onDockRevealPeer = _dockRevealPeerFromNative;
     WindowsNativeBridge.onStartPagePeer = _startPagePeerFromNative;
     WindowsNativeBridge.onHomeMusicPeer = _homeMusicPeerFromNative;
+    WindowsNativeBridge.onCustomMusicPeer = _customMusicPeerFromNative;
     WindowsNativeBridge.onSwapButtonsPeer = _swapButtonsPeerFromNative;
     WindowsNativeBridge.onRightStickPeer = _rightStickPeerFromNative;
     WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
@@ -781,6 +797,23 @@ class _HomeScreenState extends State<HomeScreen> {
           rowVisible: false,
           rowName: '',
           status: '',
+        ),
+      );
+    }
+    if (WindowsNativeBridge.onCustomMusicPeer == _customMusicPeerFromNative) {
+      WindowsNativeBridge.onCustomMusicPeer = null;
+    }
+    _musicPicker?.dispose();
+    _musicPicker = null;
+    HomeScreen.customMusicPeerStatus = '';
+    HomeScreen.customMusicRowPeerName = '';
+    if (Platform.isWindows && _sentCustomMusicPeers.isNotEmpty) {
+      unawaited(
+        WindowsNativeBridge.setCustomMusicPeers(
+          rowVisible: false,
+          rowName: '',
+          status: '',
+          pickerOpen: false,
         ),
       );
     }
@@ -3100,17 +3133,32 @@ class _HomeScreenState extends State<HomeScreen> {
   int get _homeTrack =>
       widget.music?.homeTrack ?? _library.state.audio.homeTrack;
 
+  /// M92 Settings "Custom music": the user's audio file, or null.
+  String? get _customMusic {
+    final music = widget.music;
+    if (music != null) {
+      return music.customMusic;
+    }
+    final audio = _library.state.audio;
+    return audio.hasCustomMusic ? audio.customMusic : null;
+  }
+
   /// Settings "Home music" peers: `home-music-state` (the saved pick and
   /// the track playing now) always, and the `settings-home-music` button
   /// while the Settings panel is open.
   void _syncHomeMusicPeers() {
     final pick = _homeTrack;
+    final custom = _customMusic;
     final status = homeMusicStatus(
       pick: pick,
       now: widget.music?.currentIndex ?? 0,
+      hasCustom: custom != null,
+      nowCustom: widget.music?.playingCustom ?? false,
     );
     final rowVisible = _settingsOpen && _failure == null;
-    final rowName = rowVisible ? homeMusicRowName(pick) : '';
+    final rowName = rowVisible
+        ? homeMusicRowName(pick, customPath: custom)
+        : '';
     HomeScreen.homeMusicPeerStatus = status;
     HomeScreen.homeMusicRowPeerName = rowName;
     final signature = '$status|$rowName';
@@ -3131,7 +3179,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// `settings-home-music` peer: Shuffle → track 1 … 10 → Shuffle. Focus
   /// and the tab stay; nothing launches.
   void _cycleHomeMusic() {
-    final next = nextHomeTrack(_homeTrack);
+    final next = nextHomeTrack(_homeTrack, hasCustom: _customMusic != null);
     _click(UiClick.select);
     ScanTrace.write('home_music_set pick=$next');
     final music = widget.music;
@@ -3147,10 +3195,202 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _homeMusicPeerFromNative() {
-    if (!mounted || !_settingsOpen || _failure != null) {
+    if (!mounted ||
+        !_settingsOpen ||
+        _failure != null ||
+        _musicPicker != null) {
       return;
     }
     _cycleHomeMusic();
+  }
+
+  // ---- M92 Settings "Custom music" (a user audio file as home music) ----
+
+  MusicPickerSession? _musicPicker;
+  String _sentCustomMusicPeers = '';
+
+  /// The browser is on screen (over Settings).
+  bool get _musicPickerOpen =>
+      _musicPicker != null && _settingsOpen && _failure == null;
+
+  /// Settings "Custom music" peers: `custom-music-state` always, the
+  /// `settings-custom-music` button while Settings is open (and the browser
+  /// closed), and the browser's select / back buttons while it is open.
+  void _syncCustomMusicPeers() {
+    if (_musicPicker != null && !_settingsOpen) {
+      // Settings closed under the browser (a tap outside, a failure).
+      final stale = _musicPicker!;
+      _musicPicker = null;
+      stale.removeListener(_onMusicPicker);
+      stale.dispose();
+    }
+    final custom = _customMusic;
+    final picker = _musicPicker;
+    final failed = widget.music?.customFailed ?? false;
+    final file = custom == null ? 'none' : customMusicName(custom);
+    final status =
+        'file=$file failed=$failed '
+        '${picker == null ? 'picker=closed' : picker.status}';
+    final rowVisible = _settingsOpen && _failure == null && picker == null;
+    final rowName = rowVisible ? customMusicRowName(custom) : '';
+    final pickerOpen = _musicPickerOpen;
+    HomeScreen.customMusicPeerStatus = status;
+    HomeScreen.customMusicRowPeerName = rowName;
+    final signature = '$status|$rowName|$pickerOpen';
+    if (!Platform.isWindows || signature == _sentCustomMusicPeers) {
+      return;
+    }
+    _sentCustomMusicPeers = signature;
+    unawaited(
+      WindowsNativeBridge.setCustomMusicPeers(
+        rowVisible: rowVisible,
+        rowName: rowName,
+        status: status,
+        pickerOpen: pickerOpen,
+      ),
+    );
+  }
+
+  /// Settings "Custom music" row (A / Enter / tap) and the
+  /// `settings-custom-music` peer: open the browser over Settings.
+  void _openMusicPicker() {
+    if (!_settingsOpen || _failure != null || _musicPicker != null) {
+      return;
+    }
+    final session = MusicPickerSession(
+      current: _customMusic,
+      roots: HomeScreen.musicRoots,
+      list: HomeScreen.musicLister,
+    );
+    session.addListener(_onMusicPicker);
+    _click(UiClick.select);
+    ScanTrace.write('custom_music_open');
+    setState(() => _musicPicker = session);
+    session.initialize();
+    _syncCustomMusicPeers();
+  }
+
+  /// The Settings row's own activation (a tap, or Enter handled by the
+  /// focused ListTile before HomeScreen's shortcuts see it). The row keeps
+  /// focus while the browser is open, so its Enter is A in the browser.
+  void _customMusicRowPressed() {
+    if (_musicPickerOpen) {
+      _musicPickerActivate();
+      return;
+    }
+    _openMusicPicker();
+  }
+
+  void _onMusicPicker() {
+    if (mounted) {
+      setState(() {});
+      _syncCustomMusicPeers();
+    }
+  }
+
+  /// Bumped when the browser closes: Settings then reveals the focused
+  /// (or the Custom music) row in full (Ally #124 C2).
+  int _musicPickerCloses = 0;
+
+  void _closeMusicPicker() {
+    final session = _musicPicker;
+    if (session == null) {
+      return;
+    }
+    _musicPickerCloses += 1;
+    session.removeListener(_onMusicPicker);
+    session.dispose();
+    if (mounted) {
+      setState(() => _musicPicker = null);
+    }
+    _syncCustomMusicPeers();
+  }
+
+  void _musicPickerMove(TraversalDirection direction) {
+    final moved = _musicPicker?.move(switch (direction) {
+      TraversalDirection.up || TraversalDirection.left => -1,
+      TraversalDirection.down || TraversalDirection.right => 1,
+    });
+    if (moved == true) {
+      _click(UiClick.move);
+    }
+  }
+
+  /// A in the browser: open a folder, or use / remove the custom file and
+  /// close the browser (Settings stays open on the same row). Never
+  /// launches anything.
+  void _musicPickerActivate() {
+    final session = _musicPicker;
+    if (session == null) {
+      return;
+    }
+    final result = session.activate();
+    switch (result) {
+      case null:
+        if (!session.busy) {
+          return;
+        }
+        _click(UiClick.select);
+      case MusicPicked(:final path):
+        _click(UiClick.select);
+        ScanTrace.write('custom_music_set');
+        final music = widget.music;
+        if (music != null) {
+          unawaited(music.setCustomMusic(path));
+        } else {
+          unawaited(
+            _library.setAudioPrefs(
+              _library.state.audio.copyWith(
+                customMusic: path,
+                homeTrack: kHomeMusicCustom,
+              ),
+            ),
+          );
+        }
+        _closeMusicPicker();
+      case MusicRemoved():
+        _click(UiClick.select);
+        ScanTrace.write('custom_music_cleared');
+        final music = widget.music;
+        if (music != null) {
+          unawaited(music.clearCustomMusic());
+        } else {
+          unawaited(
+            _library.setAudioPrefs(
+              _library.state.audio.copyWith(clearCustomMusic: true),
+            ),
+          );
+        }
+        _closeMusicPicker();
+    }
+  }
+
+  /// B in the browser: up one folder; from the starting places, close it.
+  void _musicPickerBack() {
+    final session = _musicPicker;
+    if (session == null) {
+      return;
+    }
+    _click(UiClick.back);
+    if (session.back()) {
+      _closeMusicPicker();
+    }
+  }
+
+  /// `settings-custom-music` (open), `custom-music-select` (A) and
+  /// `custom-music-back` (B) peers.
+  void _customMusicPeerFromNative(String action) {
+    if (!mounted || !_settingsOpen || _failure != null) {
+      return;
+    }
+    switch (action) {
+      case 'open':
+        _openMusicPicker();
+      case 'select':
+        if (_musicPicker != null) _musicPickerActivate();
+      case 'back':
+        if (_musicPicker != null) _musicPickerBack();
+    }
   }
 
   void _startPagePeerFromNative() {
@@ -5839,6 +6079,12 @@ class _HomeScreenState extends State<HomeScreen> {
   /// arrives exactly once per press.
   void _handleConfirm({bool fromRunner = false}) {
     final now = HomeScreen.confirmationClock();
+    if (_musicPickerOpen) {
+      // The runner / Shortcuts copies of one press are already folded by
+      // [_isSecondConfirmOfPress], as for the Settings rows underneath.
+      _musicPickerActivate();
+      return;
+    }
     if (_media case final media?) {
       if (!fromRunner &&
           now.difference(_lastConfirm) < const Duration(milliseconds: 220)) {
@@ -6126,6 +6372,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _dismiss() {
+    if (_musicPickerOpen) {
+      _musicPickerBack();
+      return;
+    }
     if (_media != null) {
       _closeMedia();
       return;
@@ -8924,6 +9174,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _moveNotificationsFocus(direction);
       return;
     }
+    if (_musicPickerOpen) {
+      _musicPickerMove(direction);
+      return;
+    }
     if (_settingsOpen && _failure == null) {
       _whenSettingsReady(() => _moveSettingsFocus(direction));
       return;
@@ -10649,6 +10903,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncDockRevealPeer();
         _syncStartPagePeers();
         _syncHomeMusicPeers();
+        _syncCustomMusicPeers();
         _syncFaceButtonsPeers();
         _syncRightStickPeers();
         _syncTileMenuPeer();
@@ -11028,6 +11283,12 @@ class _HomeScreenState extends State<HomeScreen> {
                             _library.state.audio.musicEnabled,
                         homeTrack: _homeTrack,
                         onHomeTrack: (_) => _cycleHomeMusic(),
+                        customMusic: _customMusic,
+                        onCustomMusic: _customMusicRowPressed,
+                        revealRequest: Object.hash(
+                          _musicPickerCloses,
+                          _customMusic,
+                        ),
                         musicVolume:
                             widget.music?.musicVolume ??
                             _library.state.audio.musicVolume,
@@ -11070,6 +11331,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         onScanXbox: _scanXboxLibrary,
                         onClose: () => setState(() {
                           _settingsOpen = false;
+                          _musicPicker?.removeListener(_onMusicPicker);
+                          _musicPicker?.dispose();
+                          _musicPicker = null;
                           _steamScanMessage = null;
                           _startMenuScanMessage = null;
                           _romScanMessage = null;
@@ -11117,6 +11381,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           await widget.music?.fadeOutAndStop();
                           await _window.close();
                         },
+                      ),
+                    if (_musicPickerOpen)
+                      CustomMusicPicker(
+                        session: _musicPicker!,
+                        scale: metrics.scale,
+                        onActivateRow: _musicPickerActivate,
+                        onBack: _musicPickerBack,
                       ),
                     if (_detailsOpen)
                       _DetailsSheet(
