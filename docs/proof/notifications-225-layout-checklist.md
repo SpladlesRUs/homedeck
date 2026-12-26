@@ -24,7 +24,7 @@ Local logs, the disposable profile, original probe and machine-readable comparis
 flutter test test/ui/notifications_accessibility_layout_test.dart
 ```
 
-Verification on this base: all 17 focused Notifications cases pass; the full suite passes 1,068 tests with five skips. Repository analysis with `--no-fatal-infos` passes with seven existing unrelated informational findings. Formatting and diff checks pass. Windows CI is pending, as is a fresh run after the required rebase.
+Verification on this base: all 17 focused Notifications cases pass; the full suite passes 1,068 tests with five skips. Repository analysis with `--no-fatal-infos` passes with seven existing unrelated informational findings. Formatting and diff checks pass. These figures are from the original base; see the rebase note below for current results.
 
 ## Pending coordinator-owned device checklist
 
@@ -36,7 +36,11 @@ Offline replay on `4523860` separately injected Flutter 2.25 and 2.50 after ordi
 
 The follow-up divides the panel's decorative top and bottom padding by the effective text scale. Delivered text sizing and focus behavior are unchanged. Replaying the same profile after this change yields zero border/text clips and zero unreachable centers in 352 snapshots per factor; the small 2.50 viewport is now 131.856 pixels tall. The permanent regression now starts with explicit 2.50 and checks both scalers and all three metric-delivery orders; its three cases fail before this padding change and pass afterward. Exact-route diagnostics continue to fail normally on unrelated HomeEmptyView overflow and, at 2.50, menu_chrome overflow; none is suppressed or attributed to Notifications. No native device scaler, raster or font parity is established. Logs, probes, fixture and comparison: `/tmp/hd118-explicit-scalers/`.
 
-No device testing or merge was performed. After #116 and #117 land, rebase, rerun the full suite and Windows CI, and replay the ordinary zero-pin route to confirm both background and overlay without framework errors. The coordinator authorizes and schedules Ally qualification separately.
+No device testing or merge was performed. The coordinator authorizes and schedules Ally qualification separately.
+
+### Rebase onto #116, #117 and #119
+
+Rebased onto main `46fca8b` (#116, #117 and #119 merged) without conflicts; the Notifications change is unchanged. With the zero-pin Home background now clean, the ordinary route is permanent in `test/ui/ordinary_notifications_integration_test.dart`: explicit 2.25 and 2.50, each with atomic, size-first and DPR-first delivery, over the inert one-app fixture with ID 00 selected by ordinary T and 19 Down. Every phase checks the first frame, every 16ms through 480ms and 1420ms: selection border and row text inside actual ancestor clips, no truncation, delivered title/detail scale, selected semantics, hit reachability and zero launches. No framework errors occur and none are suppressed. All six cases fail against the pre-fix panel and pass with this change.
 
 1. Use a disposable audited profile with the inert no-target app, zero pins and the exact 20 chronological records above. Record revision and verify no launches, credentials or installed-app scan are involved.
 2. At physical 960×600/144, open with T and press Down 19 times. Confirm selected ID 00 and 20 entries. Request 250% if required by Windows and record the achieved factor; record Flutter row-paragraph scale separately from registry/requested and WinRT values; qualify delivered 2.25 and 2.50 separately rather than inferring either from the requested setting.
