@@ -1,7 +1,10 @@
 import 'package:homedeck/core/art_file_image.dart';
 
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
 
 import 'package:homedeck/core/generated_icon.dart';
 import 'package:homedeck/ui/app_tile.dart';
@@ -440,6 +443,40 @@ class HomeTopBar extends StatelessWidget {
         ),
       );
     }
+    final profile = ProfileCluster(metrics: metrics, onFriends: onFriends);
+    final pill = TitlePill(
+      title: title,
+      metrics: metrics,
+      pageCount: pageCount,
+      page: page,
+      onSelectPage: onSelectPage,
+    );
+    final status = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (onEdit != null) ...[
+          HomeEditButton(
+            metrics: metrics,
+            active: editActive,
+            focused: editFocused,
+            onTap: onEdit!,
+          ),
+          SizedBox(width: 8 * metrics.scale),
+        ],
+        Flexible(
+          child: StatusCluster(
+            reflow: reflow,
+            metrics: metrics,
+            now: now,
+            batteryPercent: batteryPercent,
+            fullscreen: fullscreen,
+            onNotifications: onNotifications,
+            bellFocused: bellFocused,
+            unreadNotifications: unreadNotifications,
+          ),
+        ),
+      ],
+    );
     return Padding(
       padding: EdgeInsets.fromLTRB(
         metrics.padding,
@@ -447,58 +484,176 @@ class HomeTopBar extends StatelessWidget {
         metrics.padding,
         8 * metrics.scale,
       ),
-      child: SizedBox(
-        height: (reflow ? 150 : 48) * metrics.scale,
-        child: Stack(
-          children: [
-            Align(
-              alignment: reflow ? Alignment.topLeft : Alignment.centerLeft,
-              child: ProfileCluster(metrics: metrics, onFriends: onFriends),
-            ),
-            Align(
-              alignment: Alignment.topCenter,
-              child: TitlePill(
-                title: title,
-                metrics: metrics,
-                pageCount: pageCount,
-                page: page,
-                onSelectPage: onSelectPage,
-              ),
-            ),
-            Align(
-              alignment: reflow ? Alignment.bottomRight : Alignment.centerRight,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (onEdit != null) ...[
-                    HomeEditButton(
-                      metrics: metrics,
-                      active: editActive,
-                      focused: editFocused,
-                      onTap: onEdit!,
-                    ),
-                    SizedBox(width: 8 * metrics.scale),
-                  ],
-                  Flexible(
-                    child: StatusCluster(
-                      reflow: reflow,
-                      metrics: metrics,
-                      now: now,
-                      batteryPercent: batteryPercent,
-                      fullscreen: fullscreen,
-                      onNotifications: onNotifications,
-                      bellFocused: bellFocused,
-                      unreadNotifications: unreadNotifications,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+      child: TopBarBands(
+        reflow: reflow,
+        minHeight: (reflow ? 150 : 48) * metrics.scale,
+        gap: 8 * metrics.scale,
+        allowSecondBand: MediaQuery.textScalerOf(context).scale(14) > 14,
+        children: [profile, pill, status],
       ),
     );
   }
+}
+
+/// Top bar layout: profile cluster left, title pill centered at the top and
+/// status cluster right. Children are measured at their natural size and
+/// the bar grows to fit them, so the centered title is never squeezed,
+/// clipped or painted over by a side cluster.
+///
+/// Wide: one band of at least [minHeight] (the design height) with the side
+/// clusters centered in it. With [allowSecondBand] (enlarged text), a status
+/// cluster that would run into the pill moves to a right-aligned second band
+/// beneath it. At normal text the geometry is unchanged.
+///
+/// [reflow] (enlarged text in a small client): profile and pill at the top,
+/// status at the bottom right of a [minHeight] block, pushed lower when the
+/// top row or the wrapped status would otherwise overlap.
+class TopBarBands extends MultiChildRenderObjectWidget {
+  const TopBarBands({
+    super.key,
+    required this.reflow,
+    required this.minHeight,
+    required this.gap,
+    required this.allowSecondBand,
+    required super.children,
+  }) : assert(children.length == 3);
+
+  final bool reflow;
+  final double minHeight;
+  final double gap;
+  final bool allowSecondBand;
+
+  @override
+  RenderTopBarBands createRenderObject(BuildContext context) =>
+      RenderTopBarBands(
+        reflow: reflow,
+        minHeight: minHeight,
+        gap: gap,
+        allowSecondBand: allowSecondBand,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderTopBarBands renderObject,
+  ) {
+    renderObject
+      ..reflow = reflow
+      ..minHeight = minHeight
+      ..gap = gap
+      ..allowSecondBand = allowSecondBand;
+  }
+}
+
+class _BandParentData extends ContainerBoxParentData<RenderBox> {}
+
+class RenderTopBarBands extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _BandParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _BandParentData> {
+  RenderTopBarBands({
+    required bool reflow,
+    required double minHeight,
+    required double gap,
+    required bool allowSecondBand,
+  }) : _reflow = reflow,
+       _minHeight = minHeight,
+       _gap = gap,
+       _allowSecondBand = allowSecondBand;
+
+  bool _reflow;
+  set reflow(bool value) {
+    if (value != _reflow) {
+      _reflow = value;
+      markNeedsLayout();
+    }
+  }
+
+  double _minHeight;
+  set minHeight(double value) {
+    if (value != _minHeight) {
+      _minHeight = value;
+      markNeedsLayout();
+    }
+  }
+
+  double _gap;
+  set gap(double value) {
+    if (value != _gap) {
+      _gap = value;
+      markNeedsLayout();
+    }
+  }
+
+  bool _allowSecondBand;
+  set allowSecondBand(bool value) {
+    if (value != _allowSecondBand) {
+      _allowSecondBand = value;
+      markNeedsLayout();
+    }
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _BandParentData) {
+      child.parentData = _BandParentData();
+    }
+  }
+
+  static void _place(RenderBox child, double x, double y) =>
+      (child.parentData! as _BandParentData).offset = Offset(x, y);
+
+  @override
+  void performLayout() {
+    final width = constraints.maxWidth;
+    final loose = BoxConstraints(maxWidth: width);
+    final profile = firstChild!;
+    final pill = childAfter(profile)!;
+    final status = childAfter(pill)!;
+    for (final child in [profile, pill, status]) {
+      child.layout(loose, parentUsesSize: true);
+    }
+    final pillLeft = (width - pill.size.width) / 2;
+    final statusLeft = width - status.size.width;
+    final top = math.max(pill.size.height, profile.size.height);
+    _place(pill, pillLeft, 0);
+    final double height;
+    if (_reflow) {
+      _place(profile, 0, 0);
+      final statusTop = math.max(
+        _minHeight - status.size.height,
+        top + _gap / 2,
+      );
+      _place(status, statusLeft, statusTop);
+      height = statusTop + status.size.height;
+    } else {
+      final secondBand =
+          _allowSecondBand &&
+          (statusLeft < pillLeft + pill.size.width + _gap ||
+              profile.size.width + _gap > pillLeft);
+      final band = math.max(
+        math.max(_minHeight, top),
+        secondBand ? 0.0 : status.size.height,
+      );
+      _place(profile, 0, (band - profile.size.height) / 2);
+      if (secondBand) {
+        _place(status, statusLeft, band + _gap / 2);
+        height = band + _gap / 2 + status.size.height;
+      } else {
+        _place(status, statusLeft, (band - status.size.height) / 2);
+        height = band;
+      }
+    }
+    size = constraints.constrain(Size(width, height));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 class TitlePill extends StatelessWidget {
