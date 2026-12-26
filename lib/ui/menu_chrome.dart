@@ -466,6 +466,9 @@ class HomeTopBar extends StatelessWidget {
         Flexible(
           child: StatusCluster(
             reflow: reflow,
+            // The wrapped reflow cluster keeps its tail; the single band
+            // lays the tail out separately so it can drop it.
+            showTail: reflow,
             metrics: metrics,
             now: now,
             batteryPercent: batteryPercent,
@@ -488,8 +491,12 @@ class HomeTopBar extends StatelessWidget {
         reflow: reflow,
         minHeight: (reflow ? 150 : 48) * metrics.scale,
         gap: 8 * metrics.scale,
-        allowSecondBand: MediaQuery.textScalerOf(context).scale(14) > 14,
-        children: [profile, pill, status],
+        children: [
+          profile,
+          pill,
+          status,
+          if (reflow) const SizedBox.shrink() else StatusTail(metrics: metrics),
+        ],
       ),
     );
   }
@@ -501,36 +508,33 @@ class HomeTopBar extends StatelessWidget {
 /// clipped or painted over by a side cluster.
 ///
 /// Wide: one band of at least [minHeight] (the design height) with the side
-/// clusters centered in it. With [allowSecondBand] (enlarged text), a status
-/// cluster that would run into the pill moves to a right-aligned second band
-/// beneath it. At normal text the geometry is unchanged.
+/// clusters centered in it. A status cluster that would touch the pill, at
+/// any text scale (a narrow client at 100% too), moves to a right-aligned
+/// second band beneath it. Where it clears the pill the geometry is the
+/// original single band.
 ///
 /// [reflow] (enlarged text in a small client): profile and pill at the top,
 /// status at the bottom right of a [minHeight] block, pushed lower when the
 /// top row or the wrapped status would otherwise overlap.
+///
+/// In both modes the pill slides right of a profile cluster that reaches
+/// it, and takes its own row under the profile when the row is too narrow.
 class TopBarBands extends MultiChildRenderObjectWidget {
   const TopBarBands({
     super.key,
     required this.reflow,
     required this.minHeight,
     required this.gap,
-    required this.allowSecondBand,
     required super.children,
-  }) : assert(children.length == 3);
+  }) : assert(children.length == 4);
 
   final bool reflow;
   final double minHeight;
   final double gap;
-  final bool allowSecondBand;
 
   @override
   RenderTopBarBands createRenderObject(BuildContext context) =>
-      RenderTopBarBands(
-        reflow: reflow,
-        minHeight: minHeight,
-        gap: gap,
-        allowSecondBand: allowSecondBand,
-      );
+      RenderTopBarBands(reflow: reflow, minHeight: minHeight, gap: gap);
 
   @override
   void updateRenderObject(
@@ -540,8 +544,7 @@ class TopBarBands extends MultiChildRenderObjectWidget {
     renderObject
       ..reflow = reflow
       ..minHeight = minHeight
-      ..gap = gap
-      ..allowSecondBand = allowSecondBand;
+      ..gap = gap;
   }
 }
 
@@ -555,11 +558,9 @@ class RenderTopBarBands extends RenderBox
     required bool reflow,
     required double minHeight,
     required double gap,
-    required bool allowSecondBand,
   }) : _reflow = reflow,
        _minHeight = minHeight,
-       _gap = gap,
-       _allowSecondBand = allowSecondBand;
+       _gap = gap;
 
   bool _reflow;
   set reflow(bool value) {
@@ -585,14 +586,6 @@ class RenderTopBarBands extends RenderBox
     }
   }
 
-  bool _allowSecondBand;
-  set allowSecondBand(bool value) {
-    if (value != _allowSecondBand) {
-      _allowSecondBand = value;
-      markNeedsLayout();
-    }
-  }
-
   @override
   void setupParentData(RenderBox child) {
     if (child.parentData is! _BandParentData) {
@@ -610,50 +603,133 @@ class RenderTopBarBands extends RenderBox
     final profile = firstChild!;
     final pill = childAfter(profile)!;
     final status = childAfter(pill)!;
-    for (final child in [profile, pill, status]) {
+    final tail = childAfter(status)!;
+    for (final child in [profile, pill, status, tail]) {
       child.layout(loose, parentUsesSize: true);
     }
-    final pillLeft = (width - pill.size.width) / 2;
-    final statusLeft = width - status.size.width;
-    final top = math.max(pill.size.height, profile.size.height);
-    _place(pill, pillLeft, 0);
+    final tailWasHidden = _tailHidden;
+    _tailHidden = false;
+    _secondBand = false;
+    // The pill stays centered unless the profile reaches it. It then slides
+    // right, and drops to its own row under the profile when the top row
+    // cannot hold both.
+    final centered = (width - pill.size.width) / 2;
+    final besideProfile = profile.size.width + _gap;
+    final pillOwnRow = besideProfile + pill.size.width > width;
+    final pillLeft = pillOwnRow
+        ? math.max(0.0, centered)
+        : math.max(centered, besideProfile);
+    final pillRight = pillLeft + pill.size.width;
+    final pillTop = pillOwnRow ? profile.size.height + _gap / 2 : 0.0;
+    final top = math.max(pillTop + pill.size.height, profile.size.height);
+    _place(pill, pillLeft, pillTop);
     final double height;
     if (_reflow) {
+      // The wrapped status carries its own tail; [tail] is empty.
       _place(profile, 0, 0);
       final statusTop = math.max(
         _minHeight - status.size.height,
         top + _gap / 2,
       );
-      _place(status, statusLeft, statusTop);
+      _place(status, width - status.size.width, statusTop);
+      _place(tail, width, statusTop);
       height = statusTop + status.size.height;
     } else {
-      final secondBand =
-          _allowSecondBand &&
-          (statusLeft < pillLeft + pill.size.width + _gap ||
-              profile.size.width + _gap > pillLeft);
+      // Status and tail share the design band beside the centered pill when
+      // they clear it (every wide client at normal text: the original
+      // geometry). A narrow client drops the decorative tail first, and a
+      // status that would still touch the pill moves, with its tail, to a
+      // right-aligned second band, at any text scale.
+      final clear = pillOwnRow ? double.infinity : pillRight + _gap;
+      final full = status.size.width + tail.size.width;
+      final secondBand = width - status.size.width < clear;
+      _secondBand = secondBand;
+      _tailHidden = !secondBand && width - full < clear;
+      final shown = _tailHidden ? 0.0 : tail.size.width;
+      final statusLeft = width - shown - status.size.width;
       final band = math.max(
         math.max(_minHeight, top),
-        secondBand ? 0.0 : status.size.height,
+        secondBand
+            ? 0.0
+            : math.max(
+                status.size.height,
+                _tailHidden ? 0.0 : tail.size.height,
+              ),
       );
-      _place(profile, 0, (band - profile.size.height) / 2);
+      _place(profile, 0, pillOwnRow ? 0 : (band - profile.size.height) / 2);
       if (secondBand) {
-        _place(status, statusLeft, band + _gap / 2);
-        height = band + _gap / 2 + status.size.height;
+        final row = math.max(status.size.height, tail.size.height);
+        final rowTop = band + _gap / 2;
+        _place(status, statusLeft, rowTop + (row - status.size.height) / 2);
+        _place(tail, width - shown, rowTop + (row - tail.size.height) / 2);
+        height = rowTop + row;
       } else {
         _place(status, statusLeft, (band - status.size.height) / 2);
+        _place(tail, width - shown, (band - tail.size.height) / 2);
         height = band;
       }
     }
     size = constraints.constrain(Size(width, height));
+    if (_tailHidden != tailWasHidden) {
+      markNeedsSemanticsUpdate();
+    }
+  }
+
+  /// The status tail was dropped to keep the status clear of the pill; it
+  /// is not painted, hit or exposed to semantics.
+  bool _tailHidden = false;
+
+  @visibleForTesting
+  bool get tailHidden => _tailHidden;
+
+  /// The status cluster took the second band under the pill.
+  bool _secondBand = false;
+
+  @visibleForTesting
+  bool get secondBand => _secondBand;
+
+  RenderBox get _tail => lastChild!;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      if (_tailHidden && child == _tail) {
+        continue;
+      }
+      final data = child.parentData! as _BandParentData;
+      context.paintChild(child, data.offset + offset);
+    }
   }
 
   @override
-  void paint(PaintingContext context, Offset offset) =>
-      defaultPaint(context, offset);
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    for (var child = lastChild; child != null; child = childBefore(child)) {
+      if (_tailHidden && child == _tail) {
+        continue;
+      }
+      final box = child;
+      final data = box.parentData! as _BandParentData;
+      final hit = result.addWithPaintOffset(
+        offset: data.offset,
+        position: position,
+        hitTest: (result, transformed) =>
+            box.hitTest(result, position: transformed),
+      );
+      if (hit) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
-      defaultHitTestChildren(result, position: position);
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      if (!(_tailHidden && child == _tail)) {
+        visitor(child);
+      }
+    }
+  }
 }
 
 class TitlePill extends StatelessWidget {
@@ -874,20 +950,7 @@ class StatusCluster extends StatelessWidget {
           ],
         ]),
       ),
-      if (showTail) ...[
-        SizedBox(width: 8 * metrics.scale),
-        const HintBadge(label: 'RT'),
-        SizedBox(width: 8 * metrics.scale),
-        Container(
-          width: 32 * metrics.scale,
-          height: 32 * metrics.scale,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2),
-          ),
-          child: ClipOval(child: HomeDeckMark(size: 32 * metrics.scale)),
-        ),
-      ],
+      if (showTail) ...StatusTail.parts(metrics),
     ];
     return reflow
         ? Wrap(
@@ -902,6 +965,34 @@ class StatusCluster extends StatelessWidget {
   Widget _statusLayout(List<Widget> children) => reflow
       ? Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: children)
       : Row(mainAxisSize: MainAxisSize.min, children: children);
+}
+
+/// The decorative end of the status cluster: the RT hint and the HomeDeck
+/// mark. [TopBarBands] lays it out as its own child so a narrow bar can
+/// drop it before the status cluster would touch the title pill.
+class StatusTail extends StatelessWidget {
+  const StatusTail({super.key, required this.metrics});
+
+  final HomeDeckMetrics metrics;
+
+  static List<Widget> parts(HomeDeckMetrics metrics) => [
+    SizedBox(width: 8 * metrics.scale),
+    const HintBadge(label: 'RT'),
+    SizedBox(width: 8 * metrics.scale),
+    Container(
+      width: 32 * metrics.scale,
+      height: 32 * metrics.scale,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2),
+      ),
+      child: ClipOval(child: HomeDeckMark(size: 32 * metrics.scale)),
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) =>
+      Row(mainAxisSize: MainAxisSize.min, children: parts(metrics));
 }
 
 /// One-shot slide-in when the tab dock remounts after idle/folder hide.

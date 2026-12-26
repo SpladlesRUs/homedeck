@@ -267,8 +267,20 @@ void main() {
                 .data,
             label,
           );
-          expect(_position(tester, scroll).pixels, hiddenPixels, reason: row);
-          expect(tester.getRect(tile), hiddenRect, reason: row);
+          expect(
+            _position(tester, scroll).pixels,
+            moreOrLessEquals(hiddenPixels),
+            reason: row,
+          );
+          final rehidden = tester.getRect(tile);
+          for (final (a, b) in [
+            (rehidden.left, hiddenRect.left),
+            (rehidden.top, hiddenRect.top),
+            (rehidden.right, hiddenRect.right),
+            (rehidden.bottom, hiddenRect.bottom),
+          ]) {
+            expect(a, moreOrLessEquals(b), reason: row);
+          }
         }
 
         expect(_focusedId(tester), folderFocusId('Native'));

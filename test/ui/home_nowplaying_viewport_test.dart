@@ -1,4 +1,5 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/menu_playlist.dart';
@@ -341,6 +342,7 @@ void main() {
     (tester) async {
       const size = Size(960, 600);
       const ratio = 1.5;
+      final semantics = tester.ensureSemantics();
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = ratio;
       addTearDown(tester.view.resetPhysicalSize);
@@ -408,15 +410,46 @@ void main() {
           );
         }
         final title = find.byKey(const Key('now-playing-title'));
-        expect(tester.widget<Text>(title).maxLines, 1, reason: reason);
+        if (title.evaluate().isNotEmpty) {
+          expect(tester.widget<Text>(title).maxLines, 1, reason: reason);
+        }
         // Painted (focused 1.08) control and the tile's layout box.
         final control = tester
             .getRect(find.byKey(const Key('now-playing-toggle')))
             .size;
         final face = tester.getSize(
-          find.descendant(of: find.byKey(_tile), matching: find.byType(TileFace)),
+          find.descendant(
+            of: find.byKey(_tile),
+            matching: find.byType(TileFace),
+          ),
         );
-        if (constrained) {
+        final secondBand = tester
+            .renderObject<RenderTopBarBands>(find.byType(TopBarBands))
+            .secondBand;
+        if (secondBand) {
+          // The square test glyphs make the status cluster too wide to sit
+          // beside the centered pill, so it takes a second band and the
+          // tile is shorter. NowPlayingFit leaves out the subtitle and
+          // index rows, and with the dock shown the title line too. The
+          // label and controls stay whole and unclipped (checked above),
+          // full size with the dock hidden, and the title stays in the
+          // tile semantics. Real fonts keep one band and today's rows (see
+          // the Nunito test below).
+          expect(shown, [
+            'now-playing-label',
+            if (!constrained) 'now-playing-title',
+            'now-playing-toggle',
+            'now-playing-next',
+          ], reason: reason);
+          if (!constrained) {
+            expect(control.width, closeTo(fullControl * 1.08, 0.5));
+          }
+          expect(
+            find.bySemanticsLabel(RegExp(r'^Now playing \S')),
+            findsOneWidget,
+            reason: reason,
+          );
+        } else if (constrained) {
           // Label, one title line and ~32 logical controls.
           expect(shown, [
             'now-playing-label',
@@ -470,6 +503,127 @@ void main() {
       expect(find.byType(TabDock), findsOneWidget);
       check('strip revealed +0.3s', constrained: true);
       expect(h.adapter.launchCount, 1);
+      semantics.dispose();
     },
   );
+
+  // The real Ally layout: the bundled Nunito (Appearance > Rounded) instead
+  // of the square test glyphs. At 100% text the top bar keeps one band at
+  // both Ally window sizes, and the dock-hidden tile shows all six rows.
+  for (final (size, ratio) in [(const Size(960, 600), 1.5), (_sizes[1])]) {
+    testWidgets(
+      'Home Now playing Nunito ${size.width.toInt()}x${size.height.toInt()} '
+      '@${(ratio * 100).toInt()}% keeps one top bar band and every row',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = ratio;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.runAsync(() async {
+          final loader = FontLoader('Nunito');
+          for (final name in [
+            'Nunito-Regular.ttf',
+            'Nunito-Bold.ttf',
+            'Nunito-ExtraBold.ttf',
+          ]) {
+            loader.addFont(rootBundle.load('assets/fonts/$name'));
+          }
+          await loader.load();
+        });
+        final h = await createHarnessForWidgets(tester);
+        await addSampleAppsForWidgets(tester, h, count: 3);
+        await tester.runAsync(() => h.controller.setFontSelection('rounded'));
+        await pumpHomeDeck(tester, h);
+        await tester.pump();
+        expect(
+          Theme.of(tester.element(find.byType(HomeScreen)))
+              .textTheme
+              .bodyMedium!
+              .fontFamily,
+          'Nunito',
+        );
+
+        await tester.tap(find.byKey(const ValueKey('tile-app-1')));
+        await tester.pump();
+        await tester.pump();
+        await _settleConfirm(tester);
+        await tester.runAsync(() => h.controller.recents.idle);
+        await tester.pump();
+        await tester.pump();
+        expect(h.adapter.launchCount, 1);
+        for (var i = 0; i < 6 && !_tileFocused(tester); i++) {
+          h.gamepad.emit(GamepadButton.dpadLeft);
+          await tester.pump();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 150));
+          await tester.pump();
+        }
+        expect(_tileFocused(tester), isTrue);
+
+        void check(String step, List<String> parts) {
+          final reason = '$step ${size.width}';
+          expect(tester.takeException(), isNull, reason: reason);
+          final bands = tester.renderObject<RenderTopBarBands>(
+            find.byType(TopBarBands),
+          );
+          expect(bands.secondBand, isFalse, reason: reason);
+          final bar = tester.getRect(find.byType(HomeTopBar));
+          expect(bar.height, moreOrLessEquals(70 * 0.72), reason: reason);
+          final pill = tester.getRect(find.byKey(const Key('title-pill')));
+          for (final side in [StatusCluster, ProfileCluster]) {
+            expect(
+              tester.getRect(find.byType(side)).overlaps(pill),
+              isFalse,
+              reason: '$reason $side',
+            );
+          }
+          final tile = tester.getRect(
+            find
+                .descendant(of: find.byKey(_tile), matching: find.byType(Stack))
+                .first,
+          );
+          final view = Offset.zero & (size / ratio);
+          expect(view.contains(tile.topLeft), isTrue, reason: reason);
+          expect(tile.bottom, lessThanOrEqualTo(view.bottom + 0.01));
+          final shown = _parts
+              .where((part) => find.byKey(Key(part)).evaluate().isNotEmpty)
+              .toList();
+          expect(shown, parts, reason: reason);
+          for (final part in shown) {
+            final rect = tester.getRect(find.byKey(Key(part)));
+            expect(
+              tile.inflate(0.01).contains(rect.topLeft) &&
+                  tile.inflate(0.01).contains(rect.bottomRight),
+              isTrue,
+              reason: '$reason $part',
+            );
+          }
+        }
+
+        await tester.pump(
+          HomeScreen.dockIdleHideDelay + const Duration(milliseconds: 100),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(TabDock), findsNothing);
+        check('hidden', _parts);
+        // The dock shown keeps the same one-band bar and today's rows.
+        WindowsNativeBridge.onDockRevealPeer!();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(TabDock), findsOneWidget);
+        check(
+          'revealed',
+          size.width == 960
+              ? const [
+                  'now-playing-label',
+                  'now-playing-title',
+                  'now-playing-toggle',
+                  'now-playing-next',
+                ]
+              : _parts,
+        );
+        expect(h.adapter.launchCount, 1);
+      },
+    );
+  }
 }

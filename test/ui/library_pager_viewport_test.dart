@@ -224,7 +224,7 @@ void main() {
       expect(position.pixels, 0);
       await tester.drag(find.byKey(scroll), const Offset(0, -800));
       await tester.pump();
-      expect(position.pixels, position.maxScrollExtent);
+      expect(position.pixels, moreOrLessEquals(position.maxScrollExtent));
       expect(harness.adapter.launchCount, 0);
     });
 
