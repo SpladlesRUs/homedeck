@@ -743,7 +743,7 @@ class HomedeckWin32 {
                            const std::wstring& status, bool picker_open);
   void NotifyCustomMusicPeer(const char* action);
 
-  // M94 Settings "ROM folders" (x slots 223-229; 230-239 spare). Non-empty
+  // M94 Settings "ROM folders" (x slots 223-229; 230-233 are M95's, 234-239 spare). Non-empty
   // |status| shows `rom-folders-state` (Text, 223). |add_visible| shows
   // `settings-rom-add` (Button, 224; Invoke opens the folder browser).
   // Non-empty |remove_name| shows `settings-rom-remove` (Button, 225, Name
@@ -757,6 +757,20 @@ class HomedeckWin32 {
                          const std::wstring& remove_name,
                          const std::wstring& status, bool browse_open);
   void NotifyRomFolderPeer(const char* action);
+  // M95 Settings "Motion" (x slots 230-233; 234 spare; 223-229 are M94's).
+  // |row_visible| shows the `settings-page-transition`,
+  // `settings-animate-heroes` and `settings-art-settle` Buttons (Names
+  // |transition_name|, |heroes_name|, |settle_name|) while Settings is open;
+  // Invoke posts `motionPeer` with `transition` / `heroes` / `settle` to
+  // Dart, which cycles / toggles that value (focus and tab never change,
+  // nothing launches). Non-empty |status| shows `motion-state` (Text).
+  // Stale |seq| is ignored.
+  void SetMotionPeers(int64_t seq, bool row_visible,
+                      const std::wstring& transition_name,
+                      const std::wstring& heroes_name,
+                      const std::wstring& settle_name,
+                      const std::wstring& status);
+  void NotifyMotionPeer(const char* row);
 
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   // Non-empty |status| shows `collection-home-state` (Text). Buttons:
@@ -1232,7 +1246,7 @@ class HomedeckWin32 {
                                           L"HomeDeckRightStickStateUiaPeer",
                                           L"right-stick-state", L"", 221};
   int64_t right_stick_seq_ = 0;
-  // M94 Settings "ROM folders" (x slots 223-229; 230-239 spare).
+  // M94 Settings "ROM folders" (x slots 223-229; 230-233 are M95's, 234-239 spare).
   SettingsUiaPeer rom_folders_state_peer_{SettingsUiaPeer::Kind::kText,
                                           L"HomeDeckRomFoldersStateUiaPeer",
                                           L"rom-folders-state", L"", 223};
@@ -1259,6 +1273,23 @@ class HomedeckWin32 {
                                        L"rom-browse-use", L"Add this folder",
                                        229};
   int64_t rom_folders_seq_ = 0;
+  // M95 Settings "Motion" (x slots 230-233; 234 spare).
+  SettingsUiaPeer motion_transition_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckPageTransitionUiaPeer",
+                                          L"settings-page-transition",
+                                          L"Page transition: Off", 230};
+  SettingsUiaPeer motion_heroes_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckAnimateHeroesUiaPeer",
+                                      L"settings-animate-heroes",
+                                      L"Animate heroes: On", 231};
+  SettingsUiaPeer motion_settle_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckArtSettleUiaPeer",
+                                      L"settings-art-settle",
+                                      L"Art settle: Standard", 232};
+  SettingsUiaPeer motion_state_peer_{SettingsUiaPeer::Kind::kText,
+                                     L"HomeDeckMotionStateUiaPeer",
+                                     L"motion-state", L"", 233};
+  int64_t motion_seq_ = 0;
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   SettingsUiaPeer collection_home_state_peer_{
       SettingsUiaPeer::Kind::kText, L"HomeDeckCollectionHomeStateUiaPeer",

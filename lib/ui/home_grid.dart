@@ -6,6 +6,7 @@ import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/library_view.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/now_playing_tile.dart';
+import 'package:homedeck/ui/page_motion.dart';
 import 'package:homedeck/ui/platform_folder.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -277,7 +278,13 @@ class HomePagedView extends StatelessWidget {
           child: GlassPanel(
             child: _withHeader(
               context,
-              HomeGrid(
+              // M95 Settings "Page transition": paint-only page motion.
+              PageMotion(
+                page: page,
+                pages: pages,
+                label: 'home',
+                style: controller.state.pageTransition,
+                child: HomeGrid(
                 controller: controller,
                 metrics: metrics,
                 slots: pageSlots,
@@ -295,6 +302,7 @@ class HomePagedView extends StatelessWidget {
                 onReorderDrop: onReorderDrop,
                 focusNodeFor: focusNodeFor,
                 onOpenCollection: onOpenCollection,
+                ),
               ),
             ),
           ),

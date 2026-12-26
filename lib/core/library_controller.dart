@@ -1248,6 +1248,21 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(rightStickPaging: value));
   }
 
+  /// M95 Settings → Motion "Page transition" (Off / Slide / Pop).
+  Future<void> setPageTransition(String value) async {
+    await _commit((state) => state.copyWith(pageTransition: value));
+  }
+
+  /// M95 Settings → Motion "Animate heroes".
+  Future<void> setAnimateHeroes(bool value) async {
+    await _commit((state) => state.copyWith(animateHeroes: value));
+  }
+
+  /// M95 Settings → Motion "Art settle" (Standard / Calm / Slow).
+  Future<void> setArtSettle(String value) async {
+    await _commit((state) => state.copyWith(artSettle: value));
+  }
+
   /// Appearance → Dynamic borders (focused ring follows the art colour).
   Future<void> setDynamicBorders(bool value) async {
     await _commit((state) => state.copyWith(dynamicBorders: value));
