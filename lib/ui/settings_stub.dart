@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/home_music.dart';
+import 'package:homedeck/core/rom_folders.dart';
 import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
@@ -57,8 +58,15 @@ class SettingsStub extends StatelessWidget {
     this.onScanStartMenu,
     this.startMenuScanBusy = false,
     this.startMenuScanMessage,
-    this.romRoot,
+    this.romFolders = const [],
     this.onPickRomRoot,
+    this.onRemoveRomFolder,
+    this.romRemoveArmed,
+    this.romRemoveGames = 0,
+    this.onRomRemoveFocusLost,
+    this.romAddFocusNode,
+    this.romRevealRequest,
+    this.romRevealIndex,
     this.onScanRoms,
     this.romScanBusy = false,
     this.romScanMessage,
@@ -139,8 +147,35 @@ class SettingsStub extends StatelessWidget {
   final VoidCallback? onScanStartMenu;
   final bool startMenuScanBusy;
   final String? startMenuScanMessage;
-  final String? romRoot;
+  /// M94 linked ROM folders (primary first). Each gets a Remove button;
+  /// with none linked the section keeps its two buttons (and every D-pad
+  /// stop below keeps its place).
+  final List<String> romFolders;
+
+  /// "Add ROM folder" (M94: opens the controller folder browser).
   final VoidCallback? onPickRomRoot;
+
+  /// Remove button of folder [index] pressed (the first press arms it).
+  final ValueChanged<int>? onRemoveRomFolder;
+
+  /// Folder index whose Remove is armed (asks for a second press), naming
+  /// [romRemoveGames] games that leave the Library with it.
+  final int? romRemoveArmed;
+  final int romRemoveGames;
+
+  /// Focus left the Remove button of folder [index] (disarms it).
+  final ValueChanged<int>? onRomRemoveFocusLost;
+
+  /// Focus node of "Add ROM folder", owned by HomeScreen so focus can land
+  /// there after a folder is added or removed.
+  final FocusNode? romAddFocusNode;
+
+  /// Changes after a ROM folder add / remove / browser close: the focused
+  /// row is then revealed in full.
+  final Object? romRevealRequest;
+
+  /// Folder row just added (revealed with [romRevealRequest]), or null.
+  final int? romRevealIndex;
   final VoidCallback? onScanRoms;
   final bool romScanBusy;
   final String? romScanMessage;
@@ -314,6 +349,7 @@ class SettingsStub extends StatelessWidget {
                       maxHeight: MediaQuery.sizeOf(context).height * 0.86,
                     ),
                     child: _KeepFocusedRowVisible(
+                      request: romRevealRequest,
                       child: SingleChildScrollView(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -586,7 +622,7 @@ class SettingsStub extends StatelessWidget {
                           ],
                           const SizedBox(height: 16),
                           Text(
-                            'ROM folder',
+                            'ROM folders',
                             style: TextStyle(
                               color: look.panelHeading,
                               fontWeight: FontWeight.w800,
@@ -595,25 +631,26 @@ class SettingsStub extends StatelessWidget {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Scan imports common ROM files (.iso, .nsp, .xci, .gba, .nds, .3ds, .cia, .wbfs, .rvz, .chd, .zip) as emulated Library tiles with {rom} args. Keyboard R (Ally SendKeys r) runs the same scan. Optional HOMEDECK_ROM_ROOT / HOMEDECK_EMULATOR override the folder and emulator for fixtures. If no emulator is configured, tiles still import — finish the emulator path via Manual Add / edit before launch.',
+                            'Scan imports common ROM files (.iso, .nsp, .xci, .gba, .nds, .3ds, .cia, .wbfs, .rvz, .chd, .zip) from every linked folder as emulated Library tiles with {rom} args — for example one on the internal drive and one on the microSD card (up to $kMaxRomFolders). Keyboard R (Ally SendKeys r) runs the same scan. Removing a folder takes its games out of the Library (the files stay). Optional HOMEDECK_ROM_ROOT / HOMEDECK_EMULATOR override the folders and emulator for fixtures. If no emulator is configured, tiles still import — finish the emulator path via Manual Add / edit before launch.',
                             style: TextStyle(
                               color: look.panelText,
                               fontSize: 18,
                               height: 1.35,
                             ),
                           ),
-                          if (romRoot != null && romRoot!.trim().isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              romRoot!,
-                              key: const Key('settings-rom-root-path'),
-                              style: TextStyle(
-                                color: look.panelMuted,
-                                fontSize: 14,
-                                height: 1.35,
-                              ),
+                          for (var i = 0; i < romFolders.length; i++)
+                            _RomFolderRow(
+                              key: ValueKey('settings-rom-folder-$i'),
+                              index: i,
+                              path: romFolders[i],
+                              armed: romRemoveArmed == i,
+                              games: romRemoveGames,
+                              reveal: romRevealIndex == i
+                                  ? romRevealRequest
+                                  : null,
+                              onRemove: onRemoveRomFolder,
+                              onFocusLost: onRomRemoveFocusLost,
                             ),
-                          ],
                           if (onPickRomRoot != null || onScanRoms != null) ...[
                             const SizedBox(height: 12),
                             Align(
@@ -625,11 +662,12 @@ class SettingsStub extends StatelessWidget {
                                   if (onPickRomRoot != null)
                                     OutlinedButton(
                                       key: const Key('settings-pick-rom-root'),
-                                      onPressed: romScanBusy
-                                          ? null
-                                          : onPickRomRoot,
+                                      focusNode: romAddFocusNode,
+                                      // M94: stays enabled during a scan
+                                      // (it starts one), so it keeps focus.
+                                      onPressed: onPickRomRoot,
                                       child: const Text(
-                                        'Choose ROM folder',
+                                        'Add ROM folder',
                                         style: TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 18,
@@ -644,6 +682,8 @@ class SettingsStub extends StatelessWidget {
                                       child: Text(
                                         romScanBusy
                                             ? 'Scanning…'
+                                            : romFolders.length > 1
+                                            ? 'Scan ROM folders'
                                             : 'Scan ROM folder',
                                         style: const TextStyle(
                                           fontWeight: FontWeight.w700,
@@ -1050,9 +1090,13 @@ class SettingsStub extends StatelessWidget {
 /// the window with Settings open could hide the row (Ally @ ace05fb: Start
 /// on at 960x600, 144 DPI).
 class _KeepFocusedRowVisible extends StatefulWidget {
-  const _KeepFocusedRowVisible({required this.child});
+  const _KeepFocusedRowVisible({required this.child, this.request});
 
   final Widget child;
+
+  /// M94: a new value reveals the focused row after the next layout (a ROM
+  /// folder added / removed moves the rows below it).
+  final Object? request;
 
   @override
   State<_KeepFocusedRowVisible> createState() => _KeepFocusedRowVisibleState();
@@ -1071,6 +1115,22 @@ class _KeepFocusedRowVisibleState extends State<_KeepFocusedRowVisible> {
     _size = size;
   }
 
+  @override
+  void didUpdateWidget(covariant _KeepFocusedRowVisible oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.request != widget.request) {
+      // One frame later, so a just-added ROM folder row reveals itself
+      // first and the focused button (Add) is revealed last.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+        WidgetsBinding.instance.scheduleFrame();
+      });
+    }
+  }
+
   void _reveal() {
     if (!mounted) {
       return;
@@ -1086,19 +1146,7 @@ class _KeepFocusedRowVisibleState extends State<_KeepFocusedRowVisible> {
     if (row == null || !row.mounted) {
       return;
     }
-    final box = row.findRenderObject();
-    final scrollable = Scrollable.maybeOf(row);
-    if (box is! RenderBox || !box.hasSize || scrollable == null) {
-      return;
-    }
-    final viewport = scrollable.context.findRenderObject();
-    if (viewport is! RenderBox || !viewport.hasSize) {
-      return;
-    }
-    final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
-    if (top < 0 || top + box.size.height > viewport.size.height) {
-      Scrollable.ensureVisible(row, alignment: top < 0 ? 0 : 1);
-    }
+    revealInSettingsViewport(row);
   }
 
   @override
@@ -1209,6 +1257,179 @@ class _RunSetupRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// M94 one linked ROM folder: its path and, below it, a Remove button (the
+/// first press arms it and names the games that leave with it; the second
+/// removes; focus leaving disarms). The button sits on its own line so the
+/// longer armed label never squeezes the path.
+///
+/// Ally #126 a78b83d RF4: focus traversal revealed only the button's focus
+/// box, and arming grew the row below the viewport. While its Remove has
+/// focus (and after it is added, [reveal]), the whole row (path and button)
+/// is kept inside the Settings viewport after every layout.
+class _RomFolderRow extends StatefulWidget {
+  const _RomFolderRow({
+    super.key,
+    required this.index,
+    required this.path,
+    required this.armed,
+    required this.games,
+    this.reveal,
+    this.onRemove,
+    this.onFocusLost,
+  });
+
+  final int index;
+  final String path;
+  final bool armed;
+  final int games;
+
+  /// Non-null when this row was just added: a new value reveals it.
+  final Object? reveal;
+  final ValueChanged<int>? onRemove;
+  final ValueChanged<int>? onFocusLost;
+
+  @override
+  State<_RomFolderRow> createState() => _RomFolderRowState();
+}
+
+class _RomFolderRowState extends State<_RomFolderRow> {
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.reveal != null) {
+      _scheduleReveal();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _RomFolderRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reveal != null && widget.reveal != oldWidget.reveal) {
+      _scheduleReveal();
+    }
+  }
+
+  void _scheduleReveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        revealInSettingsViewport(context);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Every layout while focused (arming, wrapping, text scale, resize):
+    // the whole row stays in view. It only scrolls when the row is clipped.
+    if (_focused) {
+      _scheduleReveal();
+    }
+    final look = AppearanceScope.of(context);
+    final index = widget.index;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.folder_rounded, color: look.panelMuted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.path,
+                  // The first path keeps the pre-M94 key (one ROM folder).
+                  key: Key(
+                    index == 0
+                        ? 'settings-rom-root-path'
+                        : 'settings-rom-folder-path-$index',
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: look.panelText,
+                    fontSize: 16,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (widget.onRemove != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton(
+                key: Key('settings-rom-folder-remove-$index'),
+                style: widget.armed
+                    ? OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        backgroundColor: const Color(0xFFB3261E),
+                      )
+                    : null,
+                onFocusChange: (focused) {
+                  setState(() => _focused = focused);
+                  if (!focused) {
+                    widget.onFocusLost?.call(index);
+                  }
+                },
+                onPressed: () => widget.onRemove!(index),
+                child: Text(
+                  romFolderRemoveLabel(
+                    armed: widget.armed,
+                    games: widget.games,
+                  ),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Scrolls the nearest Settings scroll view so [context]'s whole box is
+/// inside its viewport with an 8 px margin (a button's focus box sits inside
+/// its 48 px tap target). Nothing moves when it already fits; a box taller
+/// than the viewport is aligned to its top.
+void revealInSettingsViewport(BuildContext context) {
+  final box = context.findRenderObject();
+  final scrollable = Scrollable.maybeOf(context);
+  if (box is! RenderBox || !box.hasSize || scrollable == null) {
+    return;
+  }
+  final viewport = scrollable.context.findRenderObject();
+  if (viewport is! RenderBox || !viewport.hasSize) {
+    return;
+  }
+  final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+  final bottom = top + box.size.height;
+  final height = viewport.size.height;
+  const margin = 8.0;
+  if (top >= margin && bottom <= height - margin) {
+    return;
+  }
+  final position = scrollable.position;
+  final tooTall = bottom - top > height - 2 * margin;
+  final delta = top < margin || tooTall
+      ? top - margin
+      : bottom - (height - margin);
+  position.jumpTo(
+    (position.pixels + delta).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    ),
+  );
 }
 
 /// Key of the M93 Settings "Right stick pages" row (the native UIA peer of

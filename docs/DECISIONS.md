@@ -5554,3 +5554,108 @@ Search and Settings ignoring the stick, the Settings row off / on with
 persistence, and the 960×600 fit. CI adds `tool/windows_right_stick_smoke.ps1`
 (row, state peer, Esc, restart; 0 launches). The physical stick is
 record-only in `docs/proof/m93-ally-checklist.md`.
+
+### M94 Settings "ROM folders" (several linked ROM folders)
+
+iiSU's Settings → Library lists linked game library folders and has "Add
+game library folder" (see `docs/research/iisu-findings.md`). HomeDeck
+scanned exactly one ROM folder, chosen with the Windows folder dialog
+(not usable with a controller). A handheld often keeps ROMs in more than
+one place, typically the internal drive and the microSD card (the Ally X
+has a card slot). Before M94 the games in a second folder could not reach
+the Library at all, short of moving files. This was the highest-value
+offline gap left that is independent of M92 (no audio code, no music
+rows). The Motion page stays below it: fixed motion values block nothing.
+
+- **Model.** `HomeDeckState.romRoot` stays the first (primary) folder, so
+  first-run setup, `tool/windows_first_run_smoke.ps1` and older builds keep
+  reading it. New `extraRomFolders` holds the rest, written only when a
+  second folder is linked. `romFolders` = primary then extras, compared
+  case-insensitively with `\` / `/` unified (`romFolderKey`). Up to
+  `kMaxRomFolders` (8). Setup's `setRomRoot` moves an already-linked extra
+  to the front instead of duplicating it.
+- **Scan.** `RomFolderScanner.defaultRomRoots(configured, extra)` walks
+  every linked folder in one ROM scan (Settings scan, keyboard R, Rescan
+  all, the setup scan). Import already dedupes by ROM path, so a parent and
+  child both linked never import a game twice. `HOMEDECK_ROM_ROOT` still
+  overrides all of them, and `HOMEDECK_STORES_FIXTURE_ONLY` still scans
+  none.
+- **Add.** Settings → **ROM folders** → **Add ROM folder** (the old
+  `settings-pick-rom-root` key) opens a controller folder browser over
+  Settings (`RomFolderSession`, `lib/ui/rom_folder_browser.dart`). It
+  lists the same starting places as the setup ROM browser
+  (`HOMEDECK_ROM_BROWSE_ROOTS`, drives, home, Documents, Downloads). Inside
+  a folder, "Add this folder" and "Up" come first, and focus lands on the
+  first subfolder (or on "Add this folder" in a leaf). D-pad moves, A
+  opens or adds, B / Esc goes up one level and closes at the starting
+  places. Settings never closes from inside the browser. The Add button
+  keeps focus under the browser, so keyboard Enter is A there (the same
+  pattern as M92's custom music browser). Listing runs off the UI isolate
+  (`compute`). A folder already linked (`duplicate`) or inside a linked
+  folder (`inside`) is refused with the reason, and the browser stays open.
+  A new folder is saved, the browser closes, and a ROM scan starts at once.
+  Focus returns to Add, fully inside the Settings viewport.
+- **Remove.** Each linked folder is a row (path + **Remove**). The first
+  press arms it: "Press again: remove + N games", where N counts the
+  Library games whose ROM lies in that folder and in no other linked
+  folder. Focus leaving the button disarms it. The second press unlinks
+  the folder and removes those games from the Library, Home, Recents and
+  collections in one commit, with one "N games removed" notification. ROM
+  files are never touched. Removing during a ROM scan is refused (message)
+  so a scan cannot re-add games from an unlinked folder. Focus moves to
+  Add (the Remove button is gone), fully in view.
+- **D-pad order.** With no linked folder, the section keeps exactly its two
+  buttons (Add, Scan), so every Settings row below keeps its D-pad position
+  for the existing smokes. Folder rows (one Remove each) appear only once a
+  folder is linked. Add stays enabled during a scan so it keeps focus.
+- **Viewport.** `_KeepFocusedRowVisible` now also reveals the focused row
+  after a ROM folder add / remove / browser close (`romRevealRequest`), with
+  an 8 px margin: a Material button's focus box sits inside its 48 px tap
+  target, and a bare `ensureVisible` left 4 px of the Add button outside the
+  viewport at 960×600 (widget test). The browser keeps its selected row
+  fully inside its own list.
+- **Folder rows in view (Ally #126 a78b83d RF4).** The device smoke found
+  the focused folder row clipped. Focus traversal revealed only the Remove
+  button's focus box. Arming widened the button ("Press again: remove + 1
+  game"), wrapped the path to two lines and grew the row below the viewport
+  (1280×800 @96: about 6 px of the button and 12 px of the path hidden). At
+  960×600 @144 the focused folder's path was clipped before arming too. Each
+  folder row now puts its Remove button on its own line, right-aligned under
+  the path, so the armed label never squeezes the path and arming does not
+  change the row height. While its Remove has focus, the row reveals its
+  whole box (path and button, 8 px margin) after every layout: focus,
+  arming / disarming, wrapping, text scale and resize. A just-added row
+  reveals itself first, then the focused Add button (one frame later).
+  Widget tests at 1280×800 @1 and 960×600 @1.5 failed before the fix (path
+  and button below the viewport after D-pad Down).
+- **UIA (x slots 223-229; 230-239 spare; 212-214 M91, 215-218 M92,
+  220-222 M93).** `rom-folders-state` Text (shown while Settings is open:
+  `folders=N armed=<i|none> scan=<idle|busy> last=<none|added|duplicate|
+  inside|full|busy|removed games=N> <browse=closed|browse=<roots|folder>
+  path=P focus=<use|up|folder|none> items=N busy=<bool>> paths=P1|P2`),
+  `settings-rom-add` Button (Settings open, browser closed; Invoke opens
+  the browser), `settings-rom-remove` Button (Name `Remove ROM folder: P`,
+  or armed `Confirm remove ROM folder: P (N games)`; targets the armed
+  folder, else the last one; Invoke = one press), and `rom-browse-down` /
+  `rom-browse-open` / `rom-browse-up` / `rom-browse-use` Buttons (browser
+  open: next row, A, B, add the listed folder). MethodChannel
+  `setRomFolderPeers {addVisible, removeName, status, browseOpen, seq}` and
+  `romFolderPeer <action>` back to Dart. Traces: `rom_folder_browse_open`,
+  `rom_folder_add result=<…>`, `rom_folder_removed games=N`.
+
+Tests: `test/core/rom_folders_test.dart` covers path keys, nesting, the add
+check, the remove label, `defaultRomRoots` with extras, the browser session
+(roots, open, leaf, Up row, B back to the folder left, clamps, a late listing
+dropped), JSON (round trip, legacy `romRoot` only, junk) and the controller
+(add / duplicate / inside, the scan receiving every folder, setup moving an
+extra to the front, remove taking only its games with pins / collections /
+one notification, a game kept when another linked folder covers it).
+`test/ui/rom_folders_test.dart` covers the controller-only add at 960×600
+(browse, add, scan, focus on Add fully in view), a second microSD folder
+with a nested pick refused, Esc / B walking up and closing only the browser,
+the two-press Remove with disarm on focus move (focus on Add fully in view),
+the UIA peer actions, persistence across a restart, and the browser at
+960×600 with 150% text keeping the selected row inside its list over 30
+folders. CI adds `tool/windows_rom_folders_smoke.ps1`. Device checklist:
+`docs/proof/m94-ally-checklist.md`; physical controller gates are
+record-only.

@@ -38,11 +38,11 @@ import 'package:homedeck/core/right_stick.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/home_music.dart';
 import 'package:homedeck/core/start_page.dart';
+import 'package:homedeck/core/rom_folders.dart';
 import 'package:homedeck/core/ui_clicks.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/platform/windows_adapter.dart';
-import 'package:homedeck/platform/modal_folder_picker.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/platform/windows_shell.dart';
 import 'package:homedeck/ui/add_tile_sheet.dart';
@@ -75,6 +75,7 @@ import 'package:homedeck/ui/settled_art.dart';
 import 'package:homedeck/ui/search_sheet.dart';
 import 'package:homedeck/ui/jump_back_strip.dart';
 import 'package:homedeck/ui/settings_stub.dart';
+import 'package:homedeck/ui/rom_folder_browser.dart';
 import 'package:homedeck/ui/tile_menu.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
 import 'package:homedeck/ui/widgets_panel.dart';
@@ -164,6 +165,19 @@ class HomeScreen extends StatefulWidget {
   /// Last M93 `settings-right-stick` peer Name computed (empty = hidden);
   /// read by tests.
   static String rightStickRowPeerName = '';
+
+  /// Last M94 `rom-folders-state` Name computed (e.g. `folders=2
+  /// armed=none scan=idle last=added browse=closed`); read by tests.
+  static String romFoldersPeerStatus = '';
+
+  /// Last M94 `settings-rom-remove` peer Name computed (empty = hidden);
+  /// read by tests.
+  static String romRemovePeerName = '';
+
+  /// Test seams for the M94 ROM folder browser: its starting places and
+  /// one folder's subfolders (null = the real disk, listed off-thread).
+  static List<String> Function()? romBrowseRoots;
+  static Future<List<String>> Function(String path)? romBrowseLister;
 
   /// Last `appearance-state` Name computed; read by tests.
   static String appearancePeerStatus = '';
@@ -574,6 +588,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onHomeMusicPeer = _homeMusicPeerFromNative;
     WindowsNativeBridge.onSwapButtonsPeer = _swapButtonsPeerFromNative;
     WindowsNativeBridge.onRightStickPeer = _rightStickPeerFromNative;
+    WindowsNativeBridge.onRomFolderPeer = _romFolderPeerFromNative;
     WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
@@ -758,6 +773,25 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (WindowsNativeBridge.onRightStickPeer == _rightStickPeerFromNative) {
       WindowsNativeBridge.onRightStickPeer = null;
+    }
+    if (WindowsNativeBridge.onRomFolderPeer == _romFolderPeerFromNative) {
+      WindowsNativeBridge.onRomFolderPeer = null;
+    }
+    _romBrowser?.removeListener(_onRomBrowser);
+    _romBrowser?.dispose();
+    _romBrowser = null;
+    _romAddFocus.dispose();
+    HomeScreen.romFoldersPeerStatus = '';
+    HomeScreen.romRemovePeerName = '';
+    if (Platform.isWindows && _sentRomFolderPeers.isNotEmpty) {
+      unawaited(
+        WindowsNativeBridge.setRomFolderPeers(
+          addVisible: false,
+          removeName: '',
+          status: '',
+          browseOpen: false,
+        ),
+      );
     }
     HomeScreen.rightStickPeerStatus = '';
     HomeScreen.rightStickRowPeerName = '';
@@ -2229,18 +2263,308 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _pickRomRoot() async {
-    final path = await pickFolderModal(confirmButtonText: 'Use ROM folder');
-    if (path == null || path.trim().isEmpty || !mounted) {
+  // ---- M94 Settings "ROM folders" (iiSU Library: add game library folder) --
+
+  RomFolderSession? _romBrowser;
+
+  /// Why the last browser pick was not linked (shown in the browser).
+  String? _romBrowserMessage;
+
+  /// Folder index whose Remove asks for a second press, and its games.
+  int? _romRemoveArmed;
+  int _romRemoveGames = 0;
+
+  /// `rom-folders-state` `last=`: none / added / duplicate / inside / full /
+  /// removed games=N / busy.
+  String _romFolderLast = 'none';
+
+  /// Bumped after an add / remove / browser close: Settings reveals the
+  /// focused row in full.
+  int _romReveal = 0;
+
+  /// The ROM folder row just added (Settings reveals it, then Add), or null.
+  int? _romRevealIndex;
+
+  /// Settings "Add ROM folder" button; focus returns here after a folder
+  /// is added or removed (its Remove button is gone).
+  final _romAddFocus = FocusNode(debugLabel: 'settings-rom-add');
+  String _sentRomFolderPeers = '';
+
+  bool get _romBrowserOpen =>
+      _romBrowser != null && _settingsOpen && _failure == null;
+
+  /// `rom-folders-state`, `settings-rom-add` / `settings-rom-remove` while
+  /// Settings is open (browser closed), and the browser's `rom-browse-*`
+  /// buttons while it is open.
+  void _syncRomFolderPeers() {
+    if (_romBrowser != null && !_settingsOpen) {
+      // Settings closed under the browser (a tap outside, a failure).
+      _disposeRomBrowser();
+    }
+    if (!_settingsOpen && _romRemoveArmed != null) {
+      _romRemoveArmed = null;
+    }
+    final folders = _library.romFolders;
+    final browser = _romBrowser;
+    final armed = _romRemoveArmed;
+    final settings = _settingsOpen && _failure == null;
+    final status =
+        'folders=${folders.length} armed=${armed ?? 'none'} '
+        'scan=${_romScanBusy ? 'busy' : 'idle'} last=$_romFolderLast '
+        '${browser == null ? 'browse=closed' : browser.status} '
+        'paths=${folders.join('|')}';
+    final addVisible = settings && browser == null;
+    final target = _romRemoveTarget;
+    final removeName = !addVisible || target == null
+        ? ''
+        : armed == target
+        ? 'Confirm remove ROM folder: ${folders[target]} '
+              '($_romRemoveGames games)'
+        : 'Remove ROM folder: ${folders[target]}';
+    final browseOpen = _romBrowserOpen;
+    final visibleStatus = settings ? status : '';
+    HomeScreen.romFoldersPeerStatus = visibleStatus;
+    HomeScreen.romRemovePeerName = removeName;
+    final signature = '$visibleStatus|$addVisible|$removeName|$browseOpen';
+    if (!Platform.isWindows || signature == _sentRomFolderPeers) {
       return;
     }
-    await _library.setRomRoot(path);
+    _sentRomFolderPeers = signature;
+    unawaited(
+      WindowsNativeBridge.setRomFolderPeers(
+        addVisible: addVisible,
+        removeName: removeName,
+        status: visibleStatus,
+        browseOpen: browseOpen,
+      ),
+    );
+  }
+
+  /// The folder `settings-rom-remove` presses: the armed one, else the
+  /// last linked folder; null when none is linked.
+  int? get _romRemoveTarget {
+    final count = _library.romFolders.length;
+    if (count == 0) {
+      return null;
+    }
+    final armed = _romRemoveArmed;
+    return armed != null && armed < count ? armed : count - 1;
+  }
+
+  /// Settings "Add ROM folder" (A / Enter / tap) and the `settings-rom-add`
+  /// peer. The button keeps focus while the browser is open, so its own
+  /// Enter is A in the browser.
+  void _romAddPressed() {
+    if (_romBrowserOpen) {
+      _romBrowserActivate();
+      return;
+    }
+    _openRomBrowser();
+  }
+
+  void _openRomBrowser() {
+    if (!_settingsOpen || _failure != null || _romBrowser != null) {
+      return;
+    }
+    final session = RomFolderSession(
+      roots: HomeScreen.romBrowseRoots,
+      list: HomeScreen.romBrowseLister,
+    );
+    session.addListener(_onRomBrowser);
+    _click(UiClick.select);
+    ScanTrace.write('rom_folder_browse_open');
+    setState(() {
+      _romBrowser = session;
+      _romBrowserMessage = null;
+      _romRemoveArmed = null;
+    });
+    session.initialize();
+    // Enter reaches the browser through this button (it keeps focus while
+    // the browser is open), also when the peer opened it.
+    _romAddFocus.requestFocus();
+    _syncRomFolderPeers();
+  }
+
+  void _onRomBrowser() {
+    if (mounted) {
+      setState(() {});
+      _syncRomFolderPeers();
+    }
+  }
+
+  void _disposeRomBrowser() {
+    final session = _romBrowser;
+    if (session == null) {
+      return;
+    }
+    _romBrowser = null;
+    _romBrowserMessage = null;
+    session.removeListener(_onRomBrowser);
+    session.dispose();
+  }
+
+  void _closeRomBrowser() {
+    if (_romBrowser == null) {
+      return;
+    }
+    _disposeRomBrowser();
+    if (mounted) {
+      setState(() => _romReveal++);
+    }
+    _syncRomFolderPeers();
+  }
+
+  void _romBrowserMove(TraversalDirection direction) {
+    final moved = _romBrowser?.move(switch (direction) {
+      TraversalDirection.up || TraversalDirection.left => -1,
+      TraversalDirection.down || TraversalDirection.right => 1,
+    });
+    if (moved == true) {
+      _click(UiClick.move);
+    }
+  }
+
+  /// A in the browser: open a folder / go up, or link the folder ("Add this
+  /// folder"), close the browser and scan. Never launches anything.
+  void _romBrowserActivate() {
+    final session = _romBrowser;
+    if (session == null || session.busy) {
+      return;
+    }
+    final pick = session.activate();
+    _click(UiClick.select);
+    if (pick != null) {
+      unawaited(_addRomFolder(pick));
+    }
+  }
+
+  Future<void> _addRomFolder(String path) async {
+    final result = await _library.addRomFolder(path);
     if (!mounted) {
       return;
     }
+    _romFolderLast = result.name;
+    ScanTrace.write('rom_folder_add result=${result.name}');
+    if (result != RomFolderAdd.added) {
+      setState(() {
+        _romBrowserMessage = switch (result) {
+          RomFolderAdd.duplicate => 'That folder is already linked.',
+          RomFolderAdd.inside =>
+            'Already scanned: it is inside '
+                '${coveringRomFolder(_library.romFolders, path) ?? 'a linked folder'}.',
+          RomFolderAdd.full =>
+            'Up to $kMaxRomFolders ROM folders can be linked. Remove one '
+                'first.',
+          RomFolderAdd.added => null,
+        };
+      });
+      _syncRomFolderPeers();
+      return;
+    }
+    _romRevealIndex = _library.romFolders.length - 1;
+    _closeRomBrowser();
+    _romAddFocus.requestFocus();
+    setState(() => _romScanMessage = 'Linked $path. Scanning…');
+    unawaited(_scanRomFolder());
+  }
+
+  /// B in the browser: up one folder; from the starting places, close it.
+  void _romBrowserBack() {
+    final session = _romBrowser;
+    if (session == null) {
+      return;
+    }
+    _click(UiClick.back);
+    if (session.back()) {
+      _closeRomBrowser();
+    }
+  }
+
+  /// Settings Remove of folder [index]: the first press arms it (naming the
+  /// games that leave with it), the second unlinks the folder and removes
+  /// those games. Focus moves to "Add ROM folder".
+  void _romRemovePressed(int index) {
+    final folders = _library.romFolders;
+    if (index < 0 || index >= folders.length) {
+      return;
+    }
+    _click(UiClick.select);
+    if (_romScanBusy) {
+      setState(() {
+        _romFolderLast = 'busy';
+        _romScanMessage = 'Wait for the ROM scan to finish, then remove.';
+      });
+      _syncRomFolderPeers();
+      return;
+    }
+    if (_romRemoveArmed != index) {
+      setState(() {
+        _romRemoveArmed = index;
+        _romRemoveGames = _library.romFolderGames(folders[index]).length;
+      });
+      _syncRomFolderPeers();
+      return;
+    }
+    final folder = folders[index];
+    setState(() => _romRemoveArmed = null);
+    unawaited(_removeRomFolder(folder));
+  }
+
+  Future<void> _removeRomFolder(String folder) async {
+    final removed = await _library.removeRomFolder(folder);
+    if (!mounted) {
+      return;
+    }
+    _romAddFocus.requestFocus();
     setState(() {
-      _romScanMessage = 'ROM folder set. Scan to import emulated tiles.';
+      _romRevealIndex = null;
+      _romFolderLast = 'removed games=${removed < 0 ? 0 : removed}';
+      _romScanMessage = removed <= 0
+          ? 'Removed $folder.'
+          : 'Removed $folder and its $removed '
+                '${removed == 1 ? 'game' : 'games'} from the Library. The '
+                'files were not touched.';
+      _romReveal++;
     });
+    _syncRomFolderPeers();
+  }
+
+  void _romRemoveFocusLost(int index) {
+    if (_romRemoveArmed == index && mounted) {
+      setState(() => _romRemoveArmed = null);
+      _syncRomFolderPeers();
+    }
+  }
+
+  /// M94 peers: `add` (open the browser), `remove` (press the target
+  /// Remove), and in the browser `down` / `open` (A) / `up` (B) / `use`
+  /// (add the folder listed now).
+  void _romFolderPeerFromNative(String action) {
+    if (!mounted || !_settingsOpen || _failure != null) {
+      return;
+    }
+    switch (action) {
+      case 'add':
+        _openRomBrowser();
+      case 'remove':
+        final target = _romRemoveTarget;
+        if (_romBrowser == null && target != null) {
+          _romRemovePressed(target);
+        }
+      case 'down':
+        if (_romBrowser != null) _romBrowserMove(TraversalDirection.down);
+      case 'open':
+        if (_romBrowser != null) _romBrowserActivate();
+      case 'up':
+        if (_romBrowser != null) _romBrowserBack();
+      case 'use':
+        final session = _romBrowser;
+        final path = session?.path;
+        if (session != null && !session.busy && path != null) {
+          _click(UiClick.select);
+          unawaited(_addRomFolder(path));
+        }
+    }
   }
 
   Future<void> _scanRomFolder() async {
@@ -5839,6 +6163,11 @@ class _HomeScreenState extends State<HomeScreen> {
   /// arrives exactly once per press.
   void _handleConfirm({bool fromRunner = false}) {
     final now = HomeScreen.confirmationClock();
+    if (_romBrowserOpen) {
+      // M94: A in the ROM folder browser over Settings.
+      _romBrowserActivate();
+      return;
+    }
     if (_media case final media?) {
       if (!fromRunner &&
           now.difference(_lastConfirm) < const Duration(milliseconds: 220)) {
@@ -6126,6 +6455,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _dismiss() {
+    if (_romBrowserOpen) {
+      _romBrowserBack();
+      return;
+    }
     if (_media != null) {
       _closeMedia();
       return;
@@ -8924,6 +9257,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _moveNotificationsFocus(direction);
       return;
     }
+    if (_romBrowserOpen) {
+      _romBrowserMove(direction);
+      return;
+    }
     if (_settingsOpen && _failure == null) {
       _whenSettingsReady(() => _moveSettingsFocus(direction));
       return;
@@ -10651,6 +10988,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncHomeMusicPeers();
         _syncFaceButtonsPeers();
         _syncRightStickPeers();
+        _syncRomFolderPeers();
         _syncTileMenuPeer();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
@@ -11043,10 +11381,18 @@ class _HomeScreenState extends State<HomeScreen> {
                         startMenuScanBusy: _startMenuScanBusy,
                         startMenuScanMessage: _startMenuScanMessage,
                         onScanStartMenu: _scanStartMenu,
-                        romRoot: _library.state.romRoot,
-                        onPickRomRoot: () {
-                          unawaited(_pickRomRoot());
-                        },
+                        romFolders: _library.romFolders,
+                        onPickRomRoot: _romAddPressed,
+                        onRemoveRomFolder: _romRemovePressed,
+                        romRemoveArmed: _romRemoveArmed,
+                        romRemoveGames: _romRemoveGames,
+                        onRomRemoveFocusLost: _romRemoveFocusLost,
+                        romAddFocusNode: _romAddFocus,
+                        romRevealRequest: Object.hash(
+                          _romReveal,
+                          _library.romFolders.length,
+                        ),
+                        romRevealIndex: _romRevealIndex,
                         onScanRoms: _scanRomFolder,
                         romScanBusy: _romScanBusy,
                         romScanMessage: _romScanMessage,
@@ -11068,18 +11414,29 @@ class _HomeScreenState extends State<HomeScreen> {
                         xboxScanBusy: _xboxScanBusy,
                         xboxScanMessage: _xboxScanMessage,
                         onScanXbox: _scanXboxLibrary,
-                        onClose: () => setState(() {
-                          _settingsOpen = false;
-                          _steamScanMessage = null;
-                          _startMenuScanMessage = null;
-                          _romScanMessage = null;
-                          _epicScanMessage = null;
-                          _gogScanMessage = null;
-                          _ubisoftScanMessage = null;
-                          _eaScanMessage = null;
-                          _battlenetScanMessage = null;
-                          _xboxScanMessage = null;
-                        }),
+                        onClose: () {
+                          if (_romBrowserOpen) {
+                            // M94: Esc in the ROM folder browser goes up,
+                            // like B (the Settings Dismiss action sees it
+                            // first).
+                            _romBrowserBack();
+                            return;
+                          }
+                          setState(() {
+                            _settingsOpen = false;
+                            _disposeRomBrowser();
+                            _romRemoveArmed = null;
+                            _steamScanMessage = null;
+                            _startMenuScanMessage = null;
+                            _romScanMessage = null;
+                            _epicScanMessage = null;
+                            _gogScanMessage = null;
+                            _ubisoftScanMessage = null;
+                            _eaScanMessage = null;
+                            _battlenetScanMessage = null;
+                            _xboxScanMessage = null;
+                          });
+                        },
                         onToggleFullscreen: _toggleFullscreen,
                         onToggleBorderless: _toggleBorderless,
                         onUiClicksEnabled: (enabled) {
@@ -11117,6 +11474,14 @@ class _HomeScreenState extends State<HomeScreen> {
                           await widget.music?.fadeOutAndStop();
                           await _window.close();
                         },
+                      ),
+                    if (_romBrowserOpen)
+                      RomFolderBrowser(
+                        session: _romBrowser!,
+                        scale: metrics.scale,
+                        message: _romBrowserMessage,
+                        onActivateRow: _romBrowserActivate,
+                        onBack: _romBrowserBack,
                       ),
                     if (_detailsOpen)
                       _DetailsSheet(

@@ -26,6 +26,7 @@ import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/placeholder_png.dart';
 import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/recents.dart';
+import 'package:homedeck/core/rom_folders.dart';
 import 'package:homedeck/core/search_history.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/windows_paths.dart';
@@ -513,6 +514,7 @@ class LibraryController extends ChangeNotifier {
   /// Platform ROM-folder scan on Windows.
   Future<List<DiscoveredApp>> discoverRoms() => _adapter.discoverRoms(
     romRoot: _state.romRoot,
+    extraRomFolders: _state.extraRomFolders,
     emulator: resolveRomEmulator(),
   );
 
@@ -793,16 +795,122 @@ class LibraryController extends ChangeNotifier {
     );
   }
 
-  /// Persist the Settings-chosen ROM folder (Ally may override via env).
+  /// Persist the setup-chosen (primary) ROM folder (Ally may override via
+  /// env). M94: a folder already linked as an extra moves to the front.
   Future<void> setRomRoot(String? path) async {
     final trimmed = path?.trim();
     if (trimmed == null || trimmed.isEmpty) {
       await _commit((state) => state.copyWith(clearRomRoot: true));
       return;
     }
+    final root = WindowsPaths.normalize(trimmed);
+    final key = romFolderKey(root);
     await _commit(
-      (state) => state.copyWith(romRoot: WindowsPaths.normalize(trimmed)),
+      (state) => state.copyWith(
+        romRoot: root,
+        extraRomFolders: List<String>.unmodifiable(
+          state.extraRomFolders.where((f) => romFolderKey(f) != key),
+        ),
+      ),
     );
+  }
+
+  /// M94 Settings "ROM folders": every linked ROM folder, primary first.
+  List<String> get romFolders => _state.romFolders;
+
+  /// M94: link [path] as one more ROM folder (the primary when none is
+  /// linked). Nothing changes unless the result is [RomFolderAdd.added].
+  Future<RomFolderAdd> addRomFolder(String path) async {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) {
+      return RomFolderAdd.duplicate;
+    }
+    final folder = WindowsPaths.normalize(trimmed);
+    final result = checkRomFolderAdd(_state.romFolders, folder);
+    if (result != RomFolderAdd.added) {
+      return result;
+    }
+    await _commit((state) {
+      final all = [...state.romFolders, folder];
+      return state.copyWith(
+        romRoot: all.first,
+        extraRomFolders: List<String>.unmodifiable(all.skip(1)),
+      );
+    });
+    return result;
+  }
+
+  /// M94: Library games whose ROM lies in [folder] and in no other linked
+  /// folder (they leave with it when it is removed).
+  List<AppRecord> romFolderGames(String folder) {
+    final key = romFolderKey(folder);
+    final others = [
+      for (final f in _state.romFolders)
+        if (romFolderKey(f) != key) f,
+    ];
+    return [
+      for (final app in _state.apps)
+        if (app.kind == TileKind.emulated &&
+            app.targets.values.any((target) {
+              final rom = target.romPath?.trim() ?? '';
+              return rom.isNotEmpty &&
+                  isInsideRomFolder(rom, folder) &&
+                  !others.any((other) => isInsideRomFolder(rom, other));
+            }))
+          app,
+    ];
+  }
+
+  /// M94: unlink [folder] and remove its games ([romFolderGames]) from the
+  /// Library, Home, Recents and collections in one commit (one "N games
+  /// removed" notification). The ROM files are never touched. Returns the
+  /// number of games removed; -1 when [folder] was not linked.
+  Future<int> removeRomFolder(String folder) async {
+    final key = romFolderKey(folder);
+    if (!_state.romFolders.any((f) => romFolderKey(f) == key)) {
+      return -1;
+    }
+    final gone = romFolderGames(folder);
+    final ids = {for (final app in gone) app.id};
+    _scanBatchAdded.removeWhere(ids.contains);
+    await _commit((state) {
+      final rest = [
+        for (final f in state.romFolders)
+          if (romFolderKey(f) != key) f,
+      ];
+      var layout = state.layout;
+      var home = state.home;
+      for (final id in ids) {
+        layout = layout.removing(id);
+        home = home.unpinning(id);
+      }
+      final overrides = Map<String, GameOverrides>.of(state.gameOverrides)
+        ..removeWhere((id, _) => ids.contains(id));
+      var next = state.copyWith(
+        romRoot: rest.isEmpty ? null : rest.first,
+        clearRomRoot: rest.isEmpty,
+        extraRomFolders: List<String>.unmodifiable(rest.skip(1)),
+        apps: List<AppRecord>.unmodifiable(
+          state.apps.where((app) => !ids.contains(app.id)),
+        ),
+        layout: layout,
+        home: home,
+        gameOverrides: overrides.length == state.gameOverrides.length
+            ? null
+            : overrides,
+      );
+      for (final app in gone) {
+        next = _retainEmptyFolderTitles(next, app);
+      }
+      return next;
+    });
+    for (final id in ids) {
+      recents.forget(id);
+      collections.forget(id);
+    }
+    notifications.gamesRemoved([for (final app in gone) app.displayName]);
+    ScanTrace.write('rom_folder_removed games=${gone.length}');
+    return gone.length;
   }
 
   /// Emulator for ROM imports: `HOMEDECK_EMULATOR`, else the single obvious
