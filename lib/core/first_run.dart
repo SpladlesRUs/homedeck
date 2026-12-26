@@ -217,6 +217,11 @@ List<String> setupFolderRootsSync() {
   return roots;
 }
 
+/// The drive roots the setup browser lists (no disk access); empty off
+/// Windows. Shared with the M92 custom music browser.
+List<String> windowsDriveRootsSync() =>
+    Platform.isWindows ? _windowsDrives() : const [];
+
 /// Drive roots from `GetLogicalDrives` (a bitmask, no disk access), minus
 /// CD / DVD drives and letters with no root (`GetDriveTypeW`). Empty when
 /// the call fails.

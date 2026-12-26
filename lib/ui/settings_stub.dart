@@ -42,6 +42,9 @@ class SettingsStub extends StatelessWidget {
     this.musicEnabled = true,
     this.homeTrack = kHomeMusicShuffle,
     this.onHomeTrack,
+    this.customMusic,
+    this.onCustomMusic,
+    this.revealRequest,
     this.musicVolume = 0.35,
     this.uiClicksEnabled = true,
     this.swapFaceButtons = false,
@@ -118,6 +121,17 @@ class SettingsStub extends StatelessWidget {
   /// null [onHomeTrack] hides the row. A / Enter / tap picks the next one.
   final int homeTrack;
   final ValueChanged<int>? onHomeTrack;
+
+  /// M92 Settings "Custom music": the user's audio file (null = none);
+  /// null [onCustomMusic] hides the row. A / Enter / tap opens the browser.
+  final String? customMusic;
+  final VoidCallback? onCustomMusic;
+
+  /// M92 (Ally #124 C2): a new value asks Settings to bring the focused row
+  /// (or, with no row focused, the Custom music row) fully into view after
+  /// the next layout, e.g. when the custom music browser closes or the
+  /// chosen file changes the row's height.
+  final Object? revealRequest;
   final double musicVolume;
   final bool uiClicksEnabled;
 
@@ -314,6 +328,8 @@ class SettingsStub extends StatelessWidget {
                       maxHeight: MediaQuery.sizeOf(context).height * 0.86,
                     ),
                     child: _KeepFocusedRowVisible(
+                      request: revealRequest,
+                      fallbackKey: const Key(kSettingsCustomMusicId),
                       child: SingleChildScrollView(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -402,8 +418,18 @@ class SettingsStub extends StatelessWidget {
                           if (onHomeTrack != null)
                             _HomeMusicRow(
                               pick: homeTrack,
-                              onPressed: () =>
-                                  onHomeTrack!(nextHomeTrack(homeTrack)),
+                              customPath: customMusic,
+                              onPressed: () => onHomeTrack!(
+                                nextHomeTrack(
+                                  homeTrack,
+                                  hasCustom: customMusic != null,
+                                ),
+                              ),
+                            ),
+                          if (onCustomMusic != null)
+                            _CustomMusicRow(
+                              path: customMusic,
+                              onPressed: onCustomMusic!,
                             ),
                           _ToggleRow(
                             key: const Key('settings-ui-clicks'),
@@ -1049,10 +1075,22 @@ class SettingsStub extends StatelessWidget {
 /// scroll their row into view; a resize kept the old offset, so shrinking
 /// the window with Settings open could hide the row (Ally @ ace05fb: Start
 /// on at 960x600, 144 DPI).
+///
+/// M92 (Ally #124 @ 7d19e7f C2): it also re-reveals the focused row when its
+/// height changes (a longer value wraps the description), and on every new
+/// [request] (the custom music browser closed), falling back to the row
+/// keyed [fallbackKey] when no Settings row holds focus. The whole row,
+/// description included, ends up inside the viewport.
 class _KeepFocusedRowVisible extends StatefulWidget {
-  const _KeepFocusedRowVisible({required this.child});
+  const _KeepFocusedRowVisible({
+    required this.child,
+    this.request,
+    this.fallbackKey,
+  });
 
   final Widget child;
+  final Object? request;
+  final Key? fallbackKey;
 
   @override
   State<_KeepFocusedRowVisible> createState() => _KeepFocusedRowVisibleState();
@@ -1060,6 +1098,80 @@ class _KeepFocusedRowVisible extends StatefulWidget {
 
 class _KeepFocusedRowVisibleState extends State<_KeepFocusedRowVisible> {
   Size? _size;
+  FocusNode? _trackedNode;
+  double? _trackedHeight;
+  var _checkScheduled = false;
+
+  @override
+  void didUpdateWidget(covariant _KeepFocusedRowVisible oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.request != widget.request) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _reveal(fallback: true),
+      );
+      return;
+    }
+    // A rebuild can change the focused row's height (its value grew): check
+    // once after layout and reveal only when that height changed.
+    if (!_checkScheduled) {
+      _checkScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _checkScheduled = false;
+        _revealIfFocusedRowResized();
+      });
+    }
+  }
+
+  FocusNode? get _focusedRowNode {
+    final scope = FocusScope.of(context);
+    final primary = FocusManager.instance.primaryFocus;
+    return primary != null &&
+            primary != scope &&
+            primary.ancestors.contains(scope)
+        ? primary
+        : scope.focusedChild;
+  }
+
+  void _revealIfFocusedRowResized() {
+    if (!mounted) {
+      return;
+    }
+    final node = _focusedRowNode;
+    final box = node?.context?.findRenderObject();
+    final height = box is RenderBox && box.hasSize ? box.size.height : null;
+    final resized =
+        node != null &&
+        identical(node, _trackedNode) &&
+        height != null &&
+        _trackedHeight != null &&
+        height != _trackedHeight;
+    _trackedNode = node;
+    _trackedHeight = height;
+    if (resized) {
+      _reveal();
+    }
+  }
+
+  BuildContext? _fallbackRow() {
+    final key = widget.fallbackKey;
+    if (key == null) {
+      return null;
+    }
+    Element? found;
+    void visit(Element element) {
+      if (found != null) {
+        return;
+      }
+      if (element.widget.key == key) {
+        found = element;
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    context.visitChildElements(visit);
+    return found;
+  }
 
   @override
   void didChangeDependencies() {
@@ -1071,18 +1183,17 @@ class _KeepFocusedRowVisibleState extends State<_KeepFocusedRowVisible> {
     _size = size;
   }
 
-  void _reveal() {
+  void _reveal({bool fallback = false}) {
     if (!mounted) {
       return;
     }
-    final scope = FocusScope.of(context);
     final primary = FocusManager.instance.primaryFocus;
-    final node = primary != null &&
-            primary != scope &&
-            primary.ancestors.contains(scope)
-        ? primary
-        : scope.focusedChild;
-    final row = node?.context;
+    final scope = FocusScope.of(context);
+    final rowFocused =
+        primary != null && primary != scope && primary.ancestors.contains(scope);
+    final row = fallback && !rowFocused
+        ? _fallbackRow()
+        : _focusedRowNode?.context;
     if (row == null || !row.mounted) {
       return;
     }
@@ -1097,8 +1208,12 @@ class _KeepFocusedRowVisibleState extends State<_KeepFocusedRowVisible> {
     }
     final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
     if (top < 0 || top + box.size.height > viewport.size.height) {
-      Scrollable.ensureVisible(row, alignment: top < 0 ? 0 : 1);
+      // A row taller than the viewport shows its top.
+      final fits = box.size.height <= viewport.size.height;
+      Scrollable.ensureVisible(row, alignment: top < 0 || !fits ? 0 : 1);
     }
+    _trackedNode = _focusedRowNode;
+    _trackedHeight = box.size.height;
   }
 
   @override
@@ -1281,15 +1396,20 @@ class _StartPageRow extends StatelessWidget {
 const String kSettingsHomeMusicId = 'settings-home-music';
 
 class _HomeMusicRow extends StatelessWidget {
-  const _HomeMusicRow({required this.pick, required this.onPressed});
+  const _HomeMusicRow({
+    required this.pick,
+    required this.onPressed,
+    this.customPath,
+  });
 
   final int pick;
   final VoidCallback onPressed;
+  final String? customPath;
 
   @override
   Widget build(BuildContext context) {
     final look = AppearanceScope.of(context);
-    final label = homeMusicLabel(pick);
+    final label = homeMusicLabel(pick, customPath: customPath);
     return Semantics(
       identifier: kSettingsHomeMusicId,
       value: label,
@@ -1331,6 +1451,67 @@ class _HomeMusicRow extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               Icon(Icons.queue_music_rounded, color: look.panelHeading),
+            ],
+          ),
+        ),
+        onTap: onPressed,
+      ),
+    );
+  }
+}
+
+/// Key of the M92 Settings "Custom music" row (the native UIA peer of the
+/// same AutomationId is driven by HomeScreen).
+const String kSettingsCustomMusicId = 'settings-custom-music';
+
+class _CustomMusicRow extends StatelessWidget {
+  const _CustomMusicRow({required this.path, required this.onPressed});
+
+  final String? path;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = AppearanceScope.of(context);
+    final label = customMusicValue(path);
+    return Semantics(
+      identifier: kSettingsCustomMusicId,
+      value: label,
+      child: ListTile(
+        key: const Key(kSettingsCustomMusicId),
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          'Custom music',
+          style: TextStyle(
+            color: look.panelText,
+            fontWeight: FontWeight.w700,
+            fontSize: 22,
+          ),
+        ),
+        subtitle: Text(
+          'Loop one of your own songs as home music. A picks a file',
+          style: TextStyle(color: look.panelMuted),
+        ),
+        trailing: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  key: const Key('settings-custom-music-value'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: look.panelHeading,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 20,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.library_music_rounded, color: look.panelHeading),
             ],
           ),
         ),

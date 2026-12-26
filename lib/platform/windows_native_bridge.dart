@@ -526,6 +526,13 @@ class WindowsNativeBridge {
         onHomeMusicPeer?.call();
         return;
       }
+      if (call.method == 'customMusicPeer') {
+        final value = call.arguments;
+        if (value is String) {
+          onCustomMusicPeer?.call(value);
+        }
+        return;
+      }
       if (call.method == 'collectionHomePeer') {
         final value = call.arguments;
         final handler = onCollectionHomePeer;
@@ -1126,6 +1133,47 @@ class WindowsNativeBridge {
         'status': status,
         'seq': seq,
       });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M92 Settings "Custom music" peer Invoked: `open` (the
+  /// `settings-custom-music` row), `select` (A in the browser) or `back`
+  /// (B in the browser).
+  static void Function(String action)? onCustomMusicPeer;
+
+  static int _customMusicPeerSeq = 0;
+
+  /// M92 Settings "Custom music" peers (x slots 215-218; see
+  /// docs/DECISIONS.md): `settings-custom-music` Button (Name [rowName])
+  /// while [rowVisible]; `custom-music-state` Text (Name [status]) while
+  /// [status] is not empty; `custom-music-select` and `custom-music-back`
+  /// Buttons while [pickerOpen]. Carries a rising `seq`.
+  static Future<void> setCustomMusicPeers({
+    required bool rowVisible,
+    required String rowName,
+    required String status,
+    required bool pickerOpen,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_customMusicPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>(
+        'setCustomMusicPeers',
+        <String, Object?>{
+          'rowVisible': rowVisible,
+          'rowName': rowName,
+          'status': status,
+          'pickerOpen': pickerOpen,
+          'seq': seq,
+        },
+      );
     } on MissingPluginException {
       // Tests / non-runner hosts.
     } on PlatformException {

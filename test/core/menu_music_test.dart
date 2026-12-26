@@ -226,6 +226,12 @@ class _ThrowingPlayer implements MenuMusicPlayer {
   }
 
   @override
+  Future<void> playFile(String path) async {
+    playAttempts += 1;
+    throw StateError('no device');
+  }
+
+  @override
   Future<void> setVolume(double volume) async {
     throw StateError('no device');
   }

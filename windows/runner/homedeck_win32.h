@@ -729,6 +729,20 @@ class HomedeckWin32 {
                           const std::wstring& status);
   void NotifyRightStickPeer();
 
+  // M92 Settings "Custom music" (x slots 215-218; 219 spare; 212-214 are
+  // M91's). |row_visible| shows the `settings-custom-music` Button (Name
+  // |row_name|, e.g. `Custom music: None`) while Settings is open and the
+  // browser closed; Invoke posts `customMusicPeer` "open". Non-empty
+  // |status| shows `custom-music-state` (Text, e.g. `file=none
+  // failed=false picker=closed`). |picker_open| shows
+  // `custom-music-select` (Invoke = A on the browser row: open a folder or
+  // pick a file) and `custom-music-back` (Invoke = B: up a folder, then
+  // close). Nothing launches. Stale |seq| is ignored.
+  void SetCustomMusicPeers(int64_t seq, bool row_visible,
+                           const std::wstring& row_name,
+                           const std::wstring& status, bool picker_open);
+  void NotifyCustomMusicPeer(const char* action);
+
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   // Non-empty |status| shows `collection-home-state` (Text). Buttons:
   // |pin| `collection-home-pin`, |unpin| `collection-home-unpin`, |open|
@@ -1169,6 +1183,22 @@ class HomedeckWin32 {
                                          L"HomeDeckHomeMusicStateUiaPeer",
                                          L"home-music-state", L"", 211};
   int64_t home_music_seq_ = 0;
+  // M92 Settings "Custom music" (x slots 215-218; 219 spare).
+  SettingsUiaPeer custom_music_row_peer_{SettingsUiaPeer::Kind::kButton,
+                                         L"HomeDeckCustomMusicUiaPeer",
+                                         L"settings-custom-music",
+                                         L"Custom music: None", 215};
+  SettingsUiaPeer custom_music_state_peer_{
+      SettingsUiaPeer::Kind::kText, L"HomeDeckCustomMusicStateUiaPeer",
+      L"custom-music-state", L"", 216};
+  SettingsUiaPeer custom_music_select_peer_{
+      SettingsUiaPeer::Kind::kButton, L"HomeDeckCustomMusicSelectUiaPeer",
+      L"custom-music-select", L"Custom music: select", 217};
+  SettingsUiaPeer custom_music_back_peer_{SettingsUiaPeer::Kind::kButton,
+                                          L"HomeDeckCustomMusicBackUiaPeer",
+                                          L"custom-music-back",
+                                          L"Custom music: back", 218};
+  int64_t custom_music_seq_ = 0;
   // M91 Settings "Swap A/B and X/Y" (x slots 212-213; 214 spare).
   SettingsUiaPeer swap_buttons_row_peer_{SettingsUiaPeer::Kind::kButton,
                                          L"HomeDeckSwapButtonsUiaPeer",

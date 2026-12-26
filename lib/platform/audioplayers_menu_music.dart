@@ -37,6 +37,13 @@ class AudioplayersMenuMusicPlayer implements MenuMusicPlayer {
   }
 
   @override
+  Future<void> playFile(String path) async {
+    // Errors propagate: the controller falls back to the playlist.
+    await _player.stop();
+    await _player.play(DeviceFileSource(path));
+  }
+
+  @override
   Future<void> setVolume(double volume) async {
     try {
       await _player.setVolume(volume.clamp(0.0, 1.0));

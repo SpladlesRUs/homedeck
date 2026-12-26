@@ -1642,6 +1642,49 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setCustomMusicPeers") {
+          bool row_visible = false;
+          bool picker_open = false;
+          std::string row_name;
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const auto text = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return std::string();
+              }
+              const auto* value = std::get_if<std::string>(&found->second);
+              return value == nullptr ? std::string() : *value;
+            };
+            const auto flag = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return false;
+              }
+              const auto* value = std::get_if<bool>(&found->second);
+              return value != nullptr && *value;
+            };
+            row_name = text("rowName");
+            status = text("status");
+            row_visible = flag("rowVisible");
+            picker_open = flag("pickerOpen");
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetCustomMusicPeers(seq, row_visible, Utf8ToWide(row_name),
+                              Utf8ToWide(status), picker_open);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setCollectionHomePeers") {
           std::string status;
           int64_t seq = 0;
@@ -3949,6 +3992,40 @@ void HomedeckWin32::SetRightStickPeers(int64_t seq, bool row_visible,
 void HomedeckWin32::NotifyRightStickPeer() {
   if (channel_ != nullptr) {
     channel_->InvokeMethod("rightStickPeer", nullptr);
+  }
+}
+
+void HomedeckWin32::SetCustomMusicPeers(int64_t seq, bool row_visible,
+                                        const std::wstring& row_name,
+                                        const std::wstring& status,
+                                        bool picker_open) {
+  if (seq <= custom_music_seq_) {
+    return;
+  }
+  custom_music_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool show_row = row_visible && !row_name.empty();
+  if (show_row) {
+    custom_music_row_peer_.SetName(row_name);
+  }
+  custom_music_row_peer_.SetVisible(
+      parent, show_row, [this]() { NotifyCustomMusicPeer("open"); });
+  const bool show_state = !status.empty();
+  if (show_state) {
+    custom_music_state_peer_.SetName(status);
+  }
+  custom_music_state_peer_.SetVisible(parent, show_state, nullptr);
+  custom_music_select_peer_.SetVisible(
+      parent, picker_open, [this]() { NotifyCustomMusicPeer("select"); });
+  custom_music_back_peer_.SetVisible(
+      parent, picker_open, [this]() { NotifyCustomMusicPeer("back"); });
+}
+
+void HomedeckWin32::NotifyCustomMusicPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "customMusicPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
 }
 
