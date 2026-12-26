@@ -5,11 +5,15 @@ from pathlib import Path
 import argparse, subprocess, tempfile
 parser=argparse.ArgumentParser()
 parser.add_argument('--source-root',type=Path,default=Path(__file__).resolve().parents[2])
-parser.add_argument('--negative-control',choices=['no-barrier','early-ack'])
+parser.add_argument('--negative-control',choices=['no-barrier','early-ack','settings-open-unrouted','mirror-ends-opening'])
 args=parser.parse_args()
 source=(args.source_root/'windows/runner/homedeck_win32.cpp').read_text()
 if args.negative_control=='no-barrier':
  source=source.replace('dismiss_pending_ != 0 || peer_navigation_pending_ != 0','false')
+if args.negative_control=='settings-open-unrouted':
+ source=source.replace('remove_armed_ || settings_opening || settings_open_)','remove_armed_ || settings_opening)')
+if args.negative_control=='mirror-ends-opening':
+ source=source.replace('  focused_cwd_optional_ = !path.empty() && cwd_optional;\n','  focused_cwd_optional_ = !path.empty() && cwd_optional;\n  if (path.empty()) settings_opening_ = false;\n')
 if args.negative_control=='early-ack':
  source=source.replace('AppendScanTrace(std::string("focus_navigation sent method=")', 'EndPeerNavigation();\n  AppendScanTrace(std::string("focus_navigation sent method=")')
 peer_source=(args.source_root/'windows/runner/settings_uia_peer.cpp').read_text()
@@ -43,6 +47,8 @@ int PostMessageW(HWND h,int msg,int,int){if(!post_ok)return 0;queue.push_back(ms
 void AppendScanTrace(const std::string& s){traces.push_back(s);}
 void OutputDebugStringW(const wchar_t*){}
 std::string Utf8FromUtf16(const wchar_t* p){std::wstring w(p); return std::string(w.begin(),w.end());}
+namespace recents_diagnostic { enum class Event { open, navigation_sent, navigation_ack, confirm, returned }; }
+void RecordRecentsDiagnostic(recents_diagnostic::Event, HWND, unsigned) {}
 namespace flutter {
 struct EncodableValue{explicit EncodableValue(const std::string&){};};
 template<typename T> struct MethodResultFunctions {
@@ -90,7 +96,7 @@ struct HomedeckWin32 {
  bool picking_file_=false,remove_armed_=false, settings_opening_=false, media_opening_=false,
  game_detail_open_=false,media_open_=false,game_settings_open_=false,home_edit_open_=false,
  home_edit_opening_=false,search_open_=false,collection_overlay_=false,collection_opening_=false,
- collection_home_focus_=false,collection_reordering_=false,recents_open_=false,achievements_open_=false,tile_menu_open_=false;
+ collection_home_focus_=false,collection_reordering_=false,recents_open_=false,achievements_open_=false,tile_menu_open_=false,settings_open_=false;
  unsigned long settings_opening_tick_=0,media_opening_tick_=0,home_edit_opening_tick_=0,collection_opening_tick_=0;
  std::wstring focused_path_=L"04",focused_args_,focused_cwd_,posted_launch_path_,posted_launch_args_,posted_launch_cwd_;
  bool focused_maximized_=false,focused_cwd_optional_=false,posted_launch_maximized_=false,posted_launch_cwd_optional_=false;
@@ -105,7 +111,8 @@ struct HomedeckWin32 {
  void NotifyNavigationPeer(const char*,const char*,bool prearmed=false);
  void SetLibraryPeers(bool,const std::wstring&,const std::wstring&);
  bool Escape();
- void SetFocusedLaunch(const std::wstring& path,const std::wstring&){focused_path_=path;}
+ void SetFocusedLaunch(const std::wstring& path,const std::wstring& args,const std::wstring& cwd=L"",bool maximized=false,bool cwd_optional=false);
+ void NoteSettingsOpen(bool);
 };
 
 HomedeckWin32* HomedeckWin32::instance_=nullptr;
@@ -236,11 +243,35 @@ int main(){
   assert(h.peer_navigation_pending_==0);
  }
  {HomedeckWin32 h;post_ok=false;h.Escape();post_ok=true;assert(h.dismiss_pending_==0);}
- std::cout<<"EXTRACTED_NATIVE_ORDERING PASS (30 scenarios; stubbed Win32/channel transport)\n";
+ // CI Recents recents_cleared_by_keys: settings-open Invoke, Dart empties the
+ // mirror (before or after setSettingsPeers(settingsOpen: true)), then an
+ // immediate {DOWN} is acknowledged and the {ENTER} arrives. The unconsumed
+ // key only reached Settings through Flutter keyboard focus, which is absent
+ // after a game exits, so it must be one consumed CONFIRM while Settings is up.
+ { HomedeckWin32 h;h.settings_opening_=true;h.settings_opening_tick_=GetTickCount();
+   h.SetFocusedLaunch(L"",L""); // mirror cleared first: no gap before the peers call
+   queue.clear();assert(h.HandleEnter(true));assert(queue==std::vector<int>{WM_HOMEDECK_CONFIRM});
+   h.NoteSettingsOpen(true);assert(!h.settings_opening_);
+   h.Arrow(VK_DOWN);h.HandleNudgeKey(VK_DOWN);h.channel.results.back()->success(nullptr);
+   assert(h.peer_navigation_pending_==0);
+   queue.clear();traces.clear();assert(h.HandleEnter(true));
+   assert(queue==std::vector<int>{WM_HOMEDECK_CONFIRM});assert(h.requests==0 && h.directLaunch==0);
+   // Closing Settings restores the mirrored launch on Home, no stale confirm.
+   h.NoteSettingsOpen(false);h.SetFocusedLaunch(L"01",L"");queue.clear();
+   assert(h.HandleEnter(true));assert(queue==std::vector<int>{WM_HOMEDECK_LAUNCH_FOCUSED});
+   assert(h.posted_launch_path_==L"01"); }
+ // Settings open reported, opening window long expired: still confirm-only.
+ { HomedeckWin32 h;h.NoteSettingsOpen(true);h.focused_path_.clear();queue.clear();
+   assert(h.HandleEnter(true));assert(queue==std::vector<int>{WM_HOMEDECK_CONFIRM});assert(h.requests==0); }
+ // Settings closed within the opening window ends it: Home Enter is unchanged.
+ { HomedeckWin32 h;h.settings_opening_=true;h.settings_opening_tick_=GetTickCount();
+   h.NoteSettingsOpen(true);h.NoteSettingsOpen(false);h.focused_path_.clear();queue.clear();
+   assert(!h.HandleEnter(true));assert(queue.empty());assert(h.requests==1); }
+ std::cout<<"EXTRACTED_NATIVE_ORDERING PASS (33 scenarios; stubbed Win32/channel transport)\n";
 }
 '''
 
-markers=['bool HomedeckWin32::HandleEnter(bool from_hook)', 'void HomedeckWin32::HandleDismissKey()', 'void HomedeckWin32::HandleConfirmKey()', 'void HomedeckWin32::NotifyLibraryPeer(', 'void HomedeckWin32::SetLibraryPeers(', 'void HomedeckWin32::HandleNudgeKey(WPARAM vk)']
+markers=['bool HomedeckWin32::HandleEnter(bool from_hook)', 'void HomedeckWin32::SetFocusedLaunch(', 'void HomedeckWin32::NoteSettingsOpen(', 'void HomedeckWin32::HandleDismissKey()', 'void HomedeckWin32::HandleConfirmKey()', 'void HomedeckWin32::NotifyLibraryPeer(', 'void HomedeckWin32::SetLibraryPeers(', 'void HomedeckWin32::HandleNudgeKey(WPARAM vk)']
 methods='\n'.join(function(source,m) for m in markers)
 if 'void HomedeckWin32::BeginPeerNavigation()' in source:
  methods+='\n'+'\n'.join(function(source,m) for m in ['void HomedeckWin32::BeginPeerNavigation()', 'void HomedeckWin32::EndPeerNavigation()', 'void HomedeckWin32::NotifyNavigationPeer('])

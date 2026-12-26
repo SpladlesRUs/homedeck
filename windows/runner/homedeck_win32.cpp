@@ -2561,11 +2561,14 @@ bool HomedeckWin32::HandleEnter(bool from_hook) {
   // Library remove confirm arms Enter → WM_HOMEDECK_CONFIRM (not launch).
   // `settings-open` was just Invoked: Enter belongs to Settings even before
   // Dart has opened it and cleared the mirror (Ally FAIL @ a6ab566 launched
-  // the focused Library game on an immediate Enter).
+  // the focused Library game on an immediate Enter). Once Settings is open,
+  // one consumed confirm per press: the unconsumed key depended on Flutter
+  // keyboard focus, which is missing after a game exits, so {DOWN}{ENTER}
+  // moved to Clear Recents and the Enter was dropped.
   const bool settings_opening =
       settings_opening_ &&
       GetTickCount() - settings_opening_tick_ < kSettingsOpeningMs;
-  if (remove_armed_ || settings_opening) {
+  if (remove_armed_ || settings_opening || settings_open_) {
     HWND hwnd = window_ != nullptr ? window_->GetHandle() : nullptr;
     if (hwnd != nullptr) {
       PostMessageW(hwnd, WM_HOMEDECK_CONFIRM, 0, 0);
@@ -2771,9 +2774,9 @@ void HomedeckWin32::SetFocusedLaunch(const std::wstring& path,
   focused_cwd_ = path.empty() ? std::wstring() : cwd;
   focused_maximized_ = !path.empty() && maximized;
   focused_cwd_optional_ = !path.empty() && cwd_optional;
-  if (path.empty()) {
-    settings_opening_ = false;
-  }
+  // An empty mirror no longer ends settings_opening_: Dart may clear the
+  // mirror before setSettingsPeers(settingsOpen: true) arrives, and an Enter
+  // in that gap fell through to the Flutter key path and was lost.
 }
 
 void HomedeckWin32::SetFullscreenOnLaunch(bool enabled) {
@@ -2916,8 +2919,16 @@ bool HomedeckWin32::SetAutostart(bool enabled, const std::wstring& command) {
   return ok;
 }
 
+void HomedeckWin32::NoteSettingsOpen(bool settings_open) {
+  // Hand the Invoke-time opening window over to the open state, and end it
+  // when Settings closes so a later Enter on Home is not taken as a confirm.
+  if (settings_open || settings_open_) settings_opening_ = false;
+  settings_open_ = settings_open;
+}
+
 void HomedeckWin32::SetSettingsPeers(bool settings_open, bool autostart) {
   if (!settings_open) RecentsDiagnostic().Close();
+  NoteSettingsOpen(settings_open);
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
   autostart_peer_.SetToggleState(autostart);
   settings_open_peer_.SetOnInvokeNow([this]() {

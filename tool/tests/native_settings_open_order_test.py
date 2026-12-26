@@ -24,6 +24,10 @@ fixture=r'''
 #include <vector>
 #include <iostream>
 using HWND=void*;
+namespace recents_diagnostic { enum class Event { open }; }
+struct DiagSnapshot { void Open(){} };
+DiagSnapshot& RecentsDiagnostic(){static DiagSnapshot s;return s;}
+void RecordRecentsDiagnostic(recents_diagnostic::Event, HWND, unsigned) {}
 struct Window {HWND GetHandle(){return this;}};
 struct Channel {std::vector<std::string> sent;void InvokeMethod(const char* name,std::nullptr_t){sent.push_back(name);}};
 struct Peer {
@@ -31,7 +35,7 @@ struct Peer {
  void SetVisible(HWND,bool,std::function<void()>) {if(reenter)reenter();}
 };
 struct HomedeckWin32 {
- Window window;Window* window_=&window;std::unique_ptr<Channel> channel_=std::make_unique<Channel>();
+ Window window;Window* window_=&window;unsigned peer_navigation_pending_=0;std::unique_ptr<Channel> channel_=std::make_unique<Channel>();
  Peer autostart_peer_,clear_recents_peer_;
  void HandleAutostartToggle(){} void NotifyRecentsPeer(const char*){}
  void HandleSettingsOpenInvoke();

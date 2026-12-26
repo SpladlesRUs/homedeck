@@ -21,6 +21,13 @@ Future<Harness> _harness(WidgetTester tester) async {
   addTearDown(tester.view.resetDevicePixelRatio);
   GameDetailInfoLoader.defaultOffThread = runInline;
   addTearDown(() => GameDetailInfoLoader.defaultOffThread = runInIsolate);
+  // The A echo guards read [HomeScreen.confirmationClock]; [_gap] advances
+  // it, so a guard window never depends on how long a CI frame or
+  // `runAsync` hop takes (#118: a 250 ms "late A" landed > 450 ms of wall
+  // time after the launch and opened the tile focus returned to).
+  _confirmTime = DateTime(2026, 12, 26);
+  HomeScreen.confirmationClock = () => _confirmTime;
+  addTearDown(() => HomeScreen.confirmationClock = DateTime.now);
   final harness = await createHarnessForWidgets(tester);
   await addSampleAppsForWidgets(tester, harness, count: 3);
   await tester.runAsync(() async {
@@ -50,9 +57,15 @@ String get _fullState => HomeScreen.searchPeerStatus;
 Future<void> _filter(WidgetTester tester) =>
     tester.pump(const Duration(milliseconds: 200));
 
-/// Real time between two confirms (the A echo guard uses the wall clock).
-Future<void> _gap(WidgetTester tester, [int ms = 120]) =>
-    tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+/// Confirmation time seen by the A echo guards (see [_harness]).
+DateTime _confirmTime = DateTime(2026, 12, 26);
+
+/// Time between two confirms: exactly [ms] on the confirmation clock, plus
+/// the same real delay so wall-clock work still gets to run.
+Future<void> _gap(WidgetTester tester, [int ms = 120]) async {
+  _confirmTime = _confirmTime.add(Duration(milliseconds: ms));
+  await tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+}
 
 Future<void> _pad(
   WidgetTester tester,
@@ -181,6 +194,53 @@ void main() {
       endsWith('Moon Kart Turbo.exe'),
     );
     expect(focusOn(tester, const ValueKey('tile-app-2')), isTrue);
+  });
+
+  testWidgets('a Search launch drops a late A copy inside the 450 ms echo '
+      'window on the confirmation clock, however slow the frames; a press '
+      'after it is a new press on the tile focus returned to', (tester) async {
+    final harness = await _harness(tester);
+    await tester.tap(find.byKey(const ValueKey('tile-app-2')));
+    await tester.pump();
+    await _pad(tester, harness, GamepadButton.y);
+    await _typeKeys(tester, 'moon');
+    await _filter(tester);
+    await _pad(tester, harness, GamepadButton.b);
+    await _pad(tester, harness, GamepadButton.dpadDown);
+    expect(_state, 'query=moon results=2 focused=Moon Kart Turbo keyboard=off');
+    final before = harness.adapter.launched.length;
+    await _gap(tester, 300);
+    await _pad(tester, harness, GamepadButton.a);
+    expect(_sheet, findsNothing);
+    expect(harness.adapter.launched, hasLength(before + 1));
+
+    // Slow frames and a slow event loop add wall time, not guard time: 449 ms
+    // after the launch on the confirmation clock is still the same press.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 600)),
+    );
+    _confirmTime = _confirmTime.add(const Duration(milliseconds: 449));
+    await _pad(tester, harness, GamepadButton.a);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(harness.adapter.launched, hasLength(before + 1));
+
+    // The #118 third launch: an A past the window (and the 220 ms repeat
+    // guard of the dropped copy) is a deliberate press on the tile focus
+    // went back to, not a double launch of the result.
+    _confirmTime = _confirmTime.add(const Duration(milliseconds: 250));
+    await _pad(tester, harness, GamepadButton.a);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(harness.adapter.launched, hasLength(before + 2));
+    expect(
+      harness.adapter.launched[before].value,
+      endsWith('Moon Kart Turbo.exe'),
+    );
+    expect(
+      harness.adapter.launched.last.value,
+      isNot(endsWith('Moon Kart Turbo.exe')),
+    );
   });
 
   testWidgets('B closes the keyboard, then Search, back on the same tile', (
