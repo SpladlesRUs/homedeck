@@ -69,6 +69,7 @@ class SettingsStub extends StatelessWidget {
     this.onRomRemoveFocusLost,
     this.romAddFocusNode,
     this.romRevealRequest,
+    this.romRevealIndex,
     this.onScanRoms,
     this.romScanBusy = false,
     this.romScanMessage,
@@ -186,6 +187,9 @@ class SettingsStub extends StatelessWidget {
   /// Changes after a ROM folder add / remove / browser close: the focused
   /// row is then revealed in full.
   final Object? romRevealRequest;
+
+  /// Folder row just added (revealed with [romRevealRequest]), or null.
+  final int? romRevealIndex;
   final VoidCallback? onScanRoms;
   final bool romScanBusy;
   final String? romScanMessage;
@@ -359,7 +363,10 @@ class SettingsStub extends StatelessWidget {
                       maxHeight: MediaQuery.sizeOf(context).height * 0.86,
                     ),
                     child: _KeepFocusedRowVisible(
-                      request: Object.hash(revealRequest, romRevealRequest),
+                      request: Object.hash(
+                        revealRequest,
+                        romRevealRequest,
+                      ),
                       fallbackKey: const Key(kSettingsCustomMusicId),
                       child: SingleChildScrollView(
                       child: Column(
@@ -666,6 +673,9 @@ class SettingsStub extends StatelessWidget {
                               path: romFolders[i],
                               armed: romRemoveArmed == i,
                               games: romRemoveGames,
+                              reveal: romRevealIndex == i
+                                  ? romRevealRequest
+                                  : null,
                               onRemove: onRemoveRomFolder,
                               onFocusLost: onRomRemoveFocusLost,
                             ),
@@ -1138,9 +1148,17 @@ class _KeepFocusedRowVisibleState extends State<_KeepFocusedRowVisible> {
   void didUpdateWidget(covariant _KeepFocusedRowVisible oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.request != widget.request) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _reveal(fallback: true),
-      );
+      // M94: one frame later, so a just-added ROM folder row reveals itself
+      // first and the focused button (Add) is revealed last.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _reveal(fallback: true),
+        );
+        WidgetsBinding.instance.scheduleFrame();
+      });
       return;
     }
     // A rebuild can change the focused row's height (its value grew): check
@@ -1229,37 +1247,11 @@ class _KeepFocusedRowVisibleState extends State<_KeepFocusedRowVisible> {
     if (row == null || !row.mounted) {
       return;
     }
+    revealInSettingsViewport(row);
     final box = row.findRenderObject();
-    final scrollable = Scrollable.maybeOf(row);
-    if (box is! RenderBox || !box.hasSize || scrollable == null) {
-      return;
-    }
-    final viewport = scrollable.context.findRenderObject();
-    if (viewport is! RenderBox || !viewport.hasSize) {
-      return;
-    }
-    final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
-    final bottom = top + box.size.height;
-    final height = viewport.size.height;
-    // M94: a button's focus box sits inside its 48 px tap target; keep a
-    // margin so the whole button (Add / Remove) is inside the viewport. A
-    // row taller than the viewport shows its top.
-    const margin = 8.0;
-    if (top < margin || bottom > height - margin) {
-      final tooTall = bottom - top > height - 2 * margin;
-      final position = scrollable.position;
-      final delta = top < margin || tooTall
-          ? top - margin
-          : bottom - (height - margin);
-      position.jumpTo(
-        (position.pixels + delta).clamp(
-          position.minScrollExtent,
-          position.maxScrollExtent,
-        ),
-      );
-    }
     _trackedNode = _focusedRowNode;
-    _trackedHeight = box.size.height;
+    _trackedHeight =
+        box is RenderBox && box.hasSize ? box.size.height : null;
   }
 
   @override
@@ -1372,16 +1364,23 @@ class _RunSetupRow extends StatelessWidget {
   }
 }
 
-/// M94 one linked ROM folder: its path and a Remove button (the first
-/// press arms it and names the games that leave with it; the second
-/// removes; focus leaving disarms).
-class _RomFolderRow extends StatelessWidget {
+/// M94 one linked ROM folder: its path and, below it, a Remove button (the
+/// first press arms it and names the games that leave with it; the second
+/// removes; focus leaving disarms). The button sits on its own line so the
+/// longer armed label never squeezes the path.
+///
+/// Ally #126 a78b83d RF4: focus traversal revealed only the button's focus
+/// box, and arming grew the row below the viewport. While its Remove has
+/// focus (and after it is added, [reveal]), the whole row (path and button)
+/// is kept inside the Settings viewport after every layout.
+class _RomFolderRow extends StatefulWidget {
   const _RomFolderRow({
     super.key,
     required this.index,
     required this.path,
     required this.armed,
     required this.games,
+    this.reveal,
     this.onRemove,
     this.onFocusLost,
   });
@@ -1390,65 +1389,152 @@ class _RomFolderRow extends StatelessWidget {
   final String path;
   final bool armed;
   final int games;
+
+  /// Non-null when this row was just added: a new value reveals it.
+  final Object? reveal;
   final ValueChanged<int>? onRemove;
   final ValueChanged<int>? onFocusLost;
 
   @override
+  State<_RomFolderRow> createState() => _RomFolderRowState();
+}
+
+class _RomFolderRowState extends State<_RomFolderRow> {
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.reveal != null) {
+      _scheduleReveal();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _RomFolderRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reveal != null && widget.reveal != oldWidget.reveal) {
+      _scheduleReveal();
+    }
+  }
+
+  void _scheduleReveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        revealInSettingsViewport(context);
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    // Every layout while focused (arming, wrapping, text scale, resize):
+    // the whole row stays in view. It only scrolls when the row is clipped.
+    if (_focused) {
+      _scheduleReveal();
+    }
     final look = AppearanceScope.of(context);
+    final index = widget.index;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.folder_rounded, color: look.panelMuted),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              path,
-              // The first path keeps the pre-M94 key (one ROM folder).
-              key: Key(
-                index == 0
-                    ? 'settings-rom-root-path'
-                    : 'settings-rom-folder-path-$index',
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.folder_rounded, color: look.panelMuted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.path,
+                  // The first path keeps the pre-M94 key (one ROM folder).
+                  key: Key(
+                    index == 0
+                        ? 'settings-rom-root-path'
+                        : 'settings-rom-folder-path-$index',
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: look.panelText,
+                    fontSize: 16,
+                    height: 1.35,
+                  ),
+                ),
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: look.panelText,
-                fontSize: 16,
-                height: 1.35,
-              ),
-            ),
+            ],
           ),
-          if (onRemove != null) ...[
-            const SizedBox(width: 12),
-            OutlinedButton(
-              key: Key('settings-rom-folder-remove-$index'),
-              style: armed
-                  ? OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      backgroundColor: const Color(0xFFB3261E),
-                    )
-                  : null,
-              onFocusChange: (focused) {
-                if (!focused) {
-                  onFocusLost?.call(index);
-                }
-              },
-              onPressed: () => onRemove!(index),
-              child: Text(
-                romFolderRemoveLabel(armed: armed, games: games),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
+          if (widget.onRemove != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton(
+                key: Key('settings-rom-folder-remove-$index'),
+                style: widget.armed
+                    ? OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        backgroundColor: const Color(0xFFB3261E),
+                      )
+                    : null,
+                onFocusChange: (focused) {
+                  setState(() => _focused = focused);
+                  if (!focused) {
+                    widget.onFocusLost?.call(index);
+                  }
+                },
+                onPressed: () => widget.onRemove!(index),
+                child: Text(
+                  romFolderRemoveLabel(
+                    armed: widget.armed,
+                    games: widget.games,
+                  ),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
                 ),
               ),
             ),
-          ],
         ],
       ),
     );
   }
+}
+
+/// Scrolls the nearest Settings scroll view so [context]'s whole box is
+/// inside its viewport with an 8 px margin (a button's focus box sits inside
+/// its 48 px tap target). Nothing moves when it already fits; a box taller
+/// than the viewport is aligned to its top.
+void revealInSettingsViewport(BuildContext context) {
+  final box = context.findRenderObject();
+  final scrollable = Scrollable.maybeOf(context);
+  if (box is! RenderBox || !box.hasSize || scrollable == null) {
+    return;
+  }
+  final viewport = scrollable.context.findRenderObject();
+  if (viewport is! RenderBox || !viewport.hasSize) {
+    return;
+  }
+  final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+  final bottom = top + box.size.height;
+  final height = viewport.size.height;
+  const margin = 8.0;
+  if (top >= margin && bottom <= height - margin) {
+    return;
+  }
+  final position = scrollable.position;
+  final tooTall = bottom - top > height - 2 * margin;
+  final delta = top < margin || tooTall
+      ? top - margin
+      : bottom - (height - margin);
+  position.jumpTo(
+    (position.pixels + delta).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    ),
+  );
 }
 
 /// Key of the M93 Settings "Right stick pages" row (the native UIA peer of
