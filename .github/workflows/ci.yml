@@ -260,6 +260,16 @@ jobs:
         with:
           name: smoke-right-stick
           path: smoke-right-stick
+      - name: ROM folders smoke (Settings "ROM folders" via settings-rom-add / rom-browse-* / settings-rom-remove UIA peers and keyboard; two linked folders scanned, duplicate kept out, Esc walks the browser up, saved across restart, remove takes only its games; 0 launches, 0 launch_dispatch)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_rom_folders_smoke.ps1
+      - name: Upload ROM folders screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-rom-folders
+          path: smoke-rom-folders
       - name: Game detail smoke (open via UIA and `-`, pin toggle, back to the same tile, Play launches)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell

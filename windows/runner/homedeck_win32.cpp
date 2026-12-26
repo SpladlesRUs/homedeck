@@ -1642,6 +1642,49 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setRomFolderPeers") {
+          bool add_visible = false;
+          bool browse_open = false;
+          std::string remove_name;
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const auto text = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return std::string();
+              }
+              const auto* value = std::get_if<std::string>(&found->second);
+              return value == nullptr ? std::string() : *value;
+            };
+            const auto flag = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return false;
+              }
+              const auto* value = std::get_if<bool>(&found->second);
+              return value != nullptr && *value;
+            };
+            remove_name = text("removeName");
+            status = text("status");
+            add_visible = flag("addVisible");
+            browse_open = flag("browseOpen");
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetRomFolderPeers(seq, add_visible, Utf8ToWide(remove_name),
+                            Utf8ToWide(status), browse_open);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setCollectionHomePeers") {
           std::string status;
           int64_t seq = 0;
@@ -3949,6 +3992,46 @@ void HomedeckWin32::SetRightStickPeers(int64_t seq, bool row_visible,
 void HomedeckWin32::NotifyRightStickPeer() {
   if (channel_ != nullptr) {
     channel_->InvokeMethod("rightStickPeer", nullptr);
+  }
+}
+
+void HomedeckWin32::SetRomFolderPeers(int64_t seq, bool add_visible,
+                                      const std::wstring& remove_name,
+                                      const std::wstring& status,
+                                      bool browse_open) {
+  if (seq <= rom_folders_seq_) {
+    return;
+  }
+  rom_folders_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool show_state = !status.empty();
+  if (show_state) {
+    rom_folders_state_peer_.SetName(status);
+  }
+  rom_folders_state_peer_.SetVisible(parent, show_state, nullptr);
+  rom_add_peer_.SetVisible(parent, add_visible,
+                           [this]() { NotifyRomFolderPeer("add"); });
+  const bool show_remove = !remove_name.empty();
+  if (show_remove) {
+    rom_remove_peer_.SetName(remove_name);
+  }
+  rom_remove_peer_.SetVisible(parent, show_remove,
+                              [this]() { NotifyRomFolderPeer("remove"); });
+  rom_browse_down_peer_.SetVisible(parent, browse_open,
+                                   [this]() { NotifyRomFolderPeer("down"); });
+  rom_browse_open_peer_.SetVisible(parent, browse_open,
+                                   [this]() { NotifyRomFolderPeer("open"); });
+  rom_browse_up_peer_.SetVisible(parent, browse_open,
+                                 [this]() { NotifyRomFolderPeer("up"); });
+  rom_browse_use_peer_.SetVisible(parent, browse_open,
+                                  [this]() { NotifyRomFolderPeer("use"); });
+}
+
+void HomedeckWin32::NotifyRomFolderPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "romFolderPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
 }
 

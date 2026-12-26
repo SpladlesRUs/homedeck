@@ -5,6 +5,7 @@ import 'package:homedeck/core/models/audio_prefs.dart';
 import 'package:homedeck/core/models/game_overrides.dart';
 import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/tile_layout.dart';
+import 'package:homedeck/core/rom_folders.dart';
 import 'package:homedeck/core/start_page.dart';
 
 /// Window chrome persisted with the library.
@@ -98,6 +99,7 @@ class HomeDeckState {
     this.window = const WindowPrefs(),
     this.audio = const AudioPrefs(),
     this.romRoot,
+    this.extraRomFolders = const [],
     this.consoleFolderOrder = const [],
     this.storeFolderOrder = const [],
     this.hideEmptyPlatforms = true,
@@ -130,6 +132,14 @@ class HomeDeckState {
   /// Absolute Windows folder scanned by ROM discovery (Settings picker).
   /// Overridden at scan time by `HOMEDECK_ROM_ROOT` when that env is set.
   final String? romRoot;
+
+  /// M94 Settings "ROM folders": linked ROM folders after [romRoot] (iiSU
+  /// Library "Add game library folder"). One ROM scan walks [romRoot] and
+  /// these; `HOMEDECK_ROM_ROOT` still overrides all of them.
+  final List<String> extraRomFolders;
+
+  /// Every linked ROM folder, [romRoot] first (duplicates dropped).
+  List<String> get romFolders => romFolderList(romRoot, extraRomFolders);
 
   /// Custom Library folder order when grouping by console (titles).
   /// Empty → default console/Native order from [groupLibrary].
@@ -225,6 +235,7 @@ class HomeDeckState {
     AudioPrefs? audio,
     String? romRoot,
     bool clearRomRoot = false,
+    List<String>? extraRomFolders,
     List<String>? consoleFolderOrder,
     List<String>? storeFolderOrder,
     bool? hideEmptyPlatforms,
@@ -252,6 +263,7 @@ class HomeDeckState {
       window: window ?? this.window,
       audio: audio ?? this.audio,
       romRoot: clearRomRoot ? null : (romRoot ?? this.romRoot),
+      extraRomFolders: extraRomFolders ?? this.extraRomFolders,
       consoleFolderOrder: consoleFolderOrder ?? this.consoleFolderOrder,
       storeFolderOrder: storeFolderOrder ?? this.storeFolderOrder,
       hideEmptyPlatforms: hideEmptyPlatforms ?? this.hideEmptyPlatforms,
@@ -284,6 +296,8 @@ class HomeDeckState {
     'window': window.toJson(),
     'audio': audio.toJson(),
     if (romRoot != null) 'romRoot': romRoot,
+    // M94: only written when a second folder is linked.
+    if (extraRomFolders.isNotEmpty) 'extraRomFolders': extraRomFolders,
     if (consoleFolderOrder.isNotEmpty)
       'consoleFolderOrder': consoleFolderOrder,
     if (storeFolderOrder.isNotEmpty) 'storeFolderOrder': storeFolderOrder,
@@ -385,6 +399,11 @@ class HomeDeckState {
       romRoot: rawRomRoot is String && rawRomRoot.trim().isNotEmpty
           ? rawRomRoot.trim()
           : null,
+      extraRomFolders: List<String>.unmodifiable(
+        _stringList(json['extraRomFolders'])
+            .map((path) => path.trim())
+            .where((path) => path.isNotEmpty),
+      ),
       consoleFolderOrder: _stringList(json['consoleFolderOrder']),
       storeFolderOrder: _stringList(json['storeFolderOrder']),
       // Missing key → keep today's non-empty-only Library root.
@@ -431,6 +450,7 @@ class HomeDeckState {
         other.window == window &&
         other.audio == audio &&
         other.romRoot == romRoot &&
+        _stringListEqual(other.extraRomFolders, extraRomFolders) &&
         _stringListEqual(other.consoleFolderOrder, consoleFolderOrder) &&
         _stringListEqual(other.storeFolderOrder, storeFolderOrder) &&
         other.hideEmptyPlatforms == hideEmptyPlatforms &&
@@ -478,6 +498,7 @@ class HomeDeckState {
       startPage,
       swapFaceButtons,
       rightStickPaging,
+      Object.hashAll(extraRomFolders),
       Object.hashAll(
         gameOverrides.entries.map((e) => Object.hash(e.key, e.value)),
       ),

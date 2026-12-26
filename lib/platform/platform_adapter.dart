@@ -48,11 +48,13 @@ abstract class PlatformAdapter {
 
   /// ROM-folder scan on Windows; empty on other hosts.
   ///
-  /// [romRoot] is the Settings-persisted folder (ignored when
-  /// `HOMEDECK_ROM_ROOT` is set). [emulator] is the `.exe` to attach when
-  /// known; empty still imports ROM records for the user to complete later.
+  /// [romRoot] is the Settings-persisted folder and [extraRomFolders] the
+  /// M94 extra linked folders (all ignored when `HOMEDECK_ROM_ROOT` is set).
+  /// [emulator] is the `.exe` to attach when known; empty still imports ROM
+  /// records for the user to complete later.
   Future<List<DiscoveredApp>> discoverRoms({
     String? romRoot,
+    List<String> extraRomFolders = const [],
     String? emulator,
   }) async =>
       const [];

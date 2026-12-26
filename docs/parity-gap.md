@@ -11,7 +11,9 @@ Audio), both found on re-reads of the iiSU study. M91 added iiSU's Input
 "Swap A/B and X/Y" (controller face buttons), the top of the remaining
 small-settings list. M93 added iiSU's Input "right stick: Scroll" (the right
 stick turns Library / Home pages), found on a re-read of the study's Input
-settings. The question for each row is still "does this feel like
+settings. M94 added iiSU's Library "Add game library folder" (several
+linked ROM folders, picked with a controller browser), found on a re-read
+of the study's Library settings. The question for each row is still "does this feel like
 iiSU on a ROG Ally X, driven only by the controller, on a real library
 (dozens to hundreds of titles)?"
 
@@ -56,8 +58,9 @@ no account. Online features are listed separately at the end.
 | Notifications (bell) | done for local events (M83) — "N new games added" after a scan (A opens the folder with them), game removed, launch failures with the game (A opens its page), scan and setup errors (A opens Settings), Steam achievements unlocked since the last check ("<Game>: N new achievements", newest named; A opens the game's Trophies section); unread badge, opening reads all, D-pad / A / X / Clear all, last 50 persisted off the UI thread; never opens by itself, never moves focus. Online notifications are out of scope (below) | M83, M85 | `lib/core/notifications.dart`, `lib/ui/notifications_panel.dart`, `lib/core/achievement_notify.dart` |
 | Achievements (Trophies tab) | done for Steam — read offline from Steam's local stats and library caches (no network, no API key): recent unlocks across games, per-game unlocked / total and percent (rounded like Steam) sorted by last played, D-pad navigable, A opens the game's detail achievements section (unlock time in local time, icon or trophy glyph, locked greyed, hidden kept secret), B back; refreshes after rescans and on every return from a launched game. Unlock times are the ones Steam keeps on the device and can differ from the Steam page after a re-sync. Gaps: other stores have no offline data (nothing shown); RetroAchievements needs a login (later opt-in). New unlocks post a notification after a return from a game or a rescan (M85: offline per-game snapshot, first sight of a game seeds silently, never posted twice) | M78, M85 | `lib/core/steam_achievements.dart`, `lib/ui/achievements_view.dart`, `lib/ui/game_detail_page.dart` |
 | Friends | **missing (online)** — the slide-over and dock tab are chrome only | — | `lib/ui/friends_panel.dart`, `lib/ui/friends_view.dart` |
-| Settings | done for Windows needs — fullscreen, borderless, return on exit, music / Home music / clicks / volume, Swap A/B and X/Y, Right stick pages, per-store scans, ROM folder, start at sign-in, Show Jump back in, Show hidden games, clear Recents / recent searches, Run setup again | M62, M67, M69, M76, M80, M82, M91, M93 | `lib/ui/settings_stub.dart` |
-| Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread; empty-library rescan hardened (M60 gates) | M60, M63, M66 | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
+| Settings | done for Windows needs — fullscreen, borderless, return on exit, music / Home music / clicks / volume, Swap A/B and X/Y, Right stick pages, per-store scans, ROM folders (several, M94), start at sign-in, Show Jump back in, Show hidden games, clear Recents / recent searches, Run setup again | M62, M67, M69, M76, M80, M82, M91, M93, M94 | `lib/ui/settings_stub.dart` |
+| Store / ROM import | done — Steam, Start Menu, ROM folders, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread; empty-library rescan hardened (M60 gates) | M60, M63, M66, M94 | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
+| Linked game library folders (iiSU Settings → Library: "Add game library folder") | done — Settings → ROM folders lists every linked folder (up to 8; e.g. internal drive + microSD card); "Add ROM folder" opens a controller folder browser over Settings (D-pad / A opens or adds / B or Esc goes up; a duplicate or nested folder is refused with the reason) and scans at once; one ROM scan walks every folder; Remove asks for a second press naming the games that leave with the folder, then removes only those (files untouched). Before M94 there was one ROM folder, picked with the Windows dialog (not controller-usable). Physical-controller check on the Ally is record-only | M94 | `lib/core/rom_folders.dart`, `lib/ui/rom_folder_browser.dart`, `lib/ui/settings_stub.dart`, `lib/core/library_controller.dart` |
 | Menu music + UI sounds | done — ten-track playlist, duck on launch / focus loss; Settings "Home music" (iiSU Settings → Audio home music): Shuffle (random start, then in order) or one track that plays at once and loops, saved for the next start (M90). iiSU's "Add Custom Music" (a user file) is not built | before M60; M90 | `lib/core/menu_music.dart`, `lib/core/home_music.dart`, `lib/core/ui_clicks.dart`, `lib/ui/settings_stub.dart` |
 | Sleep / resume | done — suspend flushes state off the UI thread; resume heals focus, reclaims the foreground from the desktop (never from a game), re-polls XInput, restores music, rescans quietly only when stale | M74 | `lib/core/power_resume.dart`, `windows/runner/homedeck_win32.cpp` |
 | First-run setup (theme, layout, stores, ROM folder, scan, pins, sign-in) | done — controller-driven; "Pick your look" with a live preview and "Emulator ROMs" with a D-pad folder browser (M81); Settings "Run setup again" | M69, M81 | `lib/ui/first_run_setup.dart`, `lib/core/first_run.dart` |
@@ -187,7 +190,11 @@ waiting on the owner or needs the network.
    layout many iiSU users expect. Input "right stick: Scroll" (not on the
    first list; found on a re-read of the study's Input settings) closed in
    **M93**: without it a controller user had no page jump on a large
-   library. Neither of the remaining two blocks a controller user.
+   library. Library "Add game library folder" (several linked ROM folders,
+   found on a re-read of the study's Library settings) closed in **M94**:
+   ROMs on a second drive (an Ally X microSD card) could not reach the
+   Library, and the only folder picker was the Windows dialog. Neither of
+   the remaining two blocks a controller user.
 
 ### Collections text scaling follow-up (December 2026)
 
@@ -264,3 +271,4 @@ One line per milestone that moved a row above; details are in
 | M90 | Settings "Home music" (Shuffle or one looped track; iiSU home music) |
 | M91 | Settings "Swap A/B and X/Y" (controller face buttons; iiSU Input) |
 | M93 | right stick turns Library / Home pages; Settings "Right stick pages" (iiSU Input right stick Scroll) |
+| M94 | Settings "ROM folders": several linked ROM folders with a controller folder browser (iiSU Library "Add game library folder") |

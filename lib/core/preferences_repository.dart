@@ -89,6 +89,7 @@ class PreferencesRepository {
               audio: state.audio,
               romRoot: state.romRoot,
               clearRomRoot: state.romRoot == null,
+              extraRomFolders: state.extraRomFolders,
             );
           }
         }

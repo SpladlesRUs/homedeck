@@ -729,6 +729,21 @@ class HomedeckWin32 {
                           const std::wstring& status);
   void NotifyRightStickPeer();
 
+  // M94 Settings "ROM folders" (x slots 223-229; 230-239 spare). Non-empty
+  // |status| shows `rom-folders-state` (Text, 223). |add_visible| shows
+  // `settings-rom-add` (Button, 224; Invoke opens the folder browser).
+  // Non-empty |remove_name| shows `settings-rom-remove` (Button, 225, Name
+  // e.g. `Remove ROM folder: D:\Roms`; Invoke presses that Remove: the
+  // first arms it, the second unlinks the folder and removes its games).
+  // |browse_open| shows `rom-browse-down` / `-open` / `-up` / `-use`
+  // (Buttons, 226-229). Invoke posts `romFolderPeer` with `add` /
+  // `remove` / `down` / `open` / `up` / `use`; nothing launches. Stale
+  // |seq| is ignored.
+  void SetRomFolderPeers(int64_t seq, bool add_visible,
+                         const std::wstring& remove_name,
+                         const std::wstring& status, bool browse_open);
+  void NotifyRomFolderPeer(const char* action);
+
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   // Non-empty |status| shows `collection-home-state` (Text). Buttons:
   // |pin| `collection-home-pin`, |unpin| `collection-home-unpin`, |open|
@@ -1187,6 +1202,33 @@ class HomedeckWin32 {
                                           L"HomeDeckRightStickStateUiaPeer",
                                           L"right-stick-state", L"", 221};
   int64_t right_stick_seq_ = 0;
+  // M94 Settings "ROM folders" (x slots 223-229; 230-239 spare).
+  SettingsUiaPeer rom_folders_state_peer_{SettingsUiaPeer::Kind::kText,
+                                          L"HomeDeckRomFoldersStateUiaPeer",
+                                          L"rom-folders-state", L"", 223};
+  SettingsUiaPeer rom_add_peer_{SettingsUiaPeer::Kind::kButton,
+                                L"HomeDeckRomAddUiaPeer", L"settings-rom-add",
+                                L"Add ROM folder", 224};
+  SettingsUiaPeer rom_remove_peer_{SettingsUiaPeer::Kind::kButton,
+                                   L"HomeDeckRomRemoveUiaPeer",
+                                   L"settings-rom-remove",
+                                   L"Remove ROM folder", 225};
+  SettingsUiaPeer rom_browse_down_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckRomBrowseDownUiaPeer",
+                                        L"rom-browse-down", L"Next folder",
+                                        226};
+  SettingsUiaPeer rom_browse_open_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckRomBrowseOpenUiaPeer",
+                                        L"rom-browse-open", L"Open folder",
+                                        227};
+  SettingsUiaPeer rom_browse_up_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckRomBrowseUpUiaPeer",
+                                      L"rom-browse-up", L"Up", 228};
+  SettingsUiaPeer rom_browse_use_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckRomBrowseUseUiaPeer",
+                                       L"rom-browse-use", L"Add this folder",
+                                       229};
+  int64_t rom_folders_seq_ = 0;
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   SettingsUiaPeer collection_home_state_peer_{
       SettingsUiaPeer::Kind::kText, L"HomeDeckCollectionHomeStateUiaPeer",

@@ -518,6 +518,13 @@ class WindowsNativeBridge {
         onRightStickPeer?.call();
         return;
       }
+      if (call.method == 'romFolderPeer') {
+        final action = call.arguments;
+        if (action is String) {
+          onRomFolderPeer?.call(action);
+        }
+        return;
+      }
       if (call.method == 'swapButtonsPeer') {
         onSwapButtonsPeer?.call();
         return;
@@ -1124,6 +1131,45 @@ class WindowsNativeBridge {
         'rowVisible': rowVisible,
         'rowName': rowName,
         'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M94 Settings "ROM folders" peer Invoked: `add`, `remove`, `down`,
+  /// `open`, `up` or `use`.
+  static void Function(String action)? onRomFolderPeer;
+
+  static int _romFolderPeerSeq = 0;
+
+  /// M94 Settings "ROM folders" peers (x slots 223-229; 230-239 spare):
+  /// `rom-folders-state` Text (Name [status], e.g. `folders=2 armed=none
+  /// scan=idle last=added browse=closed paths=D:\Roms|E:\Roms`) while
+  /// [status] is not empty; `settings-rom-add` Button while [addVisible];
+  /// `settings-rom-remove` Button (Name [removeName]) while it is not
+  /// empty; `rom-browse-down` / `-open` / `-up` / `-use` Buttons while
+  /// [browseOpen]. Carries a rising `seq` like [setRightStickPeers].
+  static Future<void> setRomFolderPeers({
+    required bool addVisible,
+    required String removeName,
+    required String status,
+    required bool browseOpen,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_romFolderPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setRomFolderPeers', <String, Object?>{
+        'addVisible': addVisible,
+        'removeName': removeName,
+        'status': status,
+        'browseOpen': browseOpen,
         'seq': seq,
       });
     } on MissingPluginException {
