@@ -12,9 +12,13 @@ import 'package:material_ui/material_ui.dart';
 import '../helpers/fake_platform_adapter.dart';
 import '../helpers/test_harness.dart';
 
-void _setView(WidgetTester tester, {Size size = const Size(1280, 800)}) {
+void _setView(
+  WidgetTester tester, {
+  Size size = const Size(1280, 800),
+  double dpr = 1,
+}) {
   tester.view.physicalSize = size;
-  tester.view.devicePixelRatio = 1;
+  tester.view.devicePixelRatio = dpr;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 }
@@ -66,8 +70,8 @@ final Map<String, List<String>> _disk = {
   r'E:\Roms': const [],
 };
 
-Future<Harness> _pump(WidgetTester tester, {Size? size}) async {
-  _setView(tester, size: size ?? const Size(1280, 800));
+Future<Harness> _pump(WidgetTester tester, {Size? size, double dpr = 1}) async {
+  _setView(tester, size: size ?? const Size(1280, 800), dpr: dpr);
   HomeScreen.romBrowseRoots = () => const [r'C:\', r'E:\'];
   HomeScreen.romBrowseLister = (path) async => _disk[path] ?? const [];
   addTearDown(() {
@@ -466,6 +470,92 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(harness.adapter.launchCount, 0);
   });
+
+  // Ally #126 a78b83d RF4: arming widened the Remove button, the path
+  // wrapped and the row grew below the viewport; at 960x600 / 150% the
+  // focused folder's path was clipped before arming too.
+  for (final (size, dpr) in const [
+    (Size(1280, 800), 1.0),
+    (Size(960, 600), 1.5),
+  ]) {
+    testWidgets('$size@$dpr: the focused / added / armed ROM folder row '
+        '(path and Remove) stays fully inside the Settings viewport', (
+      tester,
+    ) async {
+      const base = r'C:\Users\trema\HomeDeckTest\h126-a78b83d\roms-fixture';
+      const internal = '$base\\cards\\Internal';
+      const sd = '$base\\cards\\Sd';
+      final harness = await _pump(tester, size: size, dpr: dpr);
+      HomeScreen.romBrowseRoots = () => const ['$base\\cards'];
+      HomeScreen.romBrowseLister = (path) async => switch (path) {
+        '$base\\cards' => const [internal, sd],
+        _ => const <String>[],
+      };
+      harness.adapter.discoverRomsResult = [
+        _rom('Charlie', '$sd\\Charlie.gba'),
+      ];
+      await tester.runAsync(() => harness.controller.addRomFolder(internal));
+      await _openSettings(tester, harness);
+      final path1 = find.byKey(const Key('settings-rom-folder-path-1'));
+      final remove1 = find.byKey(const Key('settings-rom-folder-remove-1'));
+
+      void rowVisible(String when) {
+        final viewport = _settingsViewport(tester);
+        for (final part in [path1, remove1]) {
+          final r = tester.getRect(part);
+          expect(
+            r.top >= viewport.top - 0.5 && r.bottom <= viewport.bottom + 0.5,
+            isTrue,
+            reason: '$when: $part $r outside $viewport',
+          );
+        }
+      }
+
+      // Add the second folder through the browser (peers): the new row is
+      // revealed with Add.
+      await _focusSettingsRow(tester, harness, _add);
+      final peer = HomeScreenPeerDriver(tester);
+      await peer.invoke('add');
+      await peer.invoke('open');
+      await peer.invoke('down');
+      await peer.invoke('open');
+      await peer.invoke('use');
+      await _settle(tester);
+      await _settle(tester);
+      expect(harness.controller.romFolders, [internal, sd]);
+      rowVisible('added');
+      _expectFullyVisible(tester, _add);
+
+      // Like the device: D-pad Down onto Remove 1 from a row above the
+      // viewport, so traversal reveals it just at the bottom edge.
+      final remove0 = find.byKey(const Key('settings-rom-folder-remove-0'));
+      await _press(tester, harness, GamepadButton.dpadUp);
+      await _press(tester, harness, GamepadButton.dpadUp);
+      expect(_focused(tester, remove0), isTrue);
+      final scroll = Scrollable.of(tester.element(path1)).position;
+      scroll.jumpTo(0);
+      await tester.pump();
+      await _press(tester, harness, GamepadButton.dpadDown);
+      await _settle(tester);
+      expect(_focused(tester, remove1), isTrue);
+      rowVisible('focused');
+
+      await _press(tester, harness, GamepadButton.a);
+      await _settle(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Press again: remove + 1 game'), findsOneWidget);
+      rowVisible('armed');
+
+      await _press(tester, harness, GamepadButton.dpadUp);
+      await _settle(tester);
+      expect(_state(), contains('armed=none'));
+      await _press(tester, harness, GamepadButton.dpadDown);
+      await _settle(tester);
+      rowVisible('disarmed and refocused');
+      expect(tester.takeException(), isNull);
+      expect(harness.adapter.launchCount, 0);
+    });
+  }
 
   testWidgets('a folder linked in setup shows as the first ROM folder; a '
       'restart keeps both', (tester) async {

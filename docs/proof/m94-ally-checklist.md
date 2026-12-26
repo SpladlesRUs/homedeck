@@ -61,9 +61,10 @@ folder's. Each Invoke is one press.
 - Send keys as raw scan codes. Read `rom-folders-state` (the focus) before
   every key, and read UIA again after every Escape.
 - After every add, remove or browser close, the focused Settings button
-  (Add, or a Remove) must be fully inside the Settings viewport. Measure
-  with UIA rectangles of the panel and the button, never with centre
-  tolerances.
+  (Add, or a Remove) must be fully inside the Settings viewport. Whenever a
+  folder row is focused, added, armed or disarmed, the whole row (path and
+  Remove button) must be inside the viewport. Measure with UIA rectangles
+  of the panel, the path and the button, never with centre tolerances.
 - Text shows an ellipsis only when it really overflows.
 
 Record for each result: tested commit, `homedeck.exe` SHA256, device, client

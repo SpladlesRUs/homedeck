@@ -2282,6 +2282,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// focused row in full.
   int _romReveal = 0;
 
+  /// The ROM folder row just added (Settings reveals it, then Add), or null.
+  int? _romRevealIndex;
+
   /// Settings "Add ROM folder" button; focus returns here after a folder
   /// is added or removed (its Remove button is gone).
   final _romAddFocus = FocusNode(debugLabel: 'settings-rom-add');
@@ -2458,6 +2461,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _syncRomFolderPeers();
       return;
     }
+    _romRevealIndex = _library.romFolders.length - 1;
     _closeRomBrowser();
     _romAddFocus.requestFocus();
     setState(() => _romScanMessage = 'Linked $path. Scanning…');
@@ -2513,6 +2517,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _romAddFocus.requestFocus();
     setState(() {
+      _romRevealIndex = null;
       _romFolderLast = 'removed games=${removed < 0 ? 0 : removed}';
       _romScanMessage = removed <= 0
           ? 'Removed $folder.'
@@ -11387,6 +11392,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           _romReveal,
                           _library.romFolders.length,
                         ),
+                        romRevealIndex: _romRevealIndex,
                         onScanRoms: _scanRomFolder,
                         romScanBusy: _romScanBusy,
                         romScanMessage: _romScanMessage,

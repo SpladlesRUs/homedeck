@@ -5614,6 +5614,20 @@ rows). The Motion page stays below it: fixed motion values block nothing.
   target, and a bare `ensureVisible` left 4 px of the Add button outside the
   viewport at 960×600 (widget test). The browser keeps its selected row
   fully inside its own list.
+- **Folder rows in view (Ally #126 a78b83d RF4).** The device smoke found
+  the focused folder row clipped. Focus traversal revealed only the Remove
+  button's focus box. Arming widened the button ("Press again: remove + 1
+  game"), wrapped the path to two lines and grew the row below the viewport
+  (1280×800 @96: about 6 px of the button and 12 px of the path hidden). At
+  960×600 @144 the focused folder's path was clipped before arming too. Each
+  folder row now puts its Remove button on its own line, right-aligned under
+  the path, so the armed label never squeezes the path and arming does not
+  change the row height. While its Remove has focus, the row reveals its
+  whole box (path and button, 8 px margin) after every layout: focus,
+  arming / disarming, wrapping, text scale and resize. A just-added row
+  reveals itself first, then the focused Add button (one frame later).
+  Widget tests at 1280×800 @1 and 960×600 @1.5 failed before the fix (path
+  and button below the viewport after D-pad Down).
 - **UIA (x slots 223-229; 230-239 spare; 212-214 M91, 215-218 M92,
   220-222 M93).** `rom-folders-state` Text (shown while Settings is open:
   `folders=N armed=<i|none> scan=<idle|busy> last=<none|added|duplicate|
