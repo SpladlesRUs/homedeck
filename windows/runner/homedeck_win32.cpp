@@ -1528,6 +1528,44 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setHomeMusicPeers") {
+          bool row_visible = false;
+          std::string row_name;
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const auto text = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return std::string();
+              }
+              const auto* value = std::get_if<std::string>(&found->second);
+              return value == nullptr ? std::string() : *value;
+            };
+            row_name = text("rowName");
+            status = text("status");
+            auto it = args->find(flutter::EncodableValue("rowVisible"));
+            if (it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&it->second)) {
+                row_visible = *flag;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetHomeMusicPeers(seq, row_visible, Utf8ToWide(row_name),
+                            Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setCollectionHomePeers") {
           std::string status;
           int64_t seq = 0;
@@ -3754,6 +3792,33 @@ void HomedeckWin32::SetStartPagePeers(int64_t seq, bool row_visible,
 void HomedeckWin32::NotifyStartPagePeer() {
   if (channel_ != nullptr) {
     channel_->InvokeMethod("startPagePeer", nullptr);
+  }
+}
+
+void HomedeckWin32::SetHomeMusicPeers(int64_t seq, bool row_visible,
+                                      const std::wstring& row_name,
+                                      const std::wstring& status) {
+  if (seq <= home_music_seq_) {
+    return;
+  }
+  home_music_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const bool show_row = row_visible && !row_name.empty();
+  if (show_row) {
+    home_music_row_peer_.SetName(row_name);
+  }
+  home_music_row_peer_.SetVisible(parent, show_row,
+                                  [this]() { NotifyHomeMusicPeer(); });
+  const bool show_state = !status.empty();
+  if (show_state) {
+    home_music_state_peer_.SetName(status);
+  }
+  home_music_state_peer_.SetVisible(parent, show_state, nullptr);
+}
+
+void HomedeckWin32::NotifyHomeMusicPeer() {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod("homeMusicPeer", nullptr);
   }
 }
 
