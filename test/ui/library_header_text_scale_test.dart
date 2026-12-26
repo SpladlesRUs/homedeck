@@ -151,16 +151,21 @@ void main() {
         );
         expect(t.takeException(), isNull);
         expect(find.text('Library'), findsOneWidget);
-        // Normal text keeps the original geometry, where a 640-px client
-        // already lets the status cluster reach the pill (outside scope).
-        _expectTitleVisible(t, factor, clusters: factor > 1);
+        _expectTitleVisible(t, factor);
         final bar = t.getRect(find.byType(HomeTopBar));
         final reflow = factor > 1 && reflowWidth;
         final design = (14 + (reflow ? 150 : 48) + 8) * metrics.scale;
         // Design height whenever the title fits; it only grows past it.
         expect(bar.height, greaterThanOrEqualTo(design - 0.01));
+        // Normal text keeps the single design band. A wide client keeps the
+        // RT hint and mark too; on the 640-px client the status cluster drops
+        // them instead of touching the pill.
+        final bands = t.renderObject<RenderTopBarBands>(
+          find.byType(TopBarBands),
+        );
         if (factor == 1) {
           expect(bar.height, moreOrLessEquals(design));
+          expect(bands.tailHidden, logical.width < 700);
         }
         // At normal text the side clusters stay centered in the bar band.
         if (factor == 1) {
@@ -205,9 +210,8 @@ void main() {
         await t.pump(const Duration(milliseconds: 1000));
         expect(find.byKey(const Key('home-empty')), findsNothing);
         // The square test glyphs make the status cluster far wider than
-        // any real font, so at 100% it already reaches the pill.
-        final clusters = factor > 1;
-        _expectTitleVisible(t, factor, clusters: clusters);
+        // any real font; it still never reaches the pill.
+        _expectTitleVisible(t, factor);
         // The taller bar leaves the Library body usable.
         for (final mode in ['store', 'console']) {
           final chip = find.byKey(Key('library-mode-$mode'));
@@ -217,7 +221,7 @@ void main() {
           await t.pump();
           expect(t.widget<ChoiceChip>(chip).selected, isTrue);
         }
-        _expectTitleVisible(t, factor, clusters: clusters);
+        _expectTitleVisible(t, factor);
         expect(h.adapter.launchCount, 0);
         expect(t.takeException(), isNull);
       });
