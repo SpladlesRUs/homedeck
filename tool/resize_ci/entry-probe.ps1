@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][string]$Mode,[Parameter(Mandatory)][string]$Nonce,[string]$Assembly,[string]$AssemblyHash,[string]$LookupHooks,[string]$LookupHash,[string]$Setup='Baseline',[string]$UtilityHash,[string]$ManagementHash,[string]$AutoLoad='Default')
+param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][string]$Mode,[Parameter(Mandatory)][string]$Nonce,[string]$Assembly,[string]$AssemblyHash,[string]$LookupHooks,[string]$LookupHash,[string]$Setup='Baseline',[string]$UtilityHash,[string]$ManagementHash,[string]$AutoLoad='Default',[string]$UseIdentity,[string]$UseIdentityHash)
 $ErrorActionPreference='Stop'
 # Intentionally no cmdlet, module autoload, pipeline or JSON serializer in raw path.
 function Raw([string]$stage){
@@ -71,6 +71,17 @@ try{
   $global:PSModuleAutoLoadingPreference=$AutoLoad
   Raw ('autoload-policy-'+$global:PSModuleAutoLoadingPreference)
  }
+ if($UseIdentity){
+  # Item 492 supplemental only: bind used commands to hashed bytes after the workload.
+  if($Setup -ne 'Trusted' -or $AutoLoad -ne 'Default' -or $LookupHooks){throw 'unsupported use-identity case'}
+  Raw 'before-use-identity-load'
+  $f=[IO.File]::Open($UseIdentity,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$dependencyPins.Add($f);$hash=[Security.Cryptography.SHA256]::Create()
+  try{$actual=[BitConverter]::ToString($hash.ComputeHash($f)).Replace('-','').ToLowerInvariant()}finally{$hash.Dispose()}
+  if($actual -ne $UseIdentityHash){throw 'use-identity hash mismatch'}
+  $null=[Reflection.Assembly]::LoadFile($UseIdentity)
+  [UseIdentity]::Install($ExecutionContext.InvokeCommand)
+  Raw 'after-use-identity-load'
+ }
  if($Mode.StartsWith('pair-')){
   $qualified=$Mode.EndsWith('-q') -or $Mode.EndsWith('-q2')
   if($Mode -eq 'pair-json-shadow'){function ConvertTo-Json {param([switch]$Compress) '{"answer":0}'}}
@@ -93,6 +104,7 @@ try{
    Raw 'after-compile-execution'
    if([PairedTiny]::Value() -ne 17){throw 'Compiled execution validation failed'}
   }else{throw 'Unknown pair'}
+  if($UseIdentity){$null=[UseIdentity]::Write([IO.Path]::Combine($Directory,'use-identities.jsonl'),$PID,$Nonce,'after-'+$Mode.Split('-')[1]+'-execution');Raw 'use-identity-recorded'}
   Raw 'complete';exit 0
  }
  if($Mode -eq 'lookup-qualified'){
@@ -148,6 +160,7 @@ try{
  if($Mode -in @('compile-tiny','compile-tiny-modules')){
   Raw 'before-tiny-compile';Add-Type 'public static class TinyProbe {public static int Value(){return 17;}}';Raw 'after-tiny-compile'
   if([TinyProbe]::Value() -ne 17){throw 'compiled code failed'}
+  if($UseIdentity){$null=[UseIdentity]::Write([IO.Path]::Combine($Directory,'use-identities.jsonl'),$PID,$Nonce,'after-tiny-compile');Raw 'use-identity-recorded'}
   Raw 'complete';exit 0
  }
  if($Mode -in @('streams','load-only','precompiled','bad-assembly')){
@@ -185,4 +198,4 @@ try{
  Raw 'before-helper';Write-GuardReceipt $events 'probe';Raw 'after-helper'
  Raw 'complete'
 }catch{Raw 'failed';exit 7}
-finally{foreach($pin in $dependencyPins){$pin.Dispose()}}
+finally{if($UseIdentity -and ('UseIdentity' -as [type])){[UseIdentity]::Release()};foreach($pin in $dependencyPins){$pin.Dispose()}}

@@ -32,6 +32,10 @@ jobs:
           $root = "$env:RUNNER_TEMP/resize-admission/entry-probes"
           python tool/resize_ci/entry_evidence.py --current $root --require-positive-none --output "$env:RUNNER_TEMP/resize-admission/audit"
           if ($LASTEXITCODE -ne 0) { throw 'Individual controls veto admission; evidence preserved' }
+      - name: Non-binding use-bound identity report (item 492)
+        if: always()
+        shell: pwsh
+        run: python tool/resize_ci/use_identity_report.py --root "$env:RUNNER_TEMP/resize-admission/entry-probes" --output "$env:RUNNER_TEMP/resize-admission/audit"
       - name: Preserve complete entry evidence without application launches
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

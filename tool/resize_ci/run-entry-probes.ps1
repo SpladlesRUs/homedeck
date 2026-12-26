@@ -84,8 +84,37 @@ if($IncludePositiveNone){
   $cases+=@{mode=$positive;setup='Trusted';policy='None'}
  }
 }
+# Item 492 supplemental use-bound identity cases. Non-binding, after every other case,
+# numbered after them; they never set the binding failure flag.
+foreach($used in @('pair-json-u','pair-path-u','pair-compile-u','compile-tiny')){$cases+=@{mode=$used;setup='Trusted';identity=$true}}
+# Item 492 observation: metadata of the PowerShell per-user cache directory (stat only,
+# never opened or read, so the OS file cache is not warmed). Taken outside every wait.
+function Get-AnalysisCacheStat{
+ try{
+  $root=[IO.Path]::Combine($env:LOCALAPPDATA,'Microsoft','Windows','PowerShell')
+  if(-not [IO.Directory]::Exists($root)){return @{root_exists=$false}}
+  $entries=@([IO.DirectoryInfo]::new($root).GetFiles()|Select-Object -First 8|ForEach-Object{@{name=$_.Name;length=$_.Length;last_write_utc_ticks=$_.LastWriteTimeUtc.Ticks}})
+  return @{root_exists=$true;files=$entries}
+ }catch{return @{error=$_.Exception.GetType().Name}}
+}
+$identityDll=Join-Path $out 'UseIdentity.dll';$identityState=$null
 foreach($spec in $cases){
  $mode=$spec.mode;$setup=$spec.setup;$caseName=if($setup -eq 'Baseline'){$mode}else{$setup+'-'+$mode}
+ if($spec.identity){
+  $caseName='UseIdentity-'+$mode
+  if($null -eq $identityState){
+   $identityState=@{ready=$false}
+   $identityCompiler=$null
+   try{
+    $identityCompiler=[OwnedClient]::Start($csc,('/nologo /target:library /r:System.Core.dll /out:"'+$identityDll+'" "'+(Join-Path $PSScriptRoot 'UseIdentity.cs')+'"'),$envBlock)
+    $identityState.ready=$identityCompiler.Wait(20000) -and $identityCompiler.ExitCode -eq 0
+   }catch{$identityState.ready=$false;$identityState.error=$_.Exception.GetType().Name}
+   finally{if($identityCompiler){try{$identityState.job_empty=$identityCompiler.StopAndDrain(5000)}finally{$identityCompiler.Dispose()}}}
+   $identityState.ready=$identityState.ready -and $identityState.job_empty
+   if($identityState.ready){$identityState.output_sha256=(Get-FileHash $identityDll).Hash.ToLowerInvariant()}
+   Write-GuardResult (Join-Path $out 'use-identity-compiler.json') @{ready=$identityState.ready;job_empty=$identityState.job_empty;error=$identityState.error;source_sha256=(Get-FileHash (Join-Path $PSScriptRoot 'UseIdentity.cs')).Hash.ToLowerInvariant();output_sha256=$identityState.output_sha256;compiler_sha256=(Get-FileHash $csc).Hash;binding=$false;pixels='none'}
+  }
+ }
  $policy=if($spec.policy){$spec.policy}else{'Default'}
  if($policy -ne 'Default'){$caseName+='-'+$policy}
  $order++
@@ -118,6 +147,12 @@ foreach($spec in $cases){
    if(-not $hooksReady){throw 'Lookup hooks unqualified'}
    $argsText+=' -LookupHooks "'+$hooks+'" -LookupHash '+(Get-FileHash $hooks).Hash.ToLowerInvariant()
   }
+  if($spec.identity){
+   if(-not $identityState.ready){throw 'Use-identity recorder unqualified'}
+   $argsText+=' -UseIdentity "'+$identityDll+'" -UseIdentityHash '+$identityState.output_sha256
+   $receipt.use_identity=$true;$receipt.binding=$false
+  }
+  $receipt.analysis_cache_before=Get-AnalysisCacheStat
   $phase='target-start';Write-GuardReceipt $events $phase
   $scriptPin=[IO.File]::Open($script,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
   $hasher=[Security.Cryptography.SHA256]::Create()
@@ -154,6 +189,7 @@ foreach($spec in $cases){
  finally{
   if($client){Wait-GuardTarget $client $receipt $events}
   if($client){Stop-GuardClient $client $receipt ''}
+  $receipt.analysis_cache_after=Get-AnalysisCacheStat
   if($scriptPin){$scriptPin.Dispose()}
   if($sampler){
    try{
@@ -176,7 +212,37 @@ foreach($spec in $cases){
   }catch{$receipt.evidence_error=Get-GuardError $_ 'raw-evidence'}
   Write-GuardResult (Join-Path $dir 'supervisor.json') $receipt
  }
- if($receipt.status -ne 'control-passed'){$failed=$true}
+ if($receipt.status -ne 'control-passed' -and -not $spec.identity){$failed=$true}
 }
+# Item 492, after all probes: Authenticode records for every file a use-identity case
+# recorded, plus module-path breadth. Both run outside every target wait and never
+# decide the binding result; a failure here is recorded, not thrown.
+try{
+foreach($caseDir in @(Get-ChildItem $out -Directory -Filter 'UseIdentity-*')){
+ $usePath=Join-Path $caseDir.FullName 'use-identities.jsonl'
+ if(-not (Test-Path $usePath)){continue}
+ $paths=@(Get-Content $usePath|ForEach-Object{$r=$_|ConvertFrom-Json;$r.location;$r.module_path}|Where-Object{$_}|Sort-Object -Unique)
+ $signatureFile=Join-Path $caseDir.FullName 'signatures.jsonl'
+ foreach($path in $paths){
+  try{
+   $sig=Get-AuthenticodeSignature -LiteralPath $path
+   $record=[ordered]@{path=$path;sha256=(Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant();status=[string]$sig.Status;signer=$(if($sig.SignerCertificate){$sig.SignerCertificate.Subject}else{''});signature_type=[string]$sig.SignatureType;is_os_binary=[bool]$sig.IsOSBinary}
+  }catch{$record=[ordered]@{path=$path;status='error';error=$_.Exception.GetType().Name}}
+  Add-Content -LiteralPath $signatureFile -Value ($record|ConvertTo-Json -Compress)
+ }
+}
+$breadth=[ordered]@{taken='after-all-probes';pixels='none';roots=@()}
+foreach($root in @((Join-Path $env:USERPROFILE 'Documents/WindowsPowerShell/Modules'),(Join-Path $env:ProgramFiles 'WindowsPowerShell/Modules'),(Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/Modules'))){
+ $entry=[ordered]@{root=$root;exists=(Test-Path $root)}
+ if($entry.exists){
+  $entry.top_level_modules=@(Get-ChildItem $root -Directory -ErrorAction SilentlyContinue).Count
+  $files=@(Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue)
+  $entry.psd1=@($files|Where-Object Extension -eq '.psd1').Count;$entry.psm1=@($files|Where-Object Extension -eq '.psm1').Count
+  $entry.dll=@($files|Where-Object Extension -eq '.dll').Count;$entry.files=$files.Count
+ }
+ $breadth.roots+=$entry
+}
+Write-GuardResult (Join-Path $out 'module-path-breadth.json') $breadth
+}catch{Write-GuardResult (Join-Path $out 'item492-post-probe-error.json') @{error=$_.Exception.GetType().Name;message=$_.Exception.Message;pixels='none'}}
 if($failed){throw 'Entry interval controls failed; independent receipts retained'}
 'PASS independent raw, helper, autoload, failure and externally bounded block controls'
