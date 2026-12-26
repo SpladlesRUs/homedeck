@@ -34,6 +34,7 @@ import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/power_resume.dart';
 import 'package:homedeck/core/face_buttons.dart';
+import 'package:homedeck/core/right_stick.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/home_music.dart';
 import 'package:homedeck/core/start_page.dart';
@@ -155,6 +156,14 @@ class HomeScreen extends StatefulWidget {
   /// Last M91 `settings-swap-buttons` peer Name computed (empty = hidden);
   /// read by tests.
   static String faceButtonsRowPeerName = '';
+
+  /// Last M93 `right-stick-state` Name computed (e.g.
+  /// `paging=on last=library-folder page=2/5`); read by tests.
+  static String rightStickPeerStatus = '';
+
+  /// Last M93 `settings-right-stick` peer Name computed (empty = hidden);
+  /// read by tests.
+  static String rightStickRowPeerName = '';
 
   /// Last `appearance-state` Name computed; read by tests.
   static String appearancePeerStatus = '';
@@ -564,6 +573,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onStartPagePeer = _startPagePeerFromNative;
     WindowsNativeBridge.onHomeMusicPeer = _homeMusicPeerFromNative;
     WindowsNativeBridge.onSwapButtonsPeer = _swapButtonsPeerFromNative;
+    WindowsNativeBridge.onRightStickPeer = _rightStickPeerFromNative;
     WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
@@ -740,6 +750,20 @@ class _HomeScreenState extends State<HomeScreen> {
     if (Platform.isWindows && _sentHomeMusicPeers.isNotEmpty) {
       unawaited(
         WindowsNativeBridge.setHomeMusicPeers(
+          rowVisible: false,
+          rowName: '',
+          status: '',
+        ),
+      );
+    }
+    if (WindowsNativeBridge.onRightStickPeer == _rightStickPeerFromNative) {
+      WindowsNativeBridge.onRightStickPeer = null;
+    }
+    HomeScreen.rightStickPeerStatus = '';
+    HomeScreen.rightStickRowPeerName = '';
+    if (Platform.isWindows && _sentRightStickPeers.isNotEmpty) {
+      unawaited(
+        WindowsNativeBridge.setRightStickPeers(
           rowVisible: false,
           rowName: '',
           status: '',
@@ -3174,6 +3198,140 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(_library.setSwapFaceButtons(value));
   }
 
+  String _sentRightStickPeers = '';
+
+  /// M93: the last right-stick page turn (`right-stick-state` `last=`).
+  String _rightStickLast = 'none';
+
+  /// M93 "Right stick pages" peers: `right-stick-state` (the setting and
+  /// the last page turn) always, and the `settings-right-stick` button
+  /// while the Settings panel is open.
+  void _syncRightStickPeers() {
+    final on = _library.state.rightStickPaging;
+    final status = rightStickStatus(on, last: _rightStickLast);
+    final rowVisible = _settingsOpen && _failure == null;
+    final rowName = rowVisible ? rightStickRowName(on) : '';
+    HomeScreen.rightStickPeerStatus = status;
+    HomeScreen.rightStickRowPeerName = rowName;
+    final signature = '$status|$rowName';
+    if (!Platform.isWindows || signature == _sentRightStickPeers) {
+      return;
+    }
+    _sentRightStickPeers = signature;
+    unawaited(
+      WindowsNativeBridge.setRightStickPeers(
+        rowVisible: rowVisible,
+        rowName: rowName,
+        status: status,
+      ),
+    );
+  }
+
+  /// M93 Settings "Right stick pages" row (A / Enter / tap) and the
+  /// `settings-right-stick` peer. Focus, tab and Settings stay, nothing
+  /// launches; the next stick push already follows the new value.
+  void _setRightStickPaging(bool value) {
+    if (value == _library.state.rightStickPaging) {
+      return;
+    }
+    _click(UiClick.select);
+    ScanTrace.write('right_stick_set paging=${value ? 'on' : 'off'}');
+    unawaited(_library.setRightStickPaging(value));
+  }
+
+  void _rightStickPeerFromNative() {
+    if (!mounted || !_settingsOpen || _failure != null) {
+      return;
+    }
+    _setRightStickPaging(!_library.state.rightStickPaging);
+  }
+
+  /// M93 right stick (iiSU Input "right stick: Scroll"): turn a page where
+  /// HomeDeck pages — the Library root / folder grid, Standard Home and
+  /// the Carousel row. Down / Right is the next page, Up / Left the
+  /// previous; row and column stay. Never launches, never changes tab and
+  /// does nothing at either end, in an overlay, in edit / move / reorder
+  /// modes, on XMB or with focus above the grid (chrome, Jump back in).
+  void _rightStickPage(GamepadButton button) {
+    final delta = rightStickPageDelta(button);
+    if (delta == 0) {
+      return;
+    }
+    _bumpDockActivity();
+    if (_overlayOpen ||
+        _moveMode ||
+        _collectionReorder != null ||
+        _homeEditing) {
+      return;
+    }
+    final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
+    String? last;
+    if (_tab == HomeTab.allApps) {
+      if (_pageLibraryGrid(delta)) {
+        final ids = _gridFocusableIds(metrics);
+        final pager = _libraryPager(metrics, ids.length)!;
+        final page = pager.pageOf(ids.indexOf(_focusedId ?? ''));
+        last =
+            '${_insideFolder ? 'library-folder' : 'library-root'} '
+            'page=${page + 1}/${pager.pageCount}';
+      }
+    } else if (_tab == HomeTab.home &&
+        _chromeIndex == null &&
+        _jumpBackRecord == null) {
+      if (_homeLayout == 'standard') {
+        if (_pageHomeStandard(delta, metrics)) {
+          last = 'home page=${_page + 1}/${_pageCount(metrics)}';
+        }
+      } else if (_homeLayout == 'carousel' && _carouselPage(delta)) {
+        final apps = _homePins;
+        final index = apps.indexWhere((app) => app.id == _focusedId);
+        last = 'carousel tile=${index + 1}/${apps.length}';
+      }
+    }
+    if (last == null) {
+      return;
+    }
+    ScanTrace.write('right_stick_page delta=$delta $last focus=$_focusedId');
+    setState(() => _rightStickLast = last!);
+  }
+
+  /// M93: Standard Home one page back / forward, keeping the row and
+  /// column (Now playing counts as row 0, column 0). False at either end.
+  bool _pageHomeStandard(int delta, HomeDeckMetrics metrics) {
+    final pages = _pageCount(metrics);
+    final page = _page.clamp(0, pages - 1);
+    final target = page + delta;
+    if (target < 0 || target >= pages) {
+      return false;
+    }
+    final ids = _pageFocusIds(page, metrics);
+    final targetIds = _pageFocusIds(target, metrics);
+    if (targetIds.isEmpty) {
+      return false;
+    }
+    var index = ids.indexOf(_focusedId ?? '');
+    if (index < 0) {
+      index = 0;
+    }
+    // Page 0 starts with the Now playing card before its pin grid.
+    final local = page == 0 ? (index == 0 ? 0 : index - 1) : index;
+    final cols = HomePager.columns(page, metrics);
+    final row = (local ~/ cols).clamp(0, metrics.rows - 1);
+    final col = local % cols;
+    final targetCols = HomePager.columns(target, metrics);
+    var next =
+        (target == 0 ? 1 : 0) +
+        row * targetCols +
+        col.clamp(0, targetCols - 1);
+    if (next >= targetIds.length) {
+      next = targetIds.length - 1;
+    }
+    _click(UiClick.page);
+    setState(() => _page = target);
+    _focusId(targetIds[next], click: false);
+    return true;
+  }
+
   void _swapButtonsPeerFromNative() {
     if (!mounted || !_settingsOpen || _failure != null) {
       return;
@@ -3651,6 +3809,11 @@ class _HomeScreenState extends State<HomeScreen> {
       case GamepadButton.lt:
       case GamepadButton.rt:
         break;
+      case GamepadButton.rsUp:
+      case GamepadButton.rsDown:
+      case GamepadButton.rsLeft:
+      case GamepadButton.rsRight:
+        _rightStickPage(button);
     }
   }
 
@@ -5518,24 +5681,26 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Move focus one Library grid page back (-1) or forward (+1), keeping
   /// the row/column (page indicator chevrons and the UIA page peers).
-  void _pageLibraryGrid(int delta) {
+  /// False when nothing moved (first / last page, overlay, move mode).
+  bool _pageLibraryGrid(int delta) {
     if (_overlayOpen || _moveMode) {
-      return;
+      return false;
     }
     final metrics = HomeDeckMetrics.of(MediaQuery.sizeOf(context));
     final ids = _gridFocusableIds(metrics);
     final pager = _libraryPager(metrics, ids.length);
     if (pager == null || ids.isEmpty) {
-      return;
+      return false;
     }
     final from = ids.indexOf(_focusedId ?? '');
     final next = pager.pageJump(from, delta);
     if (next < 0 || next == from) {
-      return;
+      return false;
     }
     _click(UiClick.page);
     setState(() => _chipsFocused = false);
     _focusId(ids[next], click: false);
+    return true;
   }
 
   LibraryPeerState _libraryPeerState(HomeDeckMetrics metrics) {
@@ -10485,6 +10650,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncStartPagePeers();
         _syncHomeMusicPeers();
         _syncFaceButtonsPeers();
+        _syncRightStickPeers();
         _syncTileMenuPeer();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
@@ -10869,6 +11035,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 _library.state.audio.uiClicksEnabled,
                         swapFaceButtons: _library.state.swapFaceButtons,
                         onSwapFaceButtons: _setSwapFaceButtons,
+                        rightStickPaging: _library.state.rightStickPaging,
+                        onRightStickPaging: _setRightStickPaging,
                         steamScanBusy: _steamScanBusy,
                         steamScanMessage: _steamScanMessage,
                         onScanSteam: _scanSteamLibrary,

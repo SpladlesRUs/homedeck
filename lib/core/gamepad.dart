@@ -14,6 +14,11 @@ enum GamepadButton {
   dpadDown,
   dpadLeft,
   dpadRight,
+  // M93 right stick (Settings "Right stick pages"): page turns.
+  rsUp,
+  rsDown,
+  rsLeft,
+  rsRight,
 }
 
 typedef GamepadHandler = void Function(GamepadButton button);

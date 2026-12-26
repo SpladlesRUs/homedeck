@@ -115,6 +115,7 @@ class HomeDeckState {
     this.showHiddenGames = false,
     this.startPage = kStartPageHome,
     this.swapFaceButtons = false,
+    this.rightStickPaging = true,
   });
 
   static const currentVersion = 1;
@@ -196,6 +197,10 @@ class HomeDeckState {
   /// A goes back, X / Y trade places (see `lib/core/face_buttons.dart`).
   final bool swapFaceButtons;
 
+  /// M93 Settings "Right stick pages" (iiSU Input: right stick Scroll): the
+  /// right stick turns Library / Home pages (see `lib/core/right_stick.dart`).
+  final bool rightStickPaging;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -237,6 +242,7 @@ class HomeDeckState {
     bool? showHiddenGames,
     String? startPage,
     bool? swapFaceButtons,
+    bool? rightStickPaging,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -266,6 +272,7 @@ class HomeDeckState {
           ? this.startPage
           : normalizeStartPage(startPage),
       swapFaceButtons: swapFaceButtons ?? this.swapFaceButtons,
+      rightStickPaging: rightStickPaging ?? this.rightStickPaging,
     );
   }
 
@@ -307,6 +314,8 @@ class HomeDeckState {
     if (startPage != kStartPageHome) 'startPage': startPage,
     // Off is the default; only an enabled swap is written.
     if (swapFaceButtons) 'swapFaceButtons': true,
+    // On is the default; only a disabled right stick is written.
+    if (!rightStickPaging) 'rightStickPaging': false,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -408,6 +417,8 @@ class HomeDeckState {
       // Missing / unknown key → Home.
       startPage: normalizeStartPage(json['startPage']),
       swapFaceButtons: json['swapFaceButtons'] == true,
+      // Missing / non-bool → on.
+      rightStickPaging: json['rightStickPaging'] != false,
     );
   }
 
@@ -436,6 +447,7 @@ class HomeDeckState {
         other.showHiddenGames == showHiddenGames &&
         other.startPage == startPage &&
         other.swapFaceButtons == swapFaceButtons &&
+        other.rightStickPaging == rightStickPaging &&
         _overridesEqual(other.gameOverrides, gameOverrides) &&
         _appsEqual(other.apps, apps);
   }
@@ -465,6 +477,7 @@ class HomeDeckState {
       showHiddenGames,
       startPage,
       swapFaceButtons,
+      rightStickPaging,
       Object.hashAll(
         gameOverrides.entries.map((e) => Object.hash(e.key, e.value)),
       ),

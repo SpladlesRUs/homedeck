@@ -7,6 +7,7 @@ import 'package:homedeck/core/face_buttons.dart';
 import 'package:homedeck/core/first_run.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/library_controller.dart';
+import 'package:homedeck/core/right_stick.dart';
 import 'package:homedeck/core/menu_music.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/power_resume.dart';
@@ -140,10 +141,15 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     if (gamepad != null) {
       // M91: one remap where controller presses enter the app, so Home,
       // setup and every overlay see the swapped buttons alike.
+      // M93: right-stick page turns are dropped there too while Settings
+      // "Right stick pages" is off.
       final shared = SharedGamepad(
-        FaceButtonGamepad(
-          gamepad,
-          swapped: () => widget.controller.state.swapFaceButtons,
+        RightStickGamepad(
+          FaceButtonGamepad(
+            gamepad,
+            swapped: () => widget.controller.state.swapFaceButtons,
+          ),
+          enabled: () => widget.controller.state.rightStickPaging,
         ),
       );
       _homeGamepad = shared.view();

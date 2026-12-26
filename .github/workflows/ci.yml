@@ -250,6 +250,16 @@ jobs:
         with:
           name: smoke-swap-buttons
           path: smoke-swap-buttons
+      - name: Right stick smoke (Settings "Right stick pages" via settings-right-stick UIA peer; right-stick-state follows, keyboard Esc closes Settings, saved across restart; 0 launches, 0 launch_dispatch)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_right_stick_smoke.ps1
+      - name: Upload right stick screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-right-stick
+          path: smoke-right-stick
       - name: Game detail smoke (open via UIA and `-`, pin toggle, back to the same tile, Play launches)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell

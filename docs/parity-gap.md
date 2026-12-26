@@ -9,7 +9,9 @@ the two Search gaps (collections as results, store / platform filters). M89
 added iiSU's "Default launch page" and M90 its home music choice (Settings →
 Audio), both found on re-reads of the iiSU study. M91 added iiSU's Input
 "Swap A/B and X/Y" (controller face buttons), the top of the remaining
-small-settings list. The question for each row is still "does this feel like
+small-settings list. M93 added iiSU's Input "right stick: Scroll" (the right
+stick turns Library / Home pages), found on a re-read of the study's Input
+settings. The question for each row is still "does this feel like
 iiSU on a ROG Ally X, driven only by the controller, on a real library
 (dozens to hundreds of titles)?"
 
@@ -45,6 +47,7 @@ no account. Online features are listed separately at the end.
 | Launch + return to home | done — ShellExecute on a worker thread (no UI stall on Steam / store URIs), one launch per press, fullscreen on launch, restore when a tracked `.exe` / `.lnk` exits, music ducks; Steam / store URIs are not waited on | M72 | `lib/platform/windows_adapter.dart`, `windows/runner/homedeck_win32.cpp` |
 | Controller-only navigation | done for every screen above — D-pad / A / B / X / Y / LB / RB / Start / Back drive Home, Library, folders, overlays, Search and setup through XInput; on-screen keyboards for Search, collection names and Game settings. Physical controller checks on the Ally are deferred by the owner (CI drives the same paths with keys and UIA) | M64, M70, M73, M82 | `lib/core/gamepad.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/on_screen_keyboard.dart` |
 | Swap A/B and X/Y (iiSU Settings → Input) | done — Settings → Controller → "Swap A/B and X/Y" (off by default): with it on, controller B selects, A goes back, X opens Search, Y switches By console / By app, everywhere including first-run setup; the press right after the toggle uses the new layout; on-screen hints name the physical button (`(B) Select` / `(A) Back`, Search `X`, grouping `Y`); keyboard keys and UIA peers unchanged; saved across restarts. Physical-button check on the Ally is record-only until the owner's controller pass | M91 | `lib/core/face_buttons.dart`, `lib/ui/face_button_scope.dart`, `lib/app.dart`, `lib/ui/settings_stub.dart` |
+| Right stick scrolls (iiSU Settings → Input: right stick Scroll) | done — the right stick turns whole pages: Library root and every folder grid (same row / column, clamped on a short last page), Standard Home pages, the Carousel row (5 tiles); Down / Right next, Up / Left previous; a push pages once, holding repeats; nothing at either end (no tab switch, no dock reveal), ignored in overlays, edit / move / reorder modes, XMB and setup; never launches. Settings → Controller → "Right stick pages" (on by default; off is saved). Before M93 a controller had no page jump: a 300-game folder took ~100 D-pad presses. Physical-stick check on the Ally is record-only until the owner's controller pass | M93 | `lib/core/right_stick.dart`, `lib/platform/windows_xinput.dart`, `lib/ui/home_screen.dart`, `lib/ui/settings_stub.dart` |
 | Themes / appearance (presets, colours, fonts, glass blur, selection ring, background dim, dynamic borders, platform badges, heroes) | done — all apply live, persist and survive relaunch | M71 | `lib/ui/appearance_panel.dart`, `lib/core/appearance.dart`, `lib/core/border_colors.dart` |
 | Global search (Y) | done — on-screen keyboard (with an accent row), physical typing in any layout, typo-tolerant ranking (exact / prefix always first, initials, accents folded), games, folders and collections with cover art (A on a collection opens it, B returns to Search as it was), store / platform filters (LB / RB or a chip row above the results; B clears in one press; an empty query + filter lists that store), last 8 searches when empty | M70, M80, M87 | `lib/ui/search_sheet.dart`, `lib/core/global_search.dart`, `lib/core/search_history.dart` |
 | Favorites (Add to Home) | done — Add / Remove from Home, bare H, tile menu | before M60; M79 | `lib/ui/tile_menu.dart`, `lib/core/library_controller.dart` |
@@ -53,7 +56,7 @@ no account. Online features are listed separately at the end.
 | Notifications (bell) | done for local events (M83) — "N new games added" after a scan (A opens the folder with them), game removed, launch failures with the game (A opens its page), scan and setup errors (A opens Settings), Steam achievements unlocked since the last check ("<Game>: N new achievements", newest named; A opens the game's Trophies section); unread badge, opening reads all, D-pad / A / X / Clear all, last 50 persisted off the UI thread; never opens by itself, never moves focus. Online notifications are out of scope (below) | M83, M85 | `lib/core/notifications.dart`, `lib/ui/notifications_panel.dart`, `lib/core/achievement_notify.dart` |
 | Achievements (Trophies tab) | done for Steam — read offline from Steam's local stats and library caches (no network, no API key): recent unlocks across games, per-game unlocked / total and percent (rounded like Steam) sorted by last played, D-pad navigable, A opens the game's detail achievements section (unlock time in local time, icon or trophy glyph, locked greyed, hidden kept secret), B back; refreshes after rescans and on every return from a launched game. Unlock times are the ones Steam keeps on the device and can differ from the Steam page after a re-sync. Gaps: other stores have no offline data (nothing shown); RetroAchievements needs a login (later opt-in). New unlocks post a notification after a return from a game or a rescan (M85: offline per-game snapshot, first sight of a game seeds silently, never posted twice) | M78, M85 | `lib/core/steam_achievements.dart`, `lib/ui/achievements_view.dart`, `lib/ui/game_detail_page.dart` |
 | Friends | **missing (online)** — the slide-over and dock tab are chrome only | — | `lib/ui/friends_panel.dart`, `lib/ui/friends_view.dart` |
-| Settings | done for Windows needs — fullscreen, borderless, return on exit, music / Home music / clicks / volume, Swap A/B and X/Y, per-store scans, ROM folder, start at sign-in, Show Jump back in, Show hidden games, clear Recents / recent searches, Run setup again | M62, M67, M69, M76, M80, M82, M91 | `lib/ui/settings_stub.dart` |
+| Settings | done for Windows needs — fullscreen, borderless, return on exit, music / Home music / clicks / volume, Swap A/B and X/Y, Right stick pages, per-store scans, ROM folder, start at sign-in, Show Jump back in, Show hidden games, clear Recents / recent searches, Run setup again | M62, M67, M69, M76, M80, M82, M91, M93 | `lib/ui/settings_stub.dart` |
 | Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread; empty-library rescan hardened (M60 gates) | M60, M63, M66 | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
 | Menu music + UI sounds | done — ten-track playlist, duck on launch / focus loss; Settings "Home music" (iiSU Settings → Audio home music): Shuffle (random start, then in order) or one track that plays at once and loops, saved for the next start (M90). iiSU's "Add Custom Music" (a user file) is not built | before M60; M90 | `lib/core/menu_music.dart`, `lib/core/home_music.dart`, `lib/core/ui_clicks.dart`, `lib/ui/settings_stub.dart` |
 | Sleep / resume | done — suspend flushes state off the UI thread; resume heals focus, reclaims the foreground from the desktop (never from a game), re-polls XInput, restores music, rescans quietly only when stale | M74 | `lib/core/power_resume.dart`, `windows/runner/homedeck_win32.cpp` |
@@ -181,8 +184,10 @@ waiting on the owner or needs the network.
    fixed values). Input "Swap A/B and X/Y" closed in **M91**: it changes
    every controller press, so it was ranked first of the three for a
    handheld whose printed layout (Xbox) differs from the Nintendo-style
-   layout many iiSU users expect. Neither of the remaining two blocks a
-   controller user.
+   layout many iiSU users expect. Input "right stick: Scroll" (not on the
+   first list; found on a re-read of the study's Input settings) closed in
+   **M93**: without it a controller user had no page jump on a large
+   library. Neither of the remaining two blocks a controller user.
 
 ### Collections text scaling follow-up (December 2026)
 
@@ -258,3 +263,4 @@ One line per milestone that moved a row above; details are in
 | M89 | Settings "Start on" (default launch page: Home / Library) |
 | M90 | Settings "Home music" (Shuffle or one looped track; iiSU home music) |
 | M91 | Settings "Swap A/B and X/Y" (controller face buttons; iiSU Input) |
+| M93 | right stick turns Library / Home pages; Settings "Right stick pages" (iiSU Input right stick Scroll) |

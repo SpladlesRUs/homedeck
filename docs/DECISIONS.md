@@ -5486,3 +5486,71 @@ restart reads swap=off. Each process has 0 fixture launches, 0
 itself is covered only by the widget tests and the device checklist.
 
 Checklist: `docs/proof/m91-ally-checklist.md`.
+
+### M93 Settings "Right stick pages" (right stick turns pages)
+
+**Why this gap.** After M91 `docs/parity-gap.md` listed two small offline
+iiSU settings: "Add Custom Music" (M92, in flight in #124) and a Motion
+page. A re-read of the iiSU study (`docs/research/iisu-findings.md`,
+Settings → Input: "right stick is Scroll") found a third that the audit had
+not listed, and it is core navigation rather than polish: HomeDeck read the
+right stick's axes but ignored them, and a controller user had no way to
+jump a page. Library folders page through every game (M64), but only the
+on-screen chevrons (touch) and the UIA page peers turned a page; the D-pad
+walks one row at a time. On a real library (a 300-game Steam folder is 34
+pages of 9) reaching the end took about 100 D-pad presses. The right stick
+fixes that with no network, no file picker and no new screen, and it is
+independent of M92 (no audio code, no music rows). The Motion page stays
+ranked below it: HomeDeck's fixed motion values block nothing.
+
+- **Input.** `WindowsXInputGamepad` reads `sThumbRX` / `sThumbRY` through
+  `rightStickDirection` (dead zone 24000 of 32767, larger than the left
+  stick's 20000 so a resting or drifting stick never pages; the stronger
+  axis wins so a diagonal pages once) and `RightStickRepeater` (one press
+  per push, then 450 ms, then every 260 ms while held — slower than the
+  D-pad because each repeat is a whole page). They arrive as new
+  `GamepadButton.rsUp / rsDown / rsLeft / rsRight`. After a resume a stick
+  still held is not a new push (`hold`), like the buttons' baseline.
+- **Setting.** `HomeDeckState.rightStickPaging`, on by default (iiSU's
+  right stick scrolls by default, and the stick did nothing before). Only a
+  disabled stick is written (`"rightStickPaging": false`); a missing or
+  non-bool value loads as on. `RightStickGamepad` drops the four stick
+  buttons while it is off, in `HomeDeckApp` next to M91's
+  `FaceButtonGamepad`, read on every press.
+- **Where it pages.** `HomeScreen._rightStickPage`: Library root / folder →
+  `_pageLibraryGrid` (the chevrons' path: `GridPager.pageJump`, same row /
+  column, clamped on a short last page); Standard Home →
+  `_pageHomeStandard` (same row / column, Now playing is row 0 / column 0);
+  Carousel → `_carouselPage` (5 tiles, like LB / RB). Down / Right = +1,
+  Up / Left = −1. At either end nothing happens: unlike LB / RB on
+  Carousel the stick never hands over to the dock, and unlike D-pad Down
+  on a folder's last row it never reveals the dock. Ignored in every
+  overlay, in Home edit / move / collection reorder, on XMB (its columns
+  are not pages), with focus on the Home chrome or Jump back in, and in
+  first-run setup. It never launches and never changes tabs. Lists
+  (Search results, Recents, Notifications, Trophies, Settings) are not
+  paged by the stick in this milestone.
+- **Row.** Settings → Controller → **Right stick pages**, after "Swap A/B
+  and X/Y" so every earlier row keeps its D-pad position. A / Enter / tap
+  toggles it; tab, focus and Settings stay; nothing launches.
+- **UIA (x slots 220-221; 222 spare; 212-214 are M91's and 215-219
+  M92's).** `settings-right-stick` Button (Name `Right stick pages:
+  <On|Off>`, shown while Settings is open; Invoke toggles; ignored while
+  closed) and `right-stick-state` Text (`paging=<on|off> last=<none|
+  library-root page=P/N|library-folder page=P/N|home page=P/N|carousel
+  tile=I/N>`). MethodChannel `setRightStickPeers {rowVisible, rowName,
+  status, seq}` and `rightStickPeer` back to Dart. Traces:
+  `right_stick_set paging=<on|off>`, `right_stick_page delta=<±1> <last>
+  focus=<id>`.
+
+Tests: `test/core/right_stick_test.dart` covers the dead zone and dominant
+axis, the page delta, the repeater (push, first repeat, repeat, direction
+change, centring, resume hold), the wrapper (drops only the stick while
+off, live value), JSON and the peer names. `test/ui/right_stick_test.dart`
+covers a 30-game folder (row / column kept, clamped last page, ends do
+nothing, A afterwards launches the focused game once), the Library root
+reaching Add, Standard Home pages, Carousel (no tab switch at the ends),
+Search and Settings ignoring the stick, the Settings row off / on with
+persistence, and the 960×600 fit. CI adds `tool/windows_right_stick_smoke.ps1`
+(row, state peer, Esc, restart; 0 launches). The physical stick is
+record-only in `docs/proof/m93-ally-checklist.md`.
