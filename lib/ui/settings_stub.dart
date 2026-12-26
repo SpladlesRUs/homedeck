@@ -46,6 +46,8 @@ class SettingsStub extends StatelessWidget {
     this.uiClicksEnabled = true,
     this.swapFaceButtons = false,
     this.onSwapFaceButtons,
+    this.rightStickPaging = true,
+    this.onRightStickPaging,
     this.onMusicEnabled,
     this.onMusicVolume,
     this.onUiClicksEnabled,
@@ -123,6 +125,11 @@ class SettingsStub extends StatelessWidget {
   /// the row. A / Enter / tap toggles it.
   final bool swapFaceButtons;
   final ValueChanged<bool>? onSwapFaceButtons;
+
+  /// M93 "Right stick pages" (iiSU Input: right stick Scroll); null
+  /// [onRightStickPaging] hides the row. A / Enter / tap toggles it.
+  final bool rightStickPaging;
+  final ValueChanged<bool>? onRightStickPaging;
   final ValueChanged<bool>? onMusicEnabled;
   final ValueChanged<double>? onMusicVolume;
   final ValueChanged<bool>? onUiClicksEnabled;
@@ -434,7 +441,8 @@ class SettingsStub extends StatelessWidget {
                           ),
                           // M91: after the existing rows, so their D-pad
                           // order (and every smoke that walks it) stays.
-                          if (onSwapFaceButtons != null) ...[
+                          if (onSwapFaceButtons != null ||
+                              onRightStickPaging != null) ...[
                             const SizedBox(height: 16),
                             Text(
                               'Controller',
@@ -444,19 +452,36 @@ class SettingsStub extends StatelessWidget {
                                 fontSize: 18 * scale,
                               ),
                             ),
-                            _ToggleRow(
-                              key: const Key(kSettingsSwapButtonsId),
-                              identifier: kSettingsSwapButtonsId,
-                              label: 'Swap A/B and X/Y',
-                              hint: swapFaceButtons
-                                  ? 'B selects, A goes back, X opens Search '
-                                      '(Nintendo-style). Keyboard keys do '
-                                      'not change'
-                                  : 'A selects, B goes back, Y opens Search. '
-                                      'Turn on for the Nintendo-style layout',
-                              value: swapFaceButtons,
-                              onChanged: onSwapFaceButtons!,
-                            ),
+                            if (onSwapFaceButtons != null)
+                              _ToggleRow(
+                                key: const Key(kSettingsSwapButtonsId),
+                                identifier: kSettingsSwapButtonsId,
+                                label: 'Swap A/B and X/Y',
+                                hint: swapFaceButtons
+                                    ? 'B selects, A goes back, X opens Search '
+                                        '(Nintendo-style). Keyboard keys do '
+                                        'not change'
+                                    : 'A selects, B goes back, Y opens Search. '
+                                        'Turn on for the Nintendo-style layout',
+                                value: swapFaceButtons,
+                                onChanged: onSwapFaceButtons!,
+                              ),
+                            // M93: after Swap A/B so the rows above keep
+                            // their D-pad order.
+                            if (onRightStickPaging != null)
+                              _ToggleRow(
+                                key: const Key(kSettingsRightStickId),
+                                identifier: kSettingsRightStickId,
+                                label: 'Right stick pages',
+                                hint: rightStickPaging
+                                    ? 'Push the right stick to turn a page '
+                                        'in Library folders and on Home. '
+                                        'Down / Right is the next page'
+                                    : 'The right stick does nothing. Turn '
+                                        'on to page Library and Home with it',
+                                value: rightStickPaging,
+                                onChanged: onRightStickPaging!,
+                              ),
                           ],
                           const SizedBox(height: 16),
                           Text(
@@ -1185,6 +1210,10 @@ class _RunSetupRow extends StatelessWidget {
     );
   }
 }
+
+/// Key of the M93 Settings "Right stick pages" row (the native UIA peer of
+/// the same AutomationId is driven by HomeScreen).
+const String kSettingsRightStickId = 'settings-right-stick';
 
 /// Key of the M91 Settings "Swap A/B and X/Y" row (the native UIA peer of
 /// the same AutomationId is driven by HomeScreen).

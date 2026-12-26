@@ -993,6 +993,11 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
       case GamepadButton.lt:
       case GamepadButton.rt:
       case GamepadButton.back:
+      // M93: the right stick pages Home / Library only; setup ignores it.
+      case GamepadButton.rsUp:
+      case GamepadButton.rsDown:
+      case GamepadButton.rsLeft:
+      case GamepadButton.rsRight:
         break;
     }
   }

@@ -717,6 +717,18 @@ class HomedeckWin32 {
                            const std::wstring& status);
   void NotifySwapButtonsPeer();
 
+  // M93 Settings "Right stick pages" (x slots 220-221; 222 spare; 215-219
+  // are M92's). |row_visible| shows the `settings-right-stick` Button (Name
+  // |row_name|, e.g. `Right stick pages: On`) while Settings is open;
+  // Invoke posts `rightStickPeer` to Dart, which toggles the setting (focus
+  // and tab never change, nothing launches). Non-empty |status| shows
+  // `right-stick-state` (Text, e.g.
+  // `paging=on last=library-folder page=2/5`). Stale |seq| is ignored.
+  void SetRightStickPeers(int64_t seq, bool row_visible,
+                          const std::wstring& row_name,
+                          const std::wstring& status);
+  void NotifyRightStickPeer();
+
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   // Non-empty |status| shows `collection-home-state` (Text). Buttons:
   // |pin| `collection-home-pin`, |unpin| `collection-home-unpin`, |open|
@@ -1166,6 +1178,15 @@ class HomedeckWin32 {
                                            L"HomeDeckFaceButtonsStateUiaPeer",
                                            L"face-buttons-state", L"", 213};
   int64_t swap_buttons_seq_ = 0;
+  // M93 Settings "Right stick pages" (x slots 220-221; 222 spare).
+  SettingsUiaPeer right_stick_row_peer_{SettingsUiaPeer::Kind::kButton,
+                                        L"HomeDeckRightStickUiaPeer",
+                                        L"settings-right-stick",
+                                        L"Right stick pages: On", 220};
+  SettingsUiaPeer right_stick_state_peer_{SettingsUiaPeer::Kind::kText,
+                                          L"HomeDeckRightStickStateUiaPeer",
+                                          L"right-stick-state", L"", 221};
+  int64_t right_stick_seq_ = 0;
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   SettingsUiaPeer collection_home_state_peer_{
       SettingsUiaPeer::Kind::kText, L"HomeDeckCollectionHomeStateUiaPeer",

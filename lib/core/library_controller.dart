@@ -1135,6 +1135,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(swapFaceButtons: value));
   }
 
+  /// M93 Settings → "Right stick pages" (right stick turns pages).
+  Future<void> setRightStickPaging(bool value) async {
+    await _commit((state) => state.copyWith(rightStickPaging: value));
+  }
+
   /// Appearance → Dynamic borders (focused ring follows the art colour).
   Future<void> setDynamicBorders(bool value) async {
     await _commit((state) => state.copyWith(dynamicBorders: value));

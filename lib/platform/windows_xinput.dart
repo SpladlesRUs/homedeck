@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:homedeck/core/gamepad.dart';
+import 'package:homedeck/core/right_stick.dart';
 
 /// Polls XInput so D-pad / A / B / LB / RB work even when Flutter does not
 /// deliver gamepad keys (common on Windows desktop and handhelds).
@@ -26,6 +27,8 @@ class WindowsXInputGamepad implements GamepadSource {
   bool _bindFailed = false;
   // Next poll only records the pad state (no presses).
   bool _baseline = false;
+  // M93: right-stick page turns (push, then a slow repeat while held).
+  final RightStickRepeater _rightStick = RightStickRepeater();
 
   static const _up = 0x0001;
   static const _down = 0x0002;
@@ -72,6 +75,7 @@ class WindowsXInputGamepad implements GamepadSource {
   void resync() {
     _held = 0;
     _repeatAt = null;
+    _rightStick.reset();
     _connected = false;
     // A button still held from before the sleep is not a new press.
     _baseline = true;
@@ -133,8 +137,11 @@ class WindowsXInputGamepad implements GamepadSource {
         }
         final triggers = (pad.bLeftTrigger > 140 ? 1 : 0) |
             (pad.bRightTrigger > 140 ? 2 : 0);
+        final stick = rightStickDirection(pad.sThumbRX, pad.sThumbRY);
         if (_baseline) {
           _baseline = false;
+          // A stick still pushed from before the sleep is not a new push.
+          _rightStick.hold(stick);
           _prevTriggers = triggers;
           _prevButtons = buttons;
           break;
@@ -147,6 +154,10 @@ class WindowsXInputGamepad implements GamepadSource {
         }
         _prevTriggers = triggers;
         _dispatch(buttons, handler);
+        final page = _rightStick.poll(stick, DateTime.now());
+        if (page != null) {
+          handler(page);
+        }
         break;
       }
       _connected = found;
@@ -154,6 +165,7 @@ class WindowsXInputGamepad implements GamepadSource {
         _prevButtons = 0;
         _prevTriggers = 0;
         _held = 0;
+        _rightStick.reset();
       }
     } catch (_) {
       // Never let a bad poll take down the launcher.

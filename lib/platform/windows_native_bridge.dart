@@ -514,6 +514,10 @@ class WindowsNativeBridge {
         onStartPagePeer?.call();
         return;
       }
+      if (call.method == 'rightStickPeer') {
+        onRightStickPeer?.call();
+        return;
+      }
       if (call.method == 'swapButtonsPeer') {
         onSwapButtonsPeer?.call();
         return;
@@ -1081,6 +1085,42 @@ class WindowsNativeBridge {
     _ensureListening();
     try {
       await _channel.invokeMethod<void>('setSwapButtonsPeers', <String, Object?>{
+        'rowVisible': rowVisible,
+        'rowName': rowName,
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M93 Settings `settings-right-stick` peer Invoked (toggle "Right stick
+  /// pages").
+  static void Function()? onRightStickPeer;
+
+  static int _rightStickPeerSeq = 0;
+
+  /// M93 Settings "Right stick pages" peers (x slots 220-221; 222 spare):
+  /// `settings-right-stick` Button (Name [rowName], e.g.
+  /// `Right stick pages: On`) while [rowVisible], and the
+  /// `right-stick-state` Text (Name [status], e.g.
+  /// `paging=on last=library-folder page=2/5`) while [status] is not
+  /// empty. Carries a rising `seq` like [setStartPagePeers].
+  static Future<void> setRightStickPeers({
+    required bool rowVisible,
+    required String rowName,
+    required String status,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_rightStickPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setRightStickPeers', <String, Object?>{
         'rowVisible': rowVisible,
         'rowName': rowName,
         'status': status,
