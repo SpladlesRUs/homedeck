@@ -66,7 +66,9 @@ void main() {
           expect(t.widget<ChoiceChip>(chip).selected, isTrue);
           expect(h.adapter.launchCount, 0);
         }
-        final folder = find.byType(FolderTile).first;
+        // A taller header can leave the grid just past the scroll viewport:
+        // built in the cache extent but offstage until revealed.
+        final folder = find.byType(FolderTile, skipOffstage: false).first;
         await t.ensureVisible(folder);
         await t.pump(const Duration(milliseconds: 400));
         await t.tap(
