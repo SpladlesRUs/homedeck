@@ -693,7 +693,7 @@ class HomedeckWin32 {
                          const std::wstring& status);
   void NotifyStartPagePeer();
 
-  // M90 Settings "Home music" (x slots 210-211; 212-214 spare).
+  // M90 Settings "Home music" (x slots 210-211; 212-213 M91, 214 spare).
   // |row_visible| shows the `settings-home-music` Button (Name |row_name|,
   // e.g. `Home music: Shuffle`) while Settings is open; Invoke posts
   // `homeMusicPeer` to Dart, which picks the next Home music (Shuffle →
@@ -704,6 +704,18 @@ class HomedeckWin32 {
                          const std::wstring& row_name,
                          const std::wstring& status);
   void NotifyHomeMusicPeer();
+
+  // M91 Settings "Swap A/B and X/Y" (x slots 212-213; 214 spare).
+  // |row_visible| shows the `settings-swap-buttons` Button (Name
+  // |row_name|, e.g. `Swap A/B and X/Y: On`) while Settings is open;
+  // Invoke posts `swapButtonsPeer` to Dart, which toggles the swap (focus
+  // and tab never change, nothing launches). Non-empty |status| shows
+  // `face-buttons-state` (Text, e.g.
+  // `swap=on select=B back=A search=X group=Y`). Stale |seq| is ignored.
+  void SetSwapButtonsPeers(int64_t seq, bool row_visible,
+                           const std::wstring& row_name,
+                           const std::wstring& status);
+  void NotifySwapButtonsPeer();
 
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   // Non-empty |status| shows `collection-home-state` (Text). Buttons:
@@ -1136,7 +1148,7 @@ class HomedeckWin32 {
                                          L"HomeDeckStartPageStateUiaPeer",
                                          L"start-page-state", L"", 206};
   int64_t start_page_seq_ = 0;
-  // M90 Settings "Home music" (x slots 210-211; 212-214 spare).
+  // M90 Settings "Home music" (x slots 210-211; 212-213 M91, 214 spare).
   SettingsUiaPeer home_music_row_peer_{SettingsUiaPeer::Kind::kButton,
                                        L"HomeDeckHomeMusicUiaPeer",
                                        L"settings-home-music",
@@ -1145,6 +1157,15 @@ class HomedeckWin32 {
                                          L"HomeDeckHomeMusicStateUiaPeer",
                                          L"home-music-state", L"", 211};
   int64_t home_music_seq_ = 0;
+  // M91 Settings "Swap A/B and X/Y" (x slots 212-213; 214 spare).
+  SettingsUiaPeer swap_buttons_row_peer_{SettingsUiaPeer::Kind::kButton,
+                                         L"HomeDeckSwapButtonsUiaPeer",
+                                         L"settings-swap-buttons",
+                                         L"Swap A/B and X/Y: Off", 212};
+  SettingsUiaPeer swap_buttons_state_peer_{SettingsUiaPeer::Kind::kText,
+                                           L"HomeDeckFaceButtonsStateUiaPeer",
+                                           L"face-buttons-state", L"", 213};
+  int64_t swap_buttons_seq_ = 0;
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   SettingsUiaPeer collection_home_state_peer_{
       SettingsUiaPeer::Kind::kText, L"HomeDeckCollectionHomeStateUiaPeer",

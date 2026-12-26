@@ -14,6 +14,7 @@ import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/modal_folder_picker.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/face_button_scope.dart';
 import 'package:homedeck/ui/settings_stub.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1450,7 +1451,9 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          path ?? 'Pick a drive or folder. A opens it, B goes up.',
+          path ??
+              'Pick a drive or folder. ${FaceButtonScope.of(context).select} '
+                  'opens it, ${FaceButtonScope.of(context).back} goes up.',
           key: const Key('setup-rom-path'),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -1909,10 +1912,14 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   }
 
   Widget _hints(double scale) {
+    // M91 Settings "Swap A/B and X/Y" ("Run setup again" keeps the swap).
+    final buttons = FaceButtonScope.of(context);
     return Text(
       _scanning
           ? 'Scanning… this can take a moment on a big library.'
-          : 'D-pad move  ·  A select  ·  B back  ·  Start next',
+          : 'D-pad move  ·  ${buttons.select} select  ·  '
+                '${buttons.back} back  ·  Start next',
+      key: const Key('setup-hints'),
       style: TextStyle(color: _pal.muted, fontSize: 14 * scale),
     );
   }

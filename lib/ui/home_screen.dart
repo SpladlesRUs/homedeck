@@ -33,6 +33,7 @@ import 'package:homedeck/core/models/home_deck_state.dart';
 import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/power_resume.dart';
+import 'package:homedeck/core/face_buttons.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/home_music.dart';
 import 'package:homedeck/core/start_page.dart';
@@ -146,6 +147,14 @@ class HomeScreen extends StatefulWidget {
   /// Last `settings-home-music` peer Name computed (empty = hidden); read
   /// by tests.
   static String homeMusicRowPeerName = '';
+
+  /// Last M91 `face-buttons-state` Name computed (e.g.
+  /// `swap=on select=B back=A search=X group=Y`); read by tests.
+  static String faceButtonsPeerStatus = '';
+
+  /// Last M91 `settings-swap-buttons` peer Name computed (empty = hidden);
+  /// read by tests.
+  static String faceButtonsRowPeerName = '';
 
   /// Last `appearance-state` Name computed; read by tests.
   static String appearancePeerStatus = '';
@@ -554,6 +563,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onDockRevealPeer = _dockRevealPeerFromNative;
     WindowsNativeBridge.onStartPagePeer = _startPagePeerFromNative;
     WindowsNativeBridge.onHomeMusicPeer = _homeMusicPeerFromNative;
+    WindowsNativeBridge.onSwapButtonsPeer = _swapButtonsPeerFromNative;
     WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
@@ -730,6 +740,20 @@ class _HomeScreenState extends State<HomeScreen> {
     if (Platform.isWindows && _sentHomeMusicPeers.isNotEmpty) {
       unawaited(
         WindowsNativeBridge.setHomeMusicPeers(
+          rowVisible: false,
+          rowName: '',
+          status: '',
+        ),
+      );
+    }
+    if (WindowsNativeBridge.onSwapButtonsPeer == _swapButtonsPeerFromNative) {
+      WindowsNativeBridge.onSwapButtonsPeer = null;
+    }
+    HomeScreen.faceButtonsPeerStatus = '';
+    HomeScreen.faceButtonsRowPeerName = '';
+    if (Platform.isWindows && _sentFaceButtonsPeers.isNotEmpty) {
+      unawaited(
+        WindowsNativeBridge.setSwapButtonsPeers(
           rowVisible: false,
           rowName: '',
           status: '',
@@ -3110,6 +3134,51 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _cycleStartPage();
+  }
+
+  String _sentFaceButtonsPeers = '';
+
+  /// M91 "Swap A/B and X/Y" peers: `face-buttons-state` (which physical
+  /// button selects / goes back / searches) always, and the
+  /// `settings-swap-buttons` button while the Settings panel is open.
+  void _syncFaceButtonsPeers() {
+    final swapped = _library.state.swapFaceButtons;
+    final status = faceButtonsStatus(swapped);
+    final rowVisible = _settingsOpen && _failure == null;
+    final rowName = rowVisible ? faceButtonsRowName(swapped) : '';
+    HomeScreen.faceButtonsPeerStatus = status;
+    HomeScreen.faceButtonsRowPeerName = rowName;
+    final signature = '$status|$rowName';
+    if (!Platform.isWindows || signature == _sentFaceButtonsPeers) {
+      return;
+    }
+    _sentFaceButtonsPeers = signature;
+    unawaited(
+      WindowsNativeBridge.setSwapButtonsPeers(
+        rowVisible: rowVisible,
+        rowName: rowName,
+        status: status,
+      ),
+    );
+  }
+
+  /// M91 Settings "Swap A/B and X/Y" row (A / Enter / tap) and the
+  /// `settings-swap-buttons` peer. The next controller press already uses
+  /// the new layout; focus, tab and Settings stay, nothing launches.
+  void _setSwapFaceButtons(bool value) {
+    if (value == _library.state.swapFaceButtons) {
+      return;
+    }
+    _click(UiClick.select);
+    ScanTrace.write('face_buttons_set swap=${value ? 'on' : 'off'}');
+    unawaited(_library.setSwapFaceButtons(value));
+  }
+
+  void _swapButtonsPeerFromNative() {
+    if (!mounted || !_settingsOpen || _failure != null) {
+      return;
+    }
+    _setSwapFaceButtons(!_library.state.swapFaceButtons);
   }
 
   /// Reset the idle timer while the dock is already visible; do not unhide.
@@ -10415,6 +10484,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncDockRevealPeer();
         _syncStartPagePeers();
         _syncHomeMusicPeers();
+        _syncFaceButtonsPeers();
         _syncTileMenuPeer();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
@@ -10797,6 +10867,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             _library.state.audio.musicVolume,
                             uiClicksEnabled:
                                 _library.state.audio.uiClicksEnabled,
+                        swapFaceButtons: _library.state.swapFaceButtons,
+                        onSwapFaceButtons: _setSwapFaceButtons,
                         steamScanBusy: _steamScanBusy,
                         steamScanMessage: _steamScanMessage,
                         onScanSteam: _scanSteamLibrary,

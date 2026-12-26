@@ -10,6 +10,7 @@ import 'package:homedeck/core/generated_icon.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/face_button_scope.dart';
 import 'package:homedeck/ui/home_edit_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1146,7 +1147,8 @@ class TabDock extends StatelessWidget {
                       size: metrics.dockSize * 0.55,
                     ),
                     SizedBox(height: 4 * metrics.scale),
-                    const HintBadge(label: 'Y'),
+                    // M91: the physical button that opens Search.
+                    HintBadge(label: FaceButtonScope.of(context).y),
                   ],
                 ),
               ),
@@ -1198,6 +1200,8 @@ class CornerHints extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // M91 Settings "Swap A/B and X/Y": name the physical buttons.
+    final buttons = FaceButtonScope.of(context);
     final style = TextStyle(
       color: Colors.white,
       fontWeight: FontWeight.w700,
@@ -1220,7 +1224,11 @@ class CornerHints extends StatelessWidget {
                 children: [
                   GestureDetector(
                     onTap: onBack,
-                    child: Text('(B) Back', style: style),
+                    child: Text(
+                      '(${buttons.back}) Back',
+                      key: const Key('hint-back'),
+                      style: style,
+                    ),
                   ),
                   SizedBox(width: 14 * metrics.scale),
                   Semantics(
@@ -1255,7 +1263,11 @@ class CornerHints extends StatelessWidget {
                 children: [
                   GestureDetector(
                     onTap: onSelect,
-                    child: Text('(A) Select', style: style),
+                    child: Text(
+                      '(${buttons.select}) Select',
+                      key: const Key('hint-select'),
+                      style: style,
+                    ),
                   ),
                   SizedBox(width: 14 * metrics.scale),
                   Semantics(

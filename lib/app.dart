@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/device_status.dart';
+import 'package:homedeck/core/face_buttons.dart';
 import 'package:homedeck/core/first_run.dart';
 import 'package:homedeck/core/gamepad.dart';
 import 'package:homedeck/core/library_controller.dart';
@@ -16,6 +17,7 @@ import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
 import 'package:homedeck/ui/appearance_scope.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/face_button_scope.dart';
 import 'package:homedeck/ui/first_run_setup.dart';
 import 'package:homedeck/ui/home_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -110,6 +112,11 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     HomeDeckAppearance.fromState(widget.controller.state),
   );
 
+  /// M91 Settings "Swap A/B and X/Y", for the on-screen hints.
+  late final ValueNotifier<bool> _swapFaceButtons = ValueNotifier(
+    widget.controller.state.swapFaceButtons,
+  );
+
   late final PowerResumeController _power = PowerResumeController(
     controller: widget.controller,
     music: widget.music,
@@ -131,7 +138,14 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     _setupShown = _setupActive;
     final gamepad = widget.gamepad;
     if (gamepad != null) {
-      final shared = SharedGamepad(gamepad);
+      // M91: one remap where controller presses enter the app, so Home,
+      // setup and every overlay see the swapped buttons alike.
+      final shared = SharedGamepad(
+        FaceButtonGamepad(
+          gamepad,
+          swapped: () => widget.controller.state.swapFaceButtons,
+        ),
+      );
       _homeGamepad = shared.view();
       _setupGamepad = shared.view();
     }
@@ -185,11 +199,13 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
     }
     widget.controller.removeListener(_onLibrary);
     _appearance.dispose();
+    _swapFaceButtons.dispose();
     super.dispose();
   }
 
   void _onLibrary() {
     _appearance.value = HomeDeckAppearance.fromState(widget.controller.state);
+    _swapFaceButtons.value = widget.controller.state.swapFaceButtons;
   }
 
   /// Settings "Run setup again" (row or `settings-run-setup` peer).
@@ -318,7 +334,13 @@ class _HomeDeckAppState extends State<HomeDeckApp> with WidgetsBindingObserver {
         theme: homeDeckTheme(appearance),
         builder: (context, child) => AppearanceScope(
           appearance: appearance,
-          child: child ?? const SizedBox.shrink(),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _swapFaceButtons,
+            builder: (context, swapped, _) => FaceButtonScope(
+              swapped: swapped,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
         ),
         home: _setupActive && store != null
             ? FirstRunSetup(

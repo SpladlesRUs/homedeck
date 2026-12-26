@@ -1130,6 +1130,11 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(startPage: value));
   }
 
+  /// M91 Settings → "Swap A/B and X/Y" (controller face buttons).
+  Future<void> setSwapFaceButtons(bool value) async {
+    await _commit((state) => state.copyWith(swapFaceButtons: value));
+  }
+
   /// Appearance → Dynamic borders (focused ring follows the art colour).
   Future<void> setDynamicBorders(bool value) async {
     await _commit((state) => state.copyWith(dynamicBorders: value));

@@ -12,6 +12,7 @@ import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/branding.dart';
+import 'package:homedeck/ui/face_button_scope.dart';
 import 'package:homedeck/ui/home_grid.dart';
 import 'package:homedeck/ui/library_empty_view.dart';
 import 'package:homedeck/ui/library_pin_home_hint.dart';
@@ -184,7 +185,8 @@ class LibraryView extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  'Move mode  ·  D-pad  ·  A to drop',
+                  'Move mode  ·  D-pad  ·  '
+                  '${FaceButtonScope.of(context).select} to drop',
                   key: const Key('move-mode-hint'),
                   style: TextStyle(
                     color: HomeDeckColors.cyan,
@@ -265,7 +267,8 @@ class _GroupChips extends StatelessWidget {
                 onSelected: (_) => onMode(value),
               ),
             ),
-          const HintBadge(label: 'X'),
+          // M91: the physical button that switches By console / By app.
+          HintBadge(label: FaceButtonScope.of(context).x),
         ],
       ),
     );
