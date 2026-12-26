@@ -30,7 +30,7 @@ jobs:
         shell: pwsh
         run: |
           $root = "$env:RUNNER_TEMP/resize-admission/entry-probes"
-          python tool/resize_ci/entry_evidence.py --baseline $root --current $root --require-positive-none --output "$env:RUNNER_TEMP/resize-admission/audit"
+          python tool/resize_ci/entry_evidence.py --current $root --require-positive-none --output "$env:RUNNER_TEMP/resize-admission/audit"
           if ($LASTEXITCODE -ne 0) { throw 'Individual controls veto admission; evidence preserved' }
       - name: Preserve complete entry evidence without application launches
         if: always()

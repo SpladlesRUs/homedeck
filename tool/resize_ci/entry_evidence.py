@@ -1,10 +1,18 @@
 """Independent receipt audit. Historical controls always retain individual vetoes.
 
-This does not run probes or infer deadlock from a timeout. Exit 1 means admission
-is blocked, including when every receipt is authentic but a workload timed out.
+This does not run probes or infer deadlock from a timeout. Verdicts and exit status
+come only from --current. Exit 1 means admission is blocked, including when every
+receipt is authentic but a workload timed out. A historical comparison is produced
+only from the original artifact archive whose SHA-256 matches --baseline-sha256;
+an invalid, tampered or self-referential baseline exits 2 without any comparison.
 """
 import argparse
+import hashlib
+import io
 import json
+import re
+import tempfile
+import zipfile
 from pathlib import Path
 
 
@@ -172,14 +180,91 @@ def supplemental(root):
     return result
 
 
-def matrix(baseline, current):
-    lines = ['# Nineteen original failed controls', '',
-             'Each row retains its own veto. Historical results are immutable. No timeout establishes a deadlock or product cause.', '',
+INTEGRITY_ISSUES = {
+    'wrong-or-missing-ordinal', 'changed-budgets', 'missing-wait', 'unverified-cleanup',
+    'missing-owner', 'foreign-or-replayed-receipt', 'unordered-or-duplicate-clock',
+    'missing-or-duplicate-entry', 'contradictory-stage-ledger', 'duplicate-stage',
+    'wrong-workload-or-policy-identity', 'sampler-unqualified',
+    'setup_error', 'wait_error', 'drain_error', 'dispose_error', 'evidence_error'}
+CASE_FILE = re.compile(r'^entry-probes/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)$')
+
+
+class InvalidBaseline(Exception):
+    """Historical comparison refused; current-only verdicts are unaffected."""
+
+
+def load_verified_baseline(archive, expected_sha256, workdir):
+    """Extract only entry-probe receipts from the pinned original artifact archive."""
+    expected = expected_sha256.lower().removeprefix('sha256:')
+    if not re.fullmatch(r'[0-9a-f]{64}', expected):
+        raise InvalidBaseline('malformed-expected-digest')
+    try:
+        data = archive.read_bytes()
+    except OSError as error:
+        raise InvalidBaseline('baseline-unreadable: ' + type(error).__name__)
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != expected:
+        raise InvalidBaseline(f'baseline-digest-mismatch: {actual}')
+    wanted = set(expected_cases())
+    root = workdir / 'entry-probes'
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+            for info in bundle.infolist():
+                match = CASE_FILE.match(info.filename)
+                if info.is_dir() or not match or match.group(1) not in wanted:
+                    continue
+                if info.file_size > 1 << 20:
+                    raise InvalidBaseline('oversized-baseline-member')
+                target = root / match.group(1) / match.group(2)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(bundle.read(info))
+    except (zipfile.BadZipFile, OSError) as error:
+        raise InvalidBaseline('baseline-archive-invalid: ' + type(error).__name__)
+    return root, actual
+
+
+def validate_baseline(baseline):
+    """A baseline may contain failed controls, never unauthentic or incomplete receipts."""
+    problems = []
+    for case in baseline['cases']:
+        bad = [i for i in case['issues'] if i in INTEGRITY_ISSUES or case['last_stage'] == 'unavailable']
+        if bad:
+            problems.append(f"{case['ordinal']}:{case['case']}:{','.join(bad)}")
+    if problems:
+        raise InvalidBaseline('baseline-integrity: ' + '; '.join(problems))
+
+
+def run_owners(root):
+    owners = set()
+    for name in expected_cases():
+        try:
+            receipt = json.loads((root / name / 'supervisor.json').read_text(encoding='utf-8-sig'))
+        except (OSError, ValueError):
+            continue
+        if receipt.get('nonce'):
+            owners.add(receipt['nonce'])
+    return owners
+
+
+def current_report(current):
+    lines = ['# Current-run individual verdicts', '',
+             'Current-only audit. No historical baseline was compared. Every control retains its own veto; no timeout establishes a deadlock or product cause.', '',
+             f"Result: {current['status']}, {current['passed']}/51 pass, {current['failed']} individual vetoes.", '',
+             '| Ordinal | Case | Verdict | Last stage | Wait receipt interval | Issues |',
+             '| --- | --- | --- | --- | --- | --- |']
+    for case in current['cases']:
+        interval = case.get('timing', {}).get('wait_receipt_interval_ms', 'unavailable')
+        lines.append(f"| {case['ordinal']} | {case['case']} | {'PASS' if case['admitted'] else 'FAIL'} | {case['last_stage']} | {interval} ms | {', '.join(case['issues']) or 'none'} |")
+    return '\n'.join(lines) + '\n'
+
+
+def historical_matrix(baseline, current, digest):
+    failed = [c for c in baseline['cases'] if not c['admitted']]
+    lines = [f'# {len(failed)} original failed controls', '',
+             f'Historical baseline: verified original artifact sha256:{digest}. Historical results are immutable. Each row retains its own veto. No timeout establishes a deadlock or product cause.', '',
              '| Ordinal | Case | Observed baseline | Inferred cause | Timing / harness / product | Uncertainty | Individual retest |',
              '| --- | --- | --- | --- | --- | --- | --- |']
-    for old in baseline['cases']:
-        if old['admitted']:
-            continue
+    for old in failed:
         new = next((c for c in current['cases'] if c['case'] == old['case']), None) if current else None
         retest = (('PASS' if new['admitted'] else 'FAIL') + ': ' + new['last_stage']) if new else 'NOT RUN; no substituted counterpart'
         interval = old.get('timing', {}).get('wait_receipt_interval_ms', 'unavailable')
@@ -188,25 +273,50 @@ def matrix(baseline, current):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--baseline', type=Path, required=True)
-    parser.add_argument('--current', type=Path)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--current', type=Path,
+                        help='receipts of the run being judged; verdicts and exit status come only from here')
+    parser.add_argument('--baseline-archive', type=Path,
+                        help='original artifact zip; enables historical comparison')
+    parser.add_argument('--baseline-sha256',
+                        help='pinned digest of --baseline-archive; required with it')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--require-positive-none', action='store_true')
     args = parser.parse_args()
-    baseline = audit(args.baseline)
-    current = audit(args.current) if args.current else None
+    if bool(args.baseline_archive) != bool(args.baseline_sha256):
+        parser.error('--baseline-archive and --baseline-sha256 must be given together')
+    if not args.current and not args.baseline_archive:
+        parser.error('nothing to audit')
     args.output.mkdir(parents=True, exist_ok=True)
-    (args.output / 'all-51-baseline.json').write_text(json.dumps(baseline, indent=2) + '\n')
+    baseline = digest = None
+    if args.baseline_archive:
+        with tempfile.TemporaryDirectory() as temp:
+            try:
+                root, digest = load_verified_baseline(args.baseline_archive, args.baseline_sha256, Path(temp))
+                baseline = audit(root)
+                validate_baseline(baseline)
+                if args.current and run_owners(root) & run_owners(args.current):
+                    raise InvalidBaseline('self-comparison: baseline and current share run nonces')
+            except InvalidBaseline as error:
+                (args.output / 'baseline-refused.txt').write_text(str(error) + '\n')
+                print(f'baseline refused: {error}')
+                raise SystemExit(2)
+        baseline['provenance'] = {'archive_sha256': digest, 'verified': True}
+        (args.output / 'all-51-baseline.json').write_text(json.dumps(baseline, indent=2) + '\n')
+    current = audit(args.current) if args.current else None
+    positives = None
     if current:
-        (args.output / 'all-51-retest.json').write_text(json.dumps(current, indent=2) + '\n')
+        (args.output / 'all-51-current.json').write_text(json.dumps(current, indent=2) + '\n')
+        (args.output / 'current-verdicts.md').write_text(current_report(current))
         positives = supplemental(args.current)
         (args.output / 'supplemental-positive-none.json').write_text(json.dumps(positives, indent=2) + '\n')
-    (args.output / '19-row-matrix.md').write_text(matrix(baseline, current))
+    if baseline:
+        (args.output / 'historical-comparison.md').write_text(historical_matrix(baseline, current, digest))
     result = current or baseline
-    print(f"{result['status']}: {result['passed']}/51 pass; {result['failed']} individual vetoes")
+    label = 'current' if current else 'baseline-only'
+    print(f"{label} {result['status']}: {result['passed']}/51 pass; {result['failed']} individual vetoes")
     positive_ok = not args.require_positive_none or (current and all(c['admitted'] for c in positives))
-    raise SystemExit(0 if result['status'] == 'qualified' and positive_ok else 1)
+    raise SystemExit(0 if current and result['status'] == 'qualified' and positive_ok else 1)
 
 
 if __name__ == '__main__':

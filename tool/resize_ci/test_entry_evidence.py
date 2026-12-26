@@ -4,7 +4,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from entry_evidence import audit_case, expected_cases
+import hashlib
+import zipfile
+from entry_evidence import (InvalidBaseline, audit_case, expected_cases, load_verified_baseline,
+                            run_owners, validate_baseline)
 
 
 class ReceiptAudit(unittest.TestCase):
@@ -51,6 +54,59 @@ class ReceiptAudit(unittest.TestCase):
                     r, s = copy.deepcopy(receipt), copy.deepcopy(rows)
                     mutate(r, s)
                     self.assertFalse(check(r, s)['admitted'])
+
+
+class BaselineProvenance(unittest.TestCase):
+    def archive(self, temp, members):
+        path = Path(temp) / 'artifact.zip'
+        with zipfile.ZipFile(path, 'w') as bundle:
+            for name, body in members.items():
+                bundle.writestr(name, body)
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def test_pinned_archive_extracts_only_case_receipts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path, digest = self.archive(temp, {'entry-probes/raw/supervisor.json': '{}',
+                                               '../escape.json': '{}',
+                                               'entry-probes/../../x/supervisor.json': '{}',
+                                               'entry-probes/not-a-case/supervisor.json': '{}'})
+            work = Path(temp) / 'work'
+            root, actual = load_verified_baseline(path, 'sha256:' + digest, work)
+            self.assertEqual(actual, digest)
+            self.assertEqual(sorted(p.relative_to(work).as_posix() for p in work.rglob('*') if p.is_file()),
+                             ['entry-probes/raw/supervisor.json'])
+
+    def test_invalid_baselines_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path, digest = self.archive(temp, {'entry-probes/raw/supervisor.json': '{}'})
+            corrupt = Path(temp) / 'corrupt.zip'
+            corrupt.write_bytes(b'not a zip')
+            for archive, pinned in [(path, '0' * 64), (path, 'short'), (Path(temp) / 'missing.zip', digest),
+                                    (corrupt, hashlib.sha256(b'not a zip').hexdigest())]:
+                with self.subTest(archive=archive.name, pinned=pinned[:8]):
+                    with self.assertRaises(InvalidBaseline):
+                        load_verified_baseline(archive, pinned, Path(temp) / 'w')
+
+    def test_baseline_integrity_allows_timeouts_only(self):
+        timeout = dict(ordinal=2, case='resolve-addtype', last_stage='before-command-resolution',
+                       issues=['missing-expected-terminal', 'unexpected-timeout-or-exit', 'supervisor-veto'])
+        validate_baseline({'cases': [timeout]})
+        for broken in [dict(timeout, issues=['foreign-or-replayed-receipt']),
+                       dict(timeout, issues=['changed-budgets']),
+                       dict(timeout, issues=['FileNotFoundError'], last_stage='unavailable')]:
+            with self.subTest(issues=broken['issues']):
+                with self.assertRaises(InvalidBaseline):
+                    validate_baseline({'cases': [broken]})
+
+    def test_self_comparison_detected_by_run_nonce(self):
+        with tempfile.TemporaryDirectory() as temp:
+            a, b = Path(temp) / 'a' / 'raw', Path(temp) / 'b' / 'raw'
+            for d, nonce in [(a, '1' * 32), (b, '1' * 32)]:
+                d.mkdir(parents=True)
+                (d / 'supervisor.json').write_text(json.dumps({'nonce': nonce}))
+            self.assertTrue(run_owners(a.parent) & run_owners(b.parent))
+            (b / 'supervisor.json').write_text(json.dumps({'nonce': '2' * 32}))
+            self.assertFalse(run_owners(a.parent) & run_owners(b.parent))
 
 
 if __name__ == '__main__':
