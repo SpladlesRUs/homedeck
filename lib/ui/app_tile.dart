@@ -37,6 +37,8 @@ class AppTile extends StatelessWidget {
     this.selectOnFocusGain = true,
     this.picked = false,
     this.hidden = false,
+    this.homeBadge = false,
+    this.homeFace = false,
   });
 
   final AppRecord app;
@@ -47,6 +49,8 @@ class AppTile extends StatelessWidget {
   /// M82: a hidden game shown because of "Show hidden games": dimmed, with
   /// a hidden badge.
   final bool hidden;
+  final bool homeBadge;
+  final bool homeFace;
 
   /// False on M75 Carousel / XMB rows: a FocusNode that gains focus on its
   /// own (Flutter restoring focus to a node the same game shares with
@@ -71,7 +75,29 @@ class AppTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    var badgeWidth = 0.0;
+    if (homeFace && AppearanceScope.of(context).platformIcons) {
+      final p = TextPainter(
+        text: TextSpan(
+          text: platformBadgeLabel(app),
+          style: DefaultTextStyle.of(context).style.merge(
+            const TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ),
+        textScaler: MediaQuery.textScalerOf(context),
+        textDirection: Directionality.of(context),
+        maxLines: 1,
+      )..layout();
+      badgeWidth = p.width + 18;
+      p.dispose();
+    }
     final base = TileFace(
+      minContentWidth: badgeWidth,
+      wide: homeBadge,
       metrics: metrics,
       focused: focused,
       hovered: hovered,
@@ -112,9 +138,12 @@ class AppTile extends StatelessWidget {
               ),
             if (AppearanceScope.of(context).platformIcons)
               Positioned(
-                left: 6,
-                bottom: 6,
-                child: PlatformBadge(label: platformBadgeLabel(app)),
+                left: homeBadge ? 2 : 6,
+                bottom: homeBadge ? 2 : 6,
+                child: PlatformBadge(
+                  label: platformBadgeLabel(app),
+                  compact: homeBadge,
+                ),
               ),
             if (hidden)
               Positioned(
@@ -378,7 +407,13 @@ class TileFace extends StatefulWidget {
     required this.focused,
     required this.hovered,
     required this.child,
+    this.wide = false,
+    this.minContentWidth = 0,
   });
+
+  /// Enlarged Home cells retain their width when height limits the face.
+  final bool wide;
+  final double minContentWidth;
 
   /// Lift when keyboard / gamepad / mouse focus lands on a tile.
   static const focusedScale = 1.08;
@@ -479,7 +514,12 @@ class TileFaceState extends State<TileFace>
                   key: focused
                       ? const ValueKey('tile-focus-ring')
                       : const ValueKey('tile-face-calm'),
-                  width: side,
+                  width: widget.wide
+                      ? constraints.maxWidth
+                      : math.min(
+                          constraints.maxWidth,
+                          math.max(side, widget.minContentWidth),
+                        ),
                   height: side,
                   padding: EdgeInsets.all(focused ? ring : 0),
                   decoration: BoxDecoration(
@@ -533,15 +573,16 @@ class TileFaceState extends State<TileFace>
 
 /// Store / console badge in a tile corner (Appearance → Platform icons).
 class PlatformBadge extends StatelessWidget {
-  const PlatformBadge({super.key, required this.label});
+  const PlatformBadge({super.key, required this.label, this.compact = false});
 
   final String label;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       key: const ValueKey('tile-platform-badge'),
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      padding: EdgeInsets.symmetric(horizontal: 5, vertical: compact ? 0 : 2),
       decoration: BoxDecoration(
         color: const Color(0xCC0F1722),
         borderRadius: BorderRadius.circular(5),
@@ -549,10 +590,13 @@ class PlatformBadge extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           color: Colors.white,
           fontWeight: FontWeight.w800,
           fontSize: 9,
+          // Keep the requested font size while removing surplus line leading
+          // from short Home cells; raster tests guard the actual glyph ink.
+          height: compact ? 1 : null,
           letterSpacing: 0.5,
         ),
       ),

@@ -1,4 +1,5 @@
 import 'package:homedeck/core/art_file_image.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -280,6 +281,7 @@ class ProfileCluster extends StatelessWidget {
       // GestureDetector alone is Name-only.
       onTap: onFriends,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onFriends,
         child: cluster,
       ),
@@ -327,6 +329,7 @@ class HomeTopBar extends StatelessWidget {
     required this.metrics,
     required this.title,
     required this.now,
+    this.homeLayout = false,
     this.batteryPercent,
     this.fullscreen = false,
     this.pageCount,
@@ -342,6 +345,7 @@ class HomeTopBar extends StatelessWidget {
   });
 
   final HomeDeckMetrics metrics;
+  final bool homeLayout;
   final String title;
   final DateTime now;
   final int? batteryPercent;
@@ -366,6 +370,76 @@ class HomeTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Enlarged small-client chrome needs a second band so status text and
+    // the edit/bell targets remain visible without reducing the text scaler.
+    final reflow =
+        MediaQuery.textScalerOf(context).scale(14) > 14 &&
+        ((homeLayout && MediaQuery.textScalerOf(context).scale(14) > 28) ||
+            MediaQuery.sizeOf(context).width < (homeLayout ? 1100 : 900));
+    if (reflow && homeLayout) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          metrics.padding,
+          8 * metrics.scale,
+          metrics.padding,
+          8 * metrics.scale,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                ProfileCluster(metrics: metrics, onFriends: onFriends),
+                const Spacer(),
+                Flexible(
+                  child: TitlePill(
+                    title: title,
+                    metrics: metrics,
+                    pageCount: pageCount,
+                    page: page,
+                    onSelectPage: onSelectPage,
+                  ),
+                ),
+                SizedBox(width: 8 * metrics.scale),
+                const HintBadge(label: 'RT'),
+                SizedBox(width: 8 * metrics.scale),
+                ClipOval(child: HomeDeckMark(size: 32 * metrics.scale)),
+              ],
+            ),
+            SizedBox(height: 4 * metrics.scale),
+            SizedBox(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (onEdit != null) ...[
+                    HomeEditButton(
+                      metrics: metrics,
+                      active: editActive,
+                      focused: editFocused,
+                      onTap: onEdit!,
+                    ),
+                    SizedBox(width: 8 * metrics.scale),
+                  ],
+                  Flexible(
+                    child: StatusCluster(
+                      reflow: true,
+                      showTail: false,
+                      metrics: metrics,
+                      now: now,
+                      batteryPercent: batteryPercent,
+                      fullscreen: fullscreen,
+                      onNotifications: onNotifications,
+                      bellFocused: bellFocused,
+                      unreadNotifications: unreadNotifications,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: EdgeInsets.fromLTRB(
         metrics.padding,
@@ -374,15 +448,12 @@ class HomeTopBar extends StatelessWidget {
         8 * metrics.scale,
       ),
       child: SizedBox(
-        height: 48 * metrics.scale,
+        height: (reflow ? 150 : 48) * metrics.scale,
         child: Stack(
           children: [
             Align(
-              alignment: Alignment.centerLeft,
-              child: ProfileCluster(
-                metrics: metrics,
-                onFriends: onFriends,
-              ),
+              alignment: reflow ? Alignment.topLeft : Alignment.centerLeft,
+              child: ProfileCluster(metrics: metrics, onFriends: onFriends),
             ),
             Align(
               alignment: Alignment.topCenter,
@@ -395,7 +466,7 @@ class HomeTopBar extends StatelessWidget {
               ),
             ),
             Align(
-              alignment: Alignment.centerRight,
+              alignment: reflow ? Alignment.bottomRight : Alignment.centerRight,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -408,14 +479,17 @@ class HomeTopBar extends StatelessWidget {
                     ),
                     SizedBox(width: 8 * metrics.scale),
                   ],
-                  StatusCluster(
-                    metrics: metrics,
-                    now: now,
-                    batteryPercent: batteryPercent,
-                    fullscreen: fullscreen,
-                    onNotifications: onNotifications,
-                    bellFocused: bellFocused,
-                    unreadNotifications: unreadNotifications,
+                  Flexible(
+                    child: StatusCluster(
+                      reflow: reflow,
+                      metrics: metrics,
+                      now: now,
+                      batteryPercent: batteryPercent,
+                      fullscreen: fullscreen,
+                      onNotifications: onNotifications,
+                      bellFocused: bellFocused,
+                      unreadNotifications: unreadNotifications,
+                    ),
                   ),
                 ],
               ),
@@ -488,6 +562,8 @@ class StatusCluster extends StatelessWidget {
     required this.now,
     this.batteryPercent,
     this.fullscreen = false,
+    this.reflow = false,
+    this.showTail = true,
     this.onNotifications,
     this.bellFocused = false,
     this.unreadNotifications = 0,
@@ -497,6 +573,8 @@ class StatusCluster extends StatelessWidget {
   final DateTime now;
   final int? batteryPercent;
   final bool fullscreen;
+  final bool reflow;
+  final bool showTail;
   final VoidCallback? onNotifications;
 
   /// M79: the Home chrome D-pad focus is on the bell.
@@ -565,90 +643,83 @@ class StatusCluster extends StatelessWidget {
             child: icon,
           )
         : icon;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: 12 * metrics.scale,
-            vertical: 6 * metrics.scale,
-          ),
-          decoration: BoxDecoration(
-            color: HomeDeckColors.pill,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: const Color(0x33FFFFFF)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (onNotifications != null)
-                Semantics(
-                  key: const Key('notifications-open-hit'),
-                  button: true,
-                  label: 'Open notifications',
-                  value: unreadNotifications > 0
-                      ? '$unreadNotifications unread'
-                      : null,
-                  // Ally UIA Invoke needs Semantics.onTap;
-                  // GestureDetector alone is Name-only.
-                  onTap: onNotifications,
-                  child: GestureDetector(
-                    onTap: onNotifications,
-                    child: bell,
-                  ),
-                )
-              else
-                bell,
-              SizedBox(width: 10 * metrics.scale),
-              Text(
-                time,
-                style: TextStyle(
-                  color: AppearanceScope.of(context).text,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14 * metrics.scale,
-                ),
-              ),
-              Text(
-                '  |  $date',
-                style: TextStyle(
-                  color: HomeDeckColors.muted,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 14 * metrics.scale,
-                ),
-              ),
-              if (batteryPercent != null) ...[
-                SizedBox(width: 10 * metrics.scale),
-                Icon(
-                  Icons.battery_full_rounded,
-                  color: Colors.white,
-                  size: 16 * metrics.scale,
-                ),
-                SizedBox(width: 2 * metrics.scale),
-                Text(
-                  '$batteryPercent%',
-                  key: const Key('battery-percent'),
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13 * metrics.scale,
-                  ),
-                ),
-              ],
-              if (fullscreen) ...[
-                SizedBox(width: 10 * metrics.scale),
-                Text(
-                  'FULLSCREEN',
-                  key: const Key('fullscreen-badge'),
-                  style: TextStyle(
-                    color: AppearanceScope.of(context).accent,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 11 * metrics.scale,
-                  ),
-                ),
-              ],
-            ],
-          ),
+    final children = <Widget>[
+      Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: 12 * metrics.scale,
+          vertical: 6 * metrics.scale,
         ),
+        decoration: BoxDecoration(
+          color: HomeDeckColors.pill,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: const Color(0x33FFFFFF)),
+        ),
+        child: _statusLayout([
+          if (onNotifications != null)
+            Semantics(
+              key: const Key('notifications-open-hit'),
+              button: true,
+              label: 'Open notifications',
+              value: unreadNotifications > 0
+                  ? '$unreadNotifications unread'
+                  : null,
+              // Ally UIA Invoke needs Semantics.onTap;
+              // GestureDetector alone is Name-only.
+              onTap: onNotifications,
+              child: GestureDetector(onTap: onNotifications, child: bell),
+            )
+          else
+            bell,
+          SizedBox(width: 10 * metrics.scale),
+          Text(
+            time,
+            style: TextStyle(
+              color: AppearanceScope.of(context).text,
+              fontWeight: FontWeight.w700,
+              fontSize: 14 * metrics.scale,
+            ),
+          ),
+          Text(
+            '  |  $date',
+            style: TextStyle(
+              color: HomeDeckColors.muted,
+              fontWeight: FontWeight.w600,
+              fontSize: 14 * metrics.scale,
+            ),
+          ),
+          if (batteryPercent != null) ...[
+            SizedBox(width: 10 * metrics.scale),
+            Icon(
+              Icons.battery_full_rounded,
+              color: Colors.white,
+              size: 16 * metrics.scale,
+            ),
+            SizedBox(width: 2 * metrics.scale),
+            Text(
+              '$batteryPercent%',
+              key: const Key('battery-percent'),
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 13 * metrics.scale,
+              ),
+            ),
+          ],
+          if (fullscreen) ...[
+            SizedBox(width: 10 * metrics.scale),
+            Text(
+              'FULLSCREEN',
+              key: const Key('fullscreen-badge'),
+              style: TextStyle(
+                color: AppearanceScope.of(context).accent,
+                fontWeight: FontWeight.w800,
+                fontSize: 11 * metrics.scale,
+              ),
+            ),
+          ],
+        ]),
+      ),
+      if (showTail) ...[
         SizedBox(width: 8 * metrics.scale),
         const HintBadge(label: 'RT'),
         SizedBox(width: 8 * metrics.scale),
@@ -662,8 +733,20 @@ class StatusCluster extends StatelessWidget {
           child: ClipOval(child: HomeDeckMark(size: 32 * metrics.scale)),
         ),
       ],
-    );
+    ];
+    return reflow
+        ? Wrap(
+            spacing: 4 * metrics.scale,
+            runSpacing: 4 * metrics.scale,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: children,
+          )
+        : Row(mainAxisSize: MainAxisSize.min, children: children);
   }
+
+  Widget _statusLayout(List<Widget> children) => reflow
+      ? Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: children)
+      : Row(mainAxisSize: MainAxisSize.min, children: children);
 }
 
 /// One-shot slide-in when the tab dock remounts after idle/folder hide.
@@ -835,6 +918,23 @@ class TabDock extends StatelessWidget {
 }
 
 class CornerHints extends StatelessWidget {
+  static double reservedHeight(BuildContext context, HomeDeckMetrics metrics) {
+    final p = TextPainter(
+      text: TextSpan(
+        text: 'Ag',
+        style: TextStyle(
+          fontSize: 13 * metrics.scale,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final height = p.height + 16 + 14 * metrics.scale;
+    p.dispose();
+    return height > 52 * metrics.scale ? height : 52 * metrics.scale;
+  }
+
   const CornerHints({
     super.key,
     required this.metrics,

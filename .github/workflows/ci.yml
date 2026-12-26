@@ -34,6 +34,13 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_media_art_path_test.ps1
       - name: Test
         run: flutter test
+      - name: Upload Home Segoe raster evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: home-font-paint
+          path: build/home-paint-evidence
+          if-no-files-found: ignore
       - name: Layout timing measurement contract (raw query/send overhead retained)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_layout_timing_test.ps1

@@ -78,17 +78,32 @@ class HomeGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final grid = Padding(
-      padding: EdgeInsets.all(16 * metrics.scale),
+      padding: EdgeInsets.symmetric(
+        horizontal: 16 * metrics.scale,
+        vertical:
+            (metrics.size.height < 500 &&
+                    MediaQuery.textScalerOf(context).scale(14) > 14
+                ? 0
+                : 16) *
+            metrics.scale,
+      ),
       child: Column(
         children: [
           for (var row = 0; row < metrics.rows; row++) ...[
-            if (row > 0) SizedBox(height: metrics.gap),
+            if (row > 0)
+              SizedBox(
+                height:
+                    metrics.size.height < 500 &&
+                        MediaQuery.textScalerOf(context).scale(14) > 28
+                    ? 2 * metrics.scale
+                    : metrics.gap,
+              ),
             Expanded(
               child: Row(
                 children: [
                   for (var col = 0; col < columns; col++) ...[
                     if (col > 0) SizedBox(width: metrics.gap),
-                    Expanded(child: _cell(row * columns + col)),
+                    Expanded(child: _cell(context, row * columns + col)),
                   ],
                 ],
               ),
@@ -108,7 +123,7 @@ class HomeGrid extends StatelessWidget {
     );
   }
 
-  Widget _cell(int local) {
+  Widget _cell(BuildContext context, int local) {
     final index = pageStart + local;
     final id = local < slots.length ? slots[local] : null;
     if (id != null) {
@@ -135,6 +150,10 @@ class HomeGrid extends StatelessWidget {
         return AppTile(
           key: ValueKey('tile-${app.id}'),
           app: app,
+          homeFace: true,
+          homeBadge:
+              metrics.size.height < 500 &&
+              MediaQuery.textScalerOf(context).scale(14) > 14,
           metrics: metrics,
           iconFile: controller.iconFile(app),
           coverFile: controller.artFor(app)?.artCover,
@@ -257,6 +276,7 @@ class HomePagedView extends StatelessWidget {
         Expanded(
           child: GlassPanel(
             child: _withHeader(
+              context,
               HomeGrid(
                 controller: controller,
                 metrics: metrics,
@@ -291,7 +311,7 @@ class HomePagedView extends StatelessWidget {
 }
 
 extension on HomePagedView {
-  Widget _withHeader(Widget grid) {
+  Widget _withHeader(BuildContext context, Widget grid) {
     final top = page == 0 ? header : null;
     if (top == null) {
       return grid;
@@ -301,7 +321,8 @@ extension on HomePagedView {
         Padding(
           padding: EdgeInsets.fromLTRB(
             16 * metrics.scale,
-            14 * metrics.scale,
+            (MediaQuery.textScalerOf(context).scale(14) > 28 ? 0 : 14) *
+                metrics.scale,
             16 * metrics.scale,
             0,
           ),

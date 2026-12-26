@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "notifications": [
+    {
+      "id": "synthetic-scan-19",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:19Z",
+      "title": "Synthetic 19",
+      "detail": "Offline fixture detail 19",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-18",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:18Z",
+      "title": "Synthetic 18",
+      "detail": "Offline fixture detail 18",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-17",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:17Z",
+      "title": "Synthetic 17",
+      "detail": "Offline fixture detail 17",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-16",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:16Z",
+      "title": "Synthetic 16",
+      "detail": "Offline fixture detail 16",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-15",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:15Z",
+      "title": "Synthetic 15",
+      "detail": "Offline fixture detail 15",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-14",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:14Z",
+      "title": "Synthetic 14",
+      "detail": "Offline fixture detail 14",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-13",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:13Z",
+      "title": "Synthetic 13",
+      "detail": "Offline fixture detail 13",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-12",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:12Z",
+      "title": "Synthetic 12",
+      "detail": "Offline fixture detail 12",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-11",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:11Z",
+      "title": "Synthetic 11",
+      "detail": "Offline fixture detail 11",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-10",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:10Z",
+      "title": "Synthetic 10",
+      "detail": "Offline fixture detail 10",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-09",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:09Z",
+      "title": "Synthetic 9",
+      "detail": "Offline fixture detail 9",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-08",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:08Z",
+      "title": "Synthetic 8",
+      "detail": "Offline fixture detail 8",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-07",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:07Z",
+      "title": "Synthetic 7",
+      "detail": "Offline fixture detail 7",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-06",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:06Z",
+      "title": "Synthetic 6",
+      "detail": "Offline fixture detail 6",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-05",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:05Z",
+      "title": "Synthetic 5",
+      "detail": "Offline fixture detail 5",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-04",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:04Z",
+      "title": "Synthetic 4",
+      "detail": "Offline fixture detail 4",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-03",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:03Z",
+      "title": "Synthetic 3",
+      "detail": "Offline fixture detail 3",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-02",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:02Z",
+      "title": "Synthetic 2",
+      "detail": "Offline fixture detail 2",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-01",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:01Z",
+      "title": "Synthetic 1",
+      "detail": "Offline fixture detail 1",
+      "read": false
+    },
+    {
+      "id": "synthetic-scan-00",
+      "kind": "scan-error",
+      "at": "2026-01-01T00:00:00Z",
+      "title": "Synthetic 0",
+      "detail": "Offline fixture detail 0",
+      "read": false
+    }
+  ]
+}

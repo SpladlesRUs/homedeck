@@ -126,10 +126,11 @@ Check the entire query and caret vertically (and the trailing caret
 horizontally), filter chips including their focus borders, active filter pill,
 hints, headings, keyboard labels and both selected result lines. No label may
 clip vertically. Exercise chip focus and activation with the keyboard and
-repeat via pointer taps. Preserve the selected result through resize and
-filter changes. Recheck 200% before signing off; the earlier pass remains a
-regression gate. Synthetic tests supplement, but do not replace, this device
-qualification.
+repeat via pointer taps. The selected result is preserved through resize.
+Changing or clearing a filter resets the selection to the first result (M87),
+so one Up reaches the chips. Recheck 200% before signing off; the earlier pass
+remains a regression gate. Synthetic tests supplement, but do not replace, this
+device qualification.
 
 `search_text_clip_test.dart` adds three retained-225% cases, one for each
 client/DPI pair. They check glyph boxes against paragraph height and every
