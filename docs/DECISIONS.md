@@ -5554,3 +5554,89 @@ Search and Settings ignoring the stick, the Settings row off / on with
 persistence, and the 960×600 fit. CI adds `tool/windows_right_stick_smoke.ps1`
 (row, state peer, Esc, restart; 0 launches). The physical stick is
 record-only in `docs/proof/m93-ally-checklist.md`.
+
+### M92 Settings "Custom music" (a user audio file as home music)
+
+**Why this gap.** After M91 (Input "Swap A/B and X/Y", #123, merged) the
+remaining offline iiSU Settings items in `docs/parity-gap.md` are "Add
+Custom Music" and a Motion page. Custom music ranked first ("how often a
+handheld user would notice"): it is audible on every Home visit, iiSU's
+Settings → Audio has it next to the home music choice, and HomeDeck could
+only loop one of its own ten tracks. The Motion page is fixed-value polish.
+Custom music is offline, controller-only, and independent of M91 (Audio,
+not Input; no gamepad mapping touched; UIA x 215-218, not 212-214).
+
+- **Setting.** `AudioPrefs.customMusic` (full path; written only when set)
+  and `homeTrack = kHomeMusicCustom` (-2), which is valid only while a file
+  is set (`normalizeHomePick`; a hand-edited -2 with no file loads as
+  Shuffle). Removing the file turns a custom pick into Shuffle and writes
+  neither key.
+- **Rows.** Settings → **Custom music**, right after "Home music": value
+  `None` or the file name without its extension; A / Enter / tap opens the
+  browser. The Home music row now cycles Shuffle → track 1 … 10 → `<file>
+  (custom)` (only while a file is set) → Shuffle, so the user can switch
+  between their song and the playlist without re-picking.
+- **Browser** (`lib/core/custom_music.dart` `MusicPickerSession`,
+  `lib/ui/custom_music_picker.dart`). A centered panel over Settings with a
+  scrim that takes taps. Starting places: `HOMEDECK_MUSIC_ROOTS` entries
+  (`;`-separated, for harnesses), the user's Music, Downloads and home
+  folders, then the drives (`GetLogicalDrives`, never probed). A folder
+  lists its visible subfolders, then its audio files (`.mp3 .m4a .aac .wav
+  .wma .flac .ogg`), both sorted, at most 400, off the UI isolate; it opens
+  on its first audio file. D-pad moves, A opens a folder or picks a file,
+  B goes up one folder (a starting place or drive root returns to the
+  starting places, selecting where you came from) and from the starting
+  places closes the browser. While a file is set the first row is "Stop
+  using custom music". Picking or removing closes the browser; Settings
+  stays open with focus on the Custom music row. The browser never takes
+  Flutter focus: the Settings row keeps it, and its own Enter (the ListTile
+  consumes Enter before HomeScreen's shortcuts) is routed to A in the
+  browser. The selected row stays revealed on moves, new listings, resize
+  and text scale. Nothing in the browser can launch.
+- **Playback** (`MenuMusicController.setCustomMusic` / `clearCustomMusic`,
+  `MenuMusicPlayer.playFile` → audioplayers `DeviceFileSource`). Same rules
+  as a picked track (M90): plays now after a short fade and loops; while
+  off / paused / ducked it plays on the next enable / resume / unduck; the
+  next start plays it. A missing file (checked before opening) or one the
+  player cannot open falls back to the playlist at once, marks
+  `customFailed` and walks the playlist instead of retrying every loop; the
+  pick and path stay saved so a reinserted SD card works on the next start
+  or pick. Shuffle chosen while the file plays lets it finish, then the
+  playlist resumes. Skip moves to the playlist. Trace: `custom_music_open`,
+  `custom_music_set`, `custom_music_cleared`, `music_custom_play`,
+  `music_custom_failed`.
+- **UIA (x slots 215-218; 219 spare; 212-214 are M91's).** Native
+  `SettingsUiaPeer`s: `settings-custom-music` Button (Name `Custom music:
+  <None|file>`, shown while Settings is open and the browser closed; Invoke
+  opens the browser), `custom-music-state` Text (`file=<none|name>
+  failed=<bool> picker=closed` or `... picker=<roots|folder> path=<folder>
+  focus=<name|remove|none> items=<n> busy=<bool>`), `custom-music-select`
+  Button (Invoke = A in the browser) and `custom-music-back` Button (Invoke
+  = B in the browser), both shown only while the browser is open.
+  MethodChannel `setCustomMusicPeers {rowVisible, rowName, status,
+  pickerOpen, seq}` (stale `seq` ignored) and `customMusicPeer
+  <open|select|back>` back to Dart. `home-music-state` gains `pick=custom`
+  / `now=custom`.
+
+Tests: `test/core/custom_music_test.dart` (cycle with / without a file,
+labels, JSON round-trip and clearing, listing order / filtering, browser
+navigation, remove row, empty folder, late listing after dispose, playback:
+plays + loops + saves, missing / unplayable fallback, replace, remove,
+Shuffle while playing, paused / ducked / off, restart, gone at start, Skip)
+and `test/ui/custom_music_test.dart` (row + peer gating, D-pad + Enter pick
+keeps Settings open on the row with 0 launches, B up then close, tap select
+/ tap pick, remove row, Home music cycles through the file, peers only
+while Settings is open, restart plays the file, the scrim blocks taps and a
+one-tap Home launch still works after B B, 40-file list at 960×600/150%
+keeps the selection on screen, callback disposal).
+
+CI: `tool/windows_custom_music_smoke.ps1` — fixture `Songs` folder via
+`HOMEDECK_MUSIC_ROOTS`; Invoke `settings-custom-music`, `custom-music-select`
+into the folder, `{DOWN}` / `{UP}`, select the WAV → saved (`customMusic`,
+`homeTrack` -2), rows renamed, Settings open; Esc; restart keeps it;
+`custom-music-back` closes the browser; the remove row clears it; restart
+is `file=none` / Shuffle. Playback (`now=custom`) is record-only (runners
+may lack an audio device); 0 fixture launches, 0 `launch_dispatch`, 0 hung
+probes.
+
+Checklist: `docs/proof/m92-ally-checklist.md`.
