@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -438,6 +439,51 @@ void main() {
       music.dispose();
     });
 
+    test('removing the file while its loop restart is opening is not a '
+        'failure', () async {
+      // CI #124 @ 354d1e8: the loop restart's open was interrupted by the
+      // removal's playlist switch and threw; failed=true stuck.
+      final player = _GatedFilePlayer();
+      final music = _music(player);
+      await music.start();
+      await music.setCustomMusic(_song);
+      expect(player.plays.last, _song);
+      player.gate = Completer<void>();
+      player.emitComplete();
+      await _settle();
+      expect(player.opening, isTrue);
+      await music.clearCustomMusic();
+      expect(player.plays.last, _asset(3));
+      player.gate!.completeError(StateError('stopped'));
+      await _settle();
+      await _settle();
+      expect(music.customFailed, isFalse);
+      expect(music.playingCustom, isFalse);
+      expect(music.customMusic, isNull);
+      expect(player.plays.last, _asset(3));
+      music.dispose();
+    });
+
+    test('replacing the file while the old one is opening plays the new one',
+        () async {
+      final player = _GatedFilePlayer();
+      final music = _music(player);
+      await music.start();
+      final firstGate = player.gate = Completer<void>();
+      final first = music.setCustomMusic(_song);
+      await _settle();
+      expect(player.opening, isTrue);
+      player.gate = null;
+      await music.setCustomMusic(_other);
+      expect(player.plays.last, _other);
+      firstGate.completeError(StateError('stopped'));
+      await first;
+      expect(player.plays.last, _other);
+      expect(music.customFailed, isFalse);
+      expect(music.playingCustom, isTrue);
+      music.dispose();
+    });
+
     test('skip next leaves the file for the playlist', () async {
       final player = SilentMenuMusicPlayer();
       final music = _music(player);
@@ -449,4 +495,25 @@ void main() {
       music.dispose();
     });
   });
+}
+
+/// [playFile] waits on [gate] (when set); completing it with an error is
+/// an open interrupted by another play's stop.
+class _GatedFilePlayer extends SilentMenuMusicPlayer {
+  Completer<void>? gate;
+  var opening = false;
+
+  @override
+  Future<void> playFile(String path) async {
+    final wait = gate;
+    if (wait != null) {
+      opening = true;
+      try {
+        await wait.future;
+      } finally {
+        opening = false;
+      }
+    }
+    await super.playFile(path);
+  }
 }

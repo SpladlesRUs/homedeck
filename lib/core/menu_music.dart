@@ -532,8 +532,19 @@ class MenuMusicController extends ChangeNotifier {
     var loaded = false;
     final custom = _custom ? customMusic : null;
     if (custom != null) {
+      final gen = _sourceGen;
       loaded =
           _fileExists(custom) && await _safe(() => _player.playFile(custom));
+      if (_disposed ||
+          gen != _sourceGen ||
+          !_custom ||
+          customMusic != custom) {
+        // Superseded while the file was opening (removed, replaced, Skip):
+        // the newer switch owns the player. Its stop can make this open
+        // throw, which is not a file failure (CI #124 @ 354d1e8: remove
+        // during the loop restart left failed=true).
+        return;
+      }
       if (loaded) {
         _customFailed = false;
         ScanTrace.write('music_custom_play');
