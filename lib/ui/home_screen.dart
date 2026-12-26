@@ -3288,11 +3288,16 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Bumped when the browser closes: Settings then reveals the focused
+  /// (or the Custom music) row in full (Ally #124 C2).
+  int _musicPickerCloses = 0;
+
   void _closeMusicPicker() {
     final session = _musicPicker;
     if (session == null) {
       return;
     }
+    _musicPickerCloses += 1;
     session.removeListener(_onMusicPicker);
     session.dispose();
     if (mounted) {
@@ -11280,6 +11285,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         onHomeTrack: (_) => _cycleHomeMusic(),
                         customMusic: _customMusic,
                         onCustomMusic: _customMusicRowPressed,
+                        revealRequest: Object.hash(
+                          _musicPickerCloses,
+                          _customMusic,
+                        ),
                         musicVolume:
                             widget.music?.musicVolume ??
                             _library.state.audio.musicVolume,

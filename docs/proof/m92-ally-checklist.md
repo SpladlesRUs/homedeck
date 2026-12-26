@@ -97,6 +97,10 @@ size, DPI, system volume, and a screenshot. Client sizes: 1280×800 at 96 DPI,
       `Custom music: <name>`, `home-music-state` `pick=custom now=custom`,
       `failed=false`. You hear the song within about 2 s (short fade, no
       overlap).
+- [ ] **Row in view after the pick (#124 C2 follow-up).** At 960×600 @144
+      and 1280×800 @96, the Custom music row's UIA bounds, description
+      included, are fully inside the Settings viewport after the browser
+      closes.
 - [ ] **Escape.** `{ESC}`: Settings closes; read UIA; the tab did not
       change; the song keeps playing.
 - [ ] **Loop (optional).** Let the song end: it starts again (`now=custom`).

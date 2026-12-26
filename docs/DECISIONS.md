@@ -5640,3 +5640,14 @@ may lack an audio device); 0 fixture launches, 0 `launch_dispatch`, 0 hung
 probes.
 
 Checklist: `docs/proof/m92-ally-checklist.md`.
+
+**Ally follow-up (#124 @ 7d19e7f, C2).** After a pick the Custom music
+row's value grew from `None` to the file name, its description wrapped and
+the row grew past the Settings viewport (960×600 @144: 4 px of the
+description visible; 1280×800 @96: 2 px), still clipped 2.7 s later. With
+the browser driven by UIA peers the row was never focused, so nothing
+scrolled it at all. Settings now re-reveals the focused row whenever its
+height changes, and on every browser close or file change (HomeScreen's
+`revealRequest`) brings the focused row, or with none focused the Custom
+music row, fully into view, description included. Widget tests at both
+client sizes (D-pad + Enter and peer routes) fail on 7d19e7f and pass.

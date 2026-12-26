@@ -448,4 +448,84 @@ void main() {
     callback!('select');
     expect(harness.music.customMusic, isNull);
   });
+
+  // Ally #124 @ 7d19e7f C2: after the pick the Custom music row grew (its
+  // value went from None to the file name and the description wrapped) and
+  // its bottom was clipped by the Settings viewport.
+  for (final (size, dpr) in [
+    (const Size(1440, 900), 1.5),
+    (const Size(1280, 800), 1.0),
+  ]) {
+    for (final route in ['keys', 'peers']) {
+      testWidgets('after a pick the Custom music row is fully inside the '
+          'Settings viewport ($route, ${size.width ~/ dpr}x'
+          '${size.height ~/ dpr} @ ${(dpr * 96).round()} DPI)', (
+        tester,
+      ) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = dpr;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final harness = await createHarnessForWidgets(tester);
+        await addSampleAppsForWidgets(tester, harness);
+        final root = p.join(harness.directory.path, 'Songs');
+        Directory(p.join(root, 'More')).createSync(recursive: true);
+        File(p.join(root, 'Fixture Theme.wav')).writeAsStringSync('x');
+        File(p.join(root, 'Zed.wav')).writeAsStringSync('x');
+        HomeScreen.musicRoots = () => [root];
+        HomeScreen.musicLister = (path) async => listMusicFolderSync(path);
+        addTearDown(() {
+          HomeScreen.musicRoots = null;
+          HomeScreen.musicLister = null;
+        });
+        await pumpHomeDeck(tester, harness);
+        await _openSettings(tester, harness);
+        if (route == 'keys') {
+          for (var i = 0; i < 40 && !_focusOn(kSettingsCustomMusicId); i++) {
+            await sendArrow(tester, LogicalKeyboardKey.arrowDown);
+          }
+          expect(_focusOn(kSettingsCustomMusicId), isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        } else {
+          WindowsNativeBridge.onCustomMusicPeer!('open');
+        }
+        await _pumpMore(tester);
+        expect(_picker, findsOneWidget);
+        if (route == 'keys') {
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        } else {
+          WindowsNativeBridge.onCustomMusicPeer!('select');
+        }
+        await _pumpMore(tester);
+        expect(HomeScreen.customMusicPeerStatus, contains('focus=Fixture'));
+        if (route == 'keys') {
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        } else {
+          WindowsNativeBridge.onCustomMusicPeer!('select');
+        }
+        await _pumpMore(tester);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(_picker, findsNothing);
+        expect(_customValue(tester), 'Fixture Theme');
+
+        final viewport = tester.getRect(
+          find
+              .descendant(
+                of: find.byKey(const Key('settings-panel')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        final row = tester.getRect(find.byKey(const Key(kSettingsCustomMusicId)));
+        final description = tester.getRect(
+          find.text('Loop one of your own songs as home music. A picks a file'),
+        );
+        expect(row.top, greaterThanOrEqualTo(viewport.top - 0.5));
+        expect(row.bottom, lessThanOrEqualTo(viewport.bottom + 0.5));
+        expect(description.bottom, lessThanOrEqualTo(viewport.bottom + 0.5));
+        expect(tester.takeException(), isNull);
+        expect(harness.adapter.launchCount, 0);
+      });
+    }
+  }
 }
