@@ -5349,3 +5349,61 @@ switch back, restart opens Home; 0 fixture launches, 0 `launch_dispatch`,
 0 hung probes.
 
 Checklist: `docs/proof/m89-ally-checklist.md`.
+
+### M90 Settings "Home music" (Shuffle or one looped track)
+
+**Why this gap.** `docs/parity-gap.md` still lists no offline gap; its
+ranked items are the owner-deferred physical controller pass and the
+unconfirmed AMD crash, and Friends / online notifications / art scraping
+are out of scope. Our iiSU study's own prioritized list
+(`docs/research/iisu-findings.md`, §2 item 11) asks to "expose a music
+picker and volume in Settings", and iiSU's Settings → Audio has a **home
+music** choice ("iiSU Home Menu Theme"). HomeDeck had the toggle and the
+volume but no way to choose what plays: every start was a random track.
+It is offline, controller / keyboard reachable and audible on the device,
+and it ranked above the study's "optional later" motion page and above
+custom music (which needs a file picker and file-backed playback).
+
+- **Setting.** `AudioPrefs.homeTrack`: `kHomeMusicShuffle` (-1, default)
+  or a playlist index 0-9 (`lib/core/home_music.dart`; missing / bad /
+  out-of-range values load as Shuffle). Only a chosen track is written
+  (`"audio": {..., "homeTrack": 3}`), so existing `library.json` files are
+  unchanged until the user picks a track.
+- **Row.** Settings → **Home music**, right after "Menu music". A / Enter /
+  tap cycles Shuffle → track 1 … track 10 → Shuffle; the value (Shuffle or
+  the track title) shows on the right and ellipsizes only if it really
+  overflows (the longest title fits 960×600/150%). Settings still ignores
+  Enter / A until a row is focused; the row is far below the first D-pad
+  stop, so the Settings focus smoke order is unchanged. Picking never
+  changes tab or focus and never launches.
+- **Playback** (`MenuMusicController.setHomeTrack`). A track plays at once
+  (short fade out, fade in) and loops when it ends; Shuffle keeps the
+  current track and walks on from it in order (pre-M90 behaviour). While
+  music is off, paused (Now playing) or ducked (a game is running) the pick
+  is saved and the next enable / resume / unduck plays the picked track
+  rather than resuming the old one. The next start plays the saved track
+  instead of a random one. Skip on Now playing still moves to the next
+  track; with a pick set, that track then loops until the next start.
+- **UIA (x slots 210-211; 212-214 spare).** Native `SettingsUiaPeer`s
+  (Flutter Semantics never reaches AutomationId, M59):
+  `settings-home-music` Button (Name `Home music: <Shuffle|title>`, shown
+  while Settings is open, Invoke = A on the row; ignored while closed) and
+  `home-music-state` Text (`pick=<shuffle|menu-NN> now=<menu-NN>`, shown on
+  Home / Library). MethodChannel `setHomeMusicPeers {rowVisible, rowName,
+  status, seq}` (stale `seq` ignored) and `homeMusicPeer` back to Dart.
+  Trace: `home_music_set pick=<n>`.
+
+Tests: `test/core/home_music_test.dart` (cycle / normalize / labels, JSON,
+start on the pick, loop, switch while playing / paused / ducked / off,
+Shuffle walks on, Skip) and `test/ui/home_music_test.dart` (default
+Shuffle, row plays + loops + saves without leaving Settings, wrap to
+Shuffle, restart plays the pick, music off, Enter ignored until a row is
+focused, peer only while Settings is open, peer callback disposal,
+960×600/150% fit, one-tap Home launch after closing Settings).
+
+CI: `tool/windows_home_music_smoke.ps1` — fresh profile is Shuffle, Invoke
+`settings-home-music` twice → track 2 (saved, Settings open), Esc read
+back, restart plays track 2, 9 more Invokes wrap to Shuffle (key removed),
+restart is Shuffle; 0 fixture launches, 0 `launch_dispatch`, 0 hung probes.
+
+Checklist: `docs/proof/m90-ally-checklist.md`.

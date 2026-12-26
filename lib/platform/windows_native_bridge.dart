@@ -514,6 +514,10 @@ class WindowsNativeBridge {
         onStartPagePeer?.call();
         return;
       }
+      if (call.method == 'homeMusicPeer') {
+        onHomeMusicPeer?.call();
+        return;
+      }
       if (call.method == 'collectionHomePeer') {
         final value = call.arguments;
         final handler = onCollectionHomePeer;
@@ -1015,6 +1019,40 @@ class WindowsNativeBridge {
     }
   }
 
+  /// Settings `settings-home-music` peer Invoked (pick the next Home
+  /// music: Shuffle → track 1 … 10 → Shuffle).
+  static void Function()? onHomeMusicPeer;
+
+  static int _homeMusicPeerSeq = 0;
+
+  /// M90 Settings "Home music" peers (x slots 210-211; 212-214 spare):
+  /// `settings-home-music` Button (Name [rowName]) while [rowVisible], and
+  /// the `home-music-state` Text (Name [status]) while [status] is not
+  /// empty. Carries a rising `seq` like [setStartPagePeers].
+  static Future<void> setHomeMusicPeers({
+    required bool rowVisible,
+    required String rowName,
+    required String status,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_homeMusicPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setHomeMusicPeers', <String, Object?>{
+        'rowVisible': rowVisible,
+        'rowName': rowName,
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   /// M86 collection Home / reorder peer Invoked: `pin`, `unpin`, `open`,
   /// `reorder`, `drop` or `cancel`.
   static void Function(String action)? onCollectionHomePeer;
@@ -1214,10 +1252,10 @@ class WindowsNativeBridge {
     final seq = ++_musicStatePeerSeq;
     _ensureListening();
     try {
-      await _channel.invokeMethod<void>(
-        'setMusicStatePeer',
-        <String, Object?>{'status': status, 'seq': seq},
-      );
+      await _channel.invokeMethod<void>('setMusicStatePeer', <String, Object?>{
+        'status': status,
+        'seq': seq,
+      });
     } on MissingPluginException {
       // Tests / non-runner hosts.
     } on PlatformException {

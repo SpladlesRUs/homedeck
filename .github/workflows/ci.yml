@@ -230,6 +230,16 @@ jobs:
         with:
           name: smoke-start-page
           path: smoke-start-page
+      - name: Home music smoke (Settings "Home music" via settings-home-music UIA peer; Shuffle -> tracks -> Shuffle, saved pick survives restart; 0 launches, 0 launch_dispatch)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_home_music_smoke.ps1
+      - name: Upload home music screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-home-music
+          path: smoke-home-music
       - name: Game detail smoke (open via UIA and `-`, pin toggle, back to the same tile, Play launches)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell

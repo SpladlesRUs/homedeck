@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:homedeck/core/home_music.dart';
 import 'package:homedeck/core/menu_playlist.dart';
 import 'package:homedeck/core/models/audio_prefs.dart';
 import 'package:homedeck/core/scan_trace.dart';
@@ -120,6 +121,9 @@ class MenuMusicController extends ChangeNotifier {
   // stops (a late duck pause must not silence an unduck that resumed).
   var _duckGen = 0;
   DateTime? _launchDuckAt;
+  // A Home music pick made while paused or ducked: the next resume plays
+  // the picked track instead of resuming the old one.
+  var _switchPending = false;
   var _disposed = false;
   Timer? _fade;
   Completer<void>? _fadeDone;
@@ -131,6 +135,12 @@ class MenuMusicController extends ChangeNotifier {
   bool get musicEnabled => _prefs.musicEnabled;
 
   double get musicVolume => _prefs.musicVolume;
+
+  /// M90 Settings "Home music": [kHomeMusicShuffle] or the looped track.
+  int get homeTrack =>
+      normalizeHomeTrack(_prefs.homeTrack, length: tracks.length);
+
+  bool get _looping => homeTrack != kHomeMusicShuffle;
 
   int get currentIndex => _index;
 
@@ -167,10 +177,56 @@ class MenuMusicController extends ChangeNotifier {
       _report('music_start');
       return;
     }
-    _index = MenuPlaylist.startIndex(
-      length: tracks.length,
-      randomInt: _randomInt,
-    );
+    _index = _looping
+        ? homeTrack
+        : MenuPlaylist.startIndex(length: tracks.length, randomInt: _randomInt);
+    await _playCurrent(fade: fadeIn);
+  }
+
+  /// Settings "Home music": Shuffle keeps the current track and walks on
+  /// from it; a track plays now (after a short fade) and then loops. While
+  /// music is off, paused or ducked the pick only takes effect on the next
+  /// play / resume.
+  Future<void> setHomeTrack(int pick) async {
+    final next = normalizeHomeTrack(pick, length: tracks.length);
+    if (_disposed || next == homeTrack) {
+      return;
+    }
+    _prefs = _prefs.copyWith(homeTrack: next);
+    if (next == kHomeMusicShuffle) {
+      // A pending switch stays: the next resume plays [_index] (the track
+      // the title already shows) and walks on from it.
+      notifyListeners();
+      await _save();
+      return;
+    }
+    final audible = _started && _playing && !_ducked && _prefs.musicEnabled;
+    if (next == _index && (audible || !_switchPending)) {
+      _switchPending = false;
+      notifyListeners();
+      await _save();
+      return;
+    }
+    _index = next;
+    notifyListeners();
+    await _save();
+    if (!audible) {
+      // Not started / disabled: start() and setEnabled() play [_index].
+      // Paused / ducked: the resume plays it instead of the old track.
+      _switchPending = _started && _playerLoaded;
+      return;
+    }
+    _switchPending = false;
+    await _fadeTo(0, fadeOut);
+    if (_disposed || _index != next) {
+      return;
+    }
+    if (_ducked || !_prefs.musicEnabled) {
+      // Ducked or turned off during the fade: the old track is still
+      // loaded, so the next resume must play the pick.
+      _switchPending = true;
+      return;
+    }
     await _playCurrent(fade: fadeIn);
   }
 
@@ -190,7 +246,7 @@ class MenuMusicController extends ChangeNotifier {
     if (_ducked) {
       return;
     }
-    if (_playing) {
+    if (_playing && !_switchPending) {
       await _resumePlayer();
       await _fadeTo(_prefs.musicVolume, fadeIn);
       return;
@@ -262,6 +318,10 @@ class MenuMusicController extends ChangeNotifier {
       _report('music_unduck');
       return;
     }
+    if (_switchPending && _playing) {
+      await _playCurrent(fade: fadeIn);
+      return;
+    }
     await _resumePlayer();
     if (gen != _duckGen) {
       return;
@@ -292,7 +352,10 @@ class MenuMusicController extends ChangeNotifier {
     if (_disposed || !_prefs.musicEnabled || tracks.isEmpty) {
       return;
     }
-    _index = MenuPlaylist.nextIndex(_index, tracks.length);
+    // A chosen Home music track loops; Shuffle walks on.
+    if (!_looping) {
+      _index = MenuPlaylist.nextIndex(_index, tracks.length);
+    }
     notifyListeners();
     await _playCurrent(fade: Duration.zero);
   }
@@ -320,6 +383,11 @@ class MenuMusicController extends ChangeNotifier {
       await start();
       return;
     }
+    if (_switchPending) {
+      notifyListeners();
+      await _playCurrent(fade: fadeIn);
+      return;
+    }
     await _resumePlayer();
     _playing = true;
     notifyListeners();
@@ -328,6 +396,7 @@ class MenuMusicController extends ChangeNotifier {
   Future<void> _playCurrent({required Duration fade}) async {
     final asset = tracks[_index];
     _playing = true;
+    _switchPending = false;
     await _safe(() => _player.setVolume(0));
     _outputVolume = 0;
     if (await _safe(() => _player.playAsset(MenuPlaylist.playerAsset(asset)))) {

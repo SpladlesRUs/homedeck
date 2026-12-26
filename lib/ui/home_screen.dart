@@ -34,6 +34,7 @@ import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/power_resume.dart';
 import 'package:homedeck/core/scan_trace.dart';
+import 'package:homedeck/core/home_music.dart';
 import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/core/ui_clicks.dart';
 import 'package:homedeck/core/window_mode.dart';
@@ -137,6 +138,14 @@ class HomeScreen extends StatefulWidget {
   /// Last `settings-start-page` peer Name computed (empty = hidden); read
   /// by tests.
   static String startPageRowPeerName = '';
+
+  /// Last `home-music-state` Name computed (e.g. `pick=shuffle
+  /// now=menu-01`); read by tests.
+  static String homeMusicPeerStatus = '';
+
+  /// Last `settings-home-music` peer Name computed (empty = hidden); read
+  /// by tests.
+  static String homeMusicRowPeerName = '';
 
   /// Last `appearance-state` Name computed; read by tests.
   static String appearancePeerStatus = '';
@@ -544,6 +553,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onCollectionHomePeer = _collectionHomePeerFromNative;
     WindowsNativeBridge.onDockRevealPeer = _dockRevealPeerFromNative;
     WindowsNativeBridge.onStartPagePeer = _startPagePeerFromNative;
+    WindowsNativeBridge.onHomeMusicPeer = _homeMusicPeerFromNative;
     WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
@@ -706,6 +716,20 @@ class _HomeScreenState extends State<HomeScreen> {
     if (Platform.isWindows && _sentStartPagePeers.isNotEmpty) {
       unawaited(
         WindowsNativeBridge.setStartPagePeers(
+          rowVisible: false,
+          rowName: '',
+          status: '',
+        ),
+      );
+    }
+    if (WindowsNativeBridge.onHomeMusicPeer == _homeMusicPeerFromNative) {
+      WindowsNativeBridge.onHomeMusicPeer = null;
+    }
+    HomeScreen.homeMusicPeerStatus = '';
+    HomeScreen.homeMusicRowPeerName = '';
+    if (Platform.isWindows && _sentHomeMusicPeers.isNotEmpty) {
+      unawaited(
+        WindowsNativeBridge.setHomeMusicPeers(
           rowVisible: false,
           rowName: '',
           status: '',
@@ -3021,6 +3045,64 @@ class _HomeScreenState extends State<HomeScreen> {
     _click(UiClick.select);
     ScanTrace.write('start_page_set page=$next');
     unawaited(_library.setStartPage(next));
+  }
+
+  String _sentHomeMusicPeers = '';
+
+  int get _homeTrack =>
+      widget.music?.homeTrack ?? _library.state.audio.homeTrack;
+
+  /// Settings "Home music" peers: `home-music-state` (the saved pick and
+  /// the track playing now) always, and the `settings-home-music` button
+  /// while the Settings panel is open.
+  void _syncHomeMusicPeers() {
+    final pick = _homeTrack;
+    final status = homeMusicStatus(
+      pick: pick,
+      now: widget.music?.currentIndex ?? 0,
+    );
+    final rowVisible = _settingsOpen && _failure == null;
+    final rowName = rowVisible ? homeMusicRowName(pick) : '';
+    HomeScreen.homeMusicPeerStatus = status;
+    HomeScreen.homeMusicRowPeerName = rowName;
+    final signature = '$status|$rowName';
+    if (!Platform.isWindows || signature == _sentHomeMusicPeers) {
+      return;
+    }
+    _sentHomeMusicPeers = signature;
+    unawaited(
+      WindowsNativeBridge.setHomeMusicPeers(
+        rowVisible: rowVisible,
+        rowName: rowName,
+        status: status,
+      ),
+    );
+  }
+
+  /// Settings "Home music" row (A / Enter / tap) and the
+  /// `settings-home-music` peer: Shuffle → track 1 … 10 → Shuffle. Focus
+  /// and the tab stay; nothing launches.
+  void _cycleHomeMusic() {
+    final next = nextHomeTrack(_homeTrack);
+    _click(UiClick.select);
+    ScanTrace.write('home_music_set pick=$next');
+    final music = widget.music;
+    if (music != null) {
+      unawaited(music.setHomeTrack(next));
+    } else {
+      unawaited(
+        _library.setAudioPrefs(
+          _library.state.audio.copyWith(homeTrack: next),
+        ),
+      );
+    }
+  }
+
+  void _homeMusicPeerFromNative() {
+    if (!mounted || !_settingsOpen || _failure != null) {
+      return;
+    }
+    _cycleHomeMusic();
   }
 
   void _startPagePeerFromNative() {
@@ -10332,6 +10414,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncCollectionHomePeers();
         _syncDockRevealPeer();
         _syncStartPagePeers();
+        _syncHomeMusicPeers();
         _syncTileMenuPeer();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
@@ -10707,6 +10790,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         musicEnabled:
                             widget.music?.musicEnabled ??
                             _library.state.audio.musicEnabled,
+                        homeTrack: _homeTrack,
+                        onHomeTrack: (_) => _cycleHomeMusic(),
                         musicVolume:
                             widget.music?.musicVolume ??
                             _library.state.audio.musicVolume,

@@ -5,7 +5,9 @@ pull request (local Notifications). The first audit (M64) was taken on
 `134f23f` (M63); its rows and ranked list were stale after M64–M82 and are
 replaced here. M85 (achievement notifications, on `main` @ `65c8d31` with
 M78) closed the top remaining gap; its rows are updated below. M87 closed
-the two Search gaps (collections as results, store / platform filters). The question for each row is still "does this feel like
+the two Search gaps (collections as results, store / platform filters). M89
+added iiSU's "Default launch page" and M90 its home music choice (Settings →
+Audio), both found on re-reads of the iiSU study. The question for each row is still "does this feel like
 iiSU on a ROG Ally X, driven only by the controller, on a real library
 (dozens to hundreds of titles)?"
 
@@ -48,9 +50,9 @@ no account. Online features are listed separately at the end.
 | Notifications (bell) | done for local events (M83) — "N new games added" after a scan (A opens the folder with them), game removed, launch failures with the game (A opens its page), scan and setup errors (A opens Settings), Steam achievements unlocked since the last check ("<Game>: N new achievements", newest named; A opens the game's Trophies section); unread badge, opening reads all, D-pad / A / X / Clear all, last 50 persisted off the UI thread; never opens by itself, never moves focus. Online notifications are out of scope (below) | M83, M85 | `lib/core/notifications.dart`, `lib/ui/notifications_panel.dart`, `lib/core/achievement_notify.dart` |
 | Achievements (Trophies tab) | done for Steam — read offline from Steam's local stats and library caches (no network, no API key): recent unlocks across games, per-game unlocked / total and percent (rounded like Steam) sorted by last played, D-pad navigable, A opens the game's detail achievements section (unlock time in local time, icon or trophy glyph, locked greyed, hidden kept secret), B back; refreshes after rescans and on every return from a launched game. Unlock times are the ones Steam keeps on the device and can differ from the Steam page after a re-sync. Gaps: other stores have no offline data (nothing shown); RetroAchievements needs a login (later opt-in). New unlocks post a notification after a return from a game or a rescan (M85: offline per-game snapshot, first sight of a game seeds silently, never posted twice) | M78, M85 | `lib/core/steam_achievements.dart`, `lib/ui/achievements_view.dart`, `lib/ui/game_detail_page.dart` |
 | Friends | **missing (online)** — the slide-over and dock tab are chrome only | — | `lib/ui/friends_panel.dart`, `lib/ui/friends_view.dart` |
-| Settings | done for Windows needs — fullscreen, borderless, return on exit, music / clicks / volume, per-store scans, ROM folder, start at sign-in, Show Jump back in, Show hidden games, clear Recents / recent searches, Run setup again | M62, M67, M69, M76, M80, M82 | `lib/ui/settings_stub.dart` |
+| Settings | done for Windows needs — fullscreen, borderless, return on exit, music / Home music / clicks / volume, per-store scans, ROM folder, start at sign-in, Show Jump back in, Show hidden games, clear Recents / recent searches, Run setup again | M62, M67, M69, M76, M80, M82 | `lib/ui/settings_stub.dart` |
 | Store / ROM import | done — Steam, Start Menu, ROM folder, Epic, GOG, Ubisoft, EA, Battle.net, Xbox; Rescan all off the UI thread; empty-library rescan hardened (M60 gates) | M60, M63, M66 | `lib/platform/*_library.dart`, `lib/core/library_controller.dart` |
-| Menu music + UI sounds | done — ten-track playlist, duck on launch / focus loss | before M60 | `lib/core/menu_music.dart`, `lib/core/ui_clicks.dart` |
+| Menu music + UI sounds | done — ten-track playlist, duck on launch / focus loss; Settings "Home music" (iiSU Settings → Audio home music): Shuffle (random start, then in order) or one track that plays at once and loops, saved for the next start (M90). iiSU's "Add Custom Music" (a user file) is not built | before M60; M90 | `lib/core/menu_music.dart`, `lib/core/home_music.dart`, `lib/core/ui_clicks.dart`, `lib/ui/settings_stub.dart` |
 | Sleep / resume | done — suspend flushes state off the UI thread; resume heals focus, reclaims the foreground from the desktop (never from a game), re-polls XInput, restores music, rescans quietly only when stale | M74 | `lib/core/power_resume.dart`, `windows/runner/homedeck_win32.cpp` |
 | First-run setup (theme, layout, stores, ROM folder, scan, pins, sign-in) | done — controller-driven; "Pick your look" with a live preview and "Emulator ROMs" with a D-pad folder browser (M81); Settings "Run setup again" | M69, M81 | `lib/ui/first_run_setup.dart`, `lib/core/first_run.dart` |
 | Start as the default home (launch at sign-in) | done | M62 | `lib/core/autostart.dart` |
@@ -166,6 +168,14 @@ waiting on the owner or needs the network.
    reordering games inside one closed in **M86**; collections and store /
    platform filters in Search closed in **M87**. iiSU's "Default launch
    page" setting (found on a re-read of the iiSU study) closed in **M89**.
+   The study's "expose a music picker" (§2 item 11; iiSU Settings → Audio
+   home music) closed in **M90**.
+4. **Smaller iiSU settings not built (offline, low).** From the same
+   Settings re-read, ranked by how often a handheld user would notice:
+   "Add Custom Music" (a user audio file as home music; needs a controller
+   file picker and file-backed playback), a Motion page (page transition,
+   hero / grid animations, asset settle delay; HomeDeck uses fixed values),
+   and Input "Swap A/B and X/Y". None blocks a controller user.
 
 ### Collections text scaling follow-up (December 2026)
 
@@ -239,3 +249,4 @@ One line per milestone that moved a row above; details are in
 | M86 | pin a collection to Home (second Home slot kind); reorder games inside a collection |
 | M87 | collections as Search results; store / platform filters in Search |
 | M89 | Settings "Start on" (default launch page: Home / Library) |
+| M90 | Settings "Home music" (Shuffle or one looped track; iiSU home music) |

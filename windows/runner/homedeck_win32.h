@@ -693,6 +693,18 @@ class HomedeckWin32 {
                          const std::wstring& status);
   void NotifyStartPagePeer();
 
+  // M90 Settings "Home music" (x slots 210-211; 212-214 spare).
+  // |row_visible| shows the `settings-home-music` Button (Name |row_name|,
+  // e.g. `Home music: Shuffle`) while Settings is open; Invoke posts
+  // `homeMusicPeer` to Dart, which picks the next Home music (Shuffle →
+  // track 1 … 10 → Shuffle; focus and tab never change, nothing launches).
+  // Non-empty |status| shows `home-music-state` (Text, e.g.
+  // `pick=menu-03 now=menu-03`). Stale |seq| is ignored.
+  void SetHomeMusicPeers(int64_t seq, bool row_visible,
+                         const std::wstring& row_name,
+                         const std::wstring& status);
+  void NotifyHomeMusicPeer();
+
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   // Non-empty |status| shows `collection-home-state` (Text). Buttons:
   // |pin| `collection-home-pin`, |unpin| `collection-home-unpin`, |open|
@@ -1124,6 +1136,15 @@ class HomedeckWin32 {
                                          L"HomeDeckStartPageStateUiaPeer",
                                          L"start-page-state", L"", 206};
   int64_t start_page_seq_ = 0;
+  // M90 Settings "Home music" (x slots 210-211; 212-214 spare).
+  SettingsUiaPeer home_music_row_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckHomeMusicUiaPeer",
+                                       L"settings-home-music",
+                                       L"Home music: Shuffle", 210};
+  SettingsUiaPeer home_music_state_peer_{SettingsUiaPeer::Kind::kText,
+                                         L"HomeDeckHomeMusicStateUiaPeer",
+                                         L"home-music-state", L"", 211};
+  int64_t home_music_seq_ = 0;
   // M86 collections on Home and reorder (x slots 190-196; 197-199 spare).
   SettingsUiaPeer collection_home_state_peer_{
       SettingsUiaPeer::Kind::kText, L"HomeDeckCollectionHomeStateUiaPeer",

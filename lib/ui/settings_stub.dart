@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/appearance.dart';
+import 'package:homedeck/core/home_music.dart';
 import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/core/window_mode.dart';
 import 'package:homedeck/platform/windows_native_bridge.dart';
@@ -38,6 +39,8 @@ class SettingsStub extends StatelessWidget {
     this.onStartPage,
     this.onRunSetup,
     this.musicEnabled = true,
+    this.homeTrack = kHomeMusicShuffle,
+    this.onHomeTrack,
     this.musicVolume = 0.35,
     this.uiClicksEnabled = true,
     this.onMusicEnabled,
@@ -105,6 +108,11 @@ class SettingsStub extends StatelessWidget {
   /// M69 "Run setup again"; null hides the row and its UIA peer.
   final VoidCallback? onRunSetup;
   final bool musicEnabled;
+
+  /// M90 Settings "Home music" ([kHomeMusicShuffle] or a playlist index);
+  /// null [onHomeTrack] hides the row. A / Enter / tap picks the next one.
+  final int homeTrack;
+  final ValueChanged<int>? onHomeTrack;
   final double musicVolume;
   final bool uiClicksEnabled;
   final ValueChanged<bool>? onMusicEnabled;
@@ -376,6 +384,12 @@ class SettingsStub extends StatelessWidget {
                             value: musicEnabled,
                             onChanged: onMusicEnabled ?? (_) {},
                           ),
+                          if (onHomeTrack != null)
+                            _HomeMusicRow(
+                              pick: homeTrack,
+                              onPressed: () =>
+                                  onHomeTrack!(nextHomeTrack(homeTrack)),
+                            ),
                           _ToggleRow(
                             key: const Key('settings-ui-clicks'),
                             label: 'UI clicks',
@@ -1187,6 +1201,69 @@ class _StartPageRow extends StatelessWidget {
             const SizedBox(width: 4),
             Icon(Icons.swap_horiz_rounded, color: look.panelHeading),
           ],
+        ),
+        onTap: onPressed,
+      ),
+    );
+  }
+}
+
+/// Key of the Settings "Home music" row (the native UIA peer of the same
+/// AutomationId is driven by HomeScreen).
+const String kSettingsHomeMusicId = 'settings-home-music';
+
+class _HomeMusicRow extends StatelessWidget {
+  const _HomeMusicRow({required this.pick, required this.onPressed});
+
+  final int pick;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = AppearanceScope.of(context);
+    final label = homeMusicLabel(pick);
+    return Semantics(
+      identifier: kSettingsHomeMusicId,
+      value: label,
+      child: ListTile(
+        key: const Key(kSettingsHomeMusicId),
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          'Home music',
+          style: TextStyle(
+            color: look.panelText,
+            fontWeight: FontWeight.w700,
+            fontSize: 22,
+          ),
+        ),
+        subtitle: Text(
+          'Shuffle the playlist or loop one track. A picks the next one',
+          style: TextStyle(color: look.panelMuted),
+        ),
+        // Track titles are long; the value takes what the title leaves and
+        // ellipsizes rather than overflowing narrow windows.
+        trailing: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  key: const Key('settings-home-music-value'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: look.panelHeading,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 20,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.queue_music_rounded, color: look.panelHeading),
+            ],
+          ),
         ),
         onTap: onPressed,
       ),

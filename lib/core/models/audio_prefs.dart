@@ -1,9 +1,12 @@
+import 'package:homedeck/core/home_music.dart';
+
 /// Persisted menu-music settings. Modest default volume is Wii U-like.
 class AudioPrefs {
   const AudioPrefs({
     this.musicEnabled = true,
     this.musicVolume = defaultMusicVolume,
     this.uiClicksEnabled = true,
+    this.homeTrack = kHomeMusicShuffle,
   });
 
   static const defaultMusicVolume = 0.35;
@@ -14,15 +17,23 @@ class AudioPrefs {
   final double musicVolume;
   final bool uiClicksEnabled;
 
+  /// M90 Settings "Home music": [kHomeMusicShuffle] (default) or the
+  /// playlist index that loops.
+  final int homeTrack;
+
   AudioPrefs copyWith({
     bool? musicEnabled,
     double? musicVolume,
     bool? uiClicksEnabled,
+    int? homeTrack,
   }) {
     return AudioPrefs(
       musicEnabled: musicEnabled ?? this.musicEnabled,
       musicVolume: (musicVolume ?? this.musicVolume).clamp(0.0, 1.0),
       uiClicksEnabled: uiClicksEnabled ?? this.uiClicksEnabled,
+      homeTrack: homeTrack == null
+          ? this.homeTrack
+          : normalizeHomeTrack(homeTrack),
     );
   }
 
@@ -30,6 +41,8 @@ class AudioPrefs {
     'musicEnabled': musicEnabled,
     'musicVolume': musicVolume,
     'uiClicksEnabled': uiClicksEnabled,
+    // Only a chosen track is written; Shuffle keeps older files unchanged.
+    if (homeTrack != kHomeMusicShuffle) 'homeTrack': homeTrack,
   };
 
   factory AudioPrefs.fromJson(Map<String, Object?> json) {
@@ -41,6 +54,7 @@ class AudioPrefs {
       musicEnabled: json['musicEnabled'] as bool? ?? true,
       musicVolume: volume,
       uiClicksEnabled: json['uiClicksEnabled'] as bool? ?? true,
+      homeTrack: normalizeHomeTrack(json['homeTrack']),
     );
   }
 
@@ -49,9 +63,11 @@ class AudioPrefs {
     return other is AudioPrefs &&
         other.musicEnabled == musicEnabled &&
         other.musicVolume == musicVolume &&
-        other.uiClicksEnabled == uiClicksEnabled;
+        other.uiClicksEnabled == uiClicksEnabled &&
+        other.homeTrack == homeTrack;
   }
 
   @override
-  int get hashCode => Object.hash(musicEnabled, musicVolume, uiClicksEnabled);
+  int get hashCode =>
+      Object.hash(musicEnabled, musicVolume, uiClicksEnabled, homeTrack);
 }
