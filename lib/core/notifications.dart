@@ -263,6 +263,19 @@ class NotificationsStore extends ChangeNotifier {
     );
   }
 
+  /// M94: one entry for the games that left with an unlinked ROM folder.
+  HomeDeckNotification? gamesRemoved(List<String> names) {
+    if (names.isEmpty) {
+      return null;
+    }
+    final count = names.length;
+    return post(
+      NotificationKind.gameRemoved,
+      count == 1 ? 'Game removed' : '$count games removed',
+      detail: _nameList(names),
+    );
+  }
+
   HomeDeckNotification gameRemoved(String id, String name) => post(
     NotificationKind.gameRemoved,
     'Game removed',
