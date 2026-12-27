@@ -1642,6 +1642,49 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setMotionPeers") {
+          bool row_visible = false;
+          std::string transition_name;
+          std::string heroes_name;
+          std::string settle_name;
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const auto text = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return std::string();
+              }
+              const auto* value = std::get_if<std::string>(&found->second);
+              return value == nullptr ? std::string() : *value;
+            };
+            transition_name = text("transitionName");
+            heroes_name = text("heroesName");
+            settle_name = text("settleName");
+            status = text("status");
+            auto it = args->find(flutter::EncodableValue("rowVisible"));
+            if (it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&it->second)) {
+                row_visible = *flag;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetMotionPeers(seq, row_visible, Utf8ToWide(transition_name),
+                         Utf8ToWide(heroes_name), Utf8ToWide(settle_name),
+                         Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setCustomMusicPeers") {
           bool row_visible = false;
           bool picker_open = false;
@@ -4062,6 +4105,43 @@ void HomedeckWin32::SetCustomMusicPeers(int64_t seq, bool row_visible,
       parent, picker_open, [this]() { NotifyCustomMusicPeer("select"); });
   custom_music_back_peer_.SetVisible(
       parent, picker_open, [this]() { NotifyCustomMusicPeer("back"); });
+}
+
+void HomedeckWin32::SetMotionPeers(int64_t seq, bool row_visible,
+                                   const std::wstring& transition_name,
+                                   const std::wstring& heroes_name,
+                                   const std::wstring& settle_name,
+                                   const std::wstring& status) {
+  if (seq <= motion_seq_) {
+    return;
+  }
+  motion_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const auto row = [&](SettingsUiaPeer& peer, const std::wstring& name,
+                       const char* action) {
+    const bool show = row_visible && !name.empty();
+    if (show) {
+      peer.SetName(name);
+    }
+    peer.SetVisible(parent, show,
+                    [this, action]() { NotifyMotionPeer(action); });
+  };
+  row(motion_transition_peer_, transition_name, "transition");
+  row(motion_heroes_peer_, heroes_name, "heroes");
+  row(motion_settle_peer_, settle_name, "settle");
+  const bool show_state = !status.empty();
+  if (show_state) {
+    motion_state_peer_.SetName(status);
+  }
+  motion_state_peer_.SetVisible(parent, show_state, nullptr);
+}
+
+void HomedeckWin32::NotifyMotionPeer(const char* row) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "motionPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(row)));
+  }
 }
 
 void HomedeckWin32::NotifyCustomMusicPeer(const char* action) {

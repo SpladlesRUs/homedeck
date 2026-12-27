@@ -514,6 +514,13 @@ class WindowsNativeBridge {
         onStartPagePeer?.call();
         return;
       }
+      if (call.method == 'motionPeer') {
+        final value = call.arguments;
+        if (value is String) {
+          onMotionPeer?.call(value);
+        }
+        return;
+      }
       if (call.method == 'rightStickPeer') {
         onRightStickPeer?.call();
         return;
@@ -1111,6 +1118,47 @@ class WindowsNativeBridge {
     }
   }
 
+  /// M95 Settings "Motion" row peer Invoked: `transition`
+  /// (`settings-page-transition`), `heroes` (`settings-animate-heroes`) or
+  /// `settle` (`settings-art-settle`).
+  static void Function(String row)? onMotionPeer;
+
+  static int _motionPeerSeq = 0;
+
+  /// M95 Settings "Motion" peers (x slots 230-233; 234 spare): the three
+  /// row Buttons (Names [transitionName], [heroesName], [settleName], e.g.
+  /// `Page transition: Pop`) while [rowVisible], and the `motion-state`
+  /// Text (Name [status], e.g. `transition=pop heroes=on settle=standard
+  /// played=1 last=home page=2/3 style=pop`) while [status] is not empty.
+  /// Carries a rising `seq` like [setRightStickPeers].
+  static Future<void> setMotionPeers({
+    required bool rowVisible,
+    required String transitionName,
+    required String heroesName,
+    required String settleName,
+    required String status,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_motionPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setMotionPeers', <String, Object?>{
+        'rowVisible': rowVisible,
+        'transitionName': transitionName,
+        'heroesName': heroesName,
+        'settleName': settleName,
+        'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
   /// M93 Settings `settings-right-stick` peer Invoked (toggle "Right stick
   /// pages").
   static void Function()? onRightStickPeer;
@@ -1194,7 +1242,7 @@ class WindowsNativeBridge {
 
   static int _romFolderPeerSeq = 0;
 
-  /// M94 Settings "ROM folders" peers (x slots 223-229; 230-239 spare):
+  /// M94 Settings "ROM folders" peers (x slots 223-229; 230-233 are M95's, 234-239 spare):
   /// `rom-folders-state` Text (Name [status], e.g. `folders=2 armed=none
   /// scan=idle last=added browse=closed paths=D:\Roms|E:\Roms`) while
   /// [status] is not empty; `settings-rom-add` Button while [addVisible];

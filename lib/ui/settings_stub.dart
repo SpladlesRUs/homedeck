@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/home_music.dart';
+import 'package:homedeck/core/motion.dart';
 import 'package:homedeck/core/rom_folders.dart';
 import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/core/window_mode.dart';
@@ -52,6 +53,12 @@ class SettingsStub extends StatelessWidget {
     this.onSwapFaceButtons,
     this.rightStickPaging = true,
     this.onRightStickPaging,
+    this.pageTransition = kPageTransitionOff,
+    this.onPageTransition,
+    this.animateHeroes = true,
+    this.onAnimateHeroes,
+    this.artSettle = kArtSettleStandard,
+    this.onArtSettle,
     this.onMusicEnabled,
     this.onMusicVolume,
     this.onUiClicksEnabled,
@@ -152,6 +159,17 @@ class SettingsStub extends StatelessWidget {
   /// [onRightStickPaging] hides the row. A / Enter / tap toggles it.
   final bool rightStickPaging;
   final ValueChanged<bool>? onRightStickPaging;
+
+  /// M95 Settings "Motion" (iiSU Appearance → Motion). Each null callback
+  /// hides its row; with all three null the heading is hidden too.
+  /// "Page transition" and "Art settle" cycle on A / Enter / tap,
+  /// "Animate heroes" toggles.
+  final String pageTransition;
+  final ValueChanged<String>? onPageTransition;
+  final bool animateHeroes;
+  final ValueChanged<bool>? onAnimateHeroes;
+  final String artSettle;
+  final ValueChanged<String>? onArtSettle;
   final ValueChanged<bool>? onMusicEnabled;
   final ValueChanged<double>? onMusicVolume;
   final ValueChanged<bool>? onUiClicksEnabled;
@@ -545,6 +563,54 @@ class SettingsStub extends StatelessWidget {
                                         'on to page Library and Home with it',
                                 value: rightStickPaging,
                                 onChanged: onRightStickPaging!,
+                              ),
+                          ],
+                          // M95: after Controller, so every row above keeps
+                          // its D-pad order.
+                          if (onPageTransition != null ||
+                              onAnimateHeroes != null ||
+                              onArtSettle != null) ...[
+                            const SizedBox(height: 16),
+                            Text(
+                              'Motion',
+                              key: const Key('settings-motion-heading'),
+                              style: TextStyle(
+                                color: look.panelHeading,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 18 * scale,
+                              ),
+                            ),
+                            if (onPageTransition != null)
+                              _CycleRow(
+                                id: kSettingsPageTransitionId,
+                                label: 'Page transition',
+                                hint: kPageTransitionHint,
+                                value: pageTransitionLabel(pageTransition),
+                                values: kPageTransitions
+                                    .map(pageTransitionLabel)
+                                    .toList(),
+                                onPressed: () => onPageTransition!(
+                                  nextPageTransition(pageTransition),
+                                ),
+                              ),
+                            if (onAnimateHeroes != null)
+                              _ToggleRow(
+                                key: const Key(kSettingsAnimateHeroesId),
+                                identifier: kSettingsAnimateHeroesId,
+                                label: 'Animate heroes',
+                                hint: kAnimateHeroesHint,
+                                value: animateHeroes,
+                                onChanged: onAnimateHeroes!,
+                              ),
+                            if (onArtSettle != null)
+                              _CycleRow(
+                                id: kSettingsArtSettleId,
+                                label: 'Art settle',
+                                hint: kArtSettleHint,
+                                value: artSettleLabel(artSettle),
+                                values: kArtSettles.map(artSettleLabel).toList(),
+                                onPressed: () =>
+                                    onArtSettle!(nextArtSettle(artSettle)),
                               ),
                           ],
                           const SizedBox(height: 16),
@@ -1535,6 +1601,111 @@ void revealInSettingsViewport(BuildContext context) {
       position.maxScrollExtent,
     ),
   );
+}
+
+/// Keys of the M95 Settings "Motion" rows (the native UIA peers of the
+/// same AutomationIds are driven by HomeScreen).
+const String kSettingsPageTransitionId = 'settings-page-transition';
+const String kSettingsAnimateHeroesId = 'settings-animate-heroes';
+const String kSettingsArtSettleId = 'settings-art-settle';
+
+/// M95: a Settings row that cycles through a few named values (Page
+/// transition, Art settle), laid out like "Start on". Its value text is
+/// keyed `<id>-value` and sits in a slot as wide as the widest of
+/// [values], with a description that never changes, so cycling never
+/// changes the row's height (the focused row stays where it is, inside the
+/// Settings viewport, on every frame).
+class _CycleRow extends StatelessWidget {
+  const _CycleRow({
+    required this.id,
+    required this.label,
+    required this.hint,
+    required this.value,
+    required this.values,
+    required this.onPressed,
+  });
+
+  final String id;
+  final String label;
+  final String hint;
+  final String value;
+  final List<String> values;
+  final VoidCallback onPressed;
+
+  static const _valueStyle = TextStyle(
+    fontWeight: FontWeight.w800,
+    fontSize: 20,
+  );
+
+  /// Width of the widest of [values] as painted here.
+  double _slotWidth(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final style = DefaultTextStyle.of(context).style.merge(_valueStyle);
+    var slot = 0.0;
+    for (final text in values) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      if (painter.width > slot) {
+        slot = painter.width;
+      }
+      painter.dispose();
+    }
+    return slot.ceilToDouble() + 1;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = AppearanceScope.of(context);
+    return Semantics(
+      identifier: id,
+      value: value,
+      child: ListTile(
+        key: Key(id),
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          label,
+          style: TextStyle(
+            color: look.panelText,
+            fontWeight: FontWeight.w700,
+            fontSize: 22,
+          ),
+        ),
+        subtitle: Text(
+          hint,
+          key: Key('$id-hint'),
+          style: TextStyle(color: look.panelMuted),
+        ),
+        // Measured where the value is painted, with the text style and
+        // scale ListTile gives its trailing slot.
+        trailing: Builder(
+          builder: (context) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: _slotWidth(context),
+                child: Text(
+                  value,
+                  key: Key('$id-value'),
+                  maxLines: 1,
+                  softWrap: false,
+                  textAlign: TextAlign.end,
+                  overflow: TextOverflow.visible,
+                  style: _valueStyle.copyWith(color: look.panelHeading),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.swap_horiz_rounded, color: look.panelHeading),
+            ],
+          ),
+        ),
+        onTap: onPressed,
+      ),
+    );
+  }
 }
 
 /// Key of the M93 Settings "Right stick pages" row (the native UIA peer of

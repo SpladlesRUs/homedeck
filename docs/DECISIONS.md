@@ -5756,3 +5756,92 @@ the UIA peer actions, persistence across a restart, and the browser at
 folders. CI adds `tool/windows_rom_folders_smoke.ps1`. Device checklist:
 `docs/proof/m94-ally-checklist.md`; physical controller gates are
 record-only.
+
+### M95 Settings "Motion" (page transition, animate heroes, art settle)
+
+**Why this gap.** After M93 the only offline iiSU gap left in
+`docs/parity-gap.md` (Remaining gaps, item 4) was the Motion page: iiSU's
+Settings → Appearance → Motion has a page transition (Pop), "animate
+heroes" and an asset settle delay (350 ms), and HomeDeck used fixed values
+(pages cut instantly, hero art always crossfaded, 120 ms / 350 ms settle).
+A re-read of the study (`docs/research/iisu-findings.md` §1 Settings,
+§2 item 13, "Sound and motion") found nothing larger left offline: Friends,
+online notifications and the scraper need the network, "Find a setting"
+would index every Settings row, and the remaining Appearance toggles (button hints, system status)
+are smaller. Motion is visible on every page turn, works offline, and is
+independent of M94 (no ROM code; the new rows sit after Controller, above
+the ROM section, developed in parallel with #126). Selection-gradient and grid "domino" animations are not
+built: HomeDeck has no domino entrance, and adding one is new motion, not
+a setting.
+
+- **Defaults keep the pre-M95 behaviour.** Page transition Off, Animate
+  heroes On, Art settle Standard (120 ms Home backdrop, 350 ms folder
+  portrait). Nothing moves differently until the user picks a value, so
+  every existing smoke, geometry gate and the M84 crash hardening are
+  unchanged by default. Only non-default values are written
+  (`pageTransition`, `animateHeroes`, `artSettle`); unknown values load as
+  the defaults.
+- **Page transition (Off / Slide / Pop).** `PageMotion` wraps the Standard
+  Home grid, the Library root folder grid and the folder interior grid.
+  When the page index changes in the same context (same grouping / folder)
+  it plays 220 ms: Slide moves the new page in 8 % of its width from the
+  side paged toward, Pop scales it from 92 %; both fade in from 40 %.
+  Opening a folder, switching grouping or layout never animates.
+  **Paint-only:** `RenderPageMotion` applies the offset / scale / opacity
+  in `paint` only, not in `applyPaintTransform`, so layout, hit testing,
+  semantics / UIA rectangles and `localToGlobal` always see the settled
+  page. `RevealWhenSelected`, viewport containment and every geometry gate
+  measure the final layout even mid-transition, and there is never an
+  outgoing copy of the page (no duplicate focus nodes, tiles or peers). A
+  settled page has no layer at all (compositing only while moving).
+  Carousel and XMB have no pages and are untouched.
+- **Animate heroes (On / Off).** Off sets the Home / Library backdrop
+  (280 ms) and the folder portrait (420 ms) `AnimatedSwitcher`s to zero:
+  art switches at once. With M84's newest-outgoing layout that also means
+  no second full-screen art layer during the swap.
+- **Art settle (Standard / Calm / Slow).** Feeds M84's `SettledArt` delay
+  for the backdrop (120 / 400 / 900 ms) and `FolderHero` for the portrait
+  (350 / 600 / 1000 ms). Longer values swap art less during a fast sweep,
+  which is also a user-side lever on the M84 AMD crash path (fewer
+  decodes). Tests that zero `FolderHero.settle` keep zero.
+- **Rows.** Settings → **Motion** heading after Controller: "Page
+  transition" and "Art settle" cycle on A / Enter / tap (like "Start on"),
+  "Animate heroes" is a switch. Each description is the same for every
+  value and each value sits in a slot as wide as its widest label
+  (measured with the trailing text style and scale), so a value change
+  never changes the row's height: the focused row stays fully inside the
+  Settings viewport on every frame, not only after the next reveal (an
+  earlier draft with value-specific descriptions grew a row by one line at
+  960×600 / 150 % and failed the per-frame containment test for one
+  frame). Focus, tab and Settings stay; nothing launches.
+- **Peers (native, x 230-233; 234 spare; 223-229 are M94's).**
+  `settings-page-transition`, `settings-animate-heroes`,
+  `settings-art-settle` Buttons while Settings is open (Invoke = A on the
+  row; Names `Page transition: Pop`, `Animate heroes: Off`, `Art settle:
+  Calm`) and `motion-state` Text always (`transition=<off|slide|pop>
+  heroes=<on|off> settle=<standard|calm|slow> played=N last=<none|home
+  page=P/N style=S|library-root …|library-folder …>`; `played` counts the
+  transitions this process started).
+
+Tests: `test/core/motion_test.dart`, `test/ui/page_motion_test.dart`
+(paint-only: rectangles, semantics and hit tests unchanged mid-transition),
+`test/ui/motion_settings_test.dart` (rows, peers, saving, Home / folder
+turns, per-frame containment of the focused tile at 960×600 / 150 %, every
+value of every row fully inside the Settings viewport after every frame by
+keys and by peers at 1280×800 @ 1 and 960×600 @ 1.5, art settle timing).
+CI adds `tool/windows_motion_smoke.ps1`.
+
+Checklist: `docs/proof/m95-ally-checklist.md`.
+
+**Ally @ 1c4e559 MO5 (fixed).** On the home-standard fixture (24 pins,
+Recents, so "Jump back in" shows on page 1) D-pad page turns moved focus to
+page 2 and back, but `motion-state` stayed `played=0`: Home page 1 wrapped
+the grid in a Column under the strip and page 2 used the bare grid, so the
+grid (and its `PageMotion` state) was rebuilt on every turn and never saw a
+page change. The CI widget tests had no Recents, so they passed. The grid
+now always sits in the same Column under a stable key.
+`test/ui/motion_home_pages_test.dart` turns Home pages by raw arrows, the
+right stick and the page peeks at 1280×800 @1 and 960×600 @1.5, with and
+without the strip, and asserts the `motion-state` text; it failed before
+the fix. Carousel and XMB have no pages (their own scroll / column motion
+is unchanged), and a test checks they never report a page transition.

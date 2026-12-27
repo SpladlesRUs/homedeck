@@ -27,6 +27,7 @@ import 'package:homedeck/core/home_layouts.dart';
 import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/library_groups.dart';
 import 'package:homedeck/core/menu_music.dart';
+import 'package:homedeck/core/motion.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/game_source.dart';
 import 'package:homedeck/core/models/home_deck_state.dart';
@@ -72,6 +73,7 @@ import 'package:homedeck/ui/notifications_panel.dart';
 import 'package:homedeck/core/notifications.dart';
 import 'package:homedeck/ui/recents_panel.dart';
 import 'package:homedeck/ui/now_playing_tile.dart';
+import 'package:homedeck/ui/page_motion.dart';
 import 'package:homedeck/ui/settled_art.dart';
 import 'package:homedeck/ui/search_sheet.dart';
 import 'package:homedeck/ui/jump_back_strip.dart';
@@ -167,6 +169,16 @@ class HomeScreen extends StatefulWidget {
   /// Last M93 `settings-right-stick` peer Name computed (empty = hidden);
   /// read by tests.
   static String rightStickRowPeerName = '';
+
+  /// Last M95 `motion-state` Name computed (e.g. `transition=pop
+  /// heroes=on settle=standard played=1 last=home page=2/3 style=pop`);
+  /// read by tests.
+  static String motionPeerStatus = '';
+
+  /// Last M95 Settings "Motion" row peer Names computed (empty = hidden):
+  /// `settings-page-transition`, `settings-animate-heroes`,
+  /// `settings-art-settle`; read by tests.
+  static List<String> motionRowPeerNames = const ['', '', ''];
 
   /// Last `custom-music-state` Name computed (e.g. `file=none
   /// picker=closed`); read by tests.
@@ -604,6 +616,8 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onSwapButtonsPeer = _swapButtonsPeerFromNative;
     WindowsNativeBridge.onRightStickPeer = _rightStickPeerFromNative;
     WindowsNativeBridge.onRomFolderPeer = _romFolderPeerFromNative;
+    WindowsNativeBridge.onMotionPeer = _motionPeerFromNative;
+    PageMotion.onPlayed = _pageMotionPlayed;
     WindowsNativeBridge.onConfirmFocused = _confirmFocusedFromNative;
     if (Platform.isWindows) {
       WindowsNativeBridge.ensureInitialized();
@@ -782,6 +796,25 @@ class _HomeScreenState extends State<HomeScreen> {
         WindowsNativeBridge.setHomeMusicPeers(
           rowVisible: false,
           rowName: '',
+          status: '',
+        ),
+      );
+    }
+    if (WindowsNativeBridge.onMotionPeer == _motionPeerFromNative) {
+      WindowsNativeBridge.onMotionPeer = null;
+    }
+    if (PageMotion.onPlayed == _pageMotionPlayed) {
+      PageMotion.onPlayed = null;
+    }
+    HomeScreen.motionPeerStatus = '';
+    HomeScreen.motionRowPeerNames = const ['', '', ''];
+    if (Platform.isWindows && _sentMotionPeers.isNotEmpty) {
+      unawaited(
+        WindowsNativeBridge.setMotionPeers(
+          rowVisible: false,
+          transitionName: '',
+          heroesName: '',
+          settleName: '',
           status: '',
         ),
       );
@@ -3759,6 +3792,114 @@ class _HomeScreenState extends State<HomeScreen> {
     _click(UiClick.select);
     ScanTrace.write('face_buttons_set swap=${value ? 'on' : 'off'}');
     unawaited(_library.setSwapFaceButtons(value));
+  }
+
+  String _sentMotionPeers = '';
+
+  /// M95: page transitions played since start and the last one
+  /// (`motion-state` `played=` / `last=`).
+  int _motionPlayed = 0;
+  String _motionLast = 'none';
+
+  /// M95 Settings "Motion" peers: `motion-state` (the three values and the
+  /// last page transition) always, and the three row buttons while the
+  /// Settings panel is open.
+  void _syncMotionPeers() {
+    final state = _library.state;
+    final status = motionStatus(
+      pageTransition: state.pageTransition,
+      animateHeroes: state.animateHeroes,
+      artSettle: state.artSettle,
+      last: _motionLast,
+      played: _motionPlayed,
+    );
+    final rowVisible = _settingsOpen && _failure == null;
+    final names = rowVisible
+        ? [
+            pageTransitionRowName(state.pageTransition),
+            animateHeroesRowName(state.animateHeroes),
+            artSettleRowName(state.artSettle),
+          ]
+        : const ['', '', ''];
+    HomeScreen.motionPeerStatus = status;
+    HomeScreen.motionRowPeerNames = names;
+    final signature = '$status|${names.join('|')}';
+    if (!Platform.isWindows || signature == _sentMotionPeers) {
+      return;
+    }
+    _sentMotionPeers = signature;
+    unawaited(
+      WindowsNativeBridge.setMotionPeers(
+        rowVisible: rowVisible,
+        transitionName: names[0],
+        heroesName: names[1],
+        settleName: names[2],
+        status: status,
+      ),
+    );
+  }
+
+  /// A page transition started (after its first frame).
+  void _pageMotionPlayed(String where, String style) {
+    if (!mounted) {
+      return;
+    }
+    ScanTrace.write('page_motion_played $where style=$style');
+    setState(() {
+      _motionPlayed++;
+      _motionLast = '$where style=$style';
+    });
+  }
+
+  /// M95 Settings "Page transition" row (A / Enter / tap cycles Off →
+  /// Slide → Pop) and its peer. Focus, tab and Settings stay; nothing
+  /// launches; the next page turn uses the new value.
+  void _setPageTransition(String value) {
+    final next = normalizePageTransition(value);
+    if (next == _library.state.pageTransition) {
+      return;
+    }
+    _click(UiClick.select);
+    ScanTrace.write('motion_set transition=$next');
+    unawaited(_library.setPageTransition(next));
+  }
+
+  /// M95 Settings "Animate heroes" row and its peer.
+  void _setAnimateHeroes(bool value) {
+    if (value == _library.state.animateHeroes) {
+      return;
+    }
+    _click(UiClick.select);
+    ScanTrace.write('motion_set heroes=${value ? 'on' : 'off'}');
+    unawaited(_library.setAnimateHeroes(value));
+  }
+
+  /// M95 Settings "Art settle" row (Standard → Calm → Slow) and its peer.
+  void _setArtSettle(String value) {
+    final next = normalizeArtSettle(value);
+    if (next == _library.state.artSettle) {
+      return;
+    }
+    _click(UiClick.select);
+    ScanTrace.write('motion_set settle=$next');
+    unawaited(_library.setArtSettle(next));
+  }
+
+  /// Native Invoke on a Motion row peer: `transition`, `heroes` or
+  /// `settle`. Only while Settings is open.
+  void _motionPeerFromNative(String row) {
+    if (!mounted || !_settingsOpen || _failure != null) {
+      return;
+    }
+    final state = _library.state;
+    switch (row) {
+      case 'transition':
+        _setPageTransition(nextPageTransition(state.pageTransition));
+      case 'heroes':
+        _setAnimateHeroes(!state.animateHeroes);
+      case 'settle':
+        _setArtSettle(nextArtSettle(state.artSettle));
+    }
   }
 
   String _sentRightStickPeers = '';
@@ -11243,6 +11384,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncFaceButtonsPeers();
         _syncRightStickPeers();
         _syncRomFolderPeers();
+        _syncMotionPeers();
         _syncTileMenuPeer();
         _syncMirrorForOverlay();
         _syncAppearancePeer(focusedArt);
@@ -11292,8 +11434,13 @@ class _HomeScreenState extends State<HomeScreen> {
                         heroFile: heroFile,
                         heroStrong: _library.state.heroesEnabled,
                       ),
+                      // M95 "Art settle" (Standard = M84's 120 ms).
+                      delay: backdropSettleFor(_library.state.artSettle),
                       builder: (context, key, backdrop) => AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 280),
+                        // M95 "Animate heroes" off: switch at once.
+                        duration: _library.state.animateHeroes
+                            ? const Duration(milliseconds: 280)
+                            : Duration.zero,
                         layoutBuilder: newestOutgoingLayout,
                         // A fast return to the same game can overlap an
                         // outgoing backdrop. Let the switcher key each
@@ -11635,6 +11782,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         onSwapFaceButtons: _setSwapFaceButtons,
                         rightStickPaging: _library.state.rightStickPaging,
                         onRightStickPaging: _setRightStickPaging,
+                        pageTransition: _library.state.pageTransition,
+                        onPageTransition: _setPageTransition,
+                        animateHeroes: _library.state.animateHeroes,
+                        onAnimateHeroes: _setAnimateHeroes,
+                        artSettle: _library.state.artSettle,
+                        onArtSettle: _setArtSettle,
                         steamScanBusy: _steamScanBusy,
                         steamScanMessage: _steamScanMessage,
                         onScanSteam: _scanSteamLibrary,

@@ -10,6 +10,7 @@ import 'package:homedeck/core/library_controller.dart';
 import 'package:homedeck/core/library_groups.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/game_source.dart';
+import 'package:homedeck/core/motion.dart';
 import 'package:homedeck/ui/app_tile.dart';
 import 'package:homedeck/ui/branding.dart';
 import 'package:homedeck/ui/face_button_scope.dart';
@@ -18,13 +19,19 @@ import 'package:homedeck/ui/library_empty_view.dart';
 import 'package:homedeck/ui/library_pin_home_hint.dart';
 import 'package:homedeck/ui/library_rescanning_chrome.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
+import 'package:homedeck/ui/page_motion.dart';
 import 'package:homedeck/ui/platform_folder.dart';
 import 'package:homedeck/ui/settled_art.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Settle delay before the folder hero crossfades. Tests set this to zero.
+/// Settle delay before the folder hero crossfades. Tests set this to zero
+/// (which overrides every M95 "Art settle" value); otherwise the delay is
+/// [folderHeroSettleFor] the Settings value (Standard = 350 ms).
 class FolderHero {
   static Duration settle = const Duration(milliseconds: 350);
+
+  static Duration settleFor(String artSettle) =>
+      settle == Duration.zero ? Duration.zero : folderHeroSettleFor(artSettle);
 }
 
 /// Box art of a collection's first games (up to four), for its folder
@@ -179,6 +186,8 @@ class LibraryView extends StatelessWidget {
         onPage: onPage,
         focusNodeFor: focusNodeFor,
         coversFor: _collectionCovers,
+        pageTransition: controller.state.pageTransition,
+        motionContext: mode,
         header: [
           if (moveMode)
             Center(
@@ -290,7 +299,14 @@ class _FolderGrid extends StatelessWidget {
     this.header = const [],
     this.onPage,
     this.moveMode = false,
+    this.pageTransition = kPageTransitionOff,
+    this.motionContext,
   });
+
+  /// M95 Settings "Page transition" and what the pages belong to (the
+  /// grouping); a grouping switch never animates.
+  final String pageTransition;
+  final Object? motionContext;
 
   /// Chips and hints above the grid; they scroll with it when short.
   final List<Widget> header;
@@ -349,7 +365,13 @@ class _FolderGrid extends StatelessWidget {
           20 * metrics.scale,
           paged ? 0 : bottom,
         ),
-        child: Column(
+        child: PageMotion(
+          page: page,
+          pages: pager.pageCount,
+          label: 'library-root',
+          style: pageTransition,
+          context: motionContext,
+          child: Column(
           children: [
             for (var row = 0; row < rows; row++) ...[
               if (row > 0) SizedBox(height: metrics.gap),
@@ -371,6 +393,7 @@ class _FolderGrid extends StatelessWidget {
               ),
             ],
           ],
+        ),
         ),
       ),
       footer: paged
@@ -818,11 +841,12 @@ class _FolderInteriorState extends State<FolderInterior> {
 
   void _queueHero(String? id) {
     _settle?.cancel();
-    if (FolderHero.settle == Duration.zero) {
+    final delay = FolderHero.settleFor(widget.controller.state.artSettle);
+    if (delay == Duration.zero) {
       setState(() => _heroId = id);
       return;
     }
-    _settle = Timer(FolderHero.settle, () {
+    _settle = Timer(delay, () {
       if (mounted) {
         setState(() => _heroId = id);
       }
@@ -906,7 +930,13 @@ class _FolderInteriorState extends State<FolderInterior> {
                     ),
                   ),
               ],
-              fill: Column(
+              // M95 Settings "Page transition": paint-only page motion.
+              fill: PageMotion(
+                page: page,
+                pages: pager.pageCount,
+                label: 'library-folder',
+                style: widget.controller.state.pageTransition,
+                child: Column(
                 children: [
                   for (var row = 0; row < rows; row++) ...[
                     if (row > 0) SizedBox(height: widget.metrics.gap),
@@ -929,6 +959,7 @@ class _FolderInteriorState extends State<FolderInterior> {
                   ],
                 ],
               ),
+              ),
               footer: pager.pageCount > 1
                   ? GridPageIndicator(
                       keyPrefix: 'folder',
@@ -945,6 +976,7 @@ class _FolderInteriorState extends State<FolderInterior> {
           flex: 55,
           child: _HeroPortrait(
             metrics: widget.metrics,
+            animate: widget.controller.state.animateHeroes,
             app: heroApp,
             color: color,
             cover: heroApp == null
@@ -1152,11 +1184,15 @@ class _HeroPortrait extends StatelessWidget {
     required this.color,
     this.app,
     this.cover,
+    this.animate = true,
   });
 
   final HomeDeckMetrics metrics;
   final AppRecord? app;
   final Color color;
+
+  /// M95 Settings "Animate heroes": crossfade a new portrait (false: cut).
+  final bool animate;
 
   /// Real box art; null keeps the gradient + initial placeholder.
   final File? cover;
@@ -1176,7 +1212,10 @@ class _HeroPortrait extends StatelessWidget {
         settleKey: '${app?.id ?? 'none'}|${cover?.path}',
         data: (app: app, cover: cover, color: color),
         builder: (context, key, shown) => AnimatedSwitcher(
-          duration: const Duration(milliseconds: 420),
+          // M95 "Animate heroes" off: the portrait switches at once.
+          duration: animate
+              ? const Duration(milliseconds: 420)
+              : Duration.zero,
           switchInCurve: Curves.easeOut,
           layoutBuilder: newestOutgoingLayout,
           child: Align(

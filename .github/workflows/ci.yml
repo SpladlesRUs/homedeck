@@ -260,6 +260,16 @@ jobs:
         with:
           name: smoke-right-stick
           path: smoke-right-stick
+      - name: Motion smoke (Settings "Motion" via settings-page-transition / settings-animate-heroes / settings-art-settle UIA peers; motion-state follows, a Library folder page turn plays Pop, saved across restart, back to defaults; 0 launch_dispatch)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_motion_smoke.ps1
+      - name: Upload motion screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-motion
+          path: smoke-motion
       - name: Custom music smoke (Settings "Custom music" via settings-custom-music / custom-music-select / custom-music-back UIA peers; pick a fixture WAV, saved and kept across a restart, remove; 0 launches, 0 launch_dispatch)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell

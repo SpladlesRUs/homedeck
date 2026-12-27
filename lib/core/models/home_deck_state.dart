@@ -6,6 +6,7 @@ import 'package:homedeck/core/models/game_overrides.dart';
 import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/tile_layout.dart';
 import 'package:homedeck/core/rom_folders.dart';
+import 'package:homedeck/core/motion.dart';
 import 'package:homedeck/core/start_page.dart';
 
 /// Window chrome persisted with the library.
@@ -118,6 +119,9 @@ class HomeDeckState {
     this.startPage = kStartPageHome,
     this.swapFaceButtons = false,
     this.rightStickPaging = true,
+    this.pageTransition = kPageTransitionOff,
+    this.animateHeroes = true,
+    this.artSettle = kArtSettleStandard,
   });
 
   static const currentVersion = 1;
@@ -211,6 +215,18 @@ class HomeDeckState {
   /// right stick turns Library / Home pages (see `lib/core/right_stick.dart`).
   final bool rightStickPaging;
 
+  /// M95 Settings "Page transition" (iiSU Motion: page transition):
+  /// [kPageTransitionOff] / [kPageTransitionSlide] / [kPageTransitionPop].
+  final String pageTransition;
+
+  /// M95 Settings "Animate heroes" (iiSU Motion: animate heroes): hero and
+  /// backdrop art crossfade; off switches them at once.
+  final bool animateHeroes;
+
+  /// M95 Settings "Art settle" (iiSU Motion: asset settle delay):
+  /// [kArtSettleStandard] / [kArtSettleCalm] / [kArtSettleSlow].
+  final String artSettle;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -254,6 +270,9 @@ class HomeDeckState {
     String? startPage,
     bool? swapFaceButtons,
     bool? rightStickPaging,
+    String? pageTransition,
+    bool? animateHeroes,
+    String? artSettle,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -285,6 +304,13 @@ class HomeDeckState {
           : normalizeStartPage(startPage),
       swapFaceButtons: swapFaceButtons ?? this.swapFaceButtons,
       rightStickPaging: rightStickPaging ?? this.rightStickPaging,
+      pageTransition: pageTransition == null
+          ? this.pageTransition
+          : normalizePageTransition(pageTransition),
+      animateHeroes: animateHeroes ?? this.animateHeroes,
+      artSettle: artSettle == null
+          ? this.artSettle
+          : normalizeArtSettle(artSettle),
     );
   }
 
@@ -330,6 +356,10 @@ class HomeDeckState {
     if (swapFaceButtons) 'swapFaceButtons': true,
     // On is the default; only a disabled right stick is written.
     if (!rightStickPaging) 'rightStickPaging': false,
+    // M95: only non-default motion values are written.
+    if (pageTransition != kPageTransitionOff) 'pageTransition': pageTransition,
+    if (!animateHeroes) 'animateHeroes': false,
+    if (artSettle != kArtSettleStandard) 'artSettle': artSettle,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -438,6 +468,10 @@ class HomeDeckState {
       swapFaceButtons: json['swapFaceButtons'] == true,
       // Missing / non-bool → on.
       rightStickPaging: json['rightStickPaging'] != false,
+      // Missing / unknown → Off, On, Standard (the pre-M95 behaviour).
+      pageTransition: normalizePageTransition(json['pageTransition']),
+      animateHeroes: json['animateHeroes'] != false,
+      artSettle: normalizeArtSettle(json['artSettle']),
     );
   }
 
@@ -468,6 +502,9 @@ class HomeDeckState {
         other.startPage == startPage &&
         other.swapFaceButtons == swapFaceButtons &&
         other.rightStickPaging == rightStickPaging &&
+        other.pageTransition == pageTransition &&
+        other.animateHeroes == animateHeroes &&
+        other.artSettle == artSettle &&
         _overridesEqual(other.gameOverrides, gameOverrides) &&
         _appsEqual(other.apps, apps);
   }
@@ -499,6 +536,9 @@ class HomeDeckState {
       swapFaceButtons,
       rightStickPaging,
       Object.hashAll(extraRomFolders),
+      pageTransition,
+      animateHeroes,
+      artSettle,
       Object.hashAll(
         gameOverrides.entries.map((e) => Object.hash(e.key, e.value)),
       ),
