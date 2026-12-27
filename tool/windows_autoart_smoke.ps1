@@ -196,11 +196,16 @@ function Start-Fake() {
   $probe = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
   $probe.Start(); $port = $probe.LocalEndpoint.Port; $probe.Stop()
   Remove-Item -Force "$fakeLog.ready" -ErrorAction SilentlyContinue
-  $script:fake = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList @(
-    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'autoart_fake_server.ps1'),
-    '-Port', $port, '-Log', $fakeLog, '-HaveAppIds', '900101', '-HaveRoms', 'Tetris (World)')
+  # Start-Process joins -ArgumentList with plain spaces: quote every value
+  # that may contain one (the ROM name, and paths under TEMP).
+  $fakeErr = Join-Path $fixRoot ("fake-{0}.err" -f $port)
+  $script:fake = Start-Process powershell -PassThru -NoNewWindow -RedirectStandardError $fakeErr -ArgumentList @(
+    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f (Join-Path $PSScriptRoot 'autoart_fake_server.ps1')),
+    '-Port', $port, '-Log', ('"{0}"' -f $fakeLog), '-HaveAppIds', '900101', '-HaveRoms', '"Tetris (World)"')
   $roots.HOMEDECK_AUTOART_BASE_URL = "http://127.0.0.1:$port"
-  Check 'fake_ready' (WaitFor { Test-Path "$fakeLog.ready" } 30) $roots.HOMEDECK_AUTOART_BASE_URL
+  $ready = WaitFor { Test-Path "$fakeLog.ready" } 30
+  $err = if (Test-Path $fakeErr) { (Get-Content $fakeErr -Raw) } else { '' }
+  Check 'fake_ready' $ready ("{0} stderr='{1}'" -f $roots.HOMEDECK_AUTOART_BASE_URL, $err)
 }
 function Stop-Fake() {
   if ($script:fake) {
