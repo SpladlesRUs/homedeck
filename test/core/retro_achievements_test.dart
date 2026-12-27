@@ -580,6 +580,10 @@ void main() {
         await until(() => again.progressFor(app).state == RetroGameState.ready);
         expect(again.progressFor(app).awarded, 12);
         expect(again.requests, 0);
+        // Its cache write runs in an isolate: let it finish before tearDown
+        // deletes the folder (Windows refuses to delete an open file).
+        await until(() => !again.refreshing);
+        expect(again.refreshing, isFalse);
       },
     );
 
