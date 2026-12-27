@@ -539,6 +539,13 @@ class WindowsNativeBridge {
         }
         return;
       }
+      if (call.method == 'autoArtPeer') {
+        final row = call.arguments;
+        if (row is String) {
+          onAutoArtPeer?.call(row);
+        }
+        return;
+      }
       if (call.method == 'romFolderPeer') {
         final action = call.arguments;
         if (action is String) {
@@ -1248,6 +1255,43 @@ class WindowsNativeBridge {
         'statusName': statusName,
         'status': status,
         'geometry': geometry,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M98 Settings "Artwork" row peer Invoked: `toggle`
+  /// (`settings-autoart-toggle`) or `run` (`settings-autoart-run`).
+  static void Function(String row)? onAutoArtPeer;
+
+  static int _autoArtPeerSeq = 0;
+
+  /// M98 automatic-artwork peers (x slots 260-262; 250-252 are M97's,
+  /// 263-269 spare): the `settings-autoart-toggle` and
+  /// `settings-autoart-run` Buttons (Names [toggleName], [runName]) while
+  /// [rowVisible], and the `autoart-state` Text (Name [status], counts and
+  /// fixed words only) while [status] is not empty. Rising `seq`.
+  static Future<void> setAutoArtPeers({
+    required bool rowVisible,
+    required String toggleName,
+    required String runName,
+    required String status,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_autoArtPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setAutoArtPeers', <String, Object?>{
+        'rowVisible': rowVisible,
+        'toggleName': toggleName,
+        'runName': runName,
+        'status': status,
         'seq': seq,
       });
     } on MissingPluginException {

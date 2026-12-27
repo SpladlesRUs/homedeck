@@ -49,6 +49,9 @@ class AppPaths {
   /// M65 user art overrides: `art/<title-slug>/cover.*` and `hero.*`.
   String get customArtDirectory => _ctx.join(supportRoot, 'art');
 
+  /// M98 automatic-artwork cache (opt-in downloads; never the user's art).
+  String get autoArtDirectory => _ctx.join(supportRoot, 'art-auto');
+
   /// Relative reference stored on [AppRecord.iconRef].
   ///
   /// Always POSIX separators so library.json is portable; [resolveOwned]

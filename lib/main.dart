@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 import 'package:homedeck/app.dart';
 import 'package:homedeck/core/app_paths.dart';
+import 'package:homedeck/core/auto_art.dart';
 import 'package:homedeck/core/autostart.dart';
 import 'package:homedeck/core/collections.dart';
 import 'package:homedeck/core/first_run.dart';
@@ -58,6 +59,8 @@ Future<void> main(List<String> args) async {
       customRoot: paths.customArtDirectory,
       offThread: runInIsolate,
     ),
+    // M98: off by default; constructs no HTTP client until turned on.
+    autoArt: AutoArtService.forApp(paths.autoArtDirectory),
     recents: RecentsStore(path: paths.recentsFile, offThread: runInIsolate),
     collections: CollectionsStore(
       path: paths.collectionsFile,

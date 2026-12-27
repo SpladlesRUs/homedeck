@@ -64,6 +64,36 @@ class GameArtCache extends ChangeNotifier {
 
   final Map<String, _Entry> _memory = {};
   final Set<String> _resolvedThisSession = {};
+
+  /// M98 `<support>/art-auto` while "Automatic artwork" is on. Null (the
+  /// default) leaves every fingerprint and resolution exactly as before.
+  String? _autoRoot;
+
+  /// Games whose remembered art predates the last [autoRoot] change: shown
+  /// until re-resolved (no flash to pending), never written as current.
+  final Set<String> _staleAfterToggle = {};
+
+  String? get autoRoot => _autoRoot;
+
+  /// Turning M98 automatic art on or off re-resolves every game once.
+  set autoRoot(String? value) {
+    if (_autoRoot == value) {
+      return;
+    }
+    _autoRoot = value;
+    _staleAfterToggle.addAll(_memory.keys);
+    _resolvedThisSession.clear();
+    for (final id in _memory.keys) {
+      _generations[id] = (_generations[id] ?? 0) + 1;
+    }
+    notifyListeners();
+  }
+
+  String _fp(ArtQuery query) =>
+      _autoRoot == null ? query.fingerprint : query.autoFingerprint;
+
+  /// The local roots once discovered (M98 planning), without auto art.
+  ArtRoots? get roots => _roots;
   final LinkedHashMap<String, ArtQuery> _queue = LinkedHashMap();
   ArtRoots? _roots;
   bool _active;
@@ -82,11 +112,25 @@ class GameArtCache extends ChangeNotifier {
   void invalidate(String id) {
     _resolvedThisSession.remove(id);
     _memory.remove(id);
+    _staleAfterToggle.remove(id);
     _generations[id] = (_generations[id] ?? 0) + 1;
     notifyListeners();
   }
 
   final Map<String, int> _generations = {};
+
+  /// M98: re-resolve [ids] (new automatic art on disk) while their current
+  /// art stays on screen.
+  void revalidate(Iterable<String> ids) {
+    for (final id in ids) {
+      if (_memory.containsKey(id)) {
+        _staleAfterToggle.add(id);
+      }
+      _resolvedThisSession.remove(id);
+      _generations[id] = (_generations[id] ?? 0) + 1;
+    }
+    notifyListeners();
+  }
 
   /// Gate for all art IO. Turning it on starts any queued work.
   set active(bool value) {
@@ -107,7 +151,10 @@ class GameArtCache extends ChangeNotifier {
       return GameArt.placeholder;
     }
     final entry = _memory[query.id];
-    final known = entry != null && entry.fingerprint == query.fingerprint;
+    final known =
+        entry != null &&
+        (entry.fingerprint == _fp(query) ||
+            _staleAfterToggle.contains(query.id));
     if (!known || !_resolvedThisSession.contains(query.id)) {
       _queue[query.id] = query;
       _idle ??= Completer<void>();
@@ -142,6 +189,7 @@ class GameArtCache extends ChangeNotifier {
         Map<String, GameArt> results;
         try {
           final roots = _roots;
+          final autoRoot = _autoRoot;
           if (roots == null) {
             final first = await _offThread(
               _firstHopTask(
@@ -149,6 +197,7 @@ class GameArtCache extends ChangeNotifier {
                 indexPath,
                 customRoot,
                 _discoverRoots,
+                autoRoot,
               ),
             );
             _roots = first.roots;
@@ -162,7 +211,9 @@ class GameArtCache extends ChangeNotifier {
             });
             results = first.results;
           } else {
-            results = await _offThread(_resolveTask(batch, roots));
+            results = await _offThread(
+              _resolveTask(batch, roots.withAutoRoot(autoRoot)),
+            );
           }
         } catch (_) {
           _roots ??= ArtRoots(customRoot: customRoot);
@@ -177,10 +228,10 @@ class GameArtCache extends ChangeNotifier {
           final art = results[query.id] ?? GameArt.placeholder;
           final prior = _memory[query.id];
           _resolvedThisSession.add(query.id);
-          if (prior == null ||
-              prior.fingerprint != query.fingerprint ||
-              prior.art != art) {
-            _memory[query.id] = _Entry(query.fingerprint, art);
+          _staleAfterToggle.remove(query.id);
+          final fp = _fp(query);
+          if (prior == null || prior.fingerprint != fp || prior.art != art) {
+            _memory[query.id] = _Entry(fp, art);
             _dirty = true;
           }
           changed = true;
@@ -233,11 +284,13 @@ class GameArtCache extends ChangeNotifier {
     String? indexPath,
     String? customRoot,
     ArtRoots Function()? discoverRoots,
+    String? autoRoot,
   ) =>
       () {
         final roots = discoverRoots != null
             ? discoverRoots()
             : defaultArtRootsSync(customRoot: customRoot);
+        final resolveRoots = roots.withAutoRoot(autoRoot);
         Map<String, ({String fingerprint, GameArt art})> index = const {};
         if (indexPath != null) {
           try {
@@ -246,7 +299,11 @@ class GameArtCache extends ChangeNotifier {
             // Corrupt / unreadable index: resolve from scratch.
           }
         }
-        return _FirstHop(roots, index, resolveGameArtBatchSync(batch, roots));
+        return _FirstHop(
+          roots.withAutoRoot(null),
+          index,
+          resolveGameArtBatchSync(batch, resolveRoots),
+        );
       };
 
   static Map<String, GameArt> Function() _resolveTask(

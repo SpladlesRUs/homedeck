@@ -765,6 +765,18 @@ class HomedeckWin32 {
                        const std::wstring& geometry);
   void NotifyDisplayPeer(const char* row);
 
+  // M98 automatic artwork (x slots 260-262; 250-252 are M97's, 263-269
+  // spare). |row_visible| shows the `settings-autoart-toggle` and
+  // `settings-autoart-run` Buttons (Names |toggle_name|, |run_name|) while
+  // Settings is open; Invoke posts `autoArtPeer` with `toggle` / `run` to
+  // Dart. Non-empty |status| shows `autoart-state` (Text: counts and fixed
+  // words only, never a URL or key). Stale |seq| is ignored.
+  void SetAutoArtPeers(int64_t seq, bool row_visible,
+                       const std::wstring& toggle_name,
+                       const std::wstring& run_name,
+                       const std::wstring& status);
+  void NotifyAutoArtPeer(const char* row);
+
   // M92 Settings "Custom music" (x slots 215-218; 219 spare; 212-214 are
   // M91's). |row_visible| shows the `settings-custom-music` Button (Name
   // |row_name|, e.g. `Custom music: None`) while Settings is open and the
@@ -1314,6 +1326,21 @@ class HomedeckWin32 {
                                       L"Sign out of RetroAchievements", 252};
   int64_t retro_seq_ = 0;
   bool retro_typing_ = false;
+
+  // M98 automatic artwork (x slots 260-262; 263-269 spare).
+  SettingsUiaPeer autoart_toggle_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckAutoArtToggleUiaPeer",
+                                       L"settings-autoart-toggle",
+                                       L"Automatic artwork: Off", 260};
+  SettingsUiaPeer autoart_run_peer_{SettingsUiaPeer::Kind::kButton,
+                                    L"HomeDeckAutoArtRunUiaPeer",
+                                    L"settings-autoart-run",
+                                    L"Download missing artwork now: Off",
+                                    261};
+  SettingsUiaPeer autoart_state_peer_{SettingsUiaPeer::Kind::kText,
+                                      L"HomeDeckAutoArtStateUiaPeer",
+                                      L"autoart-state", L"", 262};
+  int64_t autoart_seq_ = 0;
   // M94 Settings "ROM folders" (x slots 223-229; 230-233 are M95's, 234-239 spare).
   SettingsUiaPeer rom_folders_state_peer_{SettingsUiaPeer::Kind::kText,
                                           L"HomeDeckRomFoldersStateUiaPeer",

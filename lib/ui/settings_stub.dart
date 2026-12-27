@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/appearance.dart';
+import 'package:homedeck/core/auto_art.dart';
 import 'package:homedeck/core/display_toggles.dart';
 import 'package:homedeck/core/home_music.dart';
 import 'package:homedeck/core/motion.dart';
@@ -73,6 +74,11 @@ class SettingsStub extends StatelessWidget {
     this.retroMessage,
     this.onRetroFocusLost,
     this.retroFocusNode,
+
+    this.autoArtwork = false,
+    this.onAutoArtwork,
+    this.onRunAutoArt,
+    this.autoArtSummary = '',
     this.onMusicEnabled,
     this.onMusicVolume,
     this.onUiClicksEnabled,
@@ -216,6 +222,14 @@ class SettingsStub extends StatelessWidget {
   /// The button's focus node, owned by HomeScreen so focus stays on the
   /// row across sign-in and sign-out.
   final FocusNode? retroFocusNode;
+
+  /// M98 Settings "Artwork": the opt-in "Automatic artwork" switch and the
+  /// "Download missing artwork now" row with its one-line [autoArtSummary].
+  /// A null [onAutoArtwork] hides the section.
+  final bool autoArtwork;
+  final ValueChanged<bool>? onAutoArtwork;
+  final VoidCallback? onRunAutoArt;
+  final String autoArtSummary;
   final ValueChanged<bool>? onMusicEnabled;
   final ValueChanged<double>? onMusicVolume;
   final ValueChanged<bool>? onUiClicksEnabled;
@@ -709,6 +723,35 @@ class SettingsStub extends StatelessWidget {
                               onPressed: onRetroAction!,
                               onFocusLost: onRetroFocusLost,
                             ),
+
+                          // M98: after Display. Both rows keep their height
+                          // for every value: the switch's description never
+                          // changes and the summary is one line.
+                          if (onAutoArtwork != null) ...[
+                            const SizedBox(height: 16),
+                            Text(
+                              'Artwork',
+                              key: const Key('settings-artwork-heading'),
+                              style: TextStyle(
+                                color: look.panelHeading,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 18 * scale,
+                              ),
+                            ),
+                            _ToggleRow(
+                              key: const Key(kSettingsAutoArtToggleId),
+                              identifier: kSettingsAutoArtToggleId,
+                              label: 'Automatic artwork',
+                              hint: kAutoArtHint,
+                              value: autoArtwork,
+                              onChanged: onAutoArtwork!,
+                            ),
+                            _AutoArtRunRow(
+                              enabled: autoArtwork,
+                              summary: autoArtSummary,
+                              onPressed: onRunAutoArt ?? () {},
+                            ),
+                          ],
                           const SizedBox(height: 16),
                           Text(
                             'Steam library',
@@ -1519,6 +1562,56 @@ class _RunSetupRow extends StatelessWidget {
         trailing: Icon(
           Icons.restart_alt_rounded,
           color: look.panelHeading,
+        ),
+        onTap: onPressed,
+      ),
+    );
+  }
+}
+
+/// M98 "Download missing artwork now". Always focusable (stable D-pad
+/// order); does nothing while Automatic artwork is off. The summary is one
+/// line (ellipsized), so a new result never changes the row's height.
+class _AutoArtRunRow extends StatelessWidget {
+  const _AutoArtRunRow({
+    required this.enabled,
+    required this.summary,
+    required this.onPressed,
+  });
+
+  final bool enabled;
+  final String summary;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = AppearanceScope.of(context);
+    return Semantics(
+      identifier: kSettingsAutoArtRunId,
+      child: ListTile(
+        key: const Key(kSettingsAutoArtRunId),
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          'Download missing artwork now',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: enabled ? look.panelText : look.panelMuted,
+            fontWeight: FontWeight.w700,
+            fontSize: 22,
+          ),
+        ),
+        subtitle: Text(
+          summary,
+          key: const Key('$kSettingsAutoArtRunId-summary'),
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: look.panelMuted),
+        ),
+        trailing: Icon(
+          Icons.download_rounded,
+          color: enabled ? look.panelHeading : look.panelMuted,
         ),
         onTap: onPressed,
       ),

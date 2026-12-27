@@ -1773,6 +1773,46 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setAutoArtPeers") {
+          bool row_visible = false;
+          std::string toggle_name;
+          std::string run_name;
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const auto text = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return std::string();
+              }
+              const auto* value = std::get_if<std::string>(&found->second);
+              return value == nullptr ? std::string() : *value;
+            };
+            toggle_name = text("toggleName");
+            run_name = text("runName");
+            status = text("status");
+            auto it = args->find(flutter::EncodableValue("rowVisible"));
+            if (it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&it->second)) {
+                row_visible = *flag;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetAutoArtPeers(seq, row_visible, Utf8ToWide(toggle_name),
+                          Utf8ToWide(run_name), Utf8ToWide(status));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setCustomMusicPeers") {
           bool row_visible = false;
           bool picker_open = false;
@@ -4283,6 +4323,41 @@ void HomedeckWin32::NotifyDisplayPeer(const char* row) {
   if (channel_ != nullptr) {
     channel_->InvokeMethod(
         "displayPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(row)));
+  }
+}
+
+void HomedeckWin32::SetAutoArtPeers(int64_t seq, bool row_visible,
+                                    const std::wstring& toggle_name,
+                                    const std::wstring& run_name,
+                                    const std::wstring& status) {
+  if (seq <= autoart_seq_) {
+    return;
+  }
+  autoart_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const auto row = [&](SettingsUiaPeer& peer, const std::wstring& name,
+                       const char* action) {
+    const bool show = row_visible && !name.empty();
+    if (show) {
+      peer.SetName(name);
+    }
+    peer.SetVisible(parent, show,
+                    [this, action]() { NotifyAutoArtPeer(action); });
+  };
+  row(autoart_toggle_peer_, toggle_name, "toggle");
+  row(autoart_run_peer_, run_name, "run");
+  const bool show_state = !status.empty();
+  if (show_state) {
+    autoart_state_peer_.SetName(status);
+  }
+  autoart_state_peer_.SetVisible(parent, show_state, nullptr);
+}
+
+void HomedeckWin32::NotifyAutoArtPeer(const char* row) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "autoArtPeer",
         std::make_unique<flutter::EncodableValue>(std::string(row)));
   }
 }

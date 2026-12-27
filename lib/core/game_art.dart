@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:homedeck/core/auto_art.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:path/path.dart' as p;
@@ -20,10 +21,15 @@ enum ArtSource {
 
   /// The exe / `.lnk` icon HomeDeck already extracted for the tile.
   icon,
-  placeholder;
+  placeholder,
+
+  /// M98 automatic artwork: downloaded (opt-in) into `<support>/art-auto`
+  /// for a slot no store, user or reset choice filled.
+  online;
 
   /// Real box / hero art (not an icon, not the generated tile).
-  bool get isArt => this == custom || this == steam || this == gog;
+  bool get isArt =>
+      this == custom || this == steam || this == gog || this == online;
 }
 
 /// Resolved art for one game. Paths are absolute local files.
@@ -38,6 +44,7 @@ class GameArt {
     this.icon,
     this.overrides = const {},
     this.defaultSource,
+    this.autoSlots = const {},
   });
 
   static const placeholder = GameArt(source: ArtSource.placeholder);
@@ -54,6 +61,10 @@ class GameArt {
   final Set<ArtSlot> overrides;
   final ArtSource? defaultSource;
 
+  /// M98: slots filled from the automatic-artwork cache (never a slot with
+  /// a user override, a reset marker or store art).
+  final Set<ArtSlot> autoSlots;
+
   String? pathFor(ArtSlot slot) => switch (slot) {
     ArtSlot.cover => cover,
     ArtSlot.hero => hero,
@@ -63,6 +74,8 @@ class GameArt {
 
   ArtSource sourceFor(ArtSlot slot) => overrides.contains(slot)
       ? ArtSource.custom
+      : autoSlots.contains(slot)
+      ? ArtSource.online
       : pathFor(slot) == null
       ? ArtSource.placeholder
       : slot == ArtSlot.icon
@@ -83,6 +96,8 @@ class GameArt {
     if (icon != null) 'icon': icon,
     if (defaultSource != null) 'defaultSource': defaultSource!.name,
     'overrides': overrides.map((slot) => slot.name).toList(),
+    if (autoSlots.isNotEmpty)
+      'auto': autoSlots.map((slot) => slot.name).toList(),
   };
 
   static GameArt fromJson(Map<String, Object?> json) {
@@ -106,6 +121,10 @@ class GameArt {
         for (final slot in ArtSlot.values)
           if ((json['overrides'] as List?)?.contains(slot.name) ?? false) slot,
       },
+      autoSlots: {
+        for (final slot in ArtSlot.values)
+          if ((json['auto'] as List?)?.contains(slot.name) ?? false) slot,
+      },
     );
   }
 
@@ -119,7 +138,9 @@ class GameArt {
       other.icon == icon &&
       other.defaultSource == defaultSource &&
       other.overrides.length == overrides.length &&
-      other.overrides.containsAll(overrides);
+      other.overrides.containsAll(overrides) &&
+      other.autoSlots.length == autoSlots.length &&
+      other.autoSlots.containsAll(autoSlots);
 
   @override
   int get hashCode => Object.hash(
@@ -130,6 +151,7 @@ class GameArt {
     icon,
     defaultSource,
     Object.hashAll(ArtSlot.values.where(overrides.contains)),
+    Object.hashAll(ArtSlot.values.where(autoSlots.contains)),
   );
 
   @override
@@ -154,6 +176,7 @@ class ArtRoots {
     this.steamGridDirs = const [],
     this.gogWebcacheDirs = const [],
     this.customRoot,
+    this.autoRoot,
   });
 
   /// `<steam>/appcache/librarycache` folders that exist.
@@ -167,6 +190,19 @@ class ArtRoots {
 
   /// `<support>/art` (user overrides, any store).
   final String? customRoot;
+
+  /// M98 `<support>/art-auto` while "Automatic artwork" is on; null (the
+  /// default) means the cache is never read and resolution is unchanged.
+  final String? autoRoot;
+
+  /// These roots with [autoRoot] replaced (null turns automatic art off).
+  ArtRoots withAutoRoot(String? root) => ArtRoots(
+    steamLibraryCaches: steamLibraryCaches,
+    steamGridDirs: steamGridDirs,
+    gogWebcacheDirs: gogWebcacheDirs,
+    customRoot: customRoot,
+    autoRoot: root,
+  );
 }
 
 /// Lists the art folders under each Steam root and GOG webcache root.
@@ -219,6 +255,7 @@ class ArtQuery {
     this.targetKind,
     this.targetValue,
     this.iconPath,
+    this.romPath,
   });
 
   factory ArtQuery.forApp(AppRecord app, {String? iconPath}) {
@@ -229,6 +266,7 @@ class ArtQuery {
       targetKind: target?.kind,
       targetValue: target?.value,
       iconPath: iconPath,
+      romPath: target?.romPath,
     );
   }
 
@@ -240,9 +278,17 @@ class ArtQuery {
   /// Absolute path of the tile PNG HomeDeck keeps for this game.
   final String? iconPath;
 
+  /// ROM / disc image of an emulated tile. Read only by M98 automatic
+  /// artwork (its exact-name match), so it is part of [autoFingerprint]
+  /// and not of [fingerprint]: with the feature off nothing changes.
+  final String? romPath;
+
   /// Changes when anything the resolver reads from the record changes.
   String get fingerprint =>
       'art-v2|$displayName|${targetKind?.name}|$targetValue|$iconPath';
+
+  /// [fingerprint] while M98 automatic artwork is on.
+  String get autoFingerprint => '$fingerprint|auto-v1|$romPath';
 }
 
 /// Steam app id from `steam://rungameid/<id>` / `steam://run/<id>`.
@@ -361,6 +407,86 @@ Map<String, GameArt> resolveGameArtBatchSync(
 ) => {for (final query in queries) query.id: resolveGameArtSync(query, roots)};
 
 GameArt _resolve(ArtQuery query, ArtRoots roots) {
+  final art = _resolveLocal(query, roots);
+  final autoRoot = roots.autoRoot;
+  if (autoRoot == null) {
+    return art;
+  }
+  return withAutoArtSync(art, query, roots);
+}
+
+/// Slots of [query] whose user chose "Reset" in Manage Media (a durable
+/// `<slot>.default` marker). M98 treats them as a manual choice.
+Set<ArtSlot> resetSlotsSync(ArtQuery query, ArtRoots roots) {
+  final custom = roots.customRoot;
+  if (custom == null) {
+    return const {};
+  }
+  final dir = gameArtDirectory(custom, query.id);
+  return {
+    for (final slot in ArtSlot.values)
+      if (_exists(gameArtResetPath(dir, slot))) slot,
+  };
+}
+
+/// Resolution without automatic art (exactly the pre-M98 order).
+GameArt resolveLocalGameArtSync(ArtQuery query, ArtRoots roots) {
+  try {
+    return _resolveLocal(query, roots);
+  } catch (_) {
+    return GameArt.placeholder;
+  }
+}
+
+/// M98: fill the slots of [art] that nothing local filled from the
+/// automatic-artwork cache under [ArtRoots.autoRoot]. A slot is filled only
+/// when it has no user override, no reset marker and no store art (the
+/// extracted exe icon standing in for a cover counts as empty). Never
+/// throws; a missing cache returns [art] unchanged.
+GameArt withAutoArtSync(GameArt art, ArtQuery query, ArtRoots roots) {
+  final autoRoot = roots.autoRoot;
+  if (autoRoot == null) {
+    return art;
+  }
+  final cached = autoArtCachedSlots(autoRoot, query);
+  if (cached.isEmpty) {
+    return art;
+  }
+  final reset = resetSlotsSync(query, roots);
+  bool open(ArtSlot slot) {
+    if (art.overrides.contains(slot) || reset.contains(slot)) {
+      return false;
+    }
+    final path = art.pathFor(slot);
+    if (path == null) {
+      return true;
+    }
+    return slot == ArtSlot.cover && art.sourceFor(slot) == ArtSource.icon;
+  }
+
+  final filled = <ArtSlot>{
+    for (final entry in cached.entries)
+      if (open(entry.key)) entry.key,
+  };
+  if (filled.isEmpty) {
+    return art;
+  }
+  final coverFilled = filled.contains(ArtSlot.cover);
+  final plain =
+      art.source == ArtSource.placeholder || art.source == ArtSource.icon;
+  return GameArt(
+    source: plain && coverFilled ? ArtSource.online : art.source,
+    cover: coverFilled ? cached[ArtSlot.cover] : art.cover,
+    hero: filled.contains(ArtSlot.hero) ? cached[ArtSlot.hero] : art.hero,
+    logo: filled.contains(ArtSlot.logo) ? cached[ArtSlot.logo] : art.logo,
+    icon: art.icon,
+    overrides: art.overrides,
+    defaultSource: art.defaultSource,
+    autoSlots: filled,
+  );
+}
+
+GameArt _resolveLocal(ArtQuery query, ArtRoots roots) {
   final defaults = _resolveDefaults(query, roots);
   final custom = roots.customRoot;
   if (custom != null) {
@@ -560,6 +686,14 @@ bool _nonEmpty(String path) {
   try {
     final file = File(path);
     return file.existsSync() && file.lengthSync() > 0;
+  } on FileSystemException {
+    return false;
+  }
+}
+
+bool _exists(String path) {
+  try {
+    return File(path).existsSync();
   } on FileSystemException {
     return false;
   }

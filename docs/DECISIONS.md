@@ -6241,3 +6241,114 @@ user's own client software already downloads (the Steam client for owned
 games; RetroArch for ROM playlists). HomeDeck keeps the art in a local
 cache for the user's own display only, never redistributes it, and the
 feature is off unless the user turns it on.
+
+### M98 Settings "Automatic artwork" (opt-in)
+
+**What.** Settings → **Artwork** (after Display): an "Automatic artwork"
+switch, off by default ("Optional. Uses the internet to fill missing
+covers for Steam games and ROMs. Your own artwork is never replaced"),
+and a "Download missing artwork now" row with a one-line summary. Only
+"on" is saved (`autoArtwork: true`); a missing or non-bool value is off.
+Sources and matching are the Step 1 recommendation above.
+
+- **Off is today, exactly.** While off: no HTTP client is constructed, no
+  request is planned, `art-auto` is never read, and every art fingerprint
+  is the pre-M98 string (`ArtQuery.fingerprint` is unchanged;
+  `autoFingerprint` adds `|auto-v1|<romPath>` only while on), so index
+  entries and resolution are byte-for-byte the old ones. Under `flutter
+  test`, and on every non-Windows host, the production client refuses
+  each request before a socket opens. Turning it off again stops reading
+  the cache at once (tiles go back to what they showed before); the files
+  stay for a later "on".
+- **Only empty slots, manual always wins.** Downloads go to their own
+  cache, `<support>/art-auto/steam/<appid>/<slot>.png` and
+  `art-auto/libretro/<sha256(system/name)>/cover.png`, apart from the
+  user's art (`art/games/<sha256(id)>/`, legacy title folders). Resolution
+  order is unchanged and auto art is consulted last, per slot: a slot is
+  filled only when it has no user override, no Manage Media reset marker
+  (`<slot>.default`, treated as a manual choice) and no store art (Steam
+  grid / librarycache, GOG webcache); the extracted exe icon standing in
+  for a cover counts as empty. `GameArt.autoSlots` records which slots
+  came from the cache (`ArtSource.online`, "automatic download" in Manage
+  Media), and each cached file has a `<slot>.source` provenance line. The
+  planner skips (and counts as `skipped_manual`) every slot the user
+  filled or reset, so it is never even requested; a later Manage Media
+  choice simply wins on the next resolve. Nothing in M98 writes, moves or
+  deletes anything outside `art-auto`.
+- **Exact matches only.** Steam appid from the game's own `steam://`
+  target; ROMs by exact No-Intro file name (a title plus a `(…)` group;
+  `&*/:`<>?\|"` → `_` as libretro does) and a single-system extension.
+  Disc images and archives (`ambiguous_system`), bare names
+  (`not_exact_name`) and names without an extension download nothing and
+  are counted as `skipped_uncertain` with that reason code in the trace
+  (`autoart_plan … reasons=ambiguous_system=1`), never a title or path.
+  There is no title search and no "strip the brackets" fallback.
+- **Transport.** Allowlisted origins only: `https://shared.steamstatic.com`
+  under `/store_item_assets/steam/apps/` and
+  `https://raw.githubusercontent.com` under `/libretro-thumbnails/`, port
+  443, no query, no user info; or, from `HOMEDECK_AUTOART_BASE_URL`, an
+  `http://127.0.0.1:<port>` / `[::1]` fake (anything else is ignored, so
+  the override can never aim HomeDeck at another remote host). No
+  redirects, no credentials or cookies, `Accept-Encoding: identity`,
+  10 s connect / 25 s whole request, 12 MiB declared and streamed limit,
+  `image/png` / `image/jpeg` only (other types are not read). Bodies are
+  decoded on a worker (static PNG/JPEG, dimensions checked before pixels,
+  ≤ 4096 px, ≤ 8 M pixels, one frame) and re-encoded as PNG (hero ≤ 1920
+  px, others ≤ 1200 px), so only plain pixels are stored; then written
+  atomically (`.part`, flush, rename). The cache is capped at 256 MiB,
+  oldest images trimmed first, only inside `art-auto`.
+- **Minimal requests, never in the way.** One background pass per session
+  once the existing art gate opens (scans committed, library not empty:
+  the M60 rescan and every scan hold it), plus "Download missing artwork
+  now". A slot already cached, filled or recorded as missing
+  (`<slot>.miss` after a 404/410) is not requested; only the explicit
+  action asks again for misses. Duplicate appids share one request. Two
+  requests at most in flight; HTTP runs asynchronously on the UI isolate
+  (sockets never block it), planning, decoding and writes run off-thread;
+  launches and scans are not touched. 429/503: Retry-After (≤ 60 s) else
+  2 s / 4 s, three tries, then that provider stops for the pass (over
+  60 s stops at once). A connection failure stops the pass at once; two
+  timeouts in a row do too. Failures only change counters and the summary
+  line ("Stopped: no connection. N downloaded.", "Paused by the server…",
+  "N downloaded, N not found, N uncertain skipped.").
+- **No keys at all.** Both sources are keyless; M98 reads no credential and
+  adds no credential store. The SteamGridDB key from #97 is not used
+  (see Step 1). Traces carry counts and reason codes only (`autoart_set`,
+  `autoart_enabled`, `autoart_run_now`, `autoart_plan`, `autoart_done`);
+  no URL, host, appid, title or path is logged or put in UIA.
+- **Peers (native, x 260-262; 250-252 are M97's, 263-269 spare).**
+  `settings-autoart-toggle` and `settings-autoart-run` Buttons while
+  Settings is open (Invoke = A on the row; Names `Automatic artwork:
+  On|Off`, `Download missing artwork now: Off|Ready|Running`) and
+  `autoart-state` Text always (`enabled=<yes|no> queued=N fetched=N
+  skipped_uncertain=N skipped_manual=N requests=N last=<idle|running|done|offline|rate_limited>`;
+  `requests` counts the session, the rest the last pass). MethodChannel
+  `setAutoArtPeers {rowVisible, toggleName, runName, status, seq}` and
+  `autoArtPeer <toggle|run>` back to Dart.
+- **Rows keep their height.** The switch's description is the same for
+  both values and the summary is one ellipsized line, so no value, label
+  or summary change resizes a row; tests check the whole focused row
+  inside the Settings viewport after every frame of each change (keys
+  and peers) at 1280×800 @ 1 and 960×600 @ 1.5.
+
+A review of the first draft (widget test) found a real race: with two
+workers, one could take the last job while the other waited at the closed
+scan gate, and the second then failed on an empty queue and ended the pass
+as "offline". The worker now re-checks the queue after the gate; a core
+regression test fails without the check.
+
+Tests: `test/core/auto_art_test.dart` (matching and reason codes, URL
+allowlist and loopback override, fake-client success / not found / miss
+memory / ambiguous / rate limited / offline / timeout / bad content type /
+oversize / concurrency / scan gate / gate race, user overrides, reset
+markers and store art kept, including after a re-resolve in a new cache,
+offline second session with zero requests showing the cached art, atomic
+writes and the cap, zero network and unchanged fingerprints while off, log
+scrub of traces and the peer, and `IoAutoArtClient` against a local
+`HttpServer` on 127.0.0.1: redirects not followed, types, streamed
+oversize, Retry-After, closed port = offline);
+`test/ui/autoart_settings_test.dart` (rows, peers only while Settings is
+open, D-pad + A and peer toggling, zero clients while off through a full
+app session, containment at both sizes). CI adds
+`tool/windows_autoart_smoke.ps1` with `tool/autoart_fake_server.ps1`
+(127.0.0.1 only). Checklist: `docs/proof/m98-ally-checklist.md`.

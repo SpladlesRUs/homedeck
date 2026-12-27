@@ -124,6 +124,7 @@ class HomeDeckState {
     this.artSettle = kArtSettleStandard,
     this.showButtonHints = true,
     this.showSystemStatus = true,
+    this.autoArtwork = false,
   });
 
   static const currentVersion = 1;
@@ -237,6 +238,10 @@ class HomeDeckState {
   /// the top bar's clock, date and battery.
   final bool showSystemStatus;
 
+  /// M98 Settings "Automatic artwork" (opt-in, off by default): download
+  /// missing covers, heroes and logos for exact matches only.
+  final bool autoArtwork;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -285,6 +290,7 @@ class HomeDeckState {
     String? artSettle,
     bool? showButtonHints,
     bool? showSystemStatus,
+    bool? autoArtwork,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -325,6 +331,7 @@ class HomeDeckState {
           : normalizeArtSettle(artSettle),
       showButtonHints: showButtonHints ?? this.showButtonHints,
       showSystemStatus: showSystemStatus ?? this.showSystemStatus,
+      autoArtwork: autoArtwork ?? this.autoArtwork,
     );
   }
 
@@ -377,6 +384,8 @@ class HomeDeckState {
     // M96: both on by default; only a hidden one is written.
     if (!showButtonHints) 'showButtonHints': false,
     if (!showSystemStatus) 'showSystemStatus': false,
+    // M98: off by default; only "on" is written.
+    if (autoArtwork) 'autoArtwork': true,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -492,6 +501,8 @@ class HomeDeckState {
       // Missing / non-bool → shown (the pre-M96 look).
       showButtonHints: json['showButtonHints'] != false,
       showSystemStatus: json['showSystemStatus'] != false,
+      // Missing / non-bool → off.
+      autoArtwork: json['autoArtwork'] == true,
     );
   }
 
@@ -527,6 +538,7 @@ class HomeDeckState {
         other.artSettle == artSettle &&
         other.showButtonHints == showButtonHints &&
         other.showSystemStatus == showSystemStatus &&
+        other.autoArtwork == autoArtwork &&
         _overridesEqual(other.gameOverrides, gameOverrides) &&
         _appsEqual(other.apps, apps);
   }
@@ -563,6 +575,7 @@ class HomeDeckState {
       artSettle,
       showButtonHints,
       showSystemStatus,
+      autoArtwork,
       Object.hashAll(
         gameOverrides.entries.map((e) => Object.hash(e.key, e.value)),
       ),
