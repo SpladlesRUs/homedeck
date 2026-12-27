@@ -373,6 +373,38 @@ void main() {
     expect(harness.adapter.launchCount, 0);
   });
 
+  testWidgets('Ally #129 RA3: the Next peer Invoke keeps focus on the '
+      'RetroAchievements button like the open Invoke, and the key types', (
+    tester,
+  ) async {
+    _setView(tester);
+    _install();
+    final harness = await createHarnessForWidgets(tester);
+    await addSampleAppsForWidgets(tester, harness);
+    await pumpHomeDeck(tester, harness);
+    await _openSettings(tester, harness);
+    await _focusRow(tester, kSettingsRetroButtonId);
+    WindowsNativeBridge.onRetroPeer!('signin');
+    await _pumpMore(tester);
+    expect(HomeScreen.retroPeerStatus, contains('sheet=open'));
+    expect(_focusOn(kSettingsRetroButtonId), isTrue, reason: 'after open');
+    _typeRunner(kFakeRetroUser);
+    await _pumpMore(tester);
+    WindowsNativeBridge.onRetroPeer!('signin');
+    await _flush(tester);
+    expect(HomeScreen.retroPeerStatus, contains('field=key'));
+    expect(HomeScreen.retroPeerStatus, contains('user_len=10'));
+    expect(_focusOn(kSettingsRetroButtonId), isTrue, reason: 'after Next');
+    // Hardware keys reach the key field (hosts without the runner hook).
+    for (final key in [LogicalKeyboardKey.keyA, LogicalKeyboardKey.digit1]) {
+      await tester.sendKeyEvent(key);
+    }
+    await _pumpMore(tester);
+    expect(HomeScreen.retroPeerStatus, contains('key_len=2'));
+    expect(find.byKey(const Key('settings-panel')), findsOneWidget);
+    expect(harness.adapter.launchCount, 0);
+  });
+
   testWidgets('a refused key keeps the sheet with the reason; nothing is '
       'saved and the key draft is cleared', (tester) async {
     _setView(tester);

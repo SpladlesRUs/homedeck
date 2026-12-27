@@ -6134,3 +6134,40 @@ credential and the cache folder, a signed-out restart with 0 requests, and
 the user name and key absent from every profile file, the trace and UIA.
 Device checklist: `docs/proof/m97-ally-checklist.md` (local fake or
 signed-out path only).
+
+#### M97 Ally follow-up: keyboard focus after a RetroAchievements peer Invoke (RA3)
+
+**Finding (Ally X, 206b433, 1280x800 @96).** RA3 opened the sign-in sheet
+by Invoking `settings-retro-signin` and typed `FakeUser01`. The second
+Invoke (Next, to the key field) left HomeDeck foreground but the Flutter
+view without Win32 keyboard focus, so the driver's focus guard stopped
+before typing the key. A screen-reader user invoking Next would be left
+in the same state.
+
+**Read-only analysis.** The two Invokes differ in nothing focus-related.
+The native Invoke only posts the action (`SettingsUiaPeer::Invoke` →
+`PostActivate`); `SetVisible` / `SetName` use `SW_SHOWNA` and never call
+`SetFocus`. On the Flutter side, primary focus stays on the
+RetroAchievements button after both (widget test). The open path's
+`requestFocus()` on the already focused button cannot move native focus
+either: the view scope asks the engine to focus the view only when the
+scope newly gains focus. So nothing in HomeDeck took focus away on Next.
+But nothing gave it back if anything else had: a peer is a child HWND that
+accepted `SetFocus` (a UIA client focusing the element, a screen reader),
+and no peer action restored keyboard focus to the view. That gap is the
+product defect, and it is fixed on both sides:
+
+- Every `SettingsUiaPeer` refuses keyboard focus. `WM_SETFOCUS` hands it
+  to the `FLUTTERVIEW` sibling (or back to the previous holder), and
+  `WM_MOUSEACTIVATE` returns `MA_NOACTIVATE`.
+- Before a RetroAchievements peer acts (Sign in, Next, Submit, Sign out),
+  the runner gives keyboard focus back to the Flutter view whenever
+  HomeDeck is the foreground window and focus is elsewhere. The trace
+  `retro_peer_focus action=<a> restored=<0|1> from=<class>` names the
+  window that had held focus, so a device run shows the root cause.
+
+Tests: `test/ui/retro_settings_test.dart` (Next keeps focus on the button,
+like open, and hardware keys type the key). `tool/windows_retro_smoke.ps1`
+reads the focus window on HomeDeck's UI thread with `GetGUIThreadInfo`. It
+must be `FLUTTERVIEW` after open, Next and submit, and after the smoke
+pushes Win32 focus onto the sign-in peer HWND.

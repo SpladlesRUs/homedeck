@@ -38,6 +38,36 @@ public static class HdRetro {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO {
+    public int cbSize; public int flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT rcCaret;
+  }
+  [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint tid, ref GUITHREADINFO info);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr h);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  // Class name of the window holding keyboard focus on HomeDeck's UI thread.
+  public static string FocusClass(IntPtr top) {
+    uint pid; uint tid = GetWindowThreadProcessId(top, out pid);
+    GUITHREADINFO info = new GUITHREADINFO(); info.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+    if (!GetGUIThreadInfo(tid, ref info)) return "error";
+    if (info.hwndFocus == IntPtr.Zero) return "none";
+    System.Text.StringBuilder sb = new System.Text.StringBuilder(128);
+    GetClassName(info.hwndFocus, sb, sb.Capacity); return sb.ToString();
+  }
+  // Moves Win32 keyboard focus onto HomeDeck's child window of class `cls`
+  // (what a UIA client focusing that element would do).
+  public static bool FocusChild(IntPtr top, string cls) {
+    IntPtr child = FindWindowEx(top, IntPtr.Zero, cls, null);
+    if (child == IntPtr.Zero) return false;
+    uint pid; uint tid = GetWindowThreadProcessId(top, out pid); uint me = GetCurrentThreadId();
+    if (!AttachThreadInput(me, tid, true)) return false;
+    try { SetFocus(child); } finally { AttachThreadInput(me, tid, false); }
+    return true;
+  }
 }
 "@
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
@@ -158,6 +188,11 @@ function TypeText([string]$text) {
   Probe
 }
 function State() { return UiaName 'retro-state' }
+# Keyboard focus is on the Flutter view (what typing in the sheet needs).
+function ViewFocused() { return [HdRetro]::FocusClass($hwnd) -eq 'FLUTTERVIEW' }
+function FocusCheck([string]$tag) {
+  Check "${tag}_view_focus" (WaitFor { ViewFocused } 5) ("focus={0} fg={1}" -f [HdRetro]::FocusClass($hwnd), ([HdRetro]::GetForegroundWindow() -eq $hwnd))
+}
 # `retro-state` field, e.g. Field 'requests' -> '0'.
 function Field([string]$name) {
   foreach ($part in ((State) -split ' ')) {
@@ -335,16 +370,26 @@ try {
 
   # 2. Bad key.
   if (Open-Settings 'bad' 'settings-retro-signin') {
+    Focus-HomeDeck
     Check 'bad_sheet_open' ((Invoke-Id 'settings-retro-signin' 5) -and (WaitFor { (Field 'sheet') -eq 'open' -and (Field 'field') -eq 'user' } 10)) ("retro-state='{0}'" -f (State))
+    FocusCheck 'open'
+    # Ally #129 RA3: a peer HWND never keeps keyboard focus. Push focus onto
+    # the sign-in peer (as a UIA client focusing it would) and expect it
+    # back on the Flutter view.
+    Check 'peer_focus_pushed' ([HdRetro]::FocusChild($hwnd, 'HomeDeckRetroSignInUiaPeer')) 'SetFocus on the settings-retro-signin peer HWND'
+    FocusCheck 'peer_focus_bounced'
     TypeText $fakeUser
     Check 'bad_user_typed' (WaitFor { (Field 'user_len') -eq "$($fakeUser.Length)" } 10) ("retro-state='{0}'" -f (State))
     [void](Invoke-Id 'settings-retro-signin' 5)
     Check 'bad_key_field' (WaitFor { (Field 'field') -eq 'key' } 10) ("retro-state='{0}'" -f (State))
+    # The Ally RA3 finding: after Next the key must still be typeable.
+    FocusCheck 'next'
     TypeText $wrongKey
     Check 'bad_key_typed' (WaitFor { (Field 'key_len') -eq "$($wrongKey.Length)" } 10) ("retro-state='{0}'" -f (State))
     NoNamesInUia 'bad_typed'
     Shot 'sheet_typed'
     [void](Invoke-Id 'settings-retro-signin' 5)
+    FocusCheck 'submit_bad'
     Check 'bad_refused' (WaitFor { (Field 'last') -eq 'bad_key' -and (Field 'busy') -eq 'no' } 20) ("retro-state='{0}'" -f (State))
     Check 'bad_still_signed_out' ((Field 'signed_in') -eq 'no' -and (Field 'sheet') -eq 'open' -and (Field 'key_len') -eq '0') ("retro-state='{0}'" -f (State))
     Check 'bad_no_credential' (-not (CredentialSaved)) 'no credential after a refused key'

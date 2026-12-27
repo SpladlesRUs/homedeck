@@ -4185,8 +4185,10 @@ void HomedeckWin32::SetRetroPeers(int64_t seq, bool row_visible,
     if (show) {
       peer.SetName(name);
     }
-    peer.SetVisible(parent, show,
-                    [this, action]() { NotifyRetroPeer(action); });
+    peer.SetVisible(parent, show, [this, action]() {
+      RestoreRetroViewFocus(action);
+      NotifyRetroPeer(action);
+    });
   };
   button(retro_signin_peer_, sign_in_name, "signin");
   button(retro_signout_peer_, sign_out_name, "signout");
@@ -4195,6 +4197,38 @@ void HomedeckWin32::SetRetroPeers(int64_t seq, bool row_visible,
     retro_state_peer_.SetName(status);
   }
   retro_state_peer_.SetVisible(parent, show_state, nullptr);
+}
+
+void HomedeckWin32::RestoreRetroViewFocus(const char* action) {
+  // M97 (Ally #129 RA3): the sign-in sheet types through the keyboard, so
+  // after a peer Invoke (Sign in / Next / Submit / Sign out) keyboard focus
+  // must be on the Flutter view whenever HomeDeck is the foreground window,
+  // whatever held it (a UIA client, a screen reader, an earlier activation).
+  HWND top = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (top == nullptr || GetForegroundWindow() != top) {
+    return;
+  }
+  HWND view = FindWindowExW(top, nullptr, L"FLUTTERVIEW", nullptr);
+  if (view == nullptr) {
+    return;
+  }
+  HWND focus = GetFocus();
+  if (focus == view) {
+    return;
+  }
+  wchar_t holder[64] = L"none";
+  if (focus != nullptr) {
+    GetClassNameW(focus, holder, static_cast<int>(sizeof(holder) / sizeof(holder[0])));
+  }
+  SetFocus(view);
+  // Window class names are ASCII; keep the trace line plain.
+  std::string from;
+  for (const wchar_t* c = holder; *c != L'\0'; ++c) {
+    from.push_back(*c < 0x80 ? static_cast<char>(*c) : '?');
+  }
+  AppendScanTrace(std::string("retro_peer_focus action=") + action +
+                  " restored=" + (GetFocus() == view ? "1" : "0") +
+                  " from=" + from);
 }
 
 void HomedeckWin32::NotifyRetroPeer(const char* action) {
