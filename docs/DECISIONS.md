@@ -6244,7 +6244,7 @@ feature is off unless the user turns it on.
 
 ### M98 Settings "Automatic artwork" (opt-in)
 
-**What.** Settings → **Artwork** (after Display): an "Automatic artwork"
+**What.** Settings → **Artwork** (after Display and RetroAchievements): an "Automatic artwork"
 switch, off by default ("Optional. Uses the internet to fill missing
 covers for Steam games and ROMs. Your own artwork is never replaced"),
 and a "Download missing artwork now" row with a one-line summary. Only
@@ -6661,3 +6661,192 @@ box art a grey area. Options, lowest risk first:
 My recommendation is option 2. Merging with the providers disabled costs
 little, and an answer from either party removes the main uncertainty.
 I took no action on any option.
+
+Rebased onto main ec33824 (#129, M97 RetroAchievements): the Artwork
+section follows the RetroAchievements row, M97's peers keep x 250-252 and
+M98's keep 260-262; no M97 code, peer or focus handling changed.
+
+### M98 Step A (owner request): SteamGridDB official API v2 with the user's own key
+
+**Question.** Step 1 excluded SteamGridDB from automatic use on the
+strength of its Terms of Use clause against "any automated use". The owner
+asked for that exclusion to be re-checked against the official API v2
+docs and the official `SteamGridDB/node-steamgriddb` client, separating
+website scraping from use of the official API with a user's own key. All
+sources were read on 2026-12-27 from public pages and the public GitHub
+API. No account, key, contact or live API call was involved. Quotes are
+verbatim. This is a reading of public documents for a product decision,
+not legal advice.
+
+#### Sources
+
+| # | Source (URL) | Version | Relevant content |
+|-|-|-|-|
+| G1 | SteamGridDB API v2 reference, rendered from https://www.steamgriddb.com/static/openapi.yml (linked as `spec-url` from https://www.steamgriddb.com/api/v2) | `version: 2.10.0` | See G1a–G1f |
+| G2 | SteamGridDB Terms of Use (https://www.steamgriddb.com/terms; text from the page's own script bundle) | "(Effective as of 2019-07-31)" | See G2a–G2e |
+| G3 | SteamGridDB FAQ (https://www.steamgriddb.com/faq; same method) | current | "as with all of the assets on the site, they may be used anywhere you can imagine from custom front-ends to the Windows start menu tiles." |
+| G4 | Official client `SteamGridDB/node-steamgriddb` (https://github.com/SteamGridDB/node-steamgriddb) | MIT, pushed 2025-08-26 | See G4a |
+| G5 | SteamGridDB's own GitHub organization (https://github.com/SteamGridDB) | fetched 2026-12-27 | See G5a |
+| G6 | SteamGridDB profile preferences page, API section (site script bundle) | current | "API Key" / "API key for use with the API." with a generate button. Shown only to a signed-in user. |
+
+- **G1a, authentication.** "Generate an API key here." (linking
+  `/profile/preferences`); "SGDB uses an Authorization bearer token as
+  authentication. Set an "Authorization" header with each request:
+  `Authorization: Bearer <token>`". Every read endpoint declares
+  `security: - API Key: []`.
+- **G1b, exact ids.** `GET /games/{platform}/{platformId}` ("Retrieve game
+  via external platform ID") and `GET /grids/{platform}/{id}`,
+  `/heroes/{platform}/{id}`, `/logos/{platform}/{id}`, `/icons/{platform}/{id}`
+  ("Retrieve grids by platform ID"), with `Platforms` enum `steam, origin,
+  egs, bnet, uplay, flashpoint, eshop`; "The game ID used by the
+  platform." Title search exists separately
+  (`/search/autocomplete/{term}`) and is not needed for an exact match.
+- **G1c, filters.** `dimensions` (grids include `600x900`; heroes
+  `1920x620`, `3840x1240`, `1600x650`), `mimes`, `types` (default
+  `"static"`), `nsfw`, `humor`, `epilepsy` (each "Set to `false` to filter
+  out …", default `false`), `limit` ("Values > `50` will be ignored."),
+  `page`.
+- **G1d, response.** Each image has `id`, `score`, `style`, `url` ("Path
+  to full size grid image"), `thumb`, `tags`, and `author` (`name`,
+  `steam64`, `avatar`). Errors: `401` "Authorization token is missing or
+  invalid", `404` "Game Not found".
+- **G1e, guidance on load.** On `platformdata`: "Use this sparingly.
+  **NOTE:** Do not rely on this data to be always up to date or accurate.
+  If you can, get this data from the platform directly." No rate limit,
+  quota, caching rule, attribution rule or API-specific terms appear
+  anywhere in the spec.
+- **G1f, apps the API page lists as using the API.** "Some cool
+  applications using the SteamGridDB API. Let us know if you made
+  something that belongs here!", among them **steamgrid**, Steam ROM
+  Manager, the Playnite SGDB Metadata Extension, UWPHook, GameHub,
+  GamerOS (steam-buddy) and Steam Tinker Launch. Several fetch art for a
+  whole library automatically. The page also invites client libraries:
+  "If you've made one or are planning to, please let us know so we can
+  add it here!"
+- **G2a, scope.** "“Site” refers to the Company’s website, which can be
+  accessed at https://www.steamgriddb.com/, or through our desktop
+  application. “Service” refers to the Company’s services accessed via the
+  Site or desktop application, in which users can search for, download,
+  and upload images related to video games." The Terms never mention the
+  API or API keys.
+- **G2b, use restrictions.** "You agree that you will not under any
+  circumstances: access the Service for any reason other than your
+  personal, non-commercial use solely as permitted by the normal
+  functionality of the Service, … make any automated use of the Site, the
+  Service or the related systems, or take any action that we deem to
+  impose or to potentially impose an unreasonable or disproportionately
+  large load on our servers or network infrastructure; bypass any robot
+  exclusion headers or other measures we take to restrict access to the
+  Service, or use any software, technology, or device to scrape, spider,
+  or crawl the Service or harvest or manipulate data".
+- **G2c, licence to downloaders.** Uploaders "grant to each user of the
+  Service, a worldwide, non-exclusive, royalty-free license to access your
+  User Content through the Service, and to use, reproduce, distribute,
+  prepare derivative works of, display and perform such Content to the
+  extent permitted by the Service and under these Terms of Use".
+- **G2d, uploads.** "You will not submit content that is copyrighted or
+  subject to third party proprietary rights … unless you are the owner of
+  such rights or have the appropriate permission".
+- **G2e, contact.** Misuse reports go to `jozen@steamgriddb.com`.
+- **G4a, official client.** "Get your API key: You can generate an API
+  key on the preferences page." "Pass your API key into the constructor:
+  `const client = new SGDB('your_api_key');`" Its source
+  (`src/index.ts`) sends `Authorization: Bearer ${this.key}` to
+  `https://www.steamgriddb.com/api/v2` and has no rate-limit, retry or
+  cache logic and no attribution helper.
+- **G5a, SteamGridDB's own automatic tools.** Repositories maintained under
+  the SteamGridDB organization include `steam-rom-manager` ("The bulk game
+  importer and artwork manager for Steam!", GPL-3.0), `steamgriddb-manager`
+  (archived: "Automatically find games from launchers on your system and
+  import them into your Steam library with a click of a button."),
+  `SGDBoop`, `decky-steamgriddb`, and the `node-steamgriddb` and
+  `java-steamgriddb` wrappers. Steam ROM Manager's README: "SteamGridDB
+  hosts all of the artwork Steam ROM Manager uses".
+
+#### Website scraping vs the official API
+
+The Terms (G2b) forbid scraping, spidering and crawling the website and
+"any automated use of the Site, the Service or the related systems". Read
+alone, the second clause would cover any program. But SteamGridDB itself
+publishes a key-authenticated JSON API with an OpenAPI spec (G1), tells
+developers how to get a key and call it (G1a, G4a), maintains official
+client libraries (G4, G5), lists third-party apps that call it,
+including ones that fetch art for whole libraries automatically (G1f), and
+builds bulk automatic artwork tools on it under its own organization
+(G5a). The FAQ invites use of the assets "anywhere you can imagine from
+custom front-ends" (G3). The consistent reading is that the clause
+targets automated use of the website (HTML pages, unauthenticated
+endpoints, crawling) and unreasonable load, and that programmatic use of
+the official API with a user's own key is the intended channel. My Step 1
+blanket exclusion read the clause without that context; it was too broad.
+
+What still applies to API use: a user's "personal, non-commercial use"
+(G2b), no "unreasonable or disproportionately large load" (G2b), and the
+spec's "use this sparingly" spirit (G1e).
+
+#### Topics the owner asked about
+
+- **API terms.** No API-specific terms exist. The Terms of Use (2019)
+  apply to the Service as a whole and do not mention the API (G2a).
+- **User key.** Each user generates their own key on their profile
+  preferences page (G1a, G4a, G6). This requires that user to have a free
+  SteamGridDB account and accept its Terms. HomeDeck itself needs no
+  registration, key or agreement, and the owner accepts nothing. Nothing
+  published says whether a key may be shared or embedded; the official
+  examples always pass "your_api_key" from the person running the code,
+  which is what #97 already does (user-entered, Windows Credential
+  Manager only).
+- **Caching.** Nothing in the spec, Terms or FAQ addresses caching. Users
+  receive a licence to "use, reproduce … display" downloaded content "to
+  the extent permitted by the Service" (G2c), and the FAQ welcomes use in
+  front-ends (G3). A local display cache on the user's own device fits
+  that; redistribution is not needed and HomeDeck does not do it.
+- **Attribution.** No attribution requirement is published for API use or
+  downloads (G1, G2, G3). The API returns each asset's `author` (G1d), so
+  HomeDeck can keep it with the cached file and show "SteamGridDB" as the
+  source in Manage Media as a courtesy.
+- **Rate limits.** None published (G1e). Behave conservatively: only on
+  user opt-in with a key; only missing slots; one exact-id request per
+  slot with `limit=1` plus one image download; at most two requests in
+  flight; stop at a 401/403; back off on 429 / 503 (Retry-After, then
+  exponential); stop at the first connection failure; never retry known
+  misses in the background.
+- **Exact matches.** `steam` appids are a documented exact platform id
+  (G1b). HomeDeck has Steam appids for Steam games. It has no documented
+  SteamGridDB id for ROMs, and no verified id format for its Epic / EA /
+  Ubisoft / Battle.net / Xbox records, so those get no automatic art
+  (title search would be fuzzy).
+- **Artwork rights.** Assets are user-uploaded community art; uploaders
+  promise they hold the rights or permission (G2d) and license other users
+  (G2c). SteamGridDB does not warrant this. Some uploads incorporate
+  publishers' key art; that risk is the same as for the existing #97
+  manual flow.
+
+#### Unknowns
+
+1. No published rate limit or quota (G1e).
+2. The Terms predate the API's prominence and do not carve it out
+   explicitly (G2a–G2b); the reading above rests on SteamGridDB's own
+   conduct and documentation, not on an explicit sentence.
+3. "Personal, non-commercial use" (G2b) applies to each user. If HomeDeck
+   were ever sold, whether a paid client calling the API on its users'
+   behalf is "commercial use" is untested. I did not verify how HomeDeck
+   is or will be distributed; this matters only if it is sold.
+4. A secondhand 2019-era LaunchBox tracker comment (seen only in a search
+   snippet; https://bitbucket.org/jasondavidcarr/launchbox/issues/7454
+   now returns 404) said SteamGridDB asked LaunchBox not to integrate
+   "their current API version". I could not verify it. It predates API v2
+   2.10.0, and SteamGridDB's own list of API users (G1f) contradicts a
+   general prohibition.
+5. Whether SteamGridDB wants a distinguishing `User-Agent` or a listing
+   request ("let us know", G1f) is a courtesy, not a published rule.
+
+#### Decision
+
+Official API v2 use with the user's own key is permitted for an app like
+HomeDeck: opt-in, the user's own key, exact Steam appids only, missing
+slots only, a local cache for the user's own display, and minimal,
+backed-off requests. It needs no registration, terms acceptance, spending
+or decision from the owner. Each user accepts SteamGridDB's Terms when
+creating the key, as #97 already requires. Step B proceeds on that basis,
+with the Steam CDN and libretro-thumbnails providers removed.

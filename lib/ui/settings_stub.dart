@@ -724,7 +724,7 @@ class SettingsStub extends StatelessWidget {
                               onFocusLost: onRetroFocusLost,
                             ),
 
-                          // M98: after Display. Both rows keep their height
+                          // M98: after RetroAchievements (M97). Both rows keep their height
                           // for every value: the switch's description never
                           // changes and the summary is one line.
                           if (onAutoArtwork != null) ...[

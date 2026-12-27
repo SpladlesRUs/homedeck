@@ -9,7 +9,7 @@ one proves the Ally X's screen, DPI, network stack or its own controller.
 
 ## What changed
 
-Settings has an **Artwork** heading after Display:
+Settings has an **Artwork** heading after Display and RetroAchievements:
 
 - **Automatic artwork** (off by default): when on, HomeDeck fills *empty*
   cover / hero / logo slots for Steam games (Steam's public CDN, by the
@@ -59,6 +59,20 @@ x 250-252 belong to M97 (RetroAchievements), 241-244 to M96.
 Record for each result: tested commit, `homedeck.exe` SHA256, device,
 client size, DPI and a screenshot. Client sizes: 1280×800 at 96 DPI and
 960×600 at 144 DPI (150%).
+
+## Notes for the Ally driver prompt (lessons from the #129 run)
+
+- Focus guard on A (main before this PR): accept the top-level
+  `FLUTTER_RUNNER_WIN32_WINDOW` only if A predates ec33824 (#129);
+  otherwise the focused window must be `FLUTTERVIEW`.
+- 144 DPI means a 1440×900 physical client (960×600 logical).
+- Navigate Settings by identity, and gate counts relative to A, never
+  fixed counts from widget tests. The Artwork rows sit after
+  RetroAchievements, so A's row count is one section shorter.
+- No extra guards around the M60 harness: run the four original M60 gates
+  through the isolate wrapper unchanged.
+- The Ally package waits for the owner's decision on the artwork sources
+  (`docs/DECISIONS.md`, "M98 source terms review").
 
 ## Gates
 
