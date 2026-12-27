@@ -14,11 +14,11 @@
 #      Calm`. library.json pageTransition=pop, animateHeroes=false,
 #      artSettle=calm; Settings still open; traces `motion_set ...`.
 #   3. {ESC} closes Settings (row peers gone, settings-open back).
-#   4. Library -> `library-folder-open` -> `library-folder-next-page`: page 2
+#   4. Restart: the three values are kept (motion-state), played=0.
+#   5. Library -> `library-folder-open` -> `library-folder-next-page`: page 2
 #      and `motion-state` played=1 last=library-folder page=2/2 style=pop
 #      (trace `page_motion_played`); `library-folder-prev-page` -> played=2
-#      page=1/2. Off by default means no transition was played before.
-#   5. Restart: the three values are kept (motion-state), played=0.
+#      page=1/2. Opening the folder plays nothing.
 #   6. Settings: back to Off / On / Standard; the keys are gone; {ESC};
 #      restart -> defaults.
 # Every process: 0 native launch_dispatch, 0 hung WM_NULL probes.
@@ -263,8 +263,16 @@ try {
     Close-Settings 'set'
   }
 
-  # 4. A Library folder page turn plays Pop.
-  [void](Invoke-Id 'library-open' 5)
+  NoDispatch 'run1'
+  Stop-HomeDeck
+
+  # Restart keeps the values.
+  Start-HomeDeck
+  Check 'restart_state' (WaitFor { (State) -eq 'transition=pop heroes=off settle=calm played=0 last=none' } 30) ("motion-state='{0}'" -f (State))
+  # 4. A Library folder page turn plays Pop. In a fresh process Invoking
+  # library-open lands on the first folder (after the empty-Library rescan
+  # in run 1 focus is not on a folder, so library-folder-open is hidden).
+  Check 'library_open' ((Invoke-Id 'library-open' 15) -and ($null -ne (Wait-Uia 'library-folder-open' 15))) ("library-folder-open='{0}'" -f (UiaName 'library-folder-open'))
   Check 'folder_open' ((Invoke-Id 'library-folder-open' 15) -and (WaitFor { (FolderPage) -like '*page 1 of 2*' } 15)) ("library-folder-page='{0}'" -f (FolderPage))
   Check 'folder_not_played_on_open' ((State) -like '*played=0 last=none') ("motion-state='{0}'" -f (State))
   Check 'folder_next' ((Invoke-Id 'library-folder-next-page' 10) -and (WaitFor { (FolderPage) -like '*page 2 of 2*' } 10)) ("library-folder-page='{0}'" -f (FolderPage))
@@ -273,13 +281,8 @@ try {
   Check 'folder_prev' ((Invoke-Id 'library-folder-prev-page' 10) -and (WaitFor { (FolderPage) -like '*page 1 of 2*' } 10)) ("library-folder-page='{0}'" -f (FolderPage))
   Check 'folder_prev_played' (WaitFor { (State) -eq 'transition=pop heroes=off settle=calm played=2 last=library-folder page=1/2 style=pop' } 10) ("motion-state='{0}'" -f (State))
   Check 'folder_trace' (TraceHas 'page_motion_played library-folder page=2/2 style=pop') 'page_motion_played library-folder page=2/2 style=pop'
-  Check 'run1_still_folder' ($null -ne (Find-Uia 'library-folder-page')) 'still inside the folder (nothing launched)'
-  NoDispatch 'run1'
-  Stop-HomeDeck
-
-  # 5. Restart keeps the values.
-  Start-HomeDeck
-  Check 'restart_state' (WaitFor { (State) -eq 'transition=pop heroes=off settle=calm played=0 last=none' } 30) ("motion-state='{0}'" -f (State))
+  Check 'run2_still_folder' ($null -ne (Find-Uia 'library-folder-page')) 'still inside the folder (nothing launched)'
+  Check 'folder_back' ((Invoke-Id 'library-folder-back' 10) -and ($null -ne (Wait-Uia 'library-folder-open' 10))) 'back at the Library root'
   NoDispatch 'run2'
 
   # 6. Back to the defaults.
