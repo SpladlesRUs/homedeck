@@ -122,6 +122,8 @@ class HomeDeckState {
     this.pageTransition = kPageTransitionOff,
     this.animateHeroes = true,
     this.artSettle = kArtSettleStandard,
+    this.showButtonHints = true,
+    this.showSystemStatus = true,
   });
 
   static const currentVersion = 1;
@@ -227,6 +229,14 @@ class HomeDeckState {
   /// [kArtSettleStandard] / [kArtSettleCalm] / [kArtSettleSlow].
   final String artSettle;
 
+  /// M96 Settings "Button hints" (iiSU Appearance: Button Hints): the
+  /// controller hint pills in the bottom corners of Home and Library.
+  final bool showButtonHints;
+
+  /// M96 Settings "System status" (iiSU Appearance: Show System Status):
+  /// the top bar's clock, date and battery.
+  final bool showSystemStatus;
+
   List<AppRecord> get orderedApps {
     final byId = {for (final app in apps) app.id: app};
     final ordered = <AppRecord>[];
@@ -273,6 +283,8 @@ class HomeDeckState {
     String? pageTransition,
     bool? animateHeroes,
     String? artSettle,
+    bool? showButtonHints,
+    bool? showSystemStatus,
   }) {
     return HomeDeckState(
       version: version ?? this.version,
@@ -311,6 +323,8 @@ class HomeDeckState {
       artSettle: artSettle == null
           ? this.artSettle
           : normalizeArtSettle(artSettle),
+      showButtonHints: showButtonHints ?? this.showButtonHints,
+      showSystemStatus: showSystemStatus ?? this.showSystemStatus,
     );
   }
 
@@ -360,6 +374,9 @@ class HomeDeckState {
     if (pageTransition != kPageTransitionOff) 'pageTransition': pageTransition,
     if (!animateHeroes) 'animateHeroes': false,
     if (artSettle != kArtSettleStandard) 'artSettle': artSettle,
+    // M96: both on by default; only a hidden one is written.
+    if (!showButtonHints) 'showButtonHints': false,
+    if (!showSystemStatus) 'showSystemStatus': false,
   };
 
   factory HomeDeckState.fromJson(Map<String, Object?> json) {
@@ -472,6 +489,9 @@ class HomeDeckState {
       pageTransition: normalizePageTransition(json['pageTransition']),
       animateHeroes: json['animateHeroes'] != false,
       artSettle: normalizeArtSettle(json['artSettle']),
+      // Missing / non-bool → shown (the pre-M96 look).
+      showButtonHints: json['showButtonHints'] != false,
+      showSystemStatus: json['showSystemStatus'] != false,
     );
   }
 
@@ -505,6 +525,8 @@ class HomeDeckState {
         other.pageTransition == pageTransition &&
         other.animateHeroes == animateHeroes &&
         other.artSettle == artSettle &&
+        other.showButtonHints == showButtonHints &&
+        other.showSystemStatus == showSystemStatus &&
         _overridesEqual(other.gameOverrides, gameOverrides) &&
         _appsEqual(other.apps, apps);
   }
@@ -539,6 +561,8 @@ class HomeDeckState {
       pageTransition,
       animateHeroes,
       artSettle,
+      showButtonHints,
+      showSystemStatus,
       Object.hashAll(
         gameOverrides.entries.map((e) => Object.hash(e.key, e.value)),
       ),

@@ -346,6 +346,7 @@ class HomeTopBar extends StatelessWidget {
     this.editFocused = false,
     this.bellFocused = false,
     this.unreadNotifications = 0,
+    this.showStatus = true,
   });
 
   final HomeDeckMetrics metrics;
@@ -371,6 +372,10 @@ class HomeTopBar extends StatelessWidget {
 
   /// M83: unread count shown as a badge on the bell (0 hides it).
   final int unreadNotifications;
+
+  /// M96 Settings "System status": false hides the clock, date, battery
+  /// and FULLSCREEN readout (the bell stays; nothing moves).
+  final bool showStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -435,6 +440,7 @@ class HomeTopBar extends StatelessWidget {
                       onNotifications: onNotifications,
                       bellFocused: bellFocused,
                       unreadNotifications: unreadNotifications,
+                      showStatus: showStatus,
                     ),
                   ),
                 ],
@@ -477,6 +483,7 @@ class HomeTopBar extends StatelessWidget {
             onNotifications: onNotifications,
             bellFocused: bellFocused,
             unreadNotifications: unreadNotifications,
+            showStatus: showStatus,
           ),
         ),
       ],
@@ -799,6 +806,7 @@ class StatusCluster extends StatelessWidget {
     this.onNotifications,
     this.bellFocused = false,
     this.unreadNotifications = 0,
+    this.showStatus = true,
   });
 
   final HomeDeckMetrics metrics;
@@ -814,6 +822,23 @@ class StatusCluster extends StatelessWidget {
 
   /// M83: unread local notifications; a badge on the bell when > 0.
   final int unreadNotifications;
+
+  /// M96 Settings "System status". False hides the clock, date, battery
+  /// and FULLSCREEN readout but keeps its space (each part stays laid out,
+  /// unpainted, untouchable and out of semantics), so the cluster keeps
+  /// its size and nothing beside or below it moves; the pill background
+  /// then wraps only the bell.
+  final bool showStatus;
+
+  /// Lays [child] out as before; paints, hits and exposes it only while
+  /// [showStatus].
+  Widget _status(Widget child) => Visibility(
+    visible: showStatus,
+    maintainSize: true,
+    maintainAnimation: true,
+    maintainState: true,
+    child: child,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -875,58 +900,72 @@ class StatusCluster extends StatelessWidget {
             child: icon,
           )
         : icon;
-    final children = <Widget>[
-      Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: 12 * metrics.scale,
-          vertical: 6 * metrics.scale,
-        ),
-        decoration: BoxDecoration(
-          color: HomeDeckColors.pill,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: const Color(0x33FFFFFF)),
-        ),
-        child: _statusLayout([
-          if (onNotifications != null)
-            Semantics(
-              key: const Key('notifications-open-hit'),
-              button: true,
-              label: 'Open notifications',
-              value: unreadNotifications > 0
-                  ? '$unreadNotifications unread'
-                  : null,
-              // Ally UIA Invoke needs Semantics.onTap;
-              // GestureDetector alone is Name-only.
-              onTap: onNotifications,
-              child: GestureDetector(onTap: onNotifications, child: bell),
-            )
-          else
-            bell,
-          SizedBox(width: 10 * metrics.scale),
+    final pillDecoration = BoxDecoration(
+      color: HomeDeckColors.pill,
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(color: const Color(0x33FFFFFF)),
+    );
+    final pill = Container(
+      key: const Key('status-pill'),
+      padding: EdgeInsets.symmetric(
+        horizontal: 12 * metrics.scale,
+        vertical: 6 * metrics.scale,
+      ),
+      // Hidden: the same 1 px border inset (transparent), so the pill
+      // keeps its exact size.
+      decoration: showStatus
+          ? pillDecoration
+          : BoxDecoration(border: Border.all(color: const Color(0x00000000))),
+      child: _statusLayout([
+        if (onNotifications != null)
+          Semantics(
+            key: const Key('notifications-open-hit'),
+            button: true,
+            label: 'Open notifications',
+            value: unreadNotifications > 0
+                ? '$unreadNotifications unread'
+                : null,
+            // Ally UIA Invoke needs Semantics.onTap;
+            // GestureDetector alone is Name-only.
+            onTap: onNotifications,
+            child: GestureDetector(onTap: onNotifications, child: bell),
+          )
+        else
+          bell,
+        SizedBox(width: 10 * metrics.scale),
+        _status(
           Text(
             time,
+            key: const Key('status-time'),
             style: TextStyle(
               color: AppearanceScope.of(context).text,
               fontWeight: FontWeight.w700,
               fontSize: 14 * metrics.scale,
             ),
           ),
+        ),
+        _status(
           Text(
             '  |  $date',
+            key: const Key('status-date'),
             style: TextStyle(
               color: HomeDeckColors.muted,
               fontWeight: FontWeight.w600,
               fontSize: 14 * metrics.scale,
             ),
           ),
-          if (batteryPercent != null) ...[
-            SizedBox(width: 10 * metrics.scale),
+        ),
+        if (batteryPercent != null) ...[
+          SizedBox(width: 10 * metrics.scale),
+          _status(
             Icon(
               Icons.battery_full_rounded,
               color: Colors.white,
               size: 16 * metrics.scale,
             ),
-            SizedBox(width: 2 * metrics.scale),
+          ),
+          SizedBox(width: 2 * metrics.scale),
+          _status(
             Text(
               '$batteryPercent%',
               key: const Key('battery-percent'),
@@ -936,9 +975,11 @@ class StatusCluster extends StatelessWidget {
                 fontSize: 13 * metrics.scale,
               ),
             ),
-          ],
-          if (fullscreen) ...[
-            SizedBox(width: 10 * metrics.scale),
+          ),
+        ],
+        if (fullscreen) ...[
+          SizedBox(width: 10 * metrics.scale),
+          _status(
             Text(
               'FULLSCREEN',
               key: const Key('fullscreen-badge'),
@@ -948,9 +989,31 @@ class StatusCluster extends StatelessWidget {
                 fontSize: 11 * metrics.scale,
               ),
             ),
+          ),
+        ],
+      ]),
+    );
+    final children = <Widget>[
+      if (showStatus)
+        pill
+      else
+        // The hidden readout keeps the pill's size; a round chip of the
+        // pill's colour sits behind the bell alone.
+        Stack(
+          children: [
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: (12 + 18 + 12) * metrics.scale,
+              child: DecoratedBox(
+                key: const Key('status-bell-chip'),
+                decoration: pillDecoration,
+              ),
+            ),
+            pill,
           ],
-        ]),
-      ),
+        ),
       if (showTail) ...StatusTail.parts(metrics),
     ];
     return reflow

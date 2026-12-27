@@ -250,6 +250,16 @@ jobs:
         with:
           name: smoke-swap-buttons
           path: smoke-swap-buttons
+      - name: Display smoke (Settings "Display" via settings-button-hints / settings-system-status UIA peers; display-state follows, saved across restart, display-geometry shows the hint boxes gone, bell / title / profile / pencil / search boxes unmoved, back to defaults; 0 launches, 0 launch_dispatch)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_display_smoke.ps1
+      - name: Upload display screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-display
+          path: smoke-display
       - name: Right stick smoke (Settings "Right stick pages" via settings-right-stick UIA peer; right-stick-state follows, keyboard Esc closes Settings, saved across restart; 0 launches, 0 launch_dispatch)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell

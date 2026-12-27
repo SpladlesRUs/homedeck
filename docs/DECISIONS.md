@@ -5845,3 +5845,79 @@ right stick and the page peeks at 1280×800 @1 and 960×600 @1.5, with and
 without the strip, and asserts the `motion-state` text; it failed before
 the fix. Carousel and XMB have no pages (their own scroll / column motion
 is unchanged), and a test checks they never report a page transition.
+
+### M96 Settings "Display" (button hints, system status)
+
+**Why this gap.** `docs/parity-gap.md` (after M95, #127) listed the small
+offline iiSU Settings left after Motion; the two display toggles were the
+ones a handheld user sees on every screen. iiSU's Settings → Appearance has
+"Button Hints" and "Show System Status" (both on in the study,
+`docs/research/iisu-findings.md` §1); HomeDeck always drew the corner hint
+pills and the top-bar clock / date / battery. "Find a setting" (an index
+over a one-page panel) and UI haptics (felt, only checkable in the owner's
+deferred physical pass) stay listed. Developed in parallel with M95 (#127)
+and rebased onto it: the new rows sit after Motion.
+
+- **Defaults keep the pre-M96 look.** Both on (iiSU's default too). Only a
+  hidden one is written (`showButtonHints: false`, `showSystemStatus:
+  false`); a missing or non-bool value loads as shown, so every existing
+  smoke, geometry gate and screenshot is unchanged by default.
+- **Button hints** removes the `CornerHints` pills (`(B) Back · (-)
+  Details` bottom left, `(A) Select · (+) Menu` bottom right) on Home and
+  Library. They float in a `Stack` over the bottom band; the band's height
+  (`CornerHints.reservedHeight` under the dock, or the dock-reveal strip)
+  is not tied to them and stays, so the dock and grid never move. Their
+  tap / UIA targets (`details-open-hit`, `menu-open-hit`) go with them;
+  the − and + buttons, keys and every native peer still work. Key legends
+  inside panels (game settings, media, browsers) belong to those panels
+  and are not affected: iiSU's toggle is about the chrome hint bar, and a
+  panel legend is the only place its keys are named.
+- **System status** hides the clock, date, battery and FULLSCREEN
+  readout; the notifications bell is a control (D-pad chrome stop, badge,
+  `Open notifications`) and stays. **No reflow:** each hidden part stays
+  laid out (`Visibility` with `maintainSize`, so unpainted, not hit, not
+  in semantics) and the pill keeps a transparent 1 px border so its
+  padding is unchanged. The cluster keeps its exact size: the bell, the
+  M79 pencil, the title pill, the RT tail and `TopBarBands`' band / second
+  band / tail-drop decisions are the same as with status shown, at every
+  width and text scale. A first draft dropped the pill decoration and the
+  geometry test caught a 2 px shift (the border is padding). The pill
+  background is drawn as a round chip behind the bell alone
+  (`status-bell-chip`), so no empty pill is left.
+- **Rows.** Settings → **Display** heading after Motion: "Button
+  hints" and "System status" switches (A / Enter / tap). Each description
+  is the same for both values, so a toggle never changes the row's height;
+  the focused row stays fully inside the Settings viewport on every frame
+  (the M92 / M94 bug class), checked by keys and by peers at 1280×800 @ 1
+  and 960×600 @ 1.5. Focus, tab and Settings stay; nothing launches.
+- **Peers (native, x 241-244; 240 is `native-trace-state`, 245-249
+  spare; 230-233 are M95's).** `settings-button-hints` and
+  `settings-system-status` Buttons while Settings is open (Invoke = A on
+  the row; Names `Button hints: On|Off`, `System status: On|Off`) and
+  `display-state` Text always (`hints=<on|off> status=<on|off>`), and
+  `display-geometry` Text (`bell=L,T,W,H title=T,H profile=… pencil=…
+  search=… back=… select=…`, logical px or `none`; the title pill as top
+  and height only, since its width follows the focused title and would
+  change the peer on every focus move): HomeDeck measures
+  those chrome boxes 250 ms after a build. The first CI smoke tried to read
+  Flutter's own semantics rectangles through UIA, but the hosted runner
+  exposes none of them (the only `Open notifications` element was the
+  native 1×1 peer), so the "hiding moves nothing" gate reads HomeDeck's
+  numbers instead.
+  MethodChannel `setDisplayPeers {rowVisible, hintsName, statusName,
+  status, geometry, seq}` and `displayPeer <hints|status>` back to Dart. Traces:
+  `display_set hints=<on|off>`, `display_set status=<on|off>`.
+
+Tests: `test/core/display_toggles_test.dart` (defaults, only "off" saved,
+junk values, names), `test/ui/display_settings_test.dart` (rows, peers only
+while Settings is open, D-pad + A, saving, a hidden status not painted /
+hit / read out, every value of both rows fully inside the Settings viewport
+after every frame by keys and peers at 1280×800 @ 1 and 960×600 @ 1.5, and
+geometry: the title pill, profile, bell, pencil, status pill, dock tabs,
+search, tiles and Library folders keep their exact rectangles through every
+hints / status combination on Home and Library at 1280×800 @ 1, 960×600 @
+1.5, 960×600 @ 1.5 with 150 % text (reflowed top bar) and 900×600 @ 1
+(second band), none pushed off screen). CI adds
+`tool/windows_display_smoke.ps1` (UIA peers, persistence across restarts,
+`display-geometry`: the hint boxes gone and every other chrome box
+unmoved, back at the baseline when shown again). Checklist: `docs/proof/m96-ally-checklist.md`.

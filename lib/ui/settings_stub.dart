@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/appearance.dart';
+import 'package:homedeck/core/display_toggles.dart';
 import 'package:homedeck/core/home_music.dart';
 import 'package:homedeck/core/motion.dart';
 import 'package:homedeck/core/rom_folders.dart';
@@ -59,6 +60,10 @@ class SettingsStub extends StatelessWidget {
     this.onAnimateHeroes,
     this.artSettle = kArtSettleStandard,
     this.onArtSettle,
+    this.showButtonHints = true,
+    this.onShowButtonHints,
+    this.showSystemStatus = true,
+    this.onShowSystemStatus,
     this.onMusicEnabled,
     this.onMusicVolume,
     this.onUiClicksEnabled,
@@ -170,6 +175,14 @@ class SettingsStub extends StatelessWidget {
   final ValueChanged<bool>? onAnimateHeroes;
   final String artSettle;
   final ValueChanged<String>? onArtSettle;
+
+  /// M96 Settings "Display" (iiSU Appearance: Button Hints, Show System
+  /// Status). A null callback hides its row; with both null the heading is
+  /// hidden too. A / Enter / tap toggles.
+  final bool showButtonHints;
+  final ValueChanged<bool>? onShowButtonHints;
+  final bool showSystemStatus;
+  final ValueChanged<bool>? onShowSystemStatus;
   final ValueChanged<bool>? onMusicEnabled;
   final ValueChanged<double>? onMusicVolume;
   final ValueChanged<bool>? onUiClicksEnabled;
@@ -611,6 +624,41 @@ class SettingsStub extends StatelessWidget {
                                 values: kArtSettles.map(artSettleLabel).toList(),
                                 onPressed: () =>
                                     onArtSettle!(nextArtSettle(artSettle)),
+                              ),
+                          ],
+                          // M96: after Motion, so every row above keeps its
+                          // D-pad order. Each description is the same for
+                          // both values: toggling never changes a row's
+                          // height.
+                          if (onShowButtonHints != null ||
+                              onShowSystemStatus != null) ...[
+                            const SizedBox(height: 16),
+                            Text(
+                              'Display',
+                              key: const Key('settings-display-heading'),
+                              style: TextStyle(
+                                color: look.panelHeading,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 18 * scale,
+                              ),
+                            ),
+                            if (onShowButtonHints != null)
+                              _ToggleRow(
+                                key: const Key(kSettingsButtonHintsId),
+                                identifier: kSettingsButtonHintsId,
+                                label: 'Button hints',
+                                hint: kButtonHintsHint,
+                                value: showButtonHints,
+                                onChanged: onShowButtonHints!,
+                              ),
+                            if (onShowSystemStatus != null)
+                              _ToggleRow(
+                                key: const Key(kSettingsSystemStatusId),
+                                identifier: kSettingsSystemStatusId,
+                                label: 'System status',
+                                hint: kSystemStatusHint,
+                                value: showSystemStatus,
+                                onChanged: onShowSystemStatus!,
                               ),
                           ],
                           const SizedBox(height: 16),
@@ -1707,6 +1755,11 @@ class _CycleRow extends StatelessWidget {
     );
   }
 }
+
+/// Keys of the M96 Settings "Display" rows (the native UIA peers of the
+/// same AutomationIds are driven by HomeScreen).
+const String kSettingsButtonHintsId = 'settings-button-hints';
+const String kSettingsSystemStatusId = 'settings-system-status';
 
 /// Key of the M93 Settings "Right stick pages" row (the native UIA peer of
 /// the same AutomationId is driven by HomeScreen).
