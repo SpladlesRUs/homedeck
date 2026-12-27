@@ -4179,8 +4179,21 @@ void HomedeckWin32::SetRetroPeers(int64_t seq, bool row_visible,
   retro_seq_ = seq;
   retro_typing_ = row_visible && typing;
   HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  // Showing / hiding a peer HWND and raising UIA events can pump messages,
+  // so a newer setRetroPeers can run nested inside this one (CI a45e4d8:
+  // the sign-out's final `retro-state` was overwritten by the stale one it
+  // interrupted and reached UIA only ~15 s later). Write the status first,
+  // and stop as soon as a newer call has run.
+  const bool show_state = !status.empty();
+  if (show_state) {
+    retro_state_peer_.SetName(status);
+  }
+  retro_state_peer_.SetVisible(parent, show_state, nullptr);
   const auto button = [&](SettingsUiaPeer& peer, const std::wstring& name,
                           const char* action) {
+    if (retro_seq_ != seq) {
+      return;
+    }
     const bool show = row_visible && !name.empty();
     if (show) {
       peer.SetName(name);
@@ -4192,11 +4205,6 @@ void HomedeckWin32::SetRetroPeers(int64_t seq, bool row_visible,
   };
   button(retro_signin_peer_, sign_in_name, "signin");
   button(retro_signout_peer_, sign_out_name, "signout");
-  const bool show_state = !status.empty();
-  if (show_state) {
-    retro_state_peer_.SetName(status);
-  }
-  retro_state_peer_.SetVisible(parent, show_state, nullptr);
 }
 
 void HomedeckWin32::RestoreRetroViewFocus(const char* action) {

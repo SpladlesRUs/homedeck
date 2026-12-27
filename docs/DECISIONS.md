@@ -6182,3 +6182,13 @@ reads the focus window on HomeDeck's UI thread with `GetGUIThreadInfo`. It
 must be `FLUTTERVIEW` after open, Next and submit, and after the smoke
 pushes Win32 focus onto the sign-in peer HWND. The trace must hold no
 `retro_peer_focus` line, meaning the view had focus at every peer action.
+
+**Sign-out state lag (found while fixing RA3).** In CI the sign-out's
+final `retro-state` (`last=signed_out`) sometimes reached UIA only at the
+next Settings change, ~15 s later, although Dart had finished the sign-out
+in 40 ms (traces `retro_signout_done ok=true last=signed_out`).
+`SetRetroPeers` checked its `seq` once and then showed / hid peer HWNDs
+and raised UIA events, which can pump messages. The newer call ran nested
+inside it, and the interrupted older call then wrote its stale Name last.
+It now writes `retro-state` first and stops as soon as a newer call has
+run.
