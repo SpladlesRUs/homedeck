@@ -2621,7 +2621,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _retroSignOut() async {
+    ScanTrace.write('retro_signout_start');
     final ok = await _retro.signOut();
+    ScanTrace.write('retro_signout_done ok=$ok last=${_retro.last}');
     if (!mounted) {
       return;
     }
@@ -2637,6 +2639,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _retroFocusLost() {
+    ScanTrace.write('retro_focus_lost armed=$_retroSignOutArmed');
     if (_retroSignOutArmed && mounted) {
       setState(() => _retroSignOutArmed = false);
       _syncRetroPeers();
@@ -2670,6 +2673,11 @@ class _HomeScreenState extends State<HomeScreen> {
   /// M97 peers: `signin` (open the sheet; with it open, submit) and
   /// `signout` (press Sign out: arm, then sign out).
   void _retroPeerFromNative(String action) {
+    ScanTrace.write(
+      'retro_peer action=$action settings=$_settingsOpen '
+      'armed=$_retroSignOutArmed focus=${_retroFocus.hasPrimaryFocus} '
+      'sheet=${_retroSheet != null}',
+    );
     if (!mounted || !_settingsOpen || _failure != null) {
       return;
     }

@@ -468,6 +468,12 @@ try {
   NoDispatch 'run3'
   Stop-HomeDeck
   NoSecretsOnDisk 'final'
+  # Diagnostics: HomeDeck's own RetroAchievements / focus trace lines (kinds
+  # and booleans only; no user name or key ever reaches the trace).
+  try {
+    @(Get-Content $trace -ErrorAction SilentlyContinue | Select-String -Pattern 'retro_|focus' -SimpleMatch:$false) |
+      ForEach-Object { Log ("  trace: {0}" -f $_.Line) }
+  } catch { Log "  trace dump failed: $_" }
 
   Check 'no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
