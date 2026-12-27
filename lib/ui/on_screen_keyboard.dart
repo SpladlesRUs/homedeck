@@ -15,6 +15,8 @@ class OnScreenKeyboard extends StatelessWidget {
     this.doneLabel,
     this.rows = SearchKeys.rows,
     this.selectedKeyBuilder,
+    this.labelFor,
+    this.isWide,
   });
 
   final String keyPrefix;
@@ -31,6 +33,13 @@ class OnScreenKeyboard extends StatelessWidget {
 
   /// Optional host behavior for the selected key, such as scroll reveal.
   final Widget Function(Widget child)? selectedKeyBuilder;
+
+  /// M97: a host label for [key] (null keeps the default); lets a
+  /// case-sensitive keyboard show lowercase letters.
+  final String? Function(String key)? labelFor;
+
+  /// M97: host wide keys besides Space / ⌫ / Clear / Done.
+  final bool Function(String key)? isWide;
 
   @override
   Widget build(BuildContext context) {
@@ -60,10 +69,12 @@ class OnScreenKeyboard extends StatelessWidget {
 
   Widget _key(String key, int r, int c) {
     final focused = row == r && col == c;
-    final wide = SearchKeys.isAction(key);
-    final label = key == SearchKeys.done && doneLabel != null
-        ? doneLabel!
-        : SearchKeys.label(key);
+    final wide = SearchKeys.isAction(key) || (isWide?.call(key) ?? false);
+    final label =
+        labelFor?.call(key) ??
+        (key == SearchKeys.done && doneLabel != null
+            ? doneLabel!
+            : SearchKeys.label(key));
     final keyWidget = Semantics(
       button: true,
       selected: focused,

@@ -252,7 +252,10 @@ class AchievementsView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _heading(
-          'Steam games',
+          // M97: signed-in RetroAchievements rows join the list.
+          games.any((g) => g.data.sourceLabel != null)
+              ? 'Games'
+              : 'Steam games',
           games.length > visible
               ? '${focus < 0 ? 1 : focus + 1} of ${games.length}'
               : '',
@@ -397,9 +400,11 @@ class _GameRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = row.data;
-    final summary = data.hasData
+    final progress = data.hasData
         ? '${data.unlocked} / ${data.total}  ·  ${data.percent}%'
         : 'No achievement data';
+    final source = data.sourceLabel;
+    final summary = source == null ? progress : '$progress  ·  $source';
     return Semantics(
       button: true,
       selected: selected,
@@ -455,6 +460,19 @@ class _GameRow extends StatelessWidget {
                         fontSize: 16 * scale,
                       ),
                     ),
+                    // M97: where the progress comes from, under the title
+                    // (the trailing count keeps its width).
+                    if (source != null)
+                      Text(
+                        source,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: HomeDeckColors.muted,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12 * scale,
+                        ),
+                      ),
                     SizedBox(height: 4 * scale),
                     if (data.hasData)
                       AchievementProgressBar(
@@ -467,7 +485,7 @@ class _GameRow extends StatelessWidget {
               ),
               SizedBox(width: 12 * scale),
               Text(
-                summary,
+                progress,
                 style: TextStyle(
                   color: data.hasData
                       ? HomeDeckColors.ink

@@ -6,6 +6,7 @@ import 'package:homedeck/core/appearance.dart';
 import 'package:homedeck/core/display_toggles.dart';
 import 'package:homedeck/core/home_music.dart';
 import 'package:homedeck/core/motion.dart';
+import 'package:homedeck/core/retro_service.dart' show kRetroSettingsHint;
 import 'package:homedeck/core/rom_folders.dart';
 import 'package:homedeck/core/start_page.dart';
 import 'package:homedeck/core/window_mode.dart';
@@ -64,6 +65,14 @@ class SettingsStub extends StatelessWidget {
     this.onShowButtonHints,
     this.showSystemStatus = true,
     this.onShowSystemStatus,
+    this.onRetroAction,
+    this.retroSignedIn = false,
+    this.retroUserName,
+    this.retroBusy = false,
+    this.retroSignOutArmed = false,
+    this.retroMessage,
+    this.onRetroFocusLost,
+    this.retroFocusNode,
     this.onMusicEnabled,
     this.onMusicVolume,
     this.onUiClicksEnabled,
@@ -183,6 +192,30 @@ class SettingsStub extends StatelessWidget {
   final ValueChanged<bool>? onShowButtonHints;
   final bool showSystemStatus;
   final ValueChanged<bool>? onShowSystemStatus;
+
+  /// M97 Settings "RetroAchievements" (optional, off by default). Its one
+  /// button reads Sign in while signed out (opens the sign-in sheet) and
+  /// Sign out while signed in (the first press arms it,
+  /// [retroSignOutArmed]; the second signs out). A null callback hides the
+  /// section.
+  final VoidCallback? onRetroAction;
+  final bool retroSignedIn;
+
+  /// Shown on screen only: kept out of semantics (UIA Names never carry
+  /// the user name).
+  final String? retroUserName;
+  final bool retroBusy;
+  final bool retroSignOutArmed;
+
+  /// The last sign-in / sign-out outcome, if any.
+  final String? retroMessage;
+
+  /// Focus left the button (disarms Sign out).
+  final VoidCallback? onRetroFocusLost;
+
+  /// The button's focus node, owned by HomeScreen so focus stays on the
+  /// row across sign-in and sign-out.
+  final FocusNode? retroFocusNode;
   final ValueChanged<bool>? onMusicEnabled;
   final ValueChanged<double>? onMusicVolume;
   final ValueChanged<bool>? onUiClicksEnabled;
@@ -661,6 +694,21 @@ class SettingsStub extends StatelessWidget {
                                 onChanged: onShowSystemStatus!,
                               ),
                           ],
+                          // M97: after Display, so every row above keeps its
+                          // D-pad order.
+                          if (onRetroAction != null)
+                            _RetroRow(
+                              key: const Key(kSettingsRetroRowId),
+                              scale: scale,
+                              signedIn: retroSignedIn,
+                              userName: retroUserName,
+                              busy: retroBusy,
+                              armed: retroSignOutArmed,
+                              message: retroMessage,
+                              focusNode: retroFocusNode,
+                              onPressed: onRetroAction!,
+                              onFocusLost: onRetroFocusLost,
+                            ),
                           const SizedBox(height: 16),
                           Text(
                             'Steam library',
@@ -1754,6 +1802,179 @@ class _CycleRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Keys of the M97 Settings "RetroAchievements" section: the row, and the
+/// AutomationIds of its button (Sign in while signed out, Sign out while
+/// signed in; the native peers of the same ids are driven by HomeScreen).
+const String kSettingsRetroRowId = 'settings-retro';
+const String kSettingsRetroButtonId = 'settings-retro-action';
+const String kSettingsRetroSignInId = 'settings-retro-signin';
+const String kSettingsRetroSignOutId = 'settings-retro-signout';
+
+/// M97 Settings "RetroAchievements": heading, the optional / network line,
+/// who is signed in, the last outcome and one button. The button keeps one
+/// focus node across Sign in → Sign out → Sign in, and while it has focus
+/// the whole section is kept inside the Settings viewport after every
+/// layout (arming, a message appearing, text scale, resize).
+class _RetroRow extends StatefulWidget {
+  const _RetroRow({
+    super.key,
+    required this.scale,
+    required this.signedIn,
+    required this.userName,
+    required this.busy,
+    required this.armed,
+    required this.message,
+    required this.focusNode,
+    required this.onPressed,
+    required this.onFocusLost,
+  });
+
+  final double scale;
+  final bool signedIn;
+  final String? userName;
+  final bool busy;
+  final bool armed;
+  final String? message;
+  final FocusNode? focusNode;
+  final VoidCallback onPressed;
+  final VoidCallback? onFocusLost;
+
+  @override
+  State<_RetroRow> createState() => _RetroRowState();
+}
+
+class _RetroRowState extends State<_RetroRow> {
+  bool _focused = false;
+
+  void _scheduleReveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _focused) {
+        revealInSettingsViewport(context);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_focused) {
+      _scheduleReveal();
+    }
+    final look = AppearanceScope.of(context);
+    final signedIn = widget.signedIn;
+    final label = retroButtonLabel(
+      signedIn: signedIn,
+      armed: widget.armed,
+      busy: widget.busy,
+    );
+    final name = widget.userName;
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'RetroAchievements',
+            key: const Key('settings-retro-heading'),
+            style: TextStyle(
+              color: look.panelHeading,
+              fontWeight: FontWeight.w800,
+              fontSize: 18 * widget.scale,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            kRetroSettingsHint,
+            style: TextStyle(color: look.panelText, fontSize: 18, height: 1.35),
+          ),
+          const SizedBox(height: 8),
+          Semantics(
+            // Never the user name in semantics (UIA Names).
+            label: signedIn ? 'Signed in' : 'Not signed in',
+            excludeSemantics: true,
+            child: Text(
+              signedIn && name != null ? 'Signed in as $name' : 'Not signed in',
+              key: const Key('settings-retro-status'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: look.panelText,
+                fontWeight: FontWeight.w700,
+                fontSize: 18,
+              ),
+            ),
+          ),
+          if (widget.message != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              widget.message!,
+              key: const Key('settings-retro-message'),
+              style: TextStyle(
+                color: look.panelMuted,
+                fontSize: 16,
+                height: 1.35,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Semantics(
+              identifier: signedIn
+                  ? kSettingsRetroSignOutId
+                  : kSettingsRetroSignInId,
+              child: OutlinedButton(
+                key: const Key(kSettingsRetroButtonId),
+                focusNode: widget.focusNode,
+                style: widget.armed
+                    ? OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        backgroundColor: const Color(0xFFB3261E),
+                      )
+                    : null,
+                onFocusChange: (focused) {
+                  setState(() => _focused = focused);
+                  if (!focused) {
+                    widget.onFocusLost?.call();
+                  }
+                },
+                // Stays enabled while busy so it keeps focus; HomeScreen
+                // ignores presses then.
+                onPressed: widget.onPressed,
+                child: Text(
+                  label,
+                  key: Key(
+                    signedIn ? kSettingsRetroSignOutId : kSettingsRetroSignInId,
+                  ),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 18,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The M97 Settings button label (also the native peer Names).
+String retroButtonLabel({
+  required bool signedIn,
+  required bool armed,
+  bool busy = false,
+}) {
+  if (busy) {
+    return signedIn ? 'Signing out…' : 'Signing in…';
+  }
+  if (!signedIn) {
+    return 'Sign in';
+  }
+  return armed ? 'Press again to sign out' : 'Sign out';
 }
 
 /// Keys of the M96 Settings "Display" rows (the native UIA peers of the

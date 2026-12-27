@@ -729,6 +729,21 @@ class HomedeckWin32 {
                           const std::wstring& status);
   void NotifyRightStickPeer();
 
+  // M97 Settings "RetroAchievements" (x slots 250-252; 253-259 spare).
+  // Non-empty |status| shows `retro-state` (Text, 250: e.g. `signed_in=no
+  // busy=no requests=0 last=none matched=0 sheet=closed armed=no`; never
+  // the user name or key). While |row_visible| (Settings open), a
+  // non-empty |sign_in_name| shows `settings-retro-signin` (251) and a
+  // non-empty |sign_out_name| `settings-retro-signout` (252); Invoke posts
+  // `retroPeer` with `signin` / `signout` to Dart (nothing launches). While
+  // |typing| (the sign-in sheet is open), the hook sends letters / digits /
+  // Backspace to Dart `searchChar`. Stale |seq| is ignored.
+  void SetRetroPeers(int64_t seq, bool row_visible,
+                     const std::wstring& sign_in_name,
+                     const std::wstring& sign_out_name,
+                     const std::wstring& status, bool typing);
+  void NotifyRetroPeer(const char* action);
+
   // M96 Settings "Display" (x slots 241-244; 240 is native-trace-state,
   // 245-249 spare; 230-233 are M95's). |row_visible| shows the
   // `settings-button-hints` and `settings-system-status` Buttons (Names
@@ -805,7 +820,8 @@ class HomedeckWin32 {
   // Search, the collection name keyboard or the M82 Game settings keyboard
   // takes typed keys.
   bool TextEntryOpen() const {
-    return search_open_ || collection_typing_ || game_settings_typing_ || media_typing_;
+    return search_open_ || collection_typing_ || game_settings_typing_ ||
+           media_typing_ || retro_typing_;
   }
 
   // What a key press types into Search / the name keyboard (M80).
@@ -1280,6 +1296,20 @@ class HomedeckWin32 {
                                          L"HomeDeckDisplayGeometryUiaPeer",
                                          L"display-geometry", L"", 244};
   int64_t display_seq_ = 0;
+  // M97 Settings "RetroAchievements" (x slots 250-252; 253-259 spare).
+  SettingsUiaPeer retro_state_peer_{SettingsUiaPeer::Kind::kText,
+                                    L"HomeDeckRetroStateUiaPeer",
+                                    L"retro-state", L"", 250};
+  SettingsUiaPeer retro_signin_peer_{SettingsUiaPeer::Kind::kButton,
+                                     L"HomeDeckRetroSignInUiaPeer",
+                                     L"settings-retro-signin",
+                                     L"Sign in to RetroAchievements", 251};
+  SettingsUiaPeer retro_signout_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckRetroSignOutUiaPeer",
+                                      L"settings-retro-signout",
+                                      L"Sign out of RetroAchievements", 252};
+  int64_t retro_seq_ = 0;
+  bool retro_typing_ = false;
   // M94 Settings "ROM folders" (x slots 223-229; 230-233 are M95's, 234-239 spare).
   SettingsUiaPeer rom_folders_state_peer_{SettingsUiaPeer::Kind::kText,
                                           L"HomeDeckRomFoldersStateUiaPeer",

@@ -1685,6 +1685,51 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setRetroPeers") {
+          bool row_visible = false;
+          bool typing = false;
+          std::string sign_in_name;
+          std::string sign_out_name;
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const auto text = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return std::string();
+              }
+              const auto* value = std::get_if<std::string>(&found->second);
+              return value == nullptr ? std::string() : *value;
+            };
+            const auto flag = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return false;
+              }
+              const auto* value = std::get_if<bool>(&found->second);
+              return value != nullptr && *value;
+            };
+            sign_in_name = text("signInName");
+            sign_out_name = text("signOutName");
+            status = text("status");
+            row_visible = flag("rowVisible");
+            typing = flag("typing");
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetRetroPeers(seq, row_visible, Utf8ToWide(sign_in_name),
+                        Utf8ToWide(sign_out_name), Utf8ToWide(status), typing);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setDisplayPeers") {
           bool row_visible = false;
           std::string hints_name;
@@ -4121,6 +4166,42 @@ void HomedeckWin32::SetRightStickPeers(int64_t seq, bool row_visible,
 void HomedeckWin32::NotifyRightStickPeer() {
   if (channel_ != nullptr) {
     channel_->InvokeMethod("rightStickPeer", nullptr);
+  }
+}
+
+void HomedeckWin32::SetRetroPeers(int64_t seq, bool row_visible,
+                                  const std::wstring& sign_in_name,
+                                  const std::wstring& sign_out_name,
+                                  const std::wstring& status, bool typing) {
+  if (seq <= retro_seq_) {
+    return;
+  }
+  retro_seq_ = seq;
+  retro_typing_ = row_visible && typing;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const auto button = [&](SettingsUiaPeer& peer, const std::wstring& name,
+                          const char* action) {
+    const bool show = row_visible && !name.empty();
+    if (show) {
+      peer.SetName(name);
+    }
+    peer.SetVisible(parent, show,
+                    [this, action]() { NotifyRetroPeer(action); });
+  };
+  button(retro_signin_peer_, sign_in_name, "signin");
+  button(retro_signout_peer_, sign_out_name, "signout");
+  const bool show_state = !status.empty();
+  if (show_state) {
+    retro_state_peer_.SetName(status);
+  }
+  retro_state_peer_.SetVisible(parent, show_state, nullptr);
+}
+
+void HomedeckWin32::NotifyRetroPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "retroPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
 }
 

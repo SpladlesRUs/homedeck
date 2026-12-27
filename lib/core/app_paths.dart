@@ -39,6 +39,10 @@ class AppPaths {
   String get achievementSnapshotFile =>
       _ctx.join(supportRoot, 'achievement_snapshot.json');
 
+  /// M97 cached RetroAchievements data (hash lists, progress, ROM
+  /// hashes; no credentials). Deleted on sign-out.
+  String get retroCacheDirectory => _ctx.join(supportRoot, 'retroachievements');
+
   /// M73 named collections.
   String get collectionsFile => _ctx.join(supportRoot, 'collections.json');
 
