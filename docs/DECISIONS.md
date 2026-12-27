@@ -6850,3 +6850,68 @@ backed-off requests. It needs no registration, terms acceptance, spending
 or decision from the owner. Each user accepts SteamGridDB's Terms when
 creating the key, as #97 already requires. Step B proceeds on that basis,
 with the Steam CDN and libretro-thumbnails providers removed.
+
+### M98 Step B: SteamGridDB API v2 as the only source (owner decision)
+
+**Owner decision (via Chief of Staff, 2026-12-27):** SteamGridDB first;
+Steam CDN and libretro-thumbnails disabled. Step A above found official API
+v2 use with the user's own key permitted, so #130 was revised. This entry
+supersedes the provider, transport and smoke details of "M98 Settings
+"Automatic artwork"" above. Everything else there still holds: off by
+default, off is unchanged behaviour, only empty slots, manual and reset art
+never requested or replaced, cache layout rules, the scan gate, peers and
+row containment.
+
+- **One source, the user's key.** `GET /api/v2/{grids|heroes|logos}/steam/<appid>`
+  on `https://www.steamgriddb.com` with `limit=1`, `types=static`,
+  `nsfw=false`, `humor=false`, `epilepsy=false`, `mimes` per slot and
+  `dimensions=600x900` (cover) / `1920x620,3840x1240` (hero), then one
+  download of the returned image from `https://cdn2.steamgriddb.com`
+  (`/grid/`, `/hero/`, `/logo/` only, no query). Steam appids are a
+  platform id the API documents (Step A, G1b); there is no title search.
+  ROMs and other stores have no documented exact id and get no automatic
+  art.
+- **Key handling.** The key is the one #97 already stores, only in Windows
+  Credential Manager (`HortonPress/HomeDeck/SteamGridDB`, per-user, local
+  machine persistence, no plaintext fallback), so no migration is needed
+  and no second store exists. It is read once per pass, only when there is
+  something to fetch, and only while the feature is on (`flutter test` and
+  non-Windows hosts have no store). No valid key (32 hex): no client, no
+  request, `last=no_key`, summary "Add your SteamGridDB API key in Manage
+  Media first." The key goes only in `Authorization: Bearer` to the API
+  origin; the client refuses to attach it to any other URL, CDN requests
+  never carry it, and it never appears in a URL, trace, UIA Name, summary
+  or cache file. 401/403 stops the pass (`key_rejected`).
+- **Steam CDN and libretro removed.** Their code is gone, and
+  `autoArtUrlAllowed` refuses `shared.steamstatic.com`, the other Steam CDN
+  hosts, `raw.githubusercontent.com` and `thumbnails.libretro.com`. An image
+  URL from the API that is not on SteamGridDB's CDN is never requested.
+  Tests prove a mixed library (Steam game and ROMs) only ever reaches the
+  two SteamGridDB hosts.
+- **Requests.** At most two per empty slot (lookup and download), duplicate
+  appids share them, two in flight, misses (404 or an empty list) recorded
+  and only retried by "Download missing artwork now", 429 / 503 with
+  Retry-After or 2 s / 4 s backoff and three tries, stop at the first
+  connection failure or two timeouts. API responses are capped at 1 MiB and
+  must be `application/json`; images keep the 12 MiB / PNG-JPEG / decode
+  and re-encode rules.
+- **Attribution.** None is required (Step A). Each cached slot's
+  `.source` line records `provider=steamgriddb slot=… id=… author=…`, and
+  Manage Media names the source "SteamGridDB (automatic)".
+- **Settings text.** "Optional. Uses your SteamGridDB API key over the
+  internet to fill missing Steam game art. Your own artwork is never
+  replaced" (one value for both states).
+
+Tests: `test/core/auto_art_test.dart` (31: exact-id URLs and filters, the
+allowlist refusing the old hosts, success with the key on API requests
+only, no key / malformed key = no client, 401/403, misses, ROMs never
+requested, zero Steam CDN / libretro requests in a mixed pass, foreign image
+URLs never requested, rate limits, offline, timeouts, bad types, malformed
+JSON, oversize, concurrency, the scan gate and its race, manual and store
+art kept, the offline cache session, off = no client and no key read, log
+scrub including the key, and `IoAutoArtClient` against a local server
+checking the Authorization header per path); `test/ui/autoart_settings_test.dart`
+(7, adds "on without a key"). CI: `tool/windows_autoart_smoke.ps1` with
+the SteamGridDB-shaped `tool/autoart_fake_server.ps1` on 127.0.0.1 and a
+synthetic key written to (and removed from) the Credential Manager target;
+the script refuses to run if that target already holds a credential.

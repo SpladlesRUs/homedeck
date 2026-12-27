@@ -271,7 +271,7 @@ jobs:
           name: smoke-retro
           path: smoke-retro
 
-      - name: Automatic artwork smoke (Settings "Automatic artwork" via settings-autoart-toggle / settings-autoart-run UIA peers against the local fake on 127.0.0.1; off = 0 requests and no non-loopback TCP; on fills only empty slots, a user cover kept byte-for-byte, uncertain .iso skipped; offline restart served from the cache with 0 requests; 0 launch_dispatch)
+      - name: Automatic artwork smoke (Settings "Automatic artwork" via settings-autoart-toggle / settings-autoart-run UIA peers against a local SteamGridDB API fake on 127.0.0.1 with a synthetic key; off = 0 requests and no non-loopback TCP; no key = 0 requests; key only on API requests; only empty slots, a user cover kept byte-for-byte, ROM never requested; offline restart served from the cache; wrong key = one 401; 0 launch_dispatch)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_autoart_smoke.ps1

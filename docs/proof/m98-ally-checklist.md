@@ -11,13 +11,14 @@ one proves the Ally X's screen, DPI, network stack or its own controller.
 
 Settings has an **Artwork** heading after Display and RetroAchievements:
 
-- **Automatic artwork** (off by default): when on, HomeDeck fills *empty*
-  cover / hero / logo slots for Steam games (Steam's public CDN, by the
-  game's own appid) and the cover of ROMs with an exact No-Intro file name
-  and a single-system extension (libretro-thumbnails). It never replaces
-  art the user chose (Manage Media, SteamGridDB picks, custom files) or a
-  slot the user reset. Downloads are cached in
-  `%APPDATA%\Horton Press\HomeDeck\art-auto` and used offline.
+- **Automatic artwork** (off by default): when on, and only if the user
+  has saved a SteamGridDB API key in Manage Media (#97, Windows Credential
+  Manager), HomeDeck asks the official SteamGridDB API v2 for the cover,
+  hero and logo of Steam games by exact appid and fills *empty* slots
+  only. It never replaces art the user chose (Manage Media, SteamGridDB
+  picks, custom files) or a slot the user reset. No key: no request.
+  Downloads are cached in `%APPDATA%\Horton Press\HomeDeck\art-auto` and
+  used offline. The Steam CDN and libretro-thumbnails are not used.
 - **Download missing artwork now**: asks again, including for art the
   server lacked last time. A one-line summary under it reports the last
   result.
@@ -30,7 +31,7 @@ x 250-252 belong to M97 (RetroAchievements), 241-244 to M96.
 
 | AutomationId | Type | Shown | Name |
 | --- | --- | --- | --- |
-| `autoart-state` | Text | always | `enabled=<yes\|no> queued=N fetched=N skipped_uncertain=N skipped_manual=N requests=N last=<idle\|running\|done\|offline\|rate_limited>` |
+| `autoart-state` | Text | always | `enabled=<yes\|no> queued=N fetched=N skipped_uncertain=N skipped_manual=N requests=N last=<idle\|running\|done\|offline\|rate_limited\|no_key\|key_rejected>` |
 | `settings-autoart-toggle` | Button (Invoke) | while Settings is open | `Automatic artwork: On` / `Off` |
 | `settings-autoart-run` | Button (Invoke) | while Settings is open | `Download missing artwork now: Off` / `Ready` / `Running` |
 
@@ -38,10 +39,14 @@ x 250-252 belong to M97 (RetroAchievements), 241-244 to M96.
 
 ## Rules for this pass
 
-- **No real provider requests.** Every "on" gate runs against the local
-  fake: start `autoart_fake_server.ps1` on a free 127.0.0.1 port and start
-  HomeDeck with `HOMEDECK_AUTOART_BASE_URL=http://127.0.0.1:<port>`.
-  HomeDeck ignores any other value. Off gates need no fake.
+- **No real provider requests and no real key.** Every "on" gate runs
+  against the local fake: start `autoart_fake_server.ps1` on a free
+  127.0.0.1 port and start HomeDeck with
+  `HOMEDECK_AUTOART_BASE_URL=http://127.0.0.1:<port>`. HomeDeck ignores any
+  other value. Write only the synthetic test key to
+  `HortonPress/HomeDeck/SteamGridDB` (UTF-8 blob, as
+  `windows_autoart_smoke.ps1` does), refuse to run if that target already
+  holds a credential, and delete it at cleanup. Off gates need no fake.
 - While the feature is off, check per process with
   `Get-NetTCPConnection -OwningProcess <pid>` that HomeDeck holds no
   connection to anything but loopback. Check the same while it is on
@@ -85,7 +90,7 @@ client size, DPI and a screenshot. Client sizes: 1280×800 at 96 DPI and
       Walk to "Download missing artwork now": fully inside before and after
       Enter, and after the summary line changes.
 - [ ] **On against the fake.** The pass ends `last=done`; the fake log
-      shows only `steam …` / `libretro …` lines; cached files under
+      shows only `api …` / `cdn …` lines and never `cdn_auth`; cached files under
       `art-auto` are `.png` / `.miss` / `.source` only; a user cover placed
       beforehand (Manage Media or `art\games\<sha256(id)>\cover.png`) is
       unchanged by SHA256 and counted in `skipped_manual`.

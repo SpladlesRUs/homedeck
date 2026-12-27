@@ -1,28 +1,35 @@
-# CI smoke: M98 Settings "Automatic artwork" (opt-in) against the local
-# fake (tool/autoart_fake_server.ps1 on 127.0.0.1). No request ever goes to
-# the internet: HOMEDECK_AUTOART_BASE_URL points HomeDeck at the fake, and
-# every process is checked for TCP connections to anything but loopback.
+# CI smoke: M98 Settings "Automatic artwork" (opt-in) with the official
+# SteamGridDB API v2 and the user's own key, against the local fake
+# (tool/autoart_fake_server.ps1 on 127.0.0.1). No request ever goes to the
+# internet: HOMEDECK_AUTOART_BASE_URL points HomeDeck at the fake, every
+# process is checked for TCP connections to anything but loopback, and the
+# key is a synthetic test value written to the #97 Credential Manager target
+# (HortonPress/HomeDeck/SteamGridDB) by this script and deleted at the end.
+# The script refuses to run if that target already holds a credential.
 # HOMEDECK_STORES_FIXTURE_ONLY=1; a Steam fixture (appids 900101 "Auto
 # Alpha", which the fake has art for, and 900102 "Auto Bravo", which it
-# lacks) and a ROM folder ("Tetris (World).gb", an exact No-Intro name the
-# fake has; "Mystery (USA).iso", whose system is ambiguous). Populate by
-# Invoking `library-empty-rescan`. Nothing is ever launched.
-#   1. Off (fresh profile): `autoart-state` `enabled=no … requests=0`,
-#      no autoArtwork key, the fake sees 0 requests, no art-auto folder, no
-#      non-loopback TCP. Then a user cover is placed for Auto Alpha
+# lacks) and a ROM folder ("Tetris (World).gb": no exact id, so no request).
+# Populate by Invoking `library-empty-rescan`. Nothing is ever launched.
+#   1. Off (fresh profile, no key): `autoart-state` `enabled=no …
+#      requests=0`, no autoArtwork key, 0 fake requests, no art-auto folder,
+#      no non-loopback TCP. A user cover is placed for Auto Alpha
 #      (art/games/<sha256(id)>/cover.png, as Manage Media writes it).
-#   2. Settings -> Invoke `settings-autoart-toggle` (Off -> On): saved,
-#      trace `autoart_set on`; the pass ends `last=done` with queued=6
-#      fetched=3 skipped_uncertain=1 skipped_manual=1 requests=6 (Alpha's
-#      hero and logo, Bravo's three misses, Tetris's boxart; Alpha's cover
-#      is the user's: kept byte-for-byte and never requested; the .iso is
-#      uncertain).
-#   3. Invoke `settings-autoart-run`: Bravo's 3 misses are asked again
-#      (requests=9, fetched=0). {ESC} closes Settings.
-#   4. Restart with the fake stopped (offline): requests=0 queued=0, the
+#   2. Settings -> Invoke `settings-autoart-toggle` (Off -> On) with no key:
+#      saved, trace `autoart_set on`, `last=no_key`, still 0 requests.
+#   3. The synthetic key is stored; Invoke `settings-autoart-run`: queued=5
+#      fetched=2 skipped_manual=1 requests=7 last=done (Alpha's hero and
+#      logo: 2 API + 2 CDN; Bravo: 3 API 404s; Alpha's cover is the user's:
+#      kept byte-for-byte and never requested; the ROM is never requested).
+#      The fake saw the key on every API request and on no CDN request.
+#   4. Invoke `settings-autoart-run` again: Bravo's 3 misses are asked again
+#      (requests=10, fetched=0). {ESC} closes Settings.
+#   5. Restart with the fake stopped (offline): requests=0 queued=0, the
 #      cached files are still there and art_index.json records auto slots.
-#   5. Settings -> toggle Off: key absent, `enabled=no`; restart with the
-#      fake running: 0 requests, no non-loopback TCP.
+#   6. A wrong key (another synthetic value) with one cached file removed:
+#      one API request, 401, `last=key_rejected`, nothing else.
+#   7. Settings -> toggle Off: key absent, `enabled=no`; restart with the
+#      fake running: 0 requests, no non-loopback TCP. The credential is
+#      deleted.
 # Every process: 0 native launch_dispatch, 0 hung WM_NULL probes.
 param(
   [string]$Exe = (Join-Path $PWD 'build\windows\x64\runner\Release\homedeck.exe'),
@@ -40,6 +47,49 @@ public static class HdAutoArt {
 }
 "@
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+# The #97 Credential Manager target, written with a UTF-8 blob exactly as
+# HomeDeck's WindowsCoverCredentials does (cmdkey would store UTF-16).
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class HdSgdbCred {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct CREDENTIAL {
+    public int Flags; public int Type; public string TargetName; public string Comment;
+    public long LastWritten; public int CredentialBlobSize; public IntPtr CredentialBlob;
+    public int Persist; public int AttributeCount; public IntPtr Attributes;
+    public string TargetAlias; public string UserName;
+  }
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CredWriteW(ref CREDENTIAL c, int flags);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CredReadW(string target, int type, int flags, out IntPtr c);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CredDeleteW(string target, int type, int flags);
+  [DllImport("advapi32.dll")] static extern void CredFree(IntPtr c);
+  public const string Target = "HortonPress/HomeDeck/SteamGridDB";
+  public static bool Exists() {
+    IntPtr c; if (!CredReadW(Target, 1, 0, out c)) return false; CredFree(c); return true;
+  }
+  public static bool Write(string value) {
+    byte[] b = Encoding.UTF8.GetBytes(value);
+    IntPtr blob = Marshal.AllocHGlobal(b.Length);
+    try {
+      Marshal.Copy(b, 0, blob, b.Length);
+      CREDENTIAL c = new CREDENTIAL();
+      c.Type = 1; c.TargetName = Target; c.CredentialBlobSize = b.Length;
+      c.CredentialBlob = blob; c.Persist = 2; c.UserName = "HomeDeck";
+      return CredWriteW(ref c, 0);
+    } finally { Marshal.FreeHGlobal(blob); }
+  }
+  public static bool Delete() { return CredDeleteW(Target, 1, 0); }
+}
+"@
+# Synthetic test values only; never live credentials.
+$script:fakeKey = '0123456789abcdef0123456789abcdef'
+$script:wrongKey = 'fedcba9876543210fedcba9876543210'
+$script:wroteCred = $false
 
 $Exe = (Resolve-Path $Exe).Path
 $profileDir = Join-Path $env:APPDATA 'Horton Press\HomeDeck'
@@ -201,7 +251,7 @@ function Start-Fake() {
   $fakeErr = Join-Path $fixRoot ("fake-{0}.err" -f $port)
   $script:fake = Start-Process powershell -PassThru -NoNewWindow -RedirectStandardError $fakeErr -ArgumentList @(
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f (Join-Path $PSScriptRoot 'autoart_fake_server.ps1')),
-    '-Port', $port, '-Log', ('"{0}"' -f $fakeLog), '-HaveAppIds', '900101', '-HaveRoms', '"Tetris (World)"')
+    '-Port', $port, '-Log', ('"{0}"' -f $fakeLog), '-HaveAppIds', '900101', '-Key', $script:fakeKey)
   $roots.HOMEDECK_AUTOART_BASE_URL = "http://127.0.0.1:$port"
   $ready = WaitFor { Test-Path "$fakeLog.ready" } 30
   $err = if (Test-Path $fakeErr) { (Get-Content $fakeErr -Raw) } else { '' }
@@ -265,7 +315,7 @@ function Close-Settings([string]$tag) {
 function Populate([string]$tag) {
   [void](Wait-Uia 'library-open' 30)
   [void](Invoke-Id 'library-open')
-  Check "${tag}_populated" ((Invoke-Id 'library-empty-rescan' 15) -and (WaitFor { (AppCount) -ge 4 } $PopulateTimeoutSec)) ("apps={0}" -f (AppCount))
+  Check "${tag}_populated" ((Invoke-Id 'library-empty-rescan' 15) -and (WaitFor { (AppCount) -ge 3 } $PopulateTimeoutSec)) ("apps={0}" -f (AppCount))
   [void](WaitFor { $null -eq (Find-Uia 'library-rescanning') } 30)
 }
 function Sha256Hex([byte[]]$bytes) {
@@ -278,6 +328,9 @@ function Write-Manifest([string]$steamapps, [string]$appId, [string]$name) {
 }
 
 try {
+  if ([HdSgdbCred]::Exists()) {
+    throw "A credential already exists at $([HdSgdbCred]::Target); refusing to touch it."
+  }
   Remove-Item -Recurse -Force $fixRoot -ErrorAction SilentlyContinue
   foreach ($k in $roots.Keys) {
     if ($k -like 'HOMEDECK_*_ROOT') { New-Item -ItemType Directory -Force -Path $roots[$k] | Out-Null }
@@ -287,12 +340,11 @@ try {
   Write-Manifest $steamapps '900101' 'Auto Alpha'
   Write-Manifest $steamapps '900102' 'Auto Bravo'
   [IO.File]::WriteAllBytes((Join-Path $roots.HOMEDECK_ROM_ROOT 'Tetris (World).gb'), [byte[]](1..64))
-  [IO.File]::WriteAllBytes((Join-Path $roots.HOMEDECK_ROM_ROOT 'Mystery (USA).iso'), [byte[]](1..64))
   Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
   Remove-Item -Force $trace -ErrorAction SilentlyContinue
   Start-Fake
 
-  # 1. Off.
+  # 1. Off, no key.
   Start-HomeDeck
   Check 'off_state' (WaitFor { (Field 'enabled') -eq 'no' } 30) ("autoart-state='{0}'" -f (State))
   Populate 'off'
@@ -305,14 +357,12 @@ try {
   if (Open-Settings 'off') {
     Check 'off_toggle_name' ((UiaName 'settings-autoart-toggle') -eq 'Automatic artwork: Off') ("name='{0}'" -f (UiaName 'settings-autoart-toggle'))
     Check 'off_run_name' ((UiaName 'settings-autoart-run') -eq 'Download missing artwork now: Off') ("name='{0}'" -f (UiaName 'settings-autoart-run'))
-    # "Download now" while off does nothing.
     [void](Invoke-Id 'settings-autoart-run' 5)
     Start-Sleep -Seconds 2
     Check 'off_run_ignored' ((Field 'requests') -eq '0' -and (FakeCount) -eq 0) ("autoart-state='{0}' fake={1}" -f (State), (FakeCount))
     Close-Settings 'off'
   }
   Shot 'off'
-  # A user cover for Auto Alpha, where Manage Media writes it.
   $alpha = @((LibJson).apps | Where-Object { $_.displayName -eq 'Auto Alpha' })[0]
   Check 'alpha_found' ($null -ne $alpha) 'Auto Alpha in library.json'
   $userCover = $null
@@ -327,42 +377,52 @@ try {
     $bmp.Dispose()
     $userHash = (Get-FileHash $userCover -Algorithm SHA256).Hash
   }
-  Check 'run1_no_launch' $true 'no tile is ever opened'
   NoDispatch 'run1'
 
-  # 2. On.
   if (Open-Settings 'on') {
+    # 2. On, still no key: nothing is requested.
     Check 'on_invoked' (Invoke-Id 'settings-autoart-toggle' 5) 'InvokePattern'
     Check 'on_toggle_name' (WaitFor { (UiaName 'settings-autoart-toggle') -eq 'Automatic artwork: On' } 10) ("name='{0}'" -f (UiaName 'settings-autoart-toggle'))
     Check 'on_saved' (WaitFor { (Saved 'autoArtwork') -eq 'True' } 10) ("autoArtwork={0}" -f (Saved 'autoArtwork'))
     Check 'on_trace' (TraceHas 'autoart_set on') 'autoart_set on'
-    Check 'on_pass_done' (WaitFor { (Field 'last') -eq 'done' } 60) ("autoart-state='{0}'" -f (State))
-    $expect = 'enabled=yes queued=6 fetched=3 skipped_uncertain=1 skipped_manual=1 requests=6 last=done'
-    Check 'on_counts' ((State) -eq $expect) ("autoart-state='{0}' expected '{1}'" -f (State), $expect)
-    $lines = FakeLines
-    Check 'on_fake_hits' ($lines.Count -eq 6 -and @($lines | Where-Object { $_ -eq 'steam 200' }).Count -eq 2 -and @($lines | Where-Object { $_ -eq 'steam 404' }).Count -eq 3 -and @($lines | Where-Object { $_ -eq 'libretro 200' }).Count -eq 1 -and @($lines | Where-Object { $_ -like 'other*' }).Count -eq 0) ("fake='{0}'" -f ($lines -join ';'))
-    $alphaDir = Join-Path $autoDir 'steam\900101'
-    Check 'on_cached' ((Test-Path (Join-Path $alphaDir 'hero.png')) -and (Test-Path (Join-Path $alphaDir 'logo.png')) -and -not (Test-Path (Join-Path $alphaDir 'cover.png'))) (@(Get-ChildItem $autoDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($autoDir.Length) }) -join ',')
-    Check 'on_user_cover_kept' ($userCover -and (Test-Path $userCover) -and (Get-FileHash $userCover -Algorithm SHA256).Hash -eq $userHash) $userCover
-    Check 'on_no_exe_in_cache' (@(Get-ChildItem $autoDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -notin @('.png', '.miss', '.source') }).Count -eq 0) 'only .png / .miss / .source files'
-    NoRemote 'on'
-    Shot 'on_settings'
+    Check 'on_no_key' (WaitFor { (Field 'last') -eq 'no_key' } 30) ("autoart-state='{0}'" -f (State))
+    Check 'on_no_key_zero_requests' ((Field 'requests') -eq '0' -and (FakeCount) -eq 0) ("autoart-state='{0}' fake={1}" -f (State), (FakeCount))
 
-    # 3. Download now: the misses are asked again.
-    Check 'run_name_ready' ((UiaName 'settings-autoart-run') -eq 'Download missing artwork now: Ready') ("name='{0}'" -f (UiaName 'settings-autoart-run'))
+    # 3. The user's key (synthetic) is saved; Download now.
+    $script:wroteCred = [HdSgdbCred]::Write($script:fakeKey)
+    Check 'key_written' $script:wroteCred ([HdSgdbCred]::Target)
     Check 'run_invoked' (Invoke-Id 'settings-autoart-run' 5) 'InvokePattern'
-    Check 'run_done' (WaitFor { (Field 'requests') -eq '9' -and (Field 'last') -eq 'done' } 60) ("autoart-state='{0}'" -f (State))
-    Check 'run_fetched_none' ((Field 'fetched') -eq '0' -and (Field 'queued') -eq '3' -and (FakeCount) -eq 9) ("autoart-state='{0}' fake={1}" -f (State), (FakeCount))
-    Check 'run_trace' (TraceHas 'autoart_run_now') 'autoart_run_now'
+    Check 'run_done' (WaitFor { (Field 'last') -eq 'done' } 60) ("autoart-state='{0}'" -f (State))
+    $expect = 'enabled=yes queued=5 fetched=2 skipped_uncertain=0 skipped_manual=1 requests=7 last=done'
+    Check 'run_counts' ((State) -eq $expect) ("autoart-state='{0}' expected '{1}'" -f (State), $expect)
+    $lines = FakeLines
+    Check 'run_fake_hits' ($lines.Count -eq 7 -and @($lines | Where-Object { $_ -eq 'api 200' }).Count -eq 2 -and @($lines | Where-Object { $_ -eq 'cdn 200' }).Count -eq 2 -and @($lines | Where-Object { $_ -eq 'api 404' }).Count -eq 3) ("fake='{0}'" -f ($lines -join ';'))
+    Check 'run_key_only_to_api' (@($lines | Where-Object { $_ -eq 'cdn_auth' -or $_ -eq 'api 401' -or $_ -like 'other*' }).Count -eq 0) ("fake='{0}'" -f ($lines -join ';'))
+    $alphaDir = Join-Path $autoDir 'steamgriddb\steam\900101'
+    Check 'run_cached' ((Test-Path (Join-Path $alphaDir 'hero.png')) -and (Test-Path (Join-Path $alphaDir 'logo.png')) -and -not (Test-Path (Join-Path $alphaDir 'cover.png'))) (@(Get-ChildItem $autoDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($autoDir.Length) }) -join ',')
+    Check 'run_user_cover_kept' ($userCover -and (Test-Path $userCover) -and (Get-FileHash $userCover -Algorithm SHA256).Hash -eq $userHash) $userCover
+    Check 'run_only_pixels_in_cache' (@(Get-ChildItem $autoDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -notin @('.png', '.miss', '.source') }).Count -eq 0) 'only .png / .miss / .source files'
+    $keyInFiles = @(Get-ChildItem $autoDir -Recurse -File -Include *.source, *.miss -ErrorAction SilentlyContinue | Where-Object { (Get-Content $_.FullName -Raw) -match $script:fakeKey }).Count
+    Check 'run_key_not_in_cache' ($keyInFiles -eq 0) 'no cache file contains the key'
+    Check 'run_key_not_in_trace' (-not (TraceHas $script:fakeKey)) 'the trace never contains the key'
+    Check 'run_key_not_in_peer' (-not ((State) -match $script:fakeKey)) 'autoart-state never contains the key'
+    NoRemote 'run'
+    Shot 'run_settings'
+
+    # 4. Download now again: Bravo's misses are asked again.
+    Check 'retry_name_ready' (WaitFor { (UiaName 'settings-autoart-run') -eq 'Download missing artwork now: Ready' } 10) ("name='{0}'" -f (UiaName 'settings-autoart-run'))
+    Check 'retry_invoked' (Invoke-Id 'settings-autoart-run' 5) 'InvokePattern'
+    Check 'retry_done' (WaitFor { (Field 'requests') -eq '10' -and (Field 'last') -eq 'done' } 60) ("autoart-state='{0}'" -f (State))
+    Check 'retry_fetched_none' ((Field 'fetched') -eq '0' -and (Field 'queued') -eq '3' -and (FakeCount) -eq 10) ("autoart-state='{0}' fake={1}" -f (State), (FakeCount))
+    Check 'retry_trace' (TraceHas 'autoart_run_now') 'autoart_run_now'
     Close-Settings 'on'
   }
   Check 'run2_user_cover_kept' ($userCover -and (Get-FileHash $userCover -Algorithm SHA256).Hash -eq $userHash) 'unchanged'
   NoDispatch 'run2'
   Stop-HomeDeck
 
-  # 4. Offline restart: the cache serves everything, zero requests.
+  # 5. Offline restart: the cache serves everything, zero requests.
   Stop-Fake
-  $before = FakeCount
   Start-HomeDeck
   Check 'offline_enabled' (WaitFor { (Field 'enabled') -eq 'yes' } 30) ("autoart-state='{0}'" -f (State))
   [void](Wait-Uia 'library-open' 30)
@@ -375,8 +435,22 @@ try {
   Focus-HomeDeck
   Start-Sleep -Milliseconds 1000
   Shot 'offline_library'
+  NoDispatch 'run3'
+  Stop-HomeDeck
 
-  # 5. Off again; restart with the fake running: nothing.
+  # 6. A wrong key: one 401, then the pass stops.
+  Remove-Item -Force (Join-Path $autoDir 'steamgriddb\steam\900101\hero.png') -ErrorAction SilentlyContinue
+  [void][HdSgdbCred]::Write($script:wrongKey)
+  Start-Fake
+  $before = FakeCount
+  Start-HomeDeck
+  [void](Wait-Uia 'library-open' 30)
+  [void](Invoke-Id 'library-open')
+  Check 'wrong_key_rejected' (WaitFor { (Field 'last') -eq 'key_rejected' } 60) ("autoart-state='{0}'" -f (State))
+  Check 'wrong_key_one_request' ((Field 'requests') -eq '1' -and ((FakeCount) - $before) -eq 1 -and @(FakeLines)[-1] -eq 'api 401') ("autoart-state='{0}' fake+={1}" -f (State), ((FakeCount) - $before))
+  NoRemote 'wrong_key'
+
+  # 7. Off again; restart with the fake running: nothing.
   if (Open-Settings 'set_off') {
     Check 'set_off_invoked' (Invoke-Id 'settings-autoart-toggle' 5) 'InvokePattern'
     Check 'set_off_saved' (WaitFor { (Saved 'autoArtwork') -eq '<absent>' } 10) ("autoArtwork={0}" -f (Saved 'autoArtwork'))
@@ -384,9 +458,8 @@ try {
     Check 'set_off_trace' (TraceHas 'autoart_set off') 'autoart_set off'
     Close-Settings 'set_off'
   }
-  NoDispatch 'run3'
+  NoDispatch 'run4'
   Stop-HomeDeck
-  Start-Fake
   $before = FakeCount
   Start-HomeDeck
   Check 'final_off' (WaitFor { (Field 'enabled') -eq 'no' } 30) ("autoart-state='{0}'" -f (State))
@@ -395,12 +468,13 @@ try {
   Start-Sleep -Seconds 5
   Check 'final_zero_requests' ((Field 'requests') -eq '0' -and (FakeCount) -eq $before) ("autoart-state='{0}' fake={1} before={2}" -f (State), (FakeCount), $before)
   NoRemote 'final'
-  NoDispatch 'run4'
+  NoDispatch 'run5'
 
   Check 'no_hung_probes' ($script:hung -eq 0) ("hung={0} of {1} probes" -f $script:hung, $script:probes)
 } finally {
   Stop-HomeDeck
   Stop-Fake
+  if ($script:wroteCred) { [void][HdSgdbCred]::Delete() }
   foreach ($k in $roots.Keys) { Remove-Item -Path "Env:$k" -ErrorAction SilentlyContinue }
   if (Test-Path $fakeLog) { Copy-Item $fakeLog (Join-Path $shots 'fake.log') -ErrorAction SilentlyContinue }
   Remove-Item -Recurse -Force $fixRoot -ErrorAction SilentlyContinue

@@ -189,6 +189,7 @@ void main() {
       'app, through scans and art resolution', (tester) async {
     _setView(tester, const Size(1280, 800), 1);
     var created = 0;
+    final creds = MemoryCredentials();
     final harness = await createHarnessForWidgets(
       tester,
       autoArt: (paths) => AutoArtService(
@@ -197,6 +198,7 @@ void main() {
           created++;
           return FakeAutoArtClient()..forbidden = true;
         },
+        credentials: creds,
       ),
     );
     await addSampleAppsForWidgets(tester, harness);
@@ -209,8 +211,43 @@ void main() {
     await _flush(tester);
     await _closeSettings(tester);
     expect(created, 0);
+    expect(creds.reads, 0, reason: 'the key is not even read while off');
     expect(harness.controller.autoArt.counts.requests, 0);
     expect(harness.controller.art.autoRoot, isNull);
+  });
+
+  testWidgets('on without a SteamGridDB key: no request, and the summary '
+      'says where to add one', (tester) async {
+    _setView(tester, const Size(1280, 800), 1);
+    var created = 0;
+    final harness = await createHarnessForWidgets(
+      tester,
+      autoArt: (paths) => AutoArtService(
+        root: paths.autoArtDirectory,
+        client: () {
+          created++;
+          return FakeAutoArtClient()..forbidden = true;
+        },
+        credentials: MemoryCredentials()..value = null,
+      ),
+    );
+    await addSampleAppsForWidgets(tester, harness);
+    await _addSteamGame(tester, harness);
+    await pumpHomeDeck(tester, harness);
+    await _openSettings(tester, harness);
+    await _focusRow(tester, kSettingsAutoArtToggleId);
+    await _press(tester, harness, GamepadButton.a);
+    await tester.runAsync(() => harness.controller.autoArt.idle);
+    await _flush(tester);
+    expect(_switchOn(tester), isTrue);
+    expect(created, 0);
+    expect(HomeScreen.autoArtPeerStatus, contains('requests=0'));
+    expect(HomeScreen.autoArtPeerStatus, endsWith('last=no_key'));
+    expect(
+      _summary(tester),
+      'Add your SteamGridDB API key in Manage Media first.',
+    );
+    expect(harness.adapter.launchCount, 0);
   });
 
   for (final (size, dpr) in _sizes) {
@@ -218,11 +255,14 @@ void main() {
     testWidgets('$label: D-pad + A turns it on and runs; each focused row '
         'stays fully inside the viewport through every change', (tester) async {
       _setView(tester, size, dpr);
-      final client = FakeAutoArtClient({'/440/': okPng()});
+      final client = FakeAutoArtClient(sgdbRoutesFor('440'));
       final harness = await createHarnessForWidgets(
         tester,
-        autoArt: (paths) =>
-            AutoArtService(root: paths.autoArtDirectory, client: () => client),
+        autoArt: (paths) => AutoArtService(
+          root: paths.autoArtDirectory,
+          client: () => client,
+          credentials: MemoryCredentials(),
+        ),
       );
       await addSampleAppsForWidgets(tester, harness);
       await _addSteamGame(tester, harness);
@@ -245,7 +285,7 @@ void main() {
       );
       _expectInside(tester, kSettingsAutoArtToggleId, 'after the first pass');
       // The background pass ran once the gate was open.
-      expect(client.requests, hasLength(3));
+      expect(client.requests, hasLength(6));
       expect(harness.controller.art.autoRoot, isNotNull);
       expect(HomeScreen.autoArtPeerStatus, contains('enabled=yes'));
       expect(HomeScreen.autoArtPeerStatus, contains('fetched=3'));
@@ -256,7 +296,9 @@ void main() {
           .getSize(find.byKey(const Key(kSettingsAutoArtRunId)))
           .height;
       final before = _summary(tester);
-      client.routes['/440/'] = const AutoArtResponse(statusCode: 404);
+      client.routes['/api/v2/grids/steam/440'] = const AutoArtResponse(
+        statusCode: 404,
+      );
       // Make the retry pass find something to ask for.
       await tester.runAsync(() async {
         final dir = harness.paths.autoArtDirectory;
@@ -294,11 +336,14 @@ void main() {
       tester,
     ) async {
       _setView(tester, size, dpr);
-      final client = FakeAutoArtClient({'/440/': okPng()});
+      final client = FakeAutoArtClient(sgdbRoutesFor('440'));
       final harness = await createHarnessForWidgets(
         tester,
-        autoArt: (paths) =>
-            AutoArtService(root: paths.autoArtDirectory, client: () => client),
+        autoArt: (paths) => AutoArtService(
+          root: paths.autoArtDirectory,
+          client: () => client,
+          credentials: MemoryCredentials(),
+        ),
       );
       await addSampleAppsForWidgets(tester, harness);
       await _addSteamGame(tester, harness);

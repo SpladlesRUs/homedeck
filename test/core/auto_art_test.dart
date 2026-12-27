@@ -10,8 +10,9 @@ import 'package:path/path.dart' as p;
 
 import '../helpers/auto_art_fake.dart';
 
-// M98 automatic artwork. Every test uses a fake client or a local server on
-// 127.0.0.1; nothing here reaches the internet.
+// M98 automatic artwork from the official SteamGridDB API v2 with the
+// user's own key. Every test uses a fake client or a local server on
+// 127.0.0.1 and a synthetic key; nothing here reaches the internet.
 
 late Directory _tmp;
 late String _auto;
@@ -24,11 +25,13 @@ AutoArtService _service(
   List<ArtQuery> queries, {
   List<Duration>? sleeps,
   int concurrency = 1,
+  MemoryCredentials? credentials,
 }) {
   final service =
       AutoArtService(
           root: _auto,
           client: () => client,
+          credentials: credentials ?? MemoryCredentials(),
           sleep: (d) async => sleeps?.add(d),
           concurrency: concurrency,
         )
@@ -43,12 +46,14 @@ Future<AutoArtService> _run(
   List<ArtQuery> queries, {
   List<Duration>? sleeps,
   int concurrency = 1,
+  MemoryCredentials? credentials,
 }) async {
   final service = _service(
     client,
     queries,
     sleeps: sleeps,
     concurrency: concurrency,
+    credentials: credentials,
   );
   service
     ..enabled = true
@@ -57,9 +62,9 @@ Future<AutoArtService> _run(
   return service;
 }
 
-const _cover = '/440/library_600x900.jpg';
-const _hero = '/440/library_hero.jpg';
-const _logo = '/440/logo.png';
+const _id440 = AutoArtIdentity.steam('440');
+
+bool _sgdbHost(Uri u) => u.host == kSgdbApiHost || u.host == kSgdbCdnHost;
 
 void main() {
   setUp(() {
@@ -74,74 +79,89 @@ void main() {
   });
 
   group('exact matches only', () {
-    test('a Steam appid is exact; its URLs are the fixed CDN assets', () {
+    test('a Steam appid is exact; the API request is by platform id with '
+        'limit=1 and safe static filters', () {
       final match = autoArtMatchFor(steamQuery('a', '440'));
-      expect(match.identity, const AutoArtIdentity.steam('440'));
-      final id = match.identity!;
-      expect(
-        id.url(ArtSlot.cover).toString(),
-        'https://shared.steamstatic.com/store_item_assets/steam/apps/440/library_600x900.jpg',
-      );
-      expect(id.url(ArtSlot.hero).path, endsWith('/440/library_hero.jpg'));
-      expect(id.url(ArtSlot.logo).path, endsWith('/440/logo.png'));
-      for (final slot in id.slots) {
-        expect(autoArtUrlAllowed(id.url(slot)), isTrue);
-        expect(id.url(slot).query, isEmpty);
+      expect(match.identity, _id440);
+      final cover = _id440.apiUrl(ArtSlot.cover);
+      expect(cover.scheme, 'https');
+      expect(cover.host, 'www.steamgriddb.com');
+      expect(cover.path, '/api/v2/grids/steam/440');
+      expect(cover.queryParameters, {
+        'dimensions': '600x900',
+        'mimes': 'image/png,image/jpeg',
+        'types': 'static',
+        'nsfw': 'false',
+        'humor': 'false',
+        'epilepsy': 'false',
+        'limit': '1',
+      });
+      expect(_id440.apiUrl(ArtSlot.hero).path, '/api/v2/heroes/steam/440');
+      expect(_id440.apiUrl(ArtSlot.logo).path, '/api/v2/logos/steam/440');
+      for (final slot in _id440.slots) {
+        expect(autoArtIsApiUrl(_id440.apiUrl(slot)), isTrue);
+        expect(_id440.apiUrl(slot).path, isNot(contains('search')));
       }
     });
 
-    test('a ROM with a No-Intro name and a one-system extension is exact', () {
-      final match = autoArtMatchFor(
+    test('ROMs and other stores have no exact id: no match, not counted', () {
+      for (final q in [
         romQuery('r', r'D:\Roms\GB\Tetris (World) (Rev 1).gb'),
-      );
-      final id = match.identity!;
-      expect(id.provider, AutoArtProvider.libretro);
-      expect(id.system, 'Nintendo_-_Game_Boy');
-      expect(id.slots, [ArtSlot.cover]);
+        romQuery('r2', '/roms/Final Fantasy VII (USA).iso'),
+        const ArtQuery(id: 'x', displayName: 'Tool', targetValue: r'C:\t.exe'),
+        const ArtQuery(
+          id: 'e',
+          displayName: 'Epic',
+          targetValue: 'com.epicgames.launcher://apps/abc?action=launch',
+        ),
+      ]) {
+        final m = autoArtMatchFor(q);
+        expect(m.identity, isNull);
+        expect(m.reason, isNull);
+      }
       expect(
-        id.url(ArtSlot.cover).toString(),
-        'https://raw.githubusercontent.com/libretro-thumbnails/'
-        'Nintendo_-_Game_Boy/master/Named_Boxarts/'
-        'Tetris%20(World)%20(Rev%201).png',
-      );
-      expect(autoArtUrlAllowed(id.url(ArtSlot.cover)), isTrue);
-      // libretro's rule: &*/:`<>?\|" become _.
-      expect(
-        autoArtMatchFor(romQuery('r2', '/roms/Q*bert: Qubes (USA).nes'))
-            .identity!
-            .key,
-        'Q_bert_ Qubes (USA)',
+        autoArtMatchFor(steamQuery('z', '12345678901')).reason,
+        'bad_appid',
       );
     });
 
-    test('ambiguous or fuzzy candidates are uncertain (reason only)', () {
+    test('only the SteamGridDB API and its image CDN are reachable; the Steam '
+        'CDN and libretro hosts of the first draft are refused', () {
       expect(
-        autoArtMatchFor(romQuery('a', '/roms/Final Fantasy VII (USA).iso'))
-            .reason,
-        'ambiguous_system',
-      );
-      expect(
-        autoArtMatchFor(romQuery('b', '/roms/Sonic (USA).zip')).reason,
-        'ambiguous_system',
+        autoArtUrlAllowed(
+          Uri.parse('https://cdn2.steamgriddb.com/grid/abc.png'),
+        ),
+        isTrue,
       );
       expect(
-        autoArtMatchFor(romQuery('c', '/roms/tetris.gb')).reason,
-        'not_exact_name',
+        autoArtUrlAllowed(Uri.parse('https://cdn2.steamgriddb.com/hero/a.jpg')),
+        isTrue,
       );
       expect(
-        autoArtMatchFor(romQuery('d', '/roms/(USA).gb')).reason,
-        'not_exact_name',
+        autoArtUrlAllowed(Uri.parse('https://cdn2.steamgriddb.com/logo/a.png')),
+        isTrue,
       );
+      for (final bad in [
+        'https://shared.steamstatic.com/store_item_assets/steam/apps/440/library_600x900.jpg',
+        'https://cdn.cloudflare.steamstatic.com/steam/apps/440/header.jpg',
+        'https://steamcdn-a.akamaihd.net/steam/apps/440/header.jpg',
+        'https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy/master/Named_Boxarts/a.png',
+        'https://thumbnails.libretro.com/Nintendo%20-%20Game%20Boy/Named_Boxarts/a.png',
+        'https://www.steamgriddb.com/game/440',
+        'http://www.steamgriddb.com/api/v2/grids/steam/440',
+        'https://www.steamgriddb.com:8443/api/v2/grids/steam/440',
+        'https://cdn2.steamgriddb.com/grid/a.png?x=1',
+        'https://cdn2.steamgriddb.com/other/a.png',
+        'https://u:p@cdn2.steamgriddb.com/grid/a.png',
+        'https://evil.example/grid/a.png',
+      ]) {
+        expect(autoArtUrlAllowed(Uri.parse(bad)), isFalse, reason: bad);
+      }
+      // The key may only go to the API.
       expect(
-        autoArtMatchFor(romQuery('e', '/roms/noext')).reason,
-        'no_extension',
+        autoArtIsApiUrl(Uri.parse('https://cdn2.steamgriddb.com/grid/a.png')),
+        isFalse,
       );
-      // Not Steam, not a ROM: no provider (not counted as uncertain).
-      final exe = autoArtMatchFor(
-        const ArtQuery(id: 'x', displayName: 'Tool', targetValue: r'C:\t.exe'),
-      );
-      expect(exe.identity, isNull);
-      expect(exe.reason, isNull);
     });
 
     test('the loopback override accepts only 127.0.0.1 / ::1 over http', () {
@@ -163,40 +183,13 @@ void main() {
       ]) {
         expect(autoArtLoopbackBase(bad), isNull, reason: '$bad');
       }
-      expect(
-        autoArtUrlAllowed(
-          Uri.parse(
-            'https://evil.example/store_item_assets/steam/apps/1/a.jpg',
-          ),
-        ),
-        isFalse,
-      );
-      expect(
-        autoArtUrlAllowed(
-          Uri.parse(
-            'https://shared.steamstatic.com/store_item_assets/steam/apps/1/a.jpg?key=1',
-          ),
-        ),
-        isFalse,
-      );
-      expect(
-        autoArtUrlAllowed(
-          Uri.parse(
-            'http://shared.steamstatic.com/store_item_assets/steam/apps/1/a.jpg',
-          ),
-        ),
-        isFalse,
-      );
     });
   });
 
   group('fake client', () {
-    test('success: empty slots are fetched, validated and cached', () async {
-      final client = FakeAutoArtClient({
-        _cover: okJpeg(),
-        _hero: okJpeg(),
-        _logo: okPng(),
-      });
+    test('success: one exact-id lookup with the key, one CDN download '
+        'without it, per empty slot; validated and cached', () async {
+      final client = FakeAutoArtClient(sgdbRoutesFor('440'));
       final changed = <String>{};
       final service = _service(client, [steamQuery('g1', '440')])
         ..onArtChanged = changed.addAll
@@ -206,19 +199,27 @@ void main() {
       final c = service.counts;
       expect(c.queued, 3);
       expect(c.fetched, 3);
-      expect(c.requests, 3);
+      expect(c.requests, 6);
       expect(service.last, 'done');
       expect(changed, {'g1'});
-      const id = AutoArtIdentity.steam('440');
-      for (final slot in id.slots) {
-        final file = File(autoArtFilePath(_auto, id, slot));
+      for (final call in client.calls) {
+        expect(_sgdbHost(call.url), isTrue);
+        if (call.url.host == kSgdbApiHost) {
+          expect(call.bearer, synthetic);
+          expect(call.url.query, isNot(contains(synthetic)));
+        } else {
+          expect(call.bearer, isNull, reason: 'no key to the CDN');
+        }
+      }
+      for (final slot in _id440.slots) {
+        final file = File(autoArtFilePath(_auto, _id440, slot));
         expect(file.existsSync(), isTrue, reason: '$slot');
-        // Stored re-encoded as PNG, whatever the server sent.
         expect(file.readAsBytesSync().sublist(1, 4), 'PNG'.codeUnits);
-        expect(
-          File(autoArtSourcePath(_auto, id, slot)).readAsStringSync(),
-          startsWith('provider=steam asset='),
-        );
+        final source = File(autoArtSourcePath(_auto, _id440, slot))
+            .readAsStringSync();
+        expect(source, startsWith('provider=steamgriddb slot=${slot.name}'));
+        expect(source, contains('id=7 author=Artist'));
+        expect(source, isNot(contains(synthetic)));
         expect(File('${file.path}.part').existsSync(), isFalse);
       }
       final art = resolveGameArtSync(
@@ -228,117 +229,206 @@ void main() {
       expect(art.source, ArtSource.online);
       expect(art.autoSlots, {ArtSlot.cover, ArtSlot.hero, ArtSlot.logo});
       expect(art.sourceFor(ArtSlot.hero), ArtSource.online);
-      expect(art.artCover, isNotNull);
       expect(
         autoArtStatus(enabled: true, counts: c, last: service.last),
         'enabled=yes queued=3 fetched=3 skipped_uncertain=0 skipped_manual=0 '
-        'requests=3 last=done',
+        'requests=6 last=done',
       );
     });
 
-    test('two tiles with the same appid make one request per slot', () async {
-      final client = FakeAutoArtClient({_cover: okPng()});
+    test('no key, or a malformed one: no client and no request', () async {
+      for (final value in [null, 'not-a-key', '${synthetic}0']) {
+        var created = 0;
+        final creds = MemoryCredentials()..value = value;
+        final service =
+            AutoArtService(
+                root: _auto,
+                client: () {
+                  created++;
+                  return FakeAutoArtClient()..forbidden = true;
+                },
+                credentials: creds,
+              )
+              ..queries = (() => [steamQuery('g', '440')])
+              ..roots = (() => _roots)
+              ..enabled = true
+              ..gate = true;
+        addTearDown(service.dispose);
+        await service.idle;
+        expect(created, 0, reason: '$value');
+        expect(service.counts.requests, 0);
+        expect(service.last, 'no_key');
+        expect(
+          autoArtSummary(
+            enabled: true,
+            counts: service.counts,
+            last: service.last,
+          ),
+          'Add your SteamGridDB API key in Manage Media first.',
+        );
+      }
+      // No credential store at all (non-Windows hosts) behaves the same.
+      final none =
+          AutoArtService(
+              root: _auto,
+              client: () => FakeAutoArtClient()..forbidden = true,
+            )
+            ..queries = (() => [steamQuery('g', '440')])
+            ..roots = (() => _roots)
+            ..enabled = true
+            ..gate = true;
+      addTearDown(none.dispose);
+      await none.idle;
+      expect(none.last, 'no_key');
+    });
+
+    test('a rejected key (401/403) stops the pass at once', () async {
+      for (final code in [401, 403]) {
+        final client = FakeAutoArtClient({
+          '/api/v2/': AutoArtResponse(statusCode: code),
+        });
+        final service = await _run(client, [
+          steamQuery('a', '440'),
+          steamQuery('b', '570'),
+        ]);
+        expect(client.requests, hasLength(1));
+        expect(service.last, 'key_rejected');
+        expect(Directory(_auto).existsSync(), isFalse);
+      }
+    });
+
+    test('two tiles with the same appid share one lookup per slot', () async {
+      final client = FakeAutoArtClient(sgdbRoutesFor('440'));
       final service = await _run(client, [
         steamQuery('a', '440'),
         steamQuery('b', '440'),
       ]);
       expect(
-        client.requests.where((u) => u.path.endsWith(_cover)),
+        client.requests.where((u) => u.path == '/api/v2/grids/steam/440'),
         hasLength(1),
       );
-      expect(service.counts.requests, 3);
+      expect(service.counts.requests, 6);
     });
 
-    test('not found: a miss is remembered; only "now" asks again', () async {
-      final client = FakeAutoArtClient();
+    test('not found (404 or an empty list): remembered; only "now" asks '
+        'again', () async {
+      final client = FakeAutoArtClient({
+        '/api/v2/grids/': sgdbEmpty(),
+        '/api/v2/heroes/': const AutoArtResponse(statusCode: 404),
+        '/api/v2/logos/': sgdbEmpty(),
+      });
       final service = await _run(client, [steamQuery('g', '440')]);
       expect(service.counts.notFound, 3);
       expect(service.counts.fetched, 0);
       expect(client.requests, hasLength(3));
-      const id = AutoArtIdentity.steam('440');
       expect(
-        File(autoArtMissPath(_auto, id, ArtSlot.cover)).existsSync(),
+        File(autoArtMissPath(_auto, _id440, ArtSlot.cover)).existsSync(),
         isTrue,
       );
-      expect(
-        File(autoArtFilePath(_auto, id, ArtSlot.cover)).existsSync(),
-        isFalse,
-      );
-      // Next session's background pass: nothing to ask.
       final next = await _run(client, [steamQuery('g', '440')]);
       expect(next.counts.requests, 0);
       expect(client.requests, hasLength(3));
-      // "Download missing artwork now" retries, and a later success clears
-      // the marker.
-      client.routes[_cover] = okPng();
+      client.routes
+        ..clear()
+        ..addAll(sgdbRoutesFor('440'));
       next.runNow();
       await next.idle;
-      expect(client.requests, hasLength(6));
-      expect(next.counts.fetched, 1);
+      expect(next.counts.fetched, 3);
       expect(
-        File(autoArtMissPath(_auto, id, ArtSlot.cover)).existsSync(),
+        File(autoArtMissPath(_auto, _id440, ArtSlot.cover)).existsSync(),
         isFalse,
       );
     });
 
-    test('ambiguous matches are skipped with no request', () async {
+    test('ROMs and other stores make no request at all', () async {
       final client = FakeAutoArtClient();
       final service = await _run(client, [
-        romQuery('a', '/roms/Game (USA).iso'),
-        romQuery('b', '/roms/mygame.gb'),
-        romQuery('c', '/roms/Other (USA).7z'),
+        romQuery('a', '/roms/Tetris (World).gb'),
+        romQuery('b', '/roms/Game (USA).iso'),
+        const ArtQuery(id: 'x', displayName: 'Tool', targetValue: r'C:\t.exe'),
       ]);
       expect(client.requests, isEmpty);
-      expect(service.counts.skippedUncertain, 3);
       expect(service.counts.queued, 0);
       expect(Directory(_auto).existsSync(), isFalse);
     });
 
-    test('rate limited: Retry-After then backoff, three tries, then that '
-        'provider stops for this pass', () async {
-      const limited = AutoArtResponse(
-        statusCode: 429,
-        retryAfter: Duration(seconds: 3),
-      );
+    test(
+      'zero requests to the Steam CDN or libretro in a full mixed pass',
+      () async {
+        final client = FakeAutoArtClient(sgdbRoutesFor('440'));
+        await _run(client, [
+          steamQuery('s', '440'),
+          romQuery('r', '/roms/Tetris (World) (Rev 1).gb'),
+          romQuery('r2', '/roms/Sonic (USA).md'),
+        ], concurrency: 2);
+        expect(client.requests, isNotEmpty);
+        for (final u in client.requests) {
+          expect(_sgdbHost(u), isTrue, reason: '$u');
+        }
+      },
+    );
+
+    test('an image URL outside the allowlist is never requested', () async {
       final client = FakeAutoArtClient({
-        '/440/': limited,
-        '/Named_Boxarts/Tetris (World).png': okPng(),
-      });
-      final sleeps = <Duration>[];
-      final service = await _run(client, [
-        steamQuery('s', '440'),
-        steamQuery('t', '570'),
-        romQuery('r', '/roms/Tetris (World).gb'),
-      ], sleeps: sleeps);
-      // Three tries for the first Steam slot only; the rest of Steam is
-      // skipped; libretro still runs.
-      expect(
-        client.requests.where((u) => u.host == kSteamArtHost),
-        hasLength(3),
-      );
-      expect(sleeps, [const Duration(seconds: 3), const Duration(seconds: 3)]);
-      expect(service.last, 'rate_limited');
-      expect(service.counts.fetched, 1);
-      // No Retry-After: exponential.
-      final client2 = FakeAutoArtClient({
-        '/440/': const AutoArtResponse(statusCode: 503),
-      });
-      final sleeps2 = <Duration>[];
-      await _run(client2, [steamQuery('s', '440')], sleeps: sleeps2);
-      expect(sleeps2, [const Duration(seconds: 2), const Duration(seconds: 4)]);
-      // A Retry-After over 60 s stops at once.
-      final client3 = FakeAutoArtClient({
-        '/440/': const AutoArtResponse(
-          statusCode: 429,
-          retryAfter: Duration(hours: 1),
+        '/api/v2/grids/': sgdbList(
+          'https://shared.steamstatic.com/store_item_assets/steam/apps/440/library_600x900.jpg',
         ),
+        '/api/v2/heroes/': sgdbList('https://evil.example/hero/a.png'),
+        '/api/v2/logos/': sgdbList('http://cdn2.steamgriddb.com/logo/a.png'),
       });
-      final sleeps3 = <Duration>[];
-      final s3 = await _run(client3, [steamQuery('s', '440')], sleeps: sleeps3);
-      expect(sleeps3, isEmpty);
-      expect(client3.requests, hasLength(1));
-      expect(s3.last, 'rate_limited');
+      final service = await _run(client, [steamQuery('g', '440')]);
+      expect(client.requests.every((u) => u.host == kSgdbApiHost), isTrue);
+      expect(service.counts.failed, 3);
+      expect(
+        File(autoArtMissPath(_auto, _id440, ArtSlot.cover)).existsSync(),
+        isFalse,
+      );
     });
+
+    test(
+      'rate limited: Retry-After then backoff, three tries, then stop',
+      () async {
+        final client = FakeAutoArtClient({
+          '/api/v2/': const AutoArtResponse(
+            statusCode: 429,
+            retryAfter: Duration(seconds: 3),
+          ),
+        });
+        final sleeps = <Duration>[];
+        final service = await _run(client, [
+          steamQuery('s', '440'),
+          steamQuery('t', '570'),
+        ], sleeps: sleeps);
+        expect(client.requests, hasLength(3));
+        expect(sleeps, [
+          const Duration(seconds: 3),
+          const Duration(seconds: 3),
+        ]);
+        expect(service.last, 'rate_limited');
+        final client2 = FakeAutoArtClient({
+          '/api/v2/': const AutoArtResponse(statusCode: 503),
+        });
+        final sleeps2 = <Duration>[];
+        await _run(client2, [steamQuery('s', '440')], sleeps: sleeps2);
+        expect(sleeps2, [
+          const Duration(seconds: 2),
+          const Duration(seconds: 4),
+        ]);
+        final client3 = FakeAutoArtClient({
+          '/api/v2/': const AutoArtResponse(
+            statusCode: 429,
+            retryAfter: Duration(hours: 1),
+          ),
+        });
+        final sleeps3 = <Duration>[];
+        final s3 = await _run(client3, [
+          steamQuery('s', '440'),
+        ], sleeps: sleeps3);
+        expect(sleeps3, isEmpty);
+        expect(client3.requests, hasLength(1));
+        expect(s3.last, 'rate_limited');
+      },
+    );
 
     test('offline: the first connection failure stops the pass', () async {
       final client = FakeAutoArtClient({
@@ -350,7 +440,6 @@ void main() {
       ]);
       expect(client.requests, hasLength(1));
       expect(service.last, 'offline');
-      expect(service.counts.failed, 1);
       expect(
         autoArtSummary(
           enabled: true,
@@ -359,7 +448,6 @@ void main() {
         ),
         'Stopped: no connection. 0 downloaded.',
       );
-      // Nothing written, no miss markers (offline is not "not found").
       expect(Directory(_auto).existsSync(), isFalse);
     });
 
@@ -376,57 +464,77 @@ void main() {
       expect(Directory(_auto).existsSync(), isFalse);
     });
 
-    test('bad content type: nothing is written or marked', () async {
+    test('bad content type (API or image) and malformed JSON: nothing '
+        'written or marked', () async {
       final client = FakeAutoArtClient({
-        _cover: AutoArtResponse(
+        '/api/v2/grids/': sgdbList('https://cdn2.steamgriddb.com/grid/a.png'),
+        '/grid/a.png': AutoArtResponse(
           statusCode: 200,
           contentType: 'text/html',
           bytes: fakePng(),
         ),
-        _hero: AutoArtResponse(
+        '/api/v2/heroes/': AutoArtResponse(
           statusCode: 200,
-          contentType: 'application/x-msdownload',
-          bytes: fakePng(),
+          contentType: 'text/html',
+          bytes: Uint8List.fromList('<html>'.codeUnits),
         ),
-        // Claims PNG, is not an image.
-        _logo: AutoArtResponse(
+        '/api/v2/logos/': AutoArtResponse(
           statusCode: 200,
-          contentType: 'image/png',
-          bytes: Uint8List.fromList('MZ\x90\x00 not an image'.codeUnits),
+          contentType: 'application/json',
+          bytes: Uint8List.fromList('{"success":tru'.codeUnits),
         ),
       });
       final service = await _run(client, [steamQuery('g', '440')]);
       expect(service.counts.fetched, 0);
       expect(service.counts.failed, 3);
-      const id = AutoArtIdentity.steam('440');
-      for (final slot in id.slots) {
-        expect(File(autoArtFilePath(_auto, id, slot)).existsSync(), isFalse);
-        expect(File(autoArtMissPath(_auto, id, slot)).existsSync(), isFalse);
+      for (final slot in _id440.slots) {
+        expect(
+          File(autoArtFilePath(_auto, _id440, slot)).existsSync(),
+          isFalse,
+        );
+        expect(
+          File(autoArtMissPath(_auto, _id440, slot)).existsSync(),
+          isFalse,
+        );
       }
+      // An image that claims PNG but is not one.
+      final client2 = FakeAutoArtClient({
+        ...sgdbRoutesFor('440'),
+        '/grid/440.png': AutoArtResponse(
+          statusCode: 200,
+          contentType: 'image/png',
+          bytes: Uint8List.fromList('MZ\x90\x00 not an image'.codeUnits),
+        ),
+      });
+      final s2 = await _run(client2, [steamQuery('g', '440')]);
+      expect(s2.counts.failed, 1);
+      expect(
+        File(autoArtFilePath(_auto, _id440, ArtSlot.cover)).existsSync(),
+        isFalse,
+      );
     });
 
     test(
       'oversize: refused by the client or by length; nothing written',
       () async {
         final client = FakeAutoArtClient({
-          _cover: const AutoArtFailure(AutoArtFailureKind.oversize),
-          _hero: AutoArtResponse(
+          ...sgdbRoutesFor('440'),
+          '/grid/440.png': const AutoArtFailure(AutoArtFailureKind.oversize),
+          '/hero/440.png': AutoArtResponse(
             statusCode: 200,
             contentType: 'image/png',
             bytes: Uint8List(AutoArtClient.maxBytes + 1),
           ),
         });
         final service = await _run(client, [steamQuery('g', '440')]);
-        expect(service.counts.fetched, 0);
+        expect(service.counts.fetched, 1);
         expect(service.counts.failed, 2);
-        expect(service.counts.notFound, 1);
-        const id = AutoArtIdentity.steam('440');
         expect(
-          File(autoArtFilePath(_auto, id, ArtSlot.cover)).existsSync(),
+          File(autoArtFilePath(_auto, _id440, ArtSlot.cover)).existsSync(),
           isFalse,
         );
         expect(
-          File(autoArtFilePath(_auto, id, ArtSlot.hero)).existsSync(),
+          File(autoArtFilePath(_auto, _id440, ArtSlot.hero)).existsSync(),
           isFalse,
         );
         expect(() => normalizeAutoArt(Uint8List(0)), throwsFormatException);
@@ -436,15 +544,24 @@ void main() {
     test('concurrency stays within the limit', () async {
       var inFlight = 0;
       var peak = 0;
-      final client = _CountingClient((url) async {
+      final routes = <String, Object>{
+        for (var i = 1; i <= 5; i++) ...sgdbRoutesFor('${100 + i}'),
+      };
+      final inner = FakeAutoArtClient(routes);
+      final client = _CountingClient((url, bearer) async {
         inFlight++;
         peak = inFlight > peak ? inFlight : peak;
         await Future<void>.delayed(const Duration(milliseconds: 5));
         inFlight--;
-        return okPng();
+        return inner.get(url, bearer: bearer);
       });
       final service =
-          AutoArtService(root: _auto, client: () => client, concurrency: 2)
+          AutoArtService(
+              root: _auto,
+              client: () => client,
+              credentials: MemoryCredentials(),
+              concurrency: 2,
+            )
             ..queries = (() => [
               for (var i = 1; i <= 5; i++) steamQuery('g$i', '${100 + i}'),
             ])
@@ -461,33 +578,31 @@ void main() {
       'the gate closing mid-pass with spare workers never drops the pass '
       '(regression: a waiting worker found the queue already empty)',
       () async {
-        final client = FakeAutoArtClient({'/440/library_600x900.jpg': okPng()});
-        // One job, two workers: both wait at the closed gate.
+        final client = FakeAutoArtClient(sgdbRoutesFor('440'));
         final service = _service(client, [
           steamQuery('g', '440'),
         ], concurrency: 2);
-        const id = AutoArtIdentity.steam('440');
         for (final slot in [ArtSlot.hero, ArtSlot.logo]) {
-          markAutoArtMissingSync(_auto, id, slot);
+          markAutoArtMissingSync(_auto, _id440, slot);
         }
         service
           ..enabled = true
           ..gate = true
-          ..gate = false; // a scan starts while the pass is planning
+          ..gate = false;
         await Future<void>.delayed(const Duration(milliseconds: 5));
         expect(client.requests, isEmpty);
         service.gate = true;
         await service.idle;
         expect(service.last, 'done');
         expect(service.counts.fetched, 1);
-        expect(client.requests, hasLength(1));
+        expect(client.requests, hasLength(2));
       },
     );
 
     test(
       'a closed gate (scan running) holds requests until it opens',
       () async {
-        final client = FakeAutoArtClient({'/440/': okPng()});
+        final client = FakeAutoArtClient(sgdbRoutesFor('440'));
         final service = _service(client, [steamQuery('g', '440')])
           ..enabled = true;
         await Future<void>.delayed(Duration.zero);
@@ -495,7 +610,7 @@ void main() {
         expect(client.requests, isEmpty);
         service.gate = true;
         await service.idle;
-        expect(client.requests, hasLength(3));
+        expect(client.requests, hasLength(6));
       },
     );
   });
@@ -513,18 +628,19 @@ void main() {
       File(gameArtResetPath(dir, ArtSlot.hero)).writeAsStringSync('');
     }
 
-    test('user overrides and reset markers are skipped (counted) and win in '
+    test('user overrides and reset markers are never requested and win in '
         'resolution, also after a rescan re-resolves', () async {
       ownedCover('g');
       resetHero('g');
-      final client = FakeAutoArtClient({'/440/': okPng()});
+      final client = FakeAutoArtClient(sgdbRoutesFor('440'));
       final service = await _run(client, [steamQuery('g', '440')]);
       expect(service.counts.skippedManual, 2);
-      expect(client.requests.map((u) => u.path.split('/').last), ['logo.png']);
-      // Even if art for those slots were cached, it is not used.
-      const id = AutoArtIdentity.steam('440');
+      expect(client.requests.map((u) => u.path), [
+        '/api/v2/logos/steam/440',
+        '/logo/440.png',
+      ]);
       for (final slot in [ArtSlot.cover, ArtSlot.hero]) {
-        final f = File(autoArtFilePath(_auto, id, slot));
+        final f = File(autoArtFilePath(_auto, _id440, slot));
         f.parent.createSync(recursive: true);
         f.writeAsBytesSync(fakePng());
       }
@@ -540,7 +656,6 @@ void main() {
         expect(art.hero, isNull, reason: 'reset means the store default');
         expect(art.sourceFor(ArtSlot.logo), ArtSource.online);
       }
-      // A rescan (new cache instance, new session) resolves the same.
       final cache = GameArtCache(
         customRoot: _custom,
         discoverRoots: () => _roots,
@@ -551,9 +666,7 @@ void main() {
       expect(art.cover, owned);
       expect(art.overrides, {ArtSlot.cover});
       expect(art.autoSlots, {ArtSlot.logo});
-      // The user's file is byte-for-byte untouched.
       expect(File(owned).readAsBytesSync(), before);
-      // Trimming the cache never touches the user's art folder.
       trimAutoArtCacheSync(_auto, capBytes: 0);
       expect(File(owned).existsSync(), isTrue);
     });
@@ -569,17 +682,27 @@ void main() {
           customRoot: _custom,
           steamLibraryCaches: [steam],
         );
-        final client = FakeAutoArtClient({'/440/': okPng()});
-        final service = AutoArtService(root: _auto, client: () => client)
-          ..queries = (() => [steamQuery('g', '440')])
-          ..roots = (() => roots)
-          ..enabled = true
-          ..gate = true;
+        final client = FakeAutoArtClient(sgdbRoutesFor('440'));
+        final service =
+            AutoArtService(
+                root: _auto,
+                client: () => client,
+                credentials: MemoryCredentials(),
+              )
+              ..queries = (() => [steamQuery('g', '440')])
+              ..roots = (() => roots)
+              ..enabled = true
+              ..gate = true;
         addTearDown(service.dispose);
         await service.idle;
         expect(
-          client.requests.map((u) => u.path.split('/').last),
-          unorderedEquals(['library_hero.jpg', 'logo.png']),
+          client.requests
+              .where((u) => u.host == kSgdbApiHost)
+              .map((u) => u.path),
+          unorderedEquals([
+            '/api/v2/heroes/steam/440',
+            '/api/v2/logos/steam/440',
+          ]),
         );
         final art = resolveGameArtSync(
           steamQuery('g', '440'),
@@ -596,9 +719,9 @@ void main() {
     test(
       'a second (offline) session makes zero requests and shows the art',
       () async {
-        final client = FakeAutoArtClient({'/440/': okPng()});
+        final client = FakeAutoArtClient(sgdbRoutesFor('440'));
         await _run(client, [steamQuery('g', '440')]);
-        expect(client.requests, hasLength(3));
+        expect(client.requests, hasLength(6));
         final offline = FakeAutoArtClient()..forbidden = true;
         final next = await _run(offline, [steamQuery('g', '440')]);
         expect(next.counts.requests, 0);
@@ -647,7 +770,6 @@ void main() {
         File(autoArtFilePath(_auto, b, ArtSlot.cover)).existsSync(),
         isTrue,
       );
-      // Invalid bytes leave no file behind.
       expect(
         storeAutoArtSync(
           root: _auto,
@@ -671,8 +793,9 @@ void main() {
   });
 
   group('off means today', () {
-    test('off: no client is ever created and nothing is read', () async {
+    test('off: no client, no key read, nothing is read', () async {
       var created = 0;
+      final creds = MemoryCredentials();
       final service =
           AutoArtService(
               root: _auto,
@@ -680,6 +803,7 @@ void main() {
                 created++;
                 return FakeAutoArtClient()..forbidden = true;
               },
+              credentials: creds,
             )
             ..queries = (() => [steamQuery('g', '440')])
             ..roots = (() => _roots)
@@ -689,6 +813,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
       await service.idle;
       expect(created, 0);
+      expect(creds.reads, 0);
       expect(service.counts.requests, 0);
       expect(service.readRoot, isNull);
       expect(
@@ -700,7 +825,6 @@ void main() {
         'enabled=no queued=0 fetched=0 skipped_uncertain=0 skipped_manual=0 '
         'requests=0 last=idle',
       );
-      // Turning it off mid-way stops before the next request.
       service.enabled = true;
       service.enabled = false;
       await service.idle;
@@ -709,8 +833,7 @@ void main() {
 
     test('off: cached files on disk change nothing; fingerprints are the '
         'pre-M98 ones', () async {
-      const id = AutoArtIdentity.steam('440');
-      final f = File(autoArtFilePath(_auto, id, ArtSlot.cover));
+      final f = File(autoArtFilePath(_auto, _id440, ArtSlot.cover));
       f.parent.createSync(recursive: true);
       f.writeAsBytesSync(fakePng());
       final q = steamQuery('g', '440');
@@ -727,7 +850,6 @@ void main() {
       await cache.idle;
       expect(cache.lookup(q), GameArt.placeholder);
       expect(GameArt.placeholder.toJson().containsKey('auto'), isFalse);
-      // On, then off again: back to the placeholder.
       cache.autoRoot = _auto;
       cache.lookup(q);
       await cache.idle;
@@ -742,16 +864,15 @@ void main() {
       'under flutter test the production client refuses every request',
       () async {
         await expectLater(
-          const NoNetworkAutoArtClient().get(
-            const AutoArtIdentity.steam('1').url(ArtSlot.cover),
-          ),
+          const NoNetworkAutoArtClient().get(_id440.apiUrl(ArtSlot.cover)),
           throwsA(isA<AutoArtFailure>()),
         );
       },
     );
   });
 
-  test('log scrub: traces and the peer carry counts and codes only', () async {
+  test('log scrub: the key, URLs and titles never reach traces, the peer or '
+      'the cache', () async {
     final lines = <String>[];
     final wasEnabled = ScanTrace.enabled;
     ScanTrace.enabled = true;
@@ -761,8 +882,9 @@ void main() {
       ScanTrace.appendForTest = null;
     });
     final client = FakeAutoArtClient({
-      '/440/library_600x900.jpg': okPng(),
-      '/570/': const AutoArtResponse(statusCode: 429),
+      ...sgdbRoutesFor('440'),
+      '/api/v2/grids/steam/570': const AutoArtResponse(statusCode: 429),
+      '/api/v2/heroes/steam/570': const AutoArtResponse(statusCode: 401),
     });
     final service = await _run(client, [
       steamQuery('g', '440', name: 'Secret Title'),
@@ -777,12 +899,20 @@ void main() {
       counts: service.counts,
       last: service.last,
     );
-    final text = [...lines, status].join('\n');
+    final cacheText = Directory(_auto).existsSync()
+        ? [
+            for (final f in Directory(_auto).listSync(recursive: true))
+              if (f is File && !f.path.endsWith('.png')) f.readAsStringSync(),
+          ].join('\n')
+        : '';
+    final text = [...lines, status, cacheText].join('\n');
     expect(lines.where((l) => l.contains('autoart_')), isNotEmpty);
     for (final banned in [
+      synthetic,
+      synthetic.toUpperCase(),
+      'Bearer',
       'http',
-      'steamstatic',
-      'githubusercontent',
+      'steamgriddb.com',
       '440',
       '570',
       'Secret',
@@ -790,8 +920,6 @@ void main() {
       'Private',
       r'C:\',
       'Users',
-      'Bearer',
-      'key=',
       'token',
     ]) {
       expect(text.contains(banned), isFalse, reason: 'leaks "$banned"');
@@ -802,39 +930,55 @@ void main() {
     late HttpServer server;
     late Uri base;
     final hits = <String>[];
+    final auth = <String, String?>{};
 
     setUp(() async {
       hits.clear();
+      auth.clear();
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       base = Uri.parse('http://127.0.0.1:${server.port}');
       server.listen((request) async {
-        hits.add(request.uri.path);
-        expect(request.headers.value(HttpHeaders.authorizationHeader), isNull);
+        final path = Uri.decodeComponent(request.uri.path);
+        hits.add(path);
+        auth[path] = request.headers.value(HttpHeaders.authorizationHeader);
         expect(request.headers.value(HttpHeaders.cookieHeader), isNull);
         final res = request.response;
-        final path = Uri.decodeComponent(request.uri.path);
-        if (path.endsWith('/440/library_600x900.jpg')) {
-          res.headers.contentType = ContentType('image', 'jpeg');
-          res.add(fakeJpeg());
-        } else if (path.endsWith('/440/logo.png')) {
+        if (path.startsWith('/api/v2/')) {
+          if (auth[path] != 'Bearer $synthetic') {
+            res.statusCode = 401;
+          } else if (path == '/api/v2/grids/steam/440') {
+            res.headers.contentType = ContentType.json;
+            res.write(
+              '{"success":true,"data":[{"id":9,"url":"$base/cdn/grid/a.png",'
+              '"author":{"name":"Fake"}}]}',
+            );
+          } else if (path == '/api/v2/heroes/steam/440') {
+            res.headers.contentType = ContentType.json;
+            res.write('{"success":true,"data":[]}');
+          } else if (path == '/api/v2/logos/steam/440') {
+            res.statusCode = 429;
+            res.headers.set(HttpHeaders.retryAfterHeader, '7');
+          } else if (path == '/api/v2/grids/steam/570') {
+            res.headers.contentType = ContentType.json;
+            res.add(Uint8List(AutoArtClient.maxJsonBytes + 10));
+          } else {
+            res.statusCode = 404;
+          }
+        } else if (path == '/cdn/grid/a.png') {
+          res.headers.contentType = ContentType('image', 'png');
+          res.add(fakePng());
+        } else if (path == '/cdn/grid/html.png') {
           res.headers.contentType = ContentType('text', 'html');
           res.write('<html>captive portal</html>');
-        } else if (path.endsWith('/440/library_hero.jpg')) {
+        } else if (path == '/cdn/grid/redirect.png') {
           res.statusCode = 302;
           res.headers.set(HttpHeaders.locationHeader, 'http://127.0.0.1:1/x');
-        } else if (path.endsWith('/570/library_600x900.jpg')) {
+        } else if (path == '/cdn/grid/big.png') {
           res.headers.contentType = ContentType('image', 'png');
-          // Streamed (no length) and over the limit.
           final chunk = Uint8List(1024 * 1024);
           for (var i = 0; i < 13; i++) {
             res.add(chunk);
           }
-        } else if (path.endsWith('/570/library_hero.jpg')) {
-          res.statusCode = 429;
-          res.headers.set(HttpHeaders.retryAfterHeader, '7');
-        } else if (path.contains('Named_Boxarts')) {
-          res.headers.contentType = ContentType('image', 'png');
-          res.add(fakePng());
         } else {
           res.statusCode = 404;
         }
@@ -843,23 +987,48 @@ void main() {
     });
     tearDown(() => server.close(force: true));
 
-    test('responses, redirects, types and limits', () async {
+    test('key only on API requests; redirects, types and limits', () async {
       final client = IoAutoArtClient(loopback: base);
-      const steam = AutoArtIdentity.steam('440');
-      final ok = await client.get(steam.url(ArtSlot.cover, loopback: base));
-      expect(ok.statusCode, 200);
-      expect(ok.contentType, 'image/jpeg');
-      expect(ok.bytes, isNotEmpty);
-      final html = await client.get(steam.url(ArtSlot.logo, loopback: base));
-      expect(html.contentType, 'text/html');
+      final api = await client.get(
+        _id440.apiUrl(ArtSlot.cover, loopback: base),
+        bearer: synthetic,
+      );
+      expect(api.statusCode, 200);
+      expect(api.contentType, 'application/json');
+      final hit = parseSgdbFirstImage(api.bytes!, loopback: base)!;
+      expect(hit.url.path, '/cdn/grid/a.png');
+      final image = await client.get(hit.url);
+      expect(image.contentType, 'image/png');
+      expect(auth['/cdn/grid/a.png'], isNull, reason: 'no key to the CDN');
+      expect(auth['/api/v2/grids/steam/440'], 'Bearer $synthetic');
+      // A key for a non-API URL is refused before any socket.
+      final before = hits.length;
+      await expectLater(
+        client.get(hit.url, bearer: synthetic),
+        throwsA(isA<AutoArtFailure>()),
+      );
+      expect(hits.length, before);
+      final html = await client.get(base.replace(path: '/cdn/grid/html.png'));
       expect(html.bytes, isNull);
       final redirect = await client.get(
-        steam.url(ArtSlot.hero, loopback: base),
+        base.replace(path: '/cdn/grid/redirect.png'),
       );
       expect(redirect.statusCode, 302, reason: 'redirects are not followed');
       await expectLater(
+        client.get(base.replace(path: '/cdn/grid/big.png')),
+        throwsA(
+          isA<AutoArtFailure>().having(
+            (e) => e.kind,
+            'kind',
+            AutoArtFailureKind.oversize,
+          ),
+        ),
+      );
+      await expectLater(
         client.get(
-          const AutoArtIdentity.steam('570').url(ArtSlot.cover, loopback: base),
+          const AutoArtIdentity.steam('570')
+              .apiUrl(ArtSlot.cover, loopback: base),
+          bearer: synthetic,
         ),
         throwsA(
           isA<AutoArtFailure>().having(
@@ -870,21 +1039,18 @@ void main() {
         ),
       );
       final limited = await client.get(
-        const AutoArtIdentity.steam('570').url(ArtSlot.hero, loopback: base),
+        _id440.apiUrl(ArtSlot.logo, loopback: base),
+        bearer: synthetic,
       );
       expect(limited.statusCode, 429);
       expect(limited.retryAfter, const Duration(seconds: 7));
-      final missing = await client.get(
-        const AutoArtIdentity.steam('999').url(ArtSlot.cover, loopback: base),
-      );
-      expect(missing.statusCode, 404);
-      // With a loopback base, a public URL is refused before any socket.
-      final before = hits.length;
+      // With a loopback base, public URLs are refused before any socket.
+      final n = hits.length;
       await expectLater(
-        client.get(steam.url(ArtSlot.cover)),
+        client.get(_id440.apiUrl(ArtSlot.cover), bearer: synthetic),
         throwsA(isA<AutoArtFailure>()),
       );
-      expect(hits.length, before);
+      expect(hits.length, n);
     });
 
     test('a full pass through the real client and the fake server', () async {
@@ -893,29 +1059,26 @@ void main() {
               root: _auto,
               loopback: base,
               client: () => IoAutoArtClient(loopback: base),
+              credentials: MemoryCredentials(),
+              sleep: (_) async {},
             )
-            ..queries = (() => [
-              steamQuery('g', '440'),
-              romQuery('r', '/roms/Tetris (World) (Rev 1).gb'),
-            ])
+            ..queries = (() => [steamQuery('g', '440')])
             ..roots = (() => _roots)
             ..enabled = true
             ..gate = true;
       addTearDown(service.dispose);
       await service.idle;
-      expect(service.counts.fetched, 2);
-      expect(service.counts.requests, 4);
-      expect(
-        hits.every(
-          (h) => h.startsWith('/steam/') || h.startsWith('/libretro/'),
-        ),
-        isTrue,
-      );
+      expect(service.counts.fetched, 1);
+      expect(service.counts.notFound, 1);
+      expect(service.last, 'rate_limited');
       final art = resolveGameArtSync(
-        romQuery('r', '/roms/Tetris (World) (Rev 1).gb'),
+        steamQuery('g', '440'),
         _roots.withAutoRoot(_auto),
       );
-      expect(art.source, ArtSource.online);
+      expect(art.sourceFor(ArtSlot.cover), ArtSource.online);
+      for (final h in hits) {
+        expect(h.startsWith('/api/v2/') || h.startsWith('/cdn/'), isTrue);
+      }
     });
 
     test('a closed port reads as offline', () async {
@@ -926,8 +1089,8 @@ void main() {
       final client = IoAutoArtClient(loopback: deadBase);
       await expectLater(
         client.get(
-          const AutoArtIdentity.steam('1')
-              .url(ArtSlot.cover, loopback: deadBase),
+          _id440.apiUrl(ArtSlot.cover, loopback: deadBase),
+          bearer: synthetic,
         ),
         throwsA(
           isA<AutoArtFailure>().having(
@@ -943,7 +1106,8 @@ void main() {
 
 class _CountingClient implements AutoArtClient {
   _CountingClient(this.handler);
-  final Future<AutoArtResponse> Function(Uri) handler;
+  final Future<AutoArtResponse> Function(Uri, String?) handler;
   @override
-  Future<AutoArtResponse> get(Uri url) => handler(url);
+  Future<AutoArtResponse> get(Uri url, {String? bearer}) =>
+      handler(url, bearer);
 }

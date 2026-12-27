@@ -3,156 +3,120 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:homedeck/core/game_art.dart';
-import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/scan_trace.dart';
+import 'package:homedeck/platform/steamgriddb_credentials.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
 // M98 automatic artwork (opt-in, off by default). See docs/DECISIONS.md
-// "M98 Automatic artwork". Two keyless sources, exact matches only:
+// "M98 Step A" and "M98 Step B". One source: the official SteamGridDB API
+// v2 (https://www.steamgriddb.com/api/v2), called with the user's own API
+// key (the one #97 already keeps in Windows Credential Manager), and only
+// for exact matches by Steam appid:
 //
-// * Steam's public CDN for a game whose target is `steam://…/<appid>`:
-//   cover (`library_600x900.jpg`), hero (`library_hero.jpg`), logo
-//   (`logo.png`).
-// * libretro-thumbnails (raw GitHub) for a ROM whose file name is an exact
-//   No-Intro name and whose extension names exactly one system: cover
-//   (`Named_Boxarts/<name>.png`).
+//   GET /api/v2/grids/steam/<appid>   (cover, 600x900)
+//   GET /api/v2/heroes/steam/<appid>  (hero)
+//   GET /api/v2/logos/steam/<appid>   (logo)
 //
-// Downloads fill only empty slots and live in their own cache
-// (`<support>/art-auto`), apart from the user's own art
-// (`<support>/art/games/<id>/`), which they can never replace. No API key,
-// credential, cookie or query string is ever sent; nothing here logs a URL.
+// each with `limit=1` and static / non-NSFW / non-humor / non-epilepsy
+// filters, then one download of the returned image from
+// https://cdn2.steamgriddb.com (no key). No key: no request. No title
+// search. Downloads fill only empty slots and live in their own cache
+// (`<support>/art-auto`), apart from the user's own art. The key goes only
+// in the Authorization header to the API origin; nothing here logs a URL,
+// key or title. The Steam CDN and libretro-thumbnails sources of the first
+// draft are removed (their hosts are refused by [autoArtUrlAllowed]).
 
-/// Which keyless source an exact match comes from.
-enum AutoArtProvider { steam, libretro }
+/// The one source.
+enum AutoArtProvider { steamgriddb }
 
-/// Slots each provider can fill.
+/// Slots the source fills.
 const Map<AutoArtProvider, List<ArtSlot>> kAutoArtSlots = {
-  AutoArtProvider.steam: [ArtSlot.cover, ArtSlot.hero, ArtSlot.logo],
-  AutoArtProvider.libretro: [ArtSlot.cover],
+  AutoArtProvider.steamgriddb: [ArtSlot.cover, ArtSlot.hero, ArtSlot.logo],
 };
 
-/// ROM extension → libretro-thumbnails system repository, only for
-/// extensions that name exactly one system. Disc images (`iso`, `bin`,
-/// `cue`, `chd`, `cso`, `pbp`, …) and archives (`zip`, `7z`) are absent:
-/// their system is uncertain, so they download nothing.
-const Map<String, String> kLibretroSystems = {
-  'nes': 'Nintendo_-_Nintendo_Entertainment_System',
-  'sfc': 'Nintendo_-_Super_Nintendo_Entertainment_System',
-  'smc': 'Nintendo_-_Super_Nintendo_Entertainment_System',
-  'n64': 'Nintendo_-_Nintendo_64',
-  'z64': 'Nintendo_-_Nintendo_64',
-  'v64': 'Nintendo_-_Nintendo_64',
-  'gb': 'Nintendo_-_Game_Boy',
-  'gbc': 'Nintendo_-_Game_Boy_Color',
-  'gba': 'Nintendo_-_Game_Boy_Advance',
-  'nds': 'Nintendo_-_Nintendo_DS',
-  'md': 'Sega_-_Mega_Drive_-_Genesis',
-  'gen': 'Sega_-_Mega_Drive_-_Genesis',
-  'smd': 'Sega_-_Mega_Drive_-_Genesis',
-  'sms': 'Sega_-_Master_System_-_Mark_III',
-  'gg': 'Sega_-_Game_Gear',
-  'pce': 'NEC_-_PC_Engine_-_TurboGrafx_16',
-  'a26': 'Atari_-_2600',
-  'lnx': 'Atari_-_Lynx',
-  'ws': 'Bandai_-_WonderSwan',
-  'ngp': 'SNK_-_Neo_Geo_Pocket',
+const String kSgdbApiHost = 'www.steamgriddb.com';
+const String kSgdbCdnHost = 'cdn2.steamgriddb.com';
+
+/// Query filters per slot: one static, safe image of the right shape.
+const Map<ArtSlot, Map<String, String>> _sgdbFilters = {
+  ArtSlot.cover: {
+    'dimensions': '600x900',
+    'mimes': 'image/png,image/jpeg',
+    'types': 'static',
+    'nsfw': 'false',
+    'humor': 'false',
+    'epilepsy': 'false',
+    'limit': '1',
+  },
+  ArtSlot.hero: {
+    'dimensions': '1920x620,3840x1240',
+    'mimes': 'image/png,image/jpeg',
+    'types': 'static',
+    'nsfw': 'false',
+    'humor': 'false',
+    'epilepsy': 'false',
+    'limit': '1',
+  },
+  ArtSlot.logo: {
+    'mimes': 'image/png',
+    'types': 'static',
+    'nsfw': 'false',
+    'humor': 'false',
+    'epilepsy': 'false',
+    'limit': '1',
+  },
 };
 
-/// One exact match: [provider] plus its key (a Steam appid, or a
-/// libretro system repository and No-Intro name).
+/// One exact match: a Steam appid (a platform id SteamGridDB documents).
 class AutoArtIdentity {
-  const AutoArtIdentity.steam(String appId)
-    : provider = AutoArtProvider.steam,
-      key = appId,
-      system = null;
-
-  const AutoArtIdentity.libretro(String this.system, String name)
-    : provider = AutoArtProvider.libretro,
-      key = name;
+  const AutoArtIdentity.steam(this.key)
+    : provider = AutoArtProvider.steamgriddb;
 
   final AutoArtProvider provider;
 
-  /// Steam appid, or the libretro thumbnail name (already `_`-escaped).
+  /// Steam appid (digits).
   final String key;
-
-  /// libretro system repository, e.g. `Nintendo_-_Game_Boy`.
-  final String? system;
 
   List<ArtSlot> get slots => kAutoArtSlots[provider]!;
 
   /// Folder under `<support>/art-auto` (fixed alphabet, bounded length).
-  String directory(String root) => switch (provider) {
-    AutoArtProvider.steam => p.join(root, 'steam', key),
-    AutoArtProvider.libretro => p.join(
-      root,
-      'libretro',
-      sha256.convert(utf8.encode('$system/$key')).toString(),
-    ),
-  };
+  String directory(String root) => p.join(root, 'steamgriddb', 'steam', key);
 
-  /// Remote asset for [slot] (a fixed file name per slot).
-  String asset(ArtSlot slot) => switch ((provider, slot)) {
-    (AutoArtProvider.steam, ArtSlot.cover) => 'library_600x900.jpg',
-    (AutoArtProvider.steam, ArtSlot.hero) => 'library_hero.jpg',
-    (AutoArtProvider.steam, ArtSlot.logo) => 'logo.png',
-    (AutoArtProvider.libretro, ArtSlot.cover) => 'Named_Boxarts/$key.png',
+  /// The API endpoint for [slot] (`grids` / `heroes` / `logos`).
+  String endpoint(ArtSlot slot) => switch (slot) {
+    ArtSlot.cover => 'grids',
+    ArtSlot.hero => 'heroes',
+    ArtSlot.logo => 'logos',
     _ => throw ArgumentError.value(slot, 'slot'),
   };
 
-  /// The request URL for [slot]: the provider's fixed public origin, or
-  /// `<loopback>/<provider>/…` when [loopback] is set (CI / device fake).
-  Uri url(ArtSlot slot, {Uri? loopback}) {
-    final segments = switch (provider) {
-      AutoArtProvider.steam => [
-        'store_item_assets',
-        'steam',
-        'apps',
-        key,
-        asset(slot),
-      ],
-      AutoArtProvider.libretro => [
-        'libretro-thumbnails',
-        system!,
-        'master',
-        'Named_Boxarts',
-        '$key.png',
-      ],
-    };
-    if (loopback != null) {
-      return loopback.replace(pathSegments: [provider.name, ...segments]);
-    }
-    return Uri(
-      scheme: 'https',
-      host: switch (provider) {
-        AutoArtProvider.steam => kSteamArtHost,
-        AutoArtProvider.libretro => kLibretroArtHost,
-      },
-      pathSegments: segments,
-    );
-  }
+  /// The API request for [slot] on the official origin, or on the
+  /// [loopback] fake (CI / device), same path and query.
+  Uri apiUrl(ArtSlot slot, {Uri? loopback}) => Uri(
+    scheme: loopback?.scheme ?? 'https',
+    host: loopback?.host ?? kSgdbApiHost,
+    port: loopback?.port,
+    pathSegments: ['api', 'v2', endpoint(slot), 'steam', key],
+    queryParameters: _sgdbFilters[slot],
+  );
 
   @override
   bool operator ==(Object other) =>
       other is AutoArtIdentity &&
       other.provider == provider &&
-      other.key == key &&
-      other.system == system;
+      other.key == key;
 
   @override
-  int get hashCode => Object.hash(provider, key, system);
+  int get hashCode => Object.hash(provider, key);
 }
 
-const String kSteamArtHost = 'shared.steamstatic.com';
-const String kLibretroArtHost = 'raw.githubusercontent.com';
-
 /// Why a game was not matched: [identity] set, or [reason] (a fixed code,
-/// never a title or path) for an uncertain match. Both null: no provider
-/// covers this kind of game (not counted).
+/// never a title or path) for an uncertain match. Both null: no exact id
+/// exists for this kind of game (ROMs, other stores): not counted.
 class AutoArtMatch {
   const AutoArtMatch.exact(AutoArtIdentity this.identity) : reason = null;
   const AutoArtMatch.uncertain(String this.reason) : identity = null;
@@ -162,48 +126,17 @@ class AutoArtMatch {
   final String? reason;
 }
 
-/// No-Intro style: a title, then one or more `(…)` / `[…]` groups (region,
-/// revision). A bare title ("tetris") may be a user rename: uncertain.
-final RegExp _noIntroName = RegExp(
-  r'^[^()\[\]]*[^\s()\[\]][^()\[\]]* \([^()]+\)( ?[(\[][^()\[\]]+[)\]])*$',
-);
-
-/// libretro's thumbnail file-name rule: these characters become `_`.
-String libretroThumbnailName(String name) =>
-    name.replaceAll(RegExp(r'[&*/:`<>?\\|"]'), '_');
-
-/// The exact match for [query], or why it is uncertain. Pure; no IO.
+/// The exact match for [query], or why it is uncertain. Pure; no IO. Only
+/// Steam appids match; there is no title search.
 AutoArtMatch autoArtMatchFor(ArtQuery query) {
   final appId = steamAppIdFor(query.targetValue);
-  if (appId != null) {
-    if (appId.length > 10 || appId == '0') {
-      return const AutoArtMatch.uncertain('bad_appid');
-    }
-    return AutoArtMatch.exact(AutoArtIdentity.steam(appId));
-  }
-  final rom = query.romPath;
-  if (query.targetKind != LaunchTargetKind.windowsEmulated ||
-      rom == null ||
-      rom.trim().isEmpty) {
+  if (appId == null) {
     return const AutoArtMatch.none();
   }
-  final base = rom.split(RegExp(r'[\\/]')).last;
-  final dot = base.lastIndexOf('.');
-  if (dot <= 0 || dot == base.length - 1) {
-    return const AutoArtMatch.uncertain('no_extension');
+  if (appId.length > 10 || appId == '0') {
+    return const AutoArtMatch.uncertain('bad_appid');
   }
-  final ext = base.substring(dot + 1).toLowerCase();
-  final system = kLibretroSystems[ext];
-  if (system == null) {
-    return const AutoArtMatch.uncertain('ambiguous_system');
-  }
-  final stem = base.substring(0, dot).trim();
-  if (stem.isEmpty || stem.length > 200 || !_noIntroName.hasMatch(stem)) {
-    return const AutoArtMatch.uncertain('not_exact_name');
-  }
-  return AutoArtMatch.exact(
-    AutoArtIdentity.libretro(system, libretroThumbnailName(stem)),
-  );
+  return AutoArtMatch.exact(AutoArtIdentity.steam(appId));
 }
 
 /// Cached file of [slot] for [identity] (`<slot>.png`).
@@ -215,7 +148,7 @@ String autoArtFilePath(String root, AutoArtIdentity identity, ArtSlot slot) =>
 String autoArtMissPath(String root, AutoArtIdentity identity, ArtSlot slot) =>
     p.join(identity.directory(root), '${slot.name}.miss');
 
-/// Per-slot provenance (`<slot>.source`): `provider=steam asset=logo.png`.
+/// Per-slot provenance (`<slot>.source`): `provider=steamgriddb id=… author=…`.
 String autoArtSourcePath(String root, AutoArtIdentity identity, ArtSlot slot) =>
     p.join(identity.directory(root), '${slot.name}.source');
 
@@ -363,7 +296,7 @@ bool _nonEmptyFile(String path) {
 // ---------------------------------------------------------------------------
 // Transport.
 
-/// A finished response (body already bounded by [AutoArtClient.maxBytes]).
+/// A finished response (body already bounded by the client's limits).
 class AutoArtResponse {
   const AutoArtResponse({
     required this.statusCode,
@@ -390,17 +323,21 @@ class AutoArtFailure implements Exception {
   String toString() => 'AutoArtFailure(${kind.name})';
 }
 
-/// One GET. Implementations must not follow redirects, send credentials or
-/// cookies, or read more than [AutoArtClient.maxBytes].
+/// One GET. Implementations must not follow redirects or send cookies,
+/// must send [bearer] only to the API origin, and must not read more than
+/// [AutoArtClient.maxBytes] (images) or [AutoArtClient.maxJsonBytes] (API).
 abstract class AutoArtClient {
   /// Largest accepted image (declared and streamed).
   static const int maxBytes = 12 * 1024 * 1024;
+
+  /// Largest accepted API response.
+  static const int maxJsonBytes = 1024 * 1024;
 
   /// Connect limit and whole-request limit.
   static const Duration connectTimeout = Duration(seconds: 10);
   static const Duration requestTimeout = Duration(seconds: 25);
 
-  Future<AutoArtResponse> get(Uri url);
+  Future<AutoArtResponse> get(Uri url, {String? bearer});
 }
 
 /// Under `flutter test` and on hosts without a runner: refuses every
@@ -408,7 +345,7 @@ abstract class AutoArtClient {
 class NoNetworkAutoArtClient implements AutoArtClient {
   const NoNetworkAutoArtClient();
   @override
-  Future<AutoArtResponse> get(Uri url) async =>
+  Future<AutoArtResponse> get(Uri url, {String? bearer}) async =>
       throw const AutoArtFailure(AutoArtFailureKind.refused);
 }
 
@@ -432,26 +369,47 @@ Uri? autoArtLoopbackBase(String? raw) {
   return Uri(scheme: 'http', host: uri.host, port: uri.port);
 }
 
-/// Whether [url] is one HomeDeck may request: the two public origins over
-/// HTTPS (port 443, no query, no user info), or the loopback fake.
-bool autoArtUrlAllowed(Uri url, {Uri? loopback}) {
+bool _onOrigin(Uri url, Uri origin) =>
+    url.scheme == origin.scheme &&
+    url.host == origin.host &&
+    url.port == origin.port;
+
+/// The SteamGridDB API: `https://www.steamgriddb.com:443/api/v2/…` (or the
+/// loopback fake's `/api/v2/…`). The only place a key may be sent.
+bool autoArtIsApiUrl(Uri url, {Uri? loopback}) {
+  if (url.userInfo.isNotEmpty || url.fragment.isNotEmpty) {
+    return false;
+  }
+  final origin =
+      loopback ?? Uri(scheme: 'https', host: kSgdbApiHost, port: 443);
+  return _onOrigin(url, origin) && url.path.startsWith('/api/v2/');
+}
+
+/// A SteamGridDB image: `https://cdn2.steamgriddb.com:443/{grid,hero,logo}/…`
+/// with no query (or, with [loopback], any path on the fake but `/api/`).
+bool autoArtIsImageUrl(Uri url, {Uri? loopback}) {
   if (url.userInfo.isNotEmpty ||
       url.query.isNotEmpty ||
       url.fragment.isNotEmpty) {
     return false;
   }
   if (loopback != null) {
-    return url.scheme == loopback.scheme &&
-        url.host == loopback.host &&
-        url.port == loopback.port;
+    return _onOrigin(url, loopback) && !url.path.startsWith('/api/');
   }
   return url.scheme == 'https' &&
+      url.host == kSgdbCdnHost &&
       url.port == 443 &&
-      ((url.host == kSteamArtHost &&
-              url.path.startsWith('/store_item_assets/steam/apps/')) ||
-          (url.host == kLibretroArtHost &&
-              url.path.startsWith('/libretro-thumbnails/')));
+      (url.path.startsWith('/grid/') ||
+          url.path.startsWith('/hero/') ||
+          url.path.startsWith('/logo/'));
 }
+
+/// Whether [url] is one HomeDeck may request at all: the SteamGridDB API or
+/// its image CDN (or the loopback fake). Every other host, including the
+/// Steam CDN and GitHub of the first draft, is refused before any socket.
+bool autoArtUrlAllowed(Uri url, {Uri? loopback}) =>
+    autoArtIsApiUrl(url, loopback: loopback) ||
+    autoArtIsImageUrl(url, loopback: loopback);
 
 /// dart:io transport: no redirects, identity encoding, bounded body.
 class IoAutoArtClient implements AutoArtClient {
@@ -462,8 +420,13 @@ class IoAutoArtClient implements AutoArtClient {
   final HttpClient Function() _client;
 
   @override
-  Future<AutoArtResponse> get(Uri url) async {
-    if (!autoArtUrlAllowed(url, loopback: loopback)) {
+  Future<AutoArtResponse> get(Uri url, {String? bearer}) async {
+    final api = autoArtIsApiUrl(url, loopback: loopback);
+    if (!api && !autoArtIsImageUrl(url, loopback: loopback)) {
+      throw const AutoArtFailure(AutoArtFailureKind.refused);
+    }
+    if (bearer != null && !api) {
+      // The key never leaves for the CDN or anywhere else.
       throw const AutoArtFailure(AutoArtFailureKind.refused);
     }
     final client = _client()
@@ -478,8 +441,17 @@ class IoAutoArtClient implements AutoArtClient {
         request.followRedirects = false;
         request.persistentConnection = false;
         request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-        request.headers.set(HttpHeaders.acceptHeader, 'image/png, image/jpeg');
+        request.headers.set(
+          HttpHeaders.acceptHeader,
+          api ? 'application/json' : 'image/png, image/jpeg',
+        );
         request.headers.set(HttpHeaders.userAgentHeader, 'HomeDeck');
+        if (bearer != null) {
+          request.headers.set(
+            HttpHeaders.authorizationHeader,
+            'Bearer $bearer',
+          );
+        }
         final response = await request.close();
         final type = response.headers.contentType?.mimeType.toLowerCase();
         Duration? retryAfter;
@@ -497,21 +469,26 @@ class IoAutoArtClient implements AutoArtClient {
             retryAfter: retryAfter,
           );
         }
-        if (response.headers.value(HttpHeaders.contentEncodingHeader) != null &&
-            response.headers.value(HttpHeaders.contentEncodingHeader) !=
-                'identity') {
+        final encoding = response.headers.value(
+          HttpHeaders.contentEncodingHeader,
+        );
+        if (encoding != null && encoding != 'identity') {
           throw const AutoArtFailure(AutoArtFailureKind.refused);
         }
-        if (response.contentLength > AutoArtClient.maxBytes) {
+        final wanted = api
+            ? type == 'application/json'
+            : (type == 'image/png' || type == 'image/jpeg');
+        final limit = api ? AutoArtClient.maxJsonBytes : AutoArtClient.maxBytes;
+        if (response.contentLength > limit) {
           throw const AutoArtFailure(AutoArtFailureKind.oversize);
         }
-        if (type != 'image/png' && type != 'image/jpeg') {
+        if (!wanted) {
           // Do not read a body we will not use.
           return AutoArtResponse(statusCode: 200, contentType: type);
         }
         final out = BytesBuilder(copy: false);
         await for (final chunk in response) {
-          if (out.length + chunk.length > AutoArtClient.maxBytes) {
+          if (out.length + chunk.length > limit) {
             throw const AutoArtFailure(AutoArtFailureKind.oversize);
           }
           out.add(chunk);
@@ -532,10 +509,6 @@ class IoAutoArtClient implements AutoArtClient {
             ? AutoArtFailureKind.timeout
             : AutoArtFailureKind.offline,
       );
-    } on HandshakeException {
-      throw const AutoArtFailure(AutoArtFailureKind.offline);
-    } on HttpException {
-      throw const AutoArtFailure(AutoArtFailureKind.offline);
     } catch (_) {
       throw const AutoArtFailure(AutoArtFailureKind.offline);
     } finally {
@@ -543,6 +516,60 @@ class IoAutoArtClient implements AutoArtClient {
     }
   }
 }
+
+/// The first usable image of a SteamGridDB list response: its URL (checked
+/// against [autoArtIsImageUrl]), id and author name (single line, ≤ 80
+/// characters). Null when the list is empty or malformed.
+({Uri url, int id, String author})? parseSgdbFirstImage(
+  Uint8List body, {
+  Uri? loopback,
+}) {
+  try {
+    final json = jsonDecode(utf8.decode(body));
+    if (json is! Map || json['success'] != true || json['data'] is! List) {
+      return null;
+    }
+    for (final row in (json['data'] as List).take(5)) {
+      if (row is! Map || row['url'] is! String || row['id'] is! int) {
+        continue;
+      }
+      final url = Uri.tryParse(row['url'] as String);
+      if (url == null || !autoArtIsImageUrl(url, loopback: loopback)) {
+        continue;
+      }
+      final author = row['author'];
+      var name = author is Map && author['name'] is String
+          ? author['name'] as String
+          : '';
+      name = name.replaceAll(RegExp(r'[\r\n\t]'), ' ').trim();
+      if (name.length > 80) {
+        name = name.substring(0, 80);
+      }
+      return (url: url, id: row['id'] as int, author: name);
+    }
+  } catch (_) {
+    // Malformed: treated as nothing usable.
+  }
+  return null;
+}
+
+/// Whether [body] is a well-formed SteamGridDB response with an empty
+/// `data` list (the game has no such asset: a miss, not a failure).
+bool sgdbEmptyList(Uint8List body) {
+  try {
+    final json = jsonDecode(utf8.decode(body));
+    return json is Map &&
+        json['success'] == true &&
+        json['data'] is List &&
+        (json['data'] as List).isEmpty;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// A SteamGridDB API key as #97 accepts it (32 hex characters).
+bool isSgdbKey(String? key) =>
+    key != null && RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(key);
 
 // ---------------------------------------------------------------------------
 // Validation and cache writes (worker isolate).
@@ -596,6 +623,7 @@ bool storeAutoArtSync({
   required AutoArtIdentity identity,
   required ArtSlot slot,
   required Uint8List bytes,
+  String source = '',
   int capBytes = kAutoArtCacheBytes,
 }) {
   final Uint8List png;
@@ -617,7 +645,8 @@ bool storeAutoArtSync({
   }
   temp.renameSync(target);
   File(autoArtSourcePath(root, identity, slot)).writeAsStringSync(
-    'provider=${identity.provider.name} asset=${identity.asset(slot)}\n',
+    'provider=${identity.provider.name} slot=${slot.name}'
+    '${source.isEmpty ? '' : ' $source'}\n',
     flush: true,
   );
   final miss = File(autoArtMissPath(root, identity, slot));
@@ -716,11 +745,13 @@ class AutoArtService extends ChangeNotifier {
   AutoArtService({
     required this.root,
     AutoArtClient Function()? client,
+    CoverCredentials? credentials,
     this.loopback,
     OffThreadRunner offThread = runInline,
     Future<void> Function(Duration)? sleep,
     this.concurrency = 2,
   }) : _clientFactory = client,
+       _credentials = credentials,
        _offThread = offThread,
        _sleep = sleep ?? Future<void>.delayed;
 
@@ -729,23 +760,28 @@ class AutoArtService extends ChangeNotifier {
     : root = null,
       loopback = null,
       _clientFactory = null,
+      _credentials = null,
       _offThread = runInline,
       _sleep = Future<void>.delayed,
       concurrency = 2;
 
-  /// Production: real HTTP only on Windows outside `flutter test`;
-  /// `HOMEDECK_AUTOART_BASE_URL` may point it at a loopback fake.
+  /// Production: real HTTP and the #97 key (Windows Credential Manager,
+  /// target `HortonPress/HomeDeck/SteamGridDB`) only on Windows outside
+  /// `flutter test`; `HOMEDECK_AUTOART_BASE_URL` may point it at a loopback
+  /// fake.
   factory AutoArtService.forApp(String root) {
     final testing = Platform.environment.containsKey('FLUTTER_TEST');
+    final live = Platform.isWindows && !testing;
     final loopback = autoArtLoopbackBase(
       Platform.environment['HOMEDECK_AUTOART_BASE_URL'],
     );
     return AutoArtService(
       root: root,
       loopback: loopback,
-      client: Platform.isWindows && !testing
+      client: live
           ? () => IoAutoArtClient(loopback: loopback)
           : () => const NoNetworkAutoArtClient(),
+      credentials: live ? WindowsCoverCredentials() : null,
       offThread: runInIsolate,
     );
   }
@@ -754,6 +790,10 @@ class AutoArtService extends ChangeNotifier {
   final String? root;
   final Uri? loopback;
   final AutoArtClient Function()? _clientFactory;
+
+  /// The user's SteamGridDB key (#97 storage). Read once per pass, kept
+  /// only in a local, never logged or traced.
+  final CoverCredentials? _credentials;
   final OffThreadRunner _offThread;
   final Future<void> Function(Duration) _sleep;
   final int concurrency;
@@ -776,7 +816,8 @@ class AutoArtService extends ChangeNotifier {
   int _notFound = 0;
   int _failed = 0;
 
-  /// `idle`, `running`, `done`, `offline`, `rate_limited`.
+  /// `idle`, `running`, `done`, `offline`, `rate_limited`, `no_key`,
+  /// `key_rejected`.
   String _last = 'idle';
 
   /// Planning input: the library's art queries and local roots (null until
@@ -925,6 +966,21 @@ class AutoArtService extends ChangeNotifier {
       if (plan.jobs.isEmpty) {
         return;
       }
+      // No key, no request. The key stays in this local.
+      String? key;
+      try {
+        key = await _credentials?.read();
+      } catch (_) {
+        key = null;
+      }
+      if (generation != _generation) {
+        return;
+      }
+      if (!isSgdbKey(key)) {
+        outcome = 'no_key';
+        return;
+      }
+      final bearer = key!;
       _client ??= _clientFactory?.call() ?? const NoNetworkAutoArtClient();
       final pending = List<AutoArtJob>.of(plan.jobs);
       final stopped = <AutoArtProvider>{};
@@ -946,7 +1002,7 @@ class AutoArtService extends ChangeNotifier {
           if (stopped.contains(job.identity.provider)) {
             continue;
           }
-          final result = await _fetch(job, autoRoot);
+          final result = await _fetch(job, autoRoot, bearer);
           if (generation != _generation) {
             stopAll = true;
             return;
@@ -974,6 +1030,10 @@ class AutoArtService extends ChangeNotifier {
             case _Result.offline:
               _failed++;
               outcome = 'offline';
+              stopAll = true;
+            case _Result.keyRejected:
+              _failed++;
+              outcome = 'key_rejected';
               stopAll = true;
           }
           notifyListeners();
@@ -1018,12 +1078,14 @@ class AutoArtService extends ChangeNotifier {
     AutoArtIdentity identity,
     ArtSlot slot,
     Uint8List bytes,
+    String source,
   ) =>
       () => storeAutoArtSync(
         root: root,
         identity: identity,
         slot: slot,
         bytes: bytes,
+        source: source,
       );
 
   static void Function() _missTask(
@@ -1033,72 +1095,118 @@ class AutoArtService extends ChangeNotifier {
   ) =>
       () => markAutoArtMissingSync(root, identity, slot);
 
-  /// One slot, with up to three tries on 429 / 503 (Retry-After, capped at
-  /// 60 s, else 2 s, 4 s, 8 s).
-  Future<_Result> _fetch(AutoArtJob job, String autoRoot) async {
-    final url = job.identity.url(job.slot, loopback: loopback);
+  /// One GET with up to three tries on 429 / 503 (Retry-After, capped at
+  /// 60 s, else 2 s, 4 s). Returns the response, or the failing result.
+  Future<(AutoArtResponse?, _Result?)> _get(Uri url, {String? bearer}) async {
     for (var attempt = 0; ; attempt++) {
       AutoArtResponse response;
       try {
         _requests++;
-        response = await _client!.get(url);
+        response = await _client!.get(url, bearer: bearer);
       } on AutoArtFailure catch (e) {
-        return switch (e.kind) {
-          AutoArtFailureKind.timeout => _Result.timeout,
-          AutoArtFailureKind.oversize => _Result.failed,
-          AutoArtFailureKind.refused => _Result.offline,
-          AutoArtFailureKind.offline => _Result.offline,
-        };
+        return (
+          null,
+          switch (e.kind) {
+            AutoArtFailureKind.timeout => _Result.timeout,
+            AutoArtFailureKind.oversize => _Result.failed,
+            AutoArtFailureKind.refused => _Result.offline,
+            AutoArtFailureKind.offline => _Result.offline,
+          },
+        );
       } catch (_) {
-        return _Result.offline;
+        return (null, _Result.offline);
       }
       final status = response.statusCode;
       if (status == 429 || status == 503) {
-        if (attempt >= 2) {
-          return _Result.rateLimited;
-        }
         final wait = response.retryAfter;
-        final delay = wait != null && wait <= const Duration(seconds: 60)
-            ? wait
-            : Duration(seconds: 2 << attempt);
-        if (wait != null && wait > const Duration(seconds: 60)) {
-          return _Result.rateLimited;
+        if (attempt >= 2 ||
+            (wait != null && wait > const Duration(seconds: 60))) {
+          return (null, _Result.rateLimited);
         }
-        await _sleep(delay);
+        await _sleep(wait ?? Duration(seconds: 2 << attempt));
         continue;
       }
-      if (status == 404 || status == 410) {
-        try {
-          await _offThread(_missTask(autoRoot, job.identity, job.slot));
-        } catch (_) {
-          // Asked again next pass.
-        }
-        return _Result.notFound;
-      }
-      if (status != 200) {
-        return _Result.failed;
-      }
-      final type = response.contentType;
-      final bytes = response.bytes;
-      if ((type != 'image/png' && type != 'image/jpeg') ||
-          bytes == null ||
-          bytes.isEmpty ||
-          bytes.length > AutoArtClient.maxBytes) {
-        return _Result.failed;
-      }
+      return (response, null);
+    }
+  }
+
+  /// One slot: the exact-id API lookup (with the key), then the image
+  /// download from the CDN (without it).
+  Future<_Result> _fetch(AutoArtJob job, String autoRoot, String key) async {
+    final (api, apiFail) = await _get(
+      job.identity.apiUrl(job.slot, loopback: loopback),
+      bearer: key,
+    );
+    if (apiFail != null) {
+      return apiFail;
+    }
+    final status = api!.statusCode;
+    if (status == 401 || status == 403) {
+      return _Result.keyRejected;
+    }
+    Future<_Result> missing() async {
       try {
-        final ok = await _offThread(
-          _storeTask(autoRoot, job.identity, job.slot, bytes),
-        );
-        return ok ? _Result.fetched : _Result.failed;
+        await _offThread(_missTask(autoRoot, job.identity, job.slot));
       } catch (_) {
-        return _Result.failed;
+        // Asked again next pass.
       }
+      return _Result.notFound;
+    }
+
+    if (status == 404 || status == 410) {
+      return missing();
+    }
+    final body = api.bytes;
+    if (status != 200 ||
+        api.contentType != 'application/json' ||
+        body == null) {
+      return _Result.failed;
+    }
+    final hit = parseSgdbFirstImage(body, loopback: loopback);
+    if (hit == null) {
+      // Nothing there: remember it. Malformed, or only images outside the
+      // allowlist: a failure (asked again next pass), never a request.
+      return sgdbEmptyList(body) ? missing() : _Result.failed;
+    }
+    final (image, imageFail) = await _get(hit.url);
+    if (imageFail != null) {
+      return imageFail;
+    }
+    final type = image!.contentType;
+    final bytes = image.bytes;
+    if (image.statusCode != 200 ||
+        (type != 'image/png' && type != 'image/jpeg') ||
+        bytes == null ||
+        bytes.isEmpty ||
+        bytes.length > AutoArtClient.maxBytes) {
+      return _Result.failed;
+    }
+    try {
+      final ok = await _offThread(
+        _storeTask(
+          autoRoot,
+          job.identity,
+          job.slot,
+          bytes,
+          'id=${hit.id}${hit.author.isEmpty ? '' : ' author=${hit.author}'}',
+        ),
+      );
+      return ok ? _Result.fetched : _Result.failed;
+    } catch (_) {
+      return _Result.failed;
     }
   }
 }
 
-enum _Result { fetched, notFound, failed, timeout, rateLimited, offline }
+enum _Result {
+  fetched,
+  notFound,
+  failed,
+  timeout,
+  rateLimited,
+  offline,
+  keyRejected,
+}
 
 /// UIA Name of the `autoart-state` peer, e.g. `enabled=yes queued=4
 /// fetched=3 skipped_uncertain=1 skipped_manual=2 requests=4 last=done`.
@@ -1128,11 +1236,13 @@ String autoArtSummary({
     'running' => 'Downloading… ${counts.fetched} of ${counts.queued} so far.',
     'offline' => 'Stopped: no connection. ${counts.fetched} downloaded.',
     'rate_limited' => 'Paused by the server. ${counts.fetched} downloaded.',
+    'no_key' => 'Add your SteamGridDB API key in Manage Media first.',
+    'key_rejected' =>
+      'SteamGridDB rejected the key. Replace it in Manage Media.',
     _ =>
       counts.queued == 0
           ? 'Nothing missing. Your own artwork is never replaced.'
-          : '${counts.fetched} downloaded, ${counts.notFound} not found, '
-                '${counts.skippedUncertain} uncertain skipped.',
+          : '${counts.fetched} downloaded, ${counts.notFound} not found.',
   };
 }
 
@@ -1150,8 +1260,8 @@ const String kSettingsAutoArtRunId = 'settings-autoart-run';
 /// Description under "Automatic artwork": the same for both values, so a
 /// toggle never changes the row's height.
 const String kAutoArtHint =
-    'Optional. Uses the internet to fill missing covers for Steam games '
-    'and ROMs. Your own artwork is never replaced';
+    'Optional. Uses your SteamGridDB API key over the internet to fill '
+    'missing Steam game art. Your own artwork is never replaced';
 
 /// Name of the `settings-autoart-toggle` peer.
 String autoArtToggleName(bool on) => 'Automatic artwork: ${on ? 'On' : 'Off'}';

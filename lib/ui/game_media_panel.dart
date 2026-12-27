@@ -329,7 +329,7 @@ class GameMediaPanel extends StatelessWidget {
       ArtSource.gog => 'GOG cache',
       ArtSource.icon => 'exe icon',
       ArtSource.placeholder => 'placeholder',
-      ArtSource.online => 'automatic download',
+      ArtSource.online => 'SteamGridDB (automatic)',
     };
   }
 
