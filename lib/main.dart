@@ -18,6 +18,7 @@ import 'package:homedeck/core/preferences_repository.dart';
 import 'package:homedeck/core/recents.dart';
 import 'package:homedeck/core/renderer_choice.dart';
 import 'package:homedeck/core/scan_trace.dart';
+import 'package:homedeck/core/retro_service.dart';
 import 'package:homedeck/core/steam_achievements.dart';
 import 'package:homedeck/core/search_history.dart';
 import 'package:homedeck/core/native_window_mode.dart';
@@ -74,6 +75,8 @@ Future<void> main(List<String> args) async {
   await controller.load();
   // M85: achievement unlock snapshot, and the harness's unlock overlay.
   AchievementsLoader.defaultSnapshotPath = paths.achievementSnapshotFile;
+  // M97: RetroAchievements cache (only written while signed in).
+  RetroService.defaultCacheDirectory = paths.retroCacheDirectory;
   final unlockOverlay = Platform.environment['HOMEDECK_ACHIEVEMENTS_UNLOCKS']
       ?.trim();
   if (unlockOverlay != null && unlockOverlay.isNotEmpty) {

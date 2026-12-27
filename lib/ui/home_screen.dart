@@ -65,6 +65,8 @@ import 'package:homedeck/ui/library_view.dart';
 import 'package:homedeck/ui/menu_chrome.dart';
 import 'package:homedeck/ui/achievements_view.dart';
 import 'package:homedeck/core/launch_return.dart';
+import 'package:homedeck/core/retro_service.dart';
+import 'package:homedeck/core/retro_signin.dart';
 import 'package:homedeck/core/steam_achievements.dart';
 import 'package:homedeck/ui/friends_panel.dart';
 import 'package:homedeck/ui/friends_view.dart';
@@ -80,6 +82,7 @@ import 'package:homedeck/ui/search_sheet.dart';
 import 'package:homedeck/ui/jump_back_strip.dart';
 import 'package:homedeck/ui/settings_stub.dart';
 import 'package:homedeck/ui/custom_music_picker.dart';
+import 'package:homedeck/ui/retro_signin_sheet.dart';
 import 'package:homedeck/ui/rom_folder_browser.dart';
 import 'package:homedeck/ui/tile_menu.dart';
 import 'package:homedeck/ui/manage_media_panel.dart';
@@ -180,6 +183,15 @@ class HomeScreen extends StatefulWidget {
   /// `settings-page-transition`, `settings-animate-heroes`,
   /// `settings-art-settle`; read by tests.
   static List<String> motionRowPeerNames = const ['', '', ''];
+
+  /// Last M97 `retro-state` Name computed (e.g. `signed_in=no busy=no
+  /// requests=0 last=none matched=0 sheet=closed`); read by tests. Never
+  /// carries the user name or key.
+  static String retroPeerStatus = '';
+
+  /// Last M97 Settings "RetroAchievements" peer Names computed (empty =
+  /// hidden): `settings-retro-signin`, `settings-retro-signout`.
+  static List<String> retroRowPeerNames = const ['', ''];
 
   /// Last M96 `display-state` Name computed (e.g. `hints=on status=off`);
   /// read by tests.
@@ -600,6 +612,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.notifications.addListener(_onNotifications);
     _detailInfo.addListener(_onDetailInfo);
     _achievements.addListener(_onAchievements);
+    _retro.addListener(_onRetro);
+    unawaited(_retro.load());
     // M78: Steam writes new unlocks while a game runs; Steam launches are
     // not waited on, so re-read when HomeDeck comes back to the front.
     _lifecycle = AppLifecycleListener(
@@ -629,6 +643,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onSwapButtonsPeer = _swapButtonsPeerFromNative;
     WindowsNativeBridge.onRightStickPeer = _rightStickPeerFromNative;
     WindowsNativeBridge.onDisplayPeer = _displayPeerFromNative;
+    WindowsNativeBridge.onRetroPeer = _retroPeerFromNative;
     WindowsNativeBridge.onRomFolderPeer = _romFolderPeerFromNative;
     WindowsNativeBridge.onMotionPeer = _motionPeerFromNative;
     PageMotion.onPlayed = _pageMotionPlayed;
@@ -851,6 +866,26 @@ class _HomeScreenState extends State<HomeScreen> {
           statusName: '',
           status: '',
           geometry: '',
+        ),
+      );
+    }
+    if (WindowsNativeBridge.onRetroPeer == _retroPeerFromNative) {
+      WindowsNativeBridge.onRetroPeer = null;
+    }
+    _retro.removeListener(_onRetro);
+    _disposeRetroSheet();
+    _retro.dispose();
+    _retroFocus.dispose();
+    HomeScreen.retroPeerStatus = '';
+    HomeScreen.retroRowPeerNames = const ['', ''];
+    if (Platform.isWindows && _sentRetroPeers.isNotEmpty) {
+      unawaited(
+        WindowsNativeBridge.setRetroPeers(
+          rowVisible: false,
+          signInName: '',
+          signOutName: '',
+          status: '',
+          typing: false,
         ),
       );
     }
@@ -2357,6 +2392,318 @@ class _HomeScreenState extends State<HomeScreen> {
         _startMenuScanBusy = false;
         _startMenuScanMessage = 'Start Menu scan failed: $error';
       });
+    }
+  }
+
+  // ---- M97 Settings "RetroAchievements" (optional sign-in) ----------------
+
+  /// Credentials, cached progress and the client. Signed out (the default)
+  /// it makes no request and changes nothing outside the Settings row.
+  final RetroService _retro = RetroService.create();
+
+  /// The sign-in sheet over Settings, or null.
+  RetroSignInSession? _retroSheet;
+
+  /// Sign out asks for a second press.
+  bool _retroSignOutArmed = false;
+
+  /// The last sign-in / sign-out outcome shown under the row.
+  String? _retroMessage;
+
+  /// The Settings RetroAchievements button: keeps focus across sign-in and
+  /// sign-out, and while the sheet is open (its Enter is A there).
+  final _retroFocus = FocusNode(debugLabel: 'settings-retro');
+  String _sentRetroPeers = '';
+
+  bool get _retroSheetOpen =>
+      _retroSheet != null && _settingsOpen && _failure == null;
+
+  void _onRetro() {
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
+    _syncRetroPeers();
+    _syncAchievementsPeers();
+  }
+
+  void _onRetroSheet() {
+    if (mounted) {
+      setState(() {});
+      _syncRetroPeers();
+    }
+  }
+
+  /// `retro-state` always; `settings-retro-signin` (signed out; while the
+  /// sheet is open its Invoke submits) or `settings-retro-signout` (signed
+  /// in) while Settings is open. While the sheet is open the runner hook
+  /// types into it.
+  void _syncRetroPeers() {
+    if (_retroSheet != null && !_settingsOpen) {
+      _disposeRetroSheet();
+    }
+    if (!_settingsOpen && _retroSignOutArmed) {
+      _retroSignOutArmed = false;
+    }
+    final sheet = _retroSheet;
+    final status = _retro.status(
+      sheet: sheet == null ? 'closed' : 'open',
+      extra: [
+        'armed=${_retroSignOutArmed ? 'yes' : 'no'}',
+        if (sheet != null) sheet.status,
+      ].join(' '),
+    );
+    final settings = _settingsOpen && _failure == null;
+    final signedIn = _retro.signedIn;
+    final signInName = !settings || signedIn
+        ? ''
+        : sheet == null
+        ? 'Sign in to RetroAchievements'
+        : 'Submit RetroAchievements sign-in';
+    final signOutName = !settings || !signedIn || sheet != null
+        ? ''
+        : _retroSignOutArmed
+        ? 'Confirm sign out of RetroAchievements'
+        : 'Sign out of RetroAchievements';
+    final typing = _retroSheetOpen;
+    HomeScreen.retroPeerStatus = status;
+    HomeScreen.retroRowPeerNames = [signInName, signOutName];
+    final signature = '$status|$signInName|$signOutName|$typing';
+    if (!Platform.isWindows || signature == _sentRetroPeers) {
+      return;
+    }
+    _sentRetroPeers = signature;
+    unawaited(
+      WindowsNativeBridge.setRetroPeers(
+        rowVisible: settings,
+        signInName: signInName,
+        signOutName: signOutName,
+        status: status,
+        typing: typing,
+      ),
+    );
+  }
+
+  /// The Settings button (A / Enter / tap): Sign in opens the sheet (or,
+  /// with the sheet open, is A on it); Sign out arms, then signs out.
+  void _retroActionPressed() {
+    if (_retroSheetOpen) {
+      _retroSheetActivate();
+      return;
+    }
+    if (!_settingsOpen || _failure != null || _retro.busy) {
+      return;
+    }
+    if (_retro.signedIn) {
+      _retroSignOutPressed();
+    } else {
+      _openRetroSheet();
+    }
+  }
+
+  void _openRetroSheet() {
+    if (!_settingsOpen ||
+        _failure != null ||
+        _retroSheet != null ||
+        _retro.signedIn) {
+      return;
+    }
+    final session = RetroSignInSession()..addListener(_onRetroSheet);
+    _click(UiClick.select);
+    ScanTrace.write('retro_sheet open');
+    setState(() {
+      _retroSheet = session;
+      _retroMessage = null;
+    });
+    _retroFocus.requestFocus();
+    _syncRetroPeers();
+  }
+
+  void _disposeRetroSheet() {
+    final session = _retroSheet;
+    if (session == null) {
+      return;
+    }
+    _retroSheet = null;
+    session.removeListener(_onRetroSheet);
+    session.dispose();
+  }
+
+  /// B / Esc on the sheet: cancel (both drafts are dropped).
+  void _closeRetroSheet() {
+    final session = _retroSheet;
+    if (session == null || session.busy) {
+      // A running check finishes first (at most the 20 s client timeout),
+      // so a cancelled sheet can never still sign in.
+      return;
+    }
+    _click(UiClick.back);
+    ScanTrace.write('retro_sheet cancel');
+    _disposeRetroSheet();
+    if (mounted) {
+      setState(() => _romReveal++);
+    }
+    _retroFocus.requestFocus();
+    _syncRetroPeers();
+  }
+
+  void _retroSheetMove(TraversalDirection direction) {
+    final moved = _retroSheet?.move(
+      switch (direction) {
+        TraversalDirection.left => -1,
+        TraversalDirection.right => 1,
+        _ => 0,
+      },
+      switch (direction) {
+        TraversalDirection.up => -1,
+        TraversalDirection.down => 1,
+        _ => 0,
+      },
+    );
+    if (moved == true) {
+      _click(UiClick.move);
+    }
+  }
+
+  /// A on the sheet's selected key ([row] / [col] for a tap).
+  void _retroSheetActivate([int? row, int? col]) {
+    final session = _retroSheet;
+    if (session == null || session.busy) {
+      return;
+    }
+    _click(UiClick.select);
+    if (session.press(row, col) == RetroSignInAction.submit) {
+      unawaited(_submitRetroSignIn());
+    }
+  }
+
+  /// Checks the typed sign-in with RetroAchievements (async; Settings and
+  /// launches stay responsive). Success closes the sheet with focus on the
+  /// row's button (now Sign out); a failure stays on the sheet.
+  Future<void> _submitRetroSignIn() async {
+    final session = _retroSheet;
+    if (session == null || session.busy || _retro.busy) {
+      return;
+    }
+    session.busy = true;
+    session.message = null;
+    _onRetroSheet();
+    final error = await _retro.signIn(session.user, session.apiKey);
+    if (!mounted || !identical(_retroSheet, session)) {
+      return;
+    }
+    if (error != null) {
+      session.failed(error);
+      return;
+    }
+    _disposeRetroSheet();
+    setState(() {
+      _retroMessage = 'Signed in. Progress shows on the Trophies tab and '
+          'on ROM games.';
+      _romReveal++;
+    });
+    _retroFocus.requestFocus();
+    _syncRetroPeers();
+  }
+
+  void _retroSignOutPressed() {
+    if (!_retro.signedIn || _retro.busy) {
+      return;
+    }
+    _click(UiClick.select);
+    if (!_retroSignOutArmed) {
+      setState(() => _retroSignOutArmed = true);
+      _syncRetroPeers();
+      return;
+    }
+    setState(() => _retroSignOutArmed = false);
+    unawaited(_retroSignOut());
+  }
+
+  Future<void> _retroSignOut() async {
+    ScanTrace.write('retro_signout_start');
+    final ok = await _retro.signOut();
+    ScanTrace.write('retro_signout_done ok=$ok last=${_retro.last}');
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _retroMessage = ok
+          ? 'Signed out. The saved key and cached progress were deleted.'
+          : 'Signed out, but HomeDeck could not delete everything. Try '
+                'signing out again.';
+      _romReveal++;
+    });
+    _retroFocus.requestFocus();
+    _syncRetroPeers();
+  }
+
+  void _retroFocusLost() {
+    ScanTrace.write('retro_focus_lost armed=$_retroSignOutArmed');
+    if (_retroSignOutArmed && mounted) {
+      setState(() => _retroSignOutArmed = false);
+      _syncRetroPeers();
+    }
+  }
+
+  /// Hardware keys while the sheet is open (hosts without the runner hook).
+  bool _onRetroSheetKey(KeyEvent event) {
+    final session = _retroSheet!;
+    if (event.logicalKey == LogicalKeyboardKey.backspace) {
+      session.backspace();
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.tab) {
+      session.switchField();
+      return true;
+    }
+    final character = event.character;
+    final keyboard = HardwareKeyboard.instance;
+    if (character != null &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed &&
+        RegExp(r'^[A-Za-z0-9]$').hasMatch(character)) {
+      session.type(character);
+      return true;
+    }
+    return false;
+  }
+
+  /// M97 peers: `signin` (open the sheet; with it open, submit) and
+  /// `signout` (press Sign out: arm, then sign out).
+  void _retroPeerFromNative(String action) {
+    ScanTrace.write(
+      'retro_peer action=$action settings=$_settingsOpen '
+      'armed=$_retroSignOutArmed focus=${_retroFocus.hasPrimaryFocus} '
+      'sheet=${_retroSheet != null}',
+    );
+    if (!mounted || !_settingsOpen || _failure != null) {
+      return;
+    }
+    switch (action) {
+      case 'signin':
+        if (_retroSheetOpen) {
+          // Like the sheet's Next / Sign in key: from the user name to an
+          // empty key field it moves on; with a key typed it signs in.
+          final session = _retroSheet!;
+          if (session.busy) {
+            return;
+          }
+          if (session.active == RetroSignInField.user) {
+            session.switchField();
+            if (session.keyLength == 0) {
+              return;
+            }
+          }
+          unawaited(_submitRetroSignIn());
+        } else if (!_retro.signedIn) {
+          _openRetroSheet();
+        }
+      case 'signout':
+        if (_retroSheet == null) {
+          _retroSignOutPressed();
+        }
     }
   }
 
@@ -4542,6 +4889,9 @@ class _HomeScreenState extends State<HomeScreen> {
         return true;
       }
     }
+    if (_retroSheetOpen && _onRetroSheetKey(event)) {
+      return true;
+    }
     if (_naming != null && _failure == null && _onNamingKey(event)) {
       return true;
     }
@@ -5068,6 +5418,15 @@ class _HomeScreenState extends State<HomeScreen> {
   void _searchCharFromNative(String raw) {
     if (mounted && _media?.enteringKey == true) {
       _media!.typeKey(raw == 'back' ? 'Delete' : raw);
+      return;
+    }
+    if (mounted && _retroSheetOpen) {
+      // M97: letters / digits (case kept) / Backspace into the sheet.
+      if (raw == 'back') {
+        _retroSheet!.backspace();
+      } else {
+        _retroSheet!.type(raw);
+      }
       return;
     }
     final key = _deadKeys.feed(raw);
@@ -6059,6 +6418,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _library.apps,
     _achievements.forAppId,
     lastPlayed: (app) => _lastPlayed(app, null),
+    // M97: empty while signed out.
+    extraGames: _retro.trophyRows(_library.apps),
   );
 
   /// Focused game row's app id, defaulting to the first row.
@@ -6077,6 +6438,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_tab == HomeTab.achievements) {
       if (!_achievements.loadedAll && !_achievements.busy) {
         _refreshAchievements('tab');
+      }
+      // M97: no-op while signed out; cached for 10 minutes otherwise.
+      if (!_anyScanBusy) {
+        _retro.refresh(_library.apps);
       }
       _syncNativeFocusedLaunch();
     }
@@ -6706,6 +7071,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _romBrowserActivate();
       return;
     }
+    if (_retroSheetOpen) {
+      // M97: A on the RetroAchievements sign-in sheet over Settings.
+      _retroSheetActivate();
+      return;
+    }
     if (_media case final media?) {
       if (!fromRunner &&
           now.difference(_lastConfirm) < const Duration(milliseconds: 220)) {
@@ -7001,6 +7371,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _romBrowserBack();
       return;
     }
+    if (_retroSheetOpen) {
+      _closeRetroSheet();
+      return;
+    }
     if (_media != null) {
       _closeMedia();
       return;
@@ -7229,6 +7603,8 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!_anyScanBusy) {
       _detailInfo.request(app);
       _achievements.request(app);
+      // M97: no-op while signed out or for non-ROM games.
+      _retro.refresh([app]);
     }
     _syncNativeFocusedLaunch();
     _syncGameDetailPeers();
@@ -8146,6 +8522,7 @@ class _HomeScreenState extends State<HomeScreen> {
       achievements: _achievements.forApp(app),
       achievementsOpen: _detailAchievementsOpen,
       achievementIndex: _detailAchIndex,
+      retroLine: retroDetailLine(_retro.progressFor(app)),
     );
   }
 
@@ -9805,6 +10182,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_romBrowserOpen) {
       _romBrowserMove(direction);
+      return;
+    }
+    if (_retroSheetOpen) {
+      _retroSheetMove(direction);
       return;
     }
     if (_settingsOpen && _failure == null) {
@@ -11536,6 +11917,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncFaceButtonsPeers();
         _syncRightStickPeers();
         _syncDisplayPeers();
+        _syncRetroPeers();
         _syncRomFolderPeers();
         _syncMotionPeers();
         _syncTileMenuPeer();
@@ -11946,6 +12328,14 @@ class _HomeScreenState extends State<HomeScreen> {
                         onShowButtonHints: _setShowButtonHints,
                         showSystemStatus: _library.state.showSystemStatus,
                         onShowSystemStatus: _setShowSystemStatus,
+                        onRetroAction: _retroActionPressed,
+                        retroSignedIn: _retro.signedIn,
+                        retroUserName: _retro.userName,
+                        retroBusy: _retro.busy,
+                        retroSignOutArmed: _retroSignOutArmed,
+                        retroMessage: _retroMessage,
+                        onRetroFocusLost: _retroFocusLost,
+                        retroFocusNode: _retroFocus,
                         pageTransition: _library.state.pageTransition,
                         onPageTransition: _setPageTransition,
                         animateHeroes: _library.state.animateHeroes,
@@ -11999,9 +12389,17 @@ class _HomeScreenState extends State<HomeScreen> {
                             _romBrowserBack();
                             return;
                           }
+                          if (_retroSheetOpen) {
+                            // M97: Esc cancels the sign-in sheet.
+                            _closeRetroSheet();
+                            return;
+                          }
                           setState(() {
                             _settingsOpen = false;
                             _disposeRomBrowser();
+                            _disposeRetroSheet();
+                            _retroSignOutArmed = false;
+                            _retroMessage = null;
                             _musicPicker?.removeListener(_onMusicPicker);
                             _musicPicker?.dispose();
                             _musicPicker = null;
@@ -12061,6 +12459,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         scale: metrics.scale,
                         onActivateRow: _musicPickerActivate,
                         onBack: _musicPickerBack,
+                      ),
+                    if (_retroSheetOpen)
+                      RetroSignInSheet(
+                        session: _retroSheet!,
+                        scale: metrics.scale,
+                        onPressKey: _retroSheetActivate,
                       ),
                     if (_romBrowserOpen)
                       RomFolderBrowser(

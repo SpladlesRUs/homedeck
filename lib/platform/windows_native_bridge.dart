@@ -525,6 +525,13 @@ class WindowsNativeBridge {
         onRightStickPeer?.call();
         return;
       }
+      if (call.method == 'retroPeer') {
+        final action = call.arguments;
+        if (action is String) {
+          onRetroPeer?.call(action);
+        }
+        return;
+      }
       if (call.method == 'displayPeer') {
         final row = call.arguments;
         if (row is String) {
@@ -1157,6 +1164,48 @@ class WindowsNativeBridge {
         'heroesName': heroesName,
         'settleName': settleName,
         'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M97 Settings "RetroAchievements" peer Invoked: `signin`
+  /// (`settings-retro-signin`) or `signout` (`settings-retro-signout`).
+  static void Function(String action)? onRetroPeer;
+
+  static int _retroPeerSeq = 0;
+
+  /// M97 Settings "RetroAchievements" peers (x slots 250-252; 253-259
+  /// spare): the `retro-state` Text (Name [status], e.g. `signed_in=no
+  /// busy=no requests=0 last=none matched=0 sheet=closed armed=no`; never
+  /// the user name or key) while [status] is not empty, and while
+  /// [rowVisible] the `settings-retro-signin` / `settings-retro-signout`
+  /// Buttons whose Name is not empty. While [typing], the runner hook types
+  /// letters, digits and Backspace into the sign-in sheet (`searchChar`).
+  /// Carries a rising `seq` like [setDisplayPeers].
+  static Future<void> setRetroPeers({
+    required bool rowVisible,
+    required String signInName,
+    required String signOutName,
+    required String status,
+    required bool typing,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_retroPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setRetroPeers', <String, Object?>{
+        'rowVisible': rowVisible,
+        'signInName': signInName,
+        'signOutName': signOutName,
+        'status': status,
+        'typing': typing,
         'seq': seq,
       });
     } on MissingPluginException {

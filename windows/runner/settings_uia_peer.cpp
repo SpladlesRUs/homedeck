@@ -465,6 +465,31 @@ LRESULT CALLBACK SettingsUiaPeer::WndProc(HWND hwnd, UINT message,
     return 0;
   }
 
+  // M97 (Ally #129 RA3): a peer is a 1x1 automation handle, never a
+  // keyboard target. If a UIA client or the system moves Win32 focus onto
+  // it, hand focus back to the Flutter view (its sibling under the same
+  // top-level window), so typed keys keep reaching HomeDeck's focused
+  // control. A click never activates it either.
+  if (message == WM_MOUSEACTIVATE) {
+    return MA_NOACTIVATE;
+  }
+  if (message == WM_SETFOCUS) {
+    HWND parent = GetParent(hwnd);
+    HWND target = parent != nullptr
+                      ? FindWindowExW(parent, nullptr, L"FLUTTERVIEW", nullptr)
+                      : nullptr;
+    if (target == nullptr) {
+      HWND previous = reinterpret_cast<HWND>(wparam);
+      if (previous != nullptr && previous != hwnd && IsWindow(previous)) {
+        target = previous;
+      }
+    }
+    if (target != nullptr) {
+      SetFocus(target);
+    }
+    return 0;
+  }
+
   if (message == kActivateMessage) {
     if (self != nullptr && self->hwnd_ == hwnd) {
       self->Activate();

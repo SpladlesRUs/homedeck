@@ -260,6 +260,16 @@ jobs:
         with:
           name: smoke-display
           path: smoke-display
+      - name: RetroAchievements smoke (Settings "RetroAchievements" against a local fake on 127.0.0.1, no internet; signed out 0 requests and no remote TCP; bad key refused; sign-in saves to Credential Manager; Trophies reads the fake once, cached; restart keeps sign-in; two-press sign-out deletes the credential and cache; no user name / key on disk or in UIA; 0 launches, 0 launch_dispatch)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_retro_smoke.ps1
+      - name: Upload RetroAchievements screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-retro
+          path: smoke-retro
       - name: Right stick smoke (Settings "Right stick pages" via settings-right-stick UIA peer; right-stick-state follows, keyboard Esc closes Settings, saved across restart; 0 launches, 0 launch_dispatch)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell

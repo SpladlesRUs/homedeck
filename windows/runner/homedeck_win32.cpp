@@ -1685,6 +1685,51 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setRetroPeers") {
+          bool row_visible = false;
+          bool typing = false;
+          std::string sign_in_name;
+          std::string sign_out_name;
+          std::string status;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const auto text = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return std::string();
+              }
+              const auto* value = std::get_if<std::string>(&found->second);
+              return value == nullptr ? std::string() : *value;
+            };
+            const auto flag = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return false;
+              }
+              const auto* value = std::get_if<bool>(&found->second);
+              return value != nullptr && *value;
+            };
+            sign_in_name = text("signInName");
+            sign_out_name = text("signOutName");
+            status = text("status");
+            row_visible = flag("rowVisible");
+            typing = flag("typing");
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetRetroPeers(seq, row_visible, Utf8ToWide(sign_in_name),
+                        Utf8ToWide(sign_out_name), Utf8ToWide(status), typing);
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setDisplayPeers") {
           bool row_visible = false;
           std::string hints_name;
@@ -4121,6 +4166,83 @@ void HomedeckWin32::SetRightStickPeers(int64_t seq, bool row_visible,
 void HomedeckWin32::NotifyRightStickPeer() {
   if (channel_ != nullptr) {
     channel_->InvokeMethod("rightStickPeer", nullptr);
+  }
+}
+
+void HomedeckWin32::SetRetroPeers(int64_t seq, bool row_visible,
+                                  const std::wstring& sign_in_name,
+                                  const std::wstring& sign_out_name,
+                                  const std::wstring& status, bool typing) {
+  if (seq <= retro_seq_) {
+    return;
+  }
+  retro_seq_ = seq;
+  retro_typing_ = row_visible && typing;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  // Showing / hiding a peer HWND and raising UIA events can pump messages,
+  // so a newer setRetroPeers can run nested inside this one (CI a45e4d8:
+  // the sign-out's final `retro-state` was overwritten by the stale one it
+  // interrupted and reached UIA only ~15 s later). Write the status first,
+  // and stop as soon as a newer call has run.
+  const bool show_state = !status.empty();
+  if (show_state) {
+    retro_state_peer_.SetName(status);
+  }
+  retro_state_peer_.SetVisible(parent, show_state, nullptr);
+  const auto button = [&](SettingsUiaPeer& peer, const std::wstring& name,
+                          const char* action) {
+    if (retro_seq_ != seq) {
+      return;
+    }
+    const bool show = row_visible && !name.empty();
+    if (show) {
+      peer.SetName(name);
+    }
+    peer.SetVisible(parent, show, [this, action]() {
+      RestoreRetroViewFocus(action);
+      NotifyRetroPeer(action);
+    });
+  };
+  button(retro_signin_peer_, sign_in_name, "signin");
+  button(retro_signout_peer_, sign_out_name, "signout");
+}
+
+void HomedeckWin32::RestoreRetroViewFocus(const char* action) {
+  // M97 (Ally #129 RA3) diagnostics only: the sign-in sheet types through
+  // the keyboard, so at a RetroAchievements peer action the Flutter view
+  // should hold keyboard focus whenever HomeDeck is foreground (the top-
+  // level window forwards WM_SETFOCUS to it; peers refuse focus). If it
+  // does not, trace who holds it. Focus is not moved here: doing it inside
+  // the Invoke reordered the view-focus event with the action (sign-out
+  // state reached UIA ~15 s late in CI at fcf53b3).
+  HWND top = window_ != nullptr ? window_->GetHandle() : nullptr;
+  if (top == nullptr || GetForegroundWindow() != top) {
+    return;
+  }
+  HWND view = FindWindowExW(top, nullptr, L"FLUTTERVIEW", nullptr);
+  HWND focus = GetFocus();
+  if (view == nullptr || focus == view) {
+    return;
+  }
+  wchar_t holder[64] = L"none";
+  if (focus != nullptr) {
+    GetClassNameW(focus, holder,
+                  static_cast<int>(sizeof(holder) / sizeof(holder[0])));
+  }
+  // Window class names are ASCII; keep the trace line plain.
+  std::string from;
+  for (const wchar_t* c = holder; *c != L'\0'; ++c) {
+    from.push_back(*c < 0x80 ? static_cast<char>(*c) : '?');
+  }
+  AppendScanTrace(std::string("retro_peer_focus action=") + action +
+                  " view=0 holder=" + from);
+}
+
+void HomedeckWin32::NotifyRetroPeer(const char* action) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "retroPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(action)));
   }
 }
 

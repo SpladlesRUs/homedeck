@@ -5921,3 +5921,274 @@ hints / status combination on Home and Library at 1280×800 @ 1, 960×600 @
 `tool/windows_display_smoke.ps1` (UIA peers, persistence across restarts,
 `display-geometry`: the hint boxes gone and every other chrome box
 unmoved, back at the baseline when shown again). Checklist: `docs/proof/m96-ally-checklist.md`.
+
+### M97 Optional RetroAchievements sign-in (read-only, offline by default)
+
+**Why.** Owner-approved 2026-12-27 (via Chief of Staff): an optional
+RetroAchievements sign-in for ROM games, with offline operation staying the
+default. Hard rules for this milestone: no real account access and no real
+network call to RetroAchievements anywhere (tests, CI, local runs, Ally);
+no user name, key, password or response body in any log, trace, plain-text
+file or UIA Name; Credential Manager (or user-scoped DPAPI) only; sign-out
+deletes the credential and every cached RetroAchievements value.
+
+#### Step 1: supported integration methods (research before code)
+
+Read on 2026-12-27 from RetroAchievements' own sources on GitHub (so no
+request went to retroachievements.org): the API documentation repository
+`RetroAchievements/api-docs` (commit bde28a2, 2026-12-09: `docs/index.md`,
+`docs/getting-started.md`, `docs/connect/standalone.md`, the `docs/v1/*`
+endpoint pages), the site source `RetroAchievements/RAWeb` (commit f3f983d,
+2026-12-24: `app/Api/RouteServiceProvider.php`, `config/api.php`,
+`resources/js/pages/terms.tsx`, the source of retroachievements.org/terms)
+and the emulator library `RetroAchievements/rcheevos` (`include/
+rc_consoles.h`, `src/hash/rc_hash.c`, `src/hash/rc_hash_rom.c`).
+
+- **Web API (v1, `https://retroachievements.org/API/API_<Name>.php`).**
+  The documented API for third-party clients. Authentication is the
+  caller's own **Web API key**, passed as the `y` query parameter. Any
+  account holder copies it from the "Keys" section of their control panel
+  (`retroachievements.org/controlpanel.php`, the settings page). There is
+  no app registration, client id or extra terms step. The docs say to
+  "store your API key as though it is a secret, like a password". The
+  official clients (`api-js`, `api-kotlin`) take user name + Web API key.
+  User endpoints take `u` (user name or, since 2025, the stable ULID; names
+  can change).
+- **Rate limits.** "Rate limiting is enabled"; the docs publish no number
+  for v1 and ask clients to "be reasonable about your usage", cache or
+  preload where possible (game data is "very static"), and to ask in the
+  Discord `#coders` channel if the per-user limit is not enough. RAWeb's v2
+  and internal APIs throttle at 60 requests / minute by default
+  (`config/api.php`). `API_GetGameList` carries an explicit warning to
+  "aggressively cache" it (huge per-console responses).
+- **Endpoints for this feature.** User profile `API_GetUserProfile` (`u`;
+  returns `User`, `ULID`, points; used once to check a sign-in). Recent
+  unlocks `API_GetUserRecentAchievements` (`u`, `m` minutes back, default
+  60). Per-game progress `API_GetGameInfoAndUserProgress` (`g`, `u`; one
+  game) and `API_GetUserProgress` (`u`, `i` list of game ids), and the
+  docs' recommended `API_GetUserCompletionProgress` (`u`, `c` up to 500,
+  `o`; unlocked / possible for every game the user has played). Hashes:
+  `API_GetGameHashes` (`i` game id) and `API_GetGameList` (`i` console,
+  `h=1` hashes, `f=1` only games with achievements).
+- **Password login.** Not part of the Web API. `dorequest.php?r=login2`
+  with user name and password belongs to the **Connect API**, which the
+  docs call "private and locked down, used by emulators". Standalone
+  integrations get a dedicated integration account set up with the admin
+  team. Third-party apps are not offered a password login: "We will
+  support OAuth2 in the future, but it's not production-ready yet". RAWeb
+  has OAuth / v2 routes in code, but they are undocumented for third
+  parties. So password login is unsupported for this use and is rejected;
+  HomeDeck never asks for or stores a password.
+- **Terms of use.** retroachievements.org/terms: by using the services the
+  user agrees to the current Terms of Use and the Users Code of Conduct
+  (accepted when the account was created). Achievement titles,
+  descriptions and related metadata "may be referenced or reused by third
+  parties (eg: for tracking sites or community tools)". Achievement
+  trigger logic is proprietary and must not be reused (HomeDeck never reads
+  it). RetroAchievements keeps API usage logs. No API-specific agreement,
+  registration or key request exists beyond the user's own account.
+- **Game matching.** RetroAchievements identifies a game by the MD5 of the
+  ROM contents under per-console rules (rcheevos `rc_hash_*`: whole file
+  for most cartridge consoles; NES / FDS skip a 16-byte header; SNES skips
+  a 512-byte copier header when the size is 512 over a multiple of 8 KiB;
+  PC Engine skips 512 when `size & 512`; Lynx skips its 64-byte `LYNX`
+  header; N64 normalizes v64 / n64 byte order to z64; disc systems use
+  per-format sector reads; files are hashed up to 64 MiB). The site's
+  "Supported Game Files" are these hashes. Title matching is not
+  supported. RetroAchievements titles, No-Intro names and HomeDeck display
+  names differ (regions, revisions, hacks, `~Hack~` / `~Homebrew~`
+  prefixes), and a wrong match would show another game's progress.
+
+**Decision.** Use the Web API v1, read-only, with the user's own user name
+and Web API key: the method RetroAchievements documents for third-party
+clients, with no registration and no terms beyond the user's account, so
+no owner decision is pending. Match ROMs by RetroAchievements hash only,
+computed locally for the cartridge consoles whose rule is the whole file
+or a fixed header: NES, SNES, Game Boy / Color / Advance, N64, Mega Drive,
+Master System, Game Gear, PC Engine, Atari 2600, Lynx, Neo Geo Pocket and
+WonderSwan. Disc images, archives (`zip`, `7z`) and other consoles are
+"not supported" and cause no request; a later milestone can port more
+rcheevos rules. Password / Connect API login is not implemented.
+
+#### Step 2: product
+
+- **Settings → RetroAchievements** (after Display, so every row above
+  keeps its D-pad order): heading, "Optional, off by default. Shows
+  RetroAchievements progress for ROM games. Needs a network connection
+  while signed in; HomeDeck works offline without it." Then `Not signed
+  in` / `Signed in as <name>` and one button. The button keeps one
+  HomeScreen-owned focus node across Sign in → Sign out → Sign in.
+  - **Sign in** opens a sheet over Settings (drawn like the M94 ROM folder
+    browser; it never takes focus, so the button's Enter is A on it). It
+    has a user name field and a Web API key field (dots), and the shared
+    on-screen keyboard (`OnScreenKeyboard`, now with host labels and wide
+    keys) with Shift (both values are case-sensitive letters and digits),
+    ⌫, Clear, a field switch and Next / Sign in. D-pad moves, A presses, B
+    / Esc cancels (both drafts dropped). A hardware keyboard (or the runner
+    hook, which now also types while the sheet is up) types into the
+    active field; Tab switches fields. Sign in checks the pair with one
+    `API_GetUserProfile` read. Success saves it and closes the sheet with
+    focus on the button, now Sign out. A refusal keeps the sheet, clears
+    the key and shows the reason.
+  - **Sign out** asks for a second press ("Press again to sign out", red,
+    like ROM Remove); moving focus away disarms. It then deletes the
+    Credential Manager entry and the cache folder and clears every value
+    in memory, and says so under the row.
+  - The user name is painted but kept out of semantics (`Signed in` /
+    `Not signed in`); no UIA Name ever carries it.
+- **Signed out or offline, nothing changes outside that row.** While
+  signed out `RetroService.refresh` returns before hashing, reading the
+  cache or touching the client, `progressFor` reports "unsupported" (the
+  detail line is hidden) and `trophyRows` is empty. Production builds the
+  client with `IoRetroTransport`; `flutter test` gets a transport that
+  refuses every request and an in-memory store.
+- **Signed in.** A ROM game's detail page gets a `RetroAchievements` fact
+  (`12 / 40 unlocked · 30%`, `Reading progress…`, `No RetroAchievements
+  set for this ROM`, or the offline line; `· saved` when shown from the
+  cache after a failed refresh). Matched ROM games join the Trophies tab
+  as rows `ra:<game id>` labelled RetroAchievements, with their recent
+  unlocks in "Recent unlocks". The column heading reads "Games" then (Steam
+  only: "Steam games", unchanged). Opening one opens its detail page.
+- **Request volume.** Profile once at sign-in. `API_GetGameList` (`h=1`,
+  `f=1`) once per console the user has a hashable ROM for, reused for 7
+  days. `API_GetUserCompletionProgress` (`c=500`) plus
+  `API_GetUserRecentAchievements` (`m` = 30 days) together at most every
+  10 minutes, and only when the Trophies tab or a ROM game's detail page
+  asks and at least one ROM matched. Nothing at startup, on resume or
+  after a launch. A typical session asks 0-5 times.
+- **Client.** `RetroClient` over an injectable `RetroTransport` (dart:io
+  `HttpClient`: 10 s connect, 20 s whole request, no redirects, 2 MiB cap
+  (24 MiB for hash lists), `User-Agent: HomeDeck/1.0.0 (Windows)`). 401 /
+  403 / 404 / an empty profile / an "Unauthenticated" message mean
+  `bad_key`; 429 `rate_limited`; socket / TLS errors `offline`; no answer
+  in time `timeout`; anything else `server`. After rate_limited / offline
+  / timeout / server it backs off 30 s, doubling to 15 min, or the
+  server's Retry-After when longer (capped at 1 h). During the backoff it
+  answers without a request. A refused key does not back off. Errors keep
+  only their kind: exception texts (which can carry the URL, and so the
+  key) are dropped. Everything is async IO; ROM hashing runs in an isolate
+  and is cached by path, size and modified time. Nothing waits on it: no
+  launch, focus move or frame does.
+- **Storage.** The sign-in (user name, key, ULID) is one Credential
+  Manager generic credential, `HortonPress/HomeDeck/RetroAchievements`
+  (CredWriteW / CredReadW / CredDeleteW via FFI like the SteamGridDB key;
+  persist local machine, visible only to the signed-in Windows user; the
+  credential's UserName field is the fixed `HomeDeck`). Nothing goes to
+  library.json or preferences. The cache folder
+  `<support>/retroachievements/` holds parsed values only (ROM hashes,
+  per-console hash → game id / title / count, progress and recent unlock
+  titles), never a response body, user name or key. It is written only
+  while signed in, deleted on sign-out (after any in-flight write
+  finishes) and wiped on a new sign-in.
+- **No secrets in output.** Traces record only kinds
+  (`retro_signin result=bad_key`, `retro_refresh failed=offline
+  backoff=false`, `retro_signout ok=true`). `RetroCredentials.toString`
+  is redacted. `retro-state` carries `signed_in=yes|no`, `busy`,
+  `requests`, `last`, `matched`, `sheet`, `armed` and, while the sheet is
+  open, field / lengths / keyboard selection. Never a value.
+- **Test / smoke origin.** `HOMEDECK_RA_BASE_URL` may point the client at
+  a local fake. Only a loopback `http(s)` origin (127.0.0.1, localhost,
+  ::1) with no path, user info or query is accepted, so the key can never
+  be sent to another host by configuration. Anything else means the
+  production origin.
+- **Native UIA peers (x slots 250-252; 253-259 spare).** `retro-state`
+  Text (250, always). While Settings is open: `settings-retro-signin`
+  Button (251, signed out; Name `Sign in to RetroAchievements`, and with
+  the sheet open `Submit RetroAchievements sign-in`, which acts like
+  Next / Sign in) and `settings-retro-signout` Button (252, signed in;
+  `Sign out of RetroAchievements`, armed `Confirm sign out of
+  RetroAchievements`). Invoke posts `retroPeer` `signin` / `signout`;
+  nothing launches.
+
+#### Step 3: tests
+
+`test/core/retro_achievements_test.dart`: rcheevos hash rules; the
+loopback-only override; the fake client (success, bad key in five forms,
+rate limited with Retry-After and no second request during the backoff,
+offline with doubling backoff, timeout, server errors); failure texts free
+of key / user / URL; credential records and redacted `toString`; the store
+(saved on success, nothing on a refusal or a malformed value, read back at
+load with no request, write failure leaves HomeDeck signed out); zero
+requests and no cache folder while signed out; hash match, one read each,
+cached within 10 minutes and across runs; offline backoff; sign-out
+deleting the credential, the cache folder and every value (also during a
+refresh, and when the store refuses); a log-scrubbing test that captures
+every ScanTrace line and debugPrint through every outcome and checks
+traces, statuses, messages and cache files for the user name, key, ULID
+and URL. `test/ui/retro_settings_test.dart`: the signed-out row and
+peers; the whole RetroAchievements section inside the Settings viewport
+after every row change (focus, sheet open, sign-in, arm, disarm, sign-out,
+cancel) at 1280x800 @1 and 960x600 @1.5; the sheet fitting at 960x600 @1.5
+with D-pad and A on its keys; refused, offline and rate-limited sign-ins;
+no semantics label / value / identifier or peer Name with the user name or
+key; zero requests and an unchanged Trophies tab and detail page while
+signed out; progress on the detail page and the Trophies tab when signed
+in (3 requests in all). CI `tool/windows_retro_smoke.ps1` drives the row
+against `tool/retro_fake_server.ps1` (a TcpListener on 127.0.0.1 that
+logs endpoint names only). It checks signed out (0 requests, no
+non-loopback TCP connection from HomeDeck, no credential, no cache), a
+refused key, sign-in through hook typing and peers, the Credential
+Manager entry (`cmdkey /list`), one read each from the Trophies tab and
+none on the second visit, the restart, the two-press sign-out deleting the
+credential and the cache folder, a signed-out restart with 0 requests, and
+the user name and key absent from every profile file, the trace and UIA.
+Device checklist: `docs/proof/m97-ally-checklist.md` (local fake or
+signed-out path only).
+
+#### M97 Ally follow-up: keyboard focus after a RetroAchievements peer Invoke (RA3)
+
+**Finding (Ally X, 206b433, 1280x800 @96).** RA3 opened the sign-in sheet
+by Invoking `settings-retro-signin` and typed `FakeUser01`. The second
+Invoke (Next, to the key field) left HomeDeck foreground but the Flutter
+view without Win32 keyboard focus, so the driver's focus guard stopped
+before typing the key. A screen-reader user would meet the same state.
+
+**Read-only analysis.** The two Invokes do the same focus-related work.
+The native Invoke only posts the action, and `SetVisible` / `SetName` use
+`SW_SHOWNA` and never call `SetFocus`. Flutter primary focus stays on the
+RetroAchievements button after both (widget test). So the Next path does
+not drop focus by itself. What was missing is anything that keeps focus
+on the view.
+
+**Evidence (CI 6301a9e, HomeDeck's own trace).** At every
+`settings-retro-signin` action in the smoke, Win32 keyboard focus sat on
+the top-level `FLUTTER_RUNNER_WIN32_WINDOW`, not on `FLUTTERVIEW`. An
+activation can leave focus on the top-level window (the template moves it
+to the view only in its own WM_ACTIVATE handler, which runs after plugins
+and other handlers). Typed keys still worked: the runner forwards keys
+from the top-level window to the view. A peer child HWND could also take
+focus (a UIA client focusing it). Neither was ever given back to the view.
+
+**Fix (runner).**
+- The top-level window hands keyboard focus to the Flutter view as soon as
+  it receives `WM_SETFOCUS`, before plugins see the message. Keys posted
+  to the top-level HWND are always forwarded to the view; real keyboard
+  input goes to the focused view itself.
+- Every `SettingsUiaPeer` refuses keyboard focus. `WM_SETFOCUS` hands it
+  to the `FLUTTERVIEW` sibling, and `WM_MOUSEACTIVATE` returns
+  `MA_NOACTIVATE`.
+- At a RetroAchievements peer action HomeDeck traces
+  `retro_peer_focus action=<a> view=0 holder=<class>` if the view still
+  lacks focus (diagnostics only). An earlier attempt (fcf53b3) moved focus
+  inside the Invoke. It reordered the view-focus event with the sign-out
+  action, and the final sign-out state reached UIA about 15 s late in
+  both CI runs, so focus is no longer moved there.
+- Dart traces each RetroAchievements peer action (armed / focus / sheet),
+  focus loss and sign-out start and end (booleans and kinds only).
+
+Tests: `test/ui/retro_settings_test.dart` (Next keeps focus on the button,
+like open, and hardware keys type the key). `tool/windows_retro_smoke.ps1`
+reads the focus window on HomeDeck's UI thread with `GetGUIThreadInfo`. It
+must be `FLUTTERVIEW` after open, Next and submit, and after the smoke
+pushes Win32 focus onto the sign-in peer HWND. The trace must hold no
+`retro_peer_focus` line, meaning the view had focus at every peer action.
+
+**Sign-out state lag (found while fixing RA3).** In CI the sign-out's
+final `retro-state` (`last=signed_out`) sometimes reached UIA only at the
+next Settings change, ~15 s later, although Dart had finished the sign-out
+in 40 ms (traces `retro_signout_done ok=true last=signed_out`).
+`SetRetroPeers` checked its `seq` once and then showed / hid peer HWNDs
+and raised UIA events, which can pump messages. The newer call ran nested
+inside it, and the interrupted older call then wrote its stale Name last.
+It now writes `retro-state` first and stops as soon as a newer call has
+run.

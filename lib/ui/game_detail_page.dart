@@ -168,6 +168,7 @@ class GameDetailPage extends StatelessWidget {
     this.achievements,
     this.achievementsOpen = false,
     this.achievementIndex = 0,
+    this.retroLine,
   });
 
   final AppRecord app;
@@ -199,6 +200,11 @@ class GameDetailPage extends StatelessWidget {
   /// is its D-pad row.
   final bool achievementsOpen;
   final int achievementIndex;
+
+  /// M97 RetroAchievements progress for a ROM game while signed in (e.g.
+  /// `12 / 40 unlocked  ·  30%`); null hides the line (signed out, or not
+  /// a ROM game), so a signed-out page is unchanged.
+  final String? retroLine;
 
   bool get _steam => steamAppIdOf(app) != null;
 
@@ -353,6 +359,13 @@ class GameDetailPage extends StatelessWidget {
             scale: scale,
           ),
         if (_steam) _achievementsSummary(),
+        if (retroLine != null)
+          _Fact(
+            key: const Key('game-detail-retro'),
+            label: 'RetroAchievements',
+            value: retroLine!,
+            scale: scale,
+          ),
         SizedBox(height: 28 * scale),
         Wrap(
           spacing: 14 * scale,

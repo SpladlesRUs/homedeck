@@ -369,7 +369,19 @@ class GameAchievements {
     required this.items,
     this.lastPlayed,
     this.diagnostics = '',
+    this.unlockedCount,
+    this.totalCount,
+    this.sourceLabel,
   });
+
+  /// M97: counts reported by the source when [items] holds only some of
+  /// the achievements (RetroAchievements rows carry recent unlocks only).
+  final int? unlockedCount;
+  final int? totalCount;
+
+  /// M97: shown after the progress on the Trophies tab row (e.g.
+  /// `RetroAchievements`); null for Steam.
+  final String? sourceLabel;
 
   /// Where unlock times and icons came from, for the scan trace, e.g.
   /// `times_json=3 times_bin=5 time_diff=3 library_cache=8 icons=0`.
@@ -381,9 +393,10 @@ class GameAchievements {
   /// Steam's last played time (localconfig.vdf), when known.
   final DateTime? lastPlayed;
 
-  bool get hasData => items.isNotEmpty;
-  int get total => items.length;
-  int get unlocked => items.where((a) => a.unlocked).length;
+  bool get hasData => total > 0;
+  int get total => totalCount ?? items.length;
+  int get unlocked =>
+      unlockedCount ?? items.where((a) => a.unlocked).length;
 
   /// Rounded to nearest like the Steam client (6 / 34 = 17.6 → 18).
   int get percent => total == 0 ? 0 : (unlocked * 100 / total).round();
@@ -1092,11 +1105,14 @@ class AchievementsOverview {
 
 /// Builds the tab model from the library and the loaded data. Games not
 /// read yet are left out. [lastPlayed] adds HomeDeck's own Recents time.
+/// M97: [extraGames] (signed-in RetroAchievements progress for ROM games,
+/// app ids `ra:<game id>`) join the Steam rows and the recent unlocks.
 AchievementsOverview buildAchievementsOverview(
   Iterable<AppRecord> apps,
   GameAchievements? Function(String appId) dataFor, {
   DateTime? Function(AppRecord app)? lastPlayed,
   int recentLimit = 8,
+  List<AchievementsGameRow> extraGames = const [],
 }) {
   final games = <AchievementsGameRow>[];
   final seen = <String>{};
@@ -1118,6 +1134,19 @@ AchievementsOverview buildAchievementsOverview(
         : steam == null || own.isAfter(steam)
         ? own
         : steam;
+  }
+  for (final row in extraGames) {
+    if (!seen.add(row.appId)) {
+      continue;
+    }
+    games.add(row);
+    final own = lastPlayed?.call(row.app);
+    final theirs = row.data.lastPlayed;
+    played[row.appId] = own == null
+        ? theirs
+        : theirs == null || own.isAfter(theirs)
+        ? own
+        : theirs;
   }
   games.sort((a, b) {
     final ta = played[a.appId];
