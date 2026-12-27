@@ -166,9 +166,11 @@ function Field([string]$name) {
   }
   return ''
 }
+# `cmdkey /list:<target>` echoes the target in its header even when there is
+# no entry ("* NONE *"); an entry is a `Target:` line naming it.
 function CredentialSaved() {
-  $out = (& cmdkey.exe "/list:$credTarget" 2>&1 | Out-String)
-  return $out -match [regex]::Escape($credTarget)
+  $out = @(& cmdkey.exe "/list:$credTarget" 2>&1 | ForEach-Object { [string]$_ })
+  return @($out | Where-Object { $_ -match ('^\s*Target:.*' + [regex]::Escape($credTarget)) }).Count -gt 0
 }
 # TCP connections HomeDeck holds to anything but loopback.
 function RemoteConnections() {
@@ -365,7 +367,7 @@ try {
   # 4. Trophies reads the fake once.
   $before = FakeCount
   Trophies 'signed_in'
-  Check 'signed_in_matched' (WaitFor { (Field 'matched') -eq '1' -and (Field 'busy') -eq 'no' } 30) ("retro-state='{0}' fake={1}" -f (State), (Get-Content $fakeLog -ErrorAction SilentlyContinue) -join ';')
+  Check 'signed_in_matched' (WaitFor { (Field 'matched') -eq '1' -and (Field 'busy') -eq 'no' } 30) ("retro-state='{0}' fake={1}" -f (State), ((Get-Content $fakeLog -ErrorAction SilentlyContinue) -join ';'))
   Check 'signed_in_reads' ((FakeCount 'API_GetGameList') -eq 1 -and (FakeCount 'API_GetUserCompletionProgress') -eq 1 -and (FakeCount 'API_GetUserRecentAchievements') -eq 1) ("fake={0}" -f ((Get-Content $fakeLog) -join ';'))
   Check 'signed_in_row' (WaitFor { (UiaName 'achievements-state') -like '*games=1*' } 15) ("achievements-state='{0}'" -f (UiaName 'achievements-state'))
   Check 'signed_in_cache' (Test-Path $cacheDir) $cacheDir

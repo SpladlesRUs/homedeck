@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,7 @@ import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/app_record.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
+import 'package:homedeck/core/off_thread.dart';
 import 'package:homedeck/core/retro_achievements.dart';
 import 'package:homedeck/core/retro_hash.dart';
 import 'package:homedeck/core/retro_service.dart';
@@ -532,6 +534,54 @@ void main() {
       expect(transport.requests, hasLength(3));
       expect(service.status(), contains('matched=1'));
     });
+
+    test(
+      'real isolates (production runner): hash, match, cache, read back',
+      () async {
+        // Unit tests otherwise run inline; production hashes and does cache
+        // IO in an isolate, so the closures must carry only sendable values.
+        final cache = p.join(temp.path, 'retroachievements');
+        Future<void> until(bool Function() done) async {
+          for (var i = 0; i < 250 && !done(); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        }
+
+        final service = RetroService(
+          store: MemoryRetroCredentialStore(fakeCredentials),
+          client: RetroClient(transport: FakeRetroTransport()),
+          cacheDirectory: cache,
+          offThread: runInIsolate,
+        );
+        // The app's listener reaches the widget tree; an unsendable
+        // ReceivePort stands in for it, so an isolate message that carried
+        // the service would fail here.
+        final port = ReceivePort();
+        addTearDown(port.close);
+        service.addListener(() => port.hashCode);
+        await service.load();
+        final app = _romApp('a', romPath);
+        service.refresh([app]);
+        await until(
+          () => service.progressFor(app).state == RetroGameState.ready,
+        );
+        expect(service.progressFor(app).state, RetroGameState.ready);
+        await until(() => !service.refreshing);
+        expect(File(p.join(cache, 'progress.json')).existsSync(), isTrue);
+        final again = RetroService(
+          store: MemoryRetroCredentialStore(fakeCredentials),
+          client: RetroClient(transport: FakeRetroTransport()),
+          cacheDirectory: cache,
+          offThread: runInIsolate,
+        );
+        again.addListener(() => port.hashCode);
+        await again.load();
+        again.refresh([app]);
+        await until(() => again.progressFor(app).state == RetroGameState.ready);
+        expect(again.progressFor(app).awarded, 12);
+        expect(again.requests, 0);
+      },
+    );
 
     test(
       'cached across runs: the hash list and progress come from disk',

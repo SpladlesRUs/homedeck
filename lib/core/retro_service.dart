@@ -520,9 +520,10 @@ class RetroService extends ChangeNotifier {
                 if (!_checkedThisRun.contains(file.path)) file,
             ];
       if (pending.isNotEmpty) {
-        final known = Map<String, RetroRomHash>.of(_romHashes);
-        final hashes = await _offThread(
-          () => retroHashFilesSync(pending, known: known),
+        final hashes = await _hashOffThread(
+          _offThread,
+          pending,
+          Map<String, RetroRomHash>.of(_romHashes),
         );
         if (!current()) {
           return;
@@ -593,6 +594,11 @@ class RetroService extends ChangeNotifier {
       if (current() && _saving == null) {
         await _saveDisk();
       }
+    } catch (_) {
+      // Hashing / cache IO failed: report it like a failed read, never as
+      // an unhandled error.
+      failed = true;
+      ScanTrace.write('retro_refresh failed=error');
     } finally {
       _refreshing = false;
       if (generation == _generation) {
@@ -623,7 +629,7 @@ class RetroService extends ChangeNotifier {
       return;
     }
     final generation = _generation;
-    final data = await _offThread(() => _readCacheSync(dir));
+    final data = await _readOffThread(_offThread, dir);
     if (generation != _generation || _disposed) {
       return;
     }
@@ -654,7 +660,7 @@ class RetroService extends ChangeNotifier {
       recent: List.of(_recent),
       progressFetched: _progressFetched,
     );
-    final write = _offThread(() => _writeCacheSync(dir, snapshot));
+    final write = _writeOffThread(_offThread, dir, snapshot);
     _saving = write;
     try {
       await write;
@@ -677,6 +683,25 @@ class RetroService extends ChangeNotifier {
     super.dispose();
   }
 }
+
+// Off-thread entry points are top-level so each closure captures only its
+// sendable arguments (a closure made inside a RetroService method would
+// carry the service, its listeners and the widget tree into the isolate
+// message and fail).
+Future<Map<String, RetroRomHash>> _hashOffThread(
+  OffThreadRunner run,
+  List<RetroRomFile> files,
+  Map<String, RetroRomHash> known,
+) => run(() => retroHashFilesSync(files, known: known));
+
+Future<_CacheData> _readOffThread(OffThreadRunner run, String dir) =>
+    run(() => _readCacheSync(dir));
+
+Future<void> _writeOffThread(
+  OffThreadRunner run,
+  String dir,
+  _CacheData data,
+) => run(() => _writeCacheSync(dir, data));
 
 /// Parsed values only: no response body, user name or key is ever written.
 class _CacheData {
