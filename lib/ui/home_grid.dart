@@ -285,23 +285,23 @@ class HomePagedView extends StatelessWidget {
                 label: 'home',
                 style: controller.state.pageTransition,
                 child: HomeGrid(
-                controller: controller,
-                metrics: metrics,
-                slots: pageSlots,
-                pageStart: start,
-                columns: columns,
-                focusedId: focusedId,
-                hoveredId: hoveredId,
-                moveMode: moveMode,
-                pickedId: pickedId,
-                featured: featured,
-                onFocus: onFocus,
-                onHover: onHover,
-                onLaunch: onLaunch,
-                onEmptyActivate: onEmptyActivate,
-                onReorderDrop: onReorderDrop,
-                focusNodeFor: focusNodeFor,
-                onOpenCollection: onOpenCollection,
+                  controller: controller,
+                  metrics: metrics,
+                  slots: pageSlots,
+                  pageStart: start,
+                  columns: columns,
+                  focusedId: focusedId,
+                  hoveredId: hoveredId,
+                  moveMode: moveMode,
+                  pickedId: pickedId,
+                  featured: featured,
+                  onFocus: onFocus,
+                  onHover: onHover,
+                  onLaunch: onLaunch,
+                  onEmptyActivate: onEmptyActivate,
+                  onReorderDrop: onReorderDrop,
+                  focusNodeFor: focusNodeFor,
+                  onOpenCollection: onOpenCollection,
                 ),
               ),
             ),
@@ -321,22 +321,25 @@ class HomePagedView extends StatelessWidget {
 extension on HomePagedView {
   Widget _withHeader(BuildContext context, Widget grid) {
     final top = page == 0 ? header : null;
-    if (top == null) {
-      return grid;
-    }
+    // M95 (Ally #127 @ 1c4e559 MO5): always the same Column with the grid
+    // under a stable key, so a page turn keeps the grid's element (and its
+    // PageMotion state) whether or not page 1's "Jump back in" strip sits
+    // above it. A bare grid on page 2 rebuilt PageMotion on every turn, so
+    // no transition played and motion-state stayed played=0.
     return Column(
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            16 * metrics.scale,
-            (MediaQuery.textScalerOf(context).scale(14) > 28 ? 0 : 14) *
-                metrics.scale,
-            16 * metrics.scale,
-            0,
+        if (top != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              16 * metrics.scale,
+              (MediaQuery.textScalerOf(context).scale(14) > 28 ? 0 : 14) *
+                  metrics.scale,
+              16 * metrics.scale,
+              0,
+            ),
+            child: top,
           ),
-          child: top,
-        ),
-        Expanded(child: grid),
+        Expanded(key: const ValueKey('home-paged-grid'), child: grid),
       ],
     );
   }

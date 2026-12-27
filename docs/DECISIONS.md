@@ -5832,3 +5832,16 @@ keys and by peers at 1280×800 @ 1 and 960×600 @ 1.5, art settle timing).
 CI adds `tool/windows_motion_smoke.ps1`.
 
 Checklist: `docs/proof/m95-ally-checklist.md`.
+
+**Ally @ 1c4e559 MO5 (fixed).** On the home-standard fixture (24 pins,
+Recents, so "Jump back in" shows on page 1) D-pad page turns moved focus to
+page 2 and back, but `motion-state` stayed `played=0`: Home page 1 wrapped
+the grid in a Column under the strip and page 2 used the bare grid, so the
+grid (and its `PageMotion` state) was rebuilt on every turn and never saw a
+page change. The CI widget tests had no Recents, so they passed. The grid
+now always sits in the same Column under a stable key.
+`test/ui/motion_home_pages_test.dart` turns Home pages by raw arrows, the
+right stick and the page peeks at 1280×800 @1 and 960×600 @1.5, with and
+without the strip, and asserts the `motion-state` text; it failed before
+the fix. Carousel and XMB have no pages (their own scroll / column motion
+is unchanged), and a test checks they never report a page transition.
