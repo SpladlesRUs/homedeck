@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:homedeck/core/models/app_platform.dart';
 import 'package:homedeck/core/models/launch_target.dart';
 import 'package:homedeck/core/models/tile_kind.dart';
+import 'package:homedeck/core/rom_folders.dart';
 import 'package:homedeck/core/windows_paths.dart';
 import 'package:homedeck/platform/platform_adapter.dart';
 import 'package:homedeck/platform/store_fixtures.dart';
@@ -79,8 +80,12 @@ class RomFolderScanner {
   static List<String> get extensions =>
       List<String>.unmodifiable(kRomExtensions);
 
-  /// `HOMEDECK_ROM_ROOT` first, else [configured] from Settings.
-  static List<String> defaultRomRoots({String? configured}) {
+  /// `HOMEDECK_ROM_ROOT` first, else [configured] from Settings and (M94)
+  /// the [extra] linked folders, duplicates dropped.
+  static List<String> defaultRomRoots({
+    String? configured,
+    List<String> extra = const [],
+  }) {
     final env = Platform.environment;
     final forced = env['HOMEDECK_ROM_ROOT']?.trim();
     if (forced != null && forced.isNotEmpty) {
@@ -89,11 +94,10 @@ class RomFolderScanner {
     if (storesFixtureOnly()) {
       return const [];
     }
-    final root = configured?.trim();
-    if (root != null && root.isNotEmpty) {
-      return [WindowsPaths.normalize(root)];
-    }
-    return const [];
+    return [
+      for (final root in romFolderList(configured, extra))
+        WindowsPaths.normalize(root),
+    ];
   }
 
   /// Optional `HOMEDECK_EMULATOR` absolute `.exe` path.

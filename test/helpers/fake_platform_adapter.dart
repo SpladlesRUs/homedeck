@@ -114,6 +114,7 @@ class FakePlatformAdapter implements PlatformAdapter {
   /// When set, Steam discover awaits this before returning (mid-scan assert).
   Completer<void>? discoverGate;
   String? lastRomRoot;
+  List<String> lastExtraRomFolders = const [];
   String? lastRomEmulator;
   final fileQueue = <String>[];
   int launchCount = 0;
@@ -148,9 +149,11 @@ class FakePlatformAdapter implements PlatformAdapter {
   @override
   Future<List<DiscoveredApp>> discoverRoms({
     String? romRoot,
+    List<String> extraRomFolders = const [],
     String? emulator,
   }) async {
     lastRomRoot = romRoot;
+    lastExtraRomFolders = extraRomFolders;
     lastRomEmulator = emulator;
     return discoverRomsResult;
   }

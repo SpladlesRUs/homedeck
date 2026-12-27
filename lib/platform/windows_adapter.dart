@@ -133,13 +133,17 @@ class WindowsAdapter implements PlatformAdapter {
   @override
   Future<List<DiscoveredApp>> discoverRoms({
     String? romRoot,
+    List<String> extraRomFolders = const [],
     String? emulator,
   }) {
     final scanner = _romScanner ??
         RomFolderScanner(
           io: _io,
           configuredRomRoot: romRoot,
-          romRoots: () => RomFolderScanner.defaultRomRoots(configured: romRoot),
+          romRoots: () => RomFolderScanner.defaultRomRoots(
+            configured: romRoot,
+            extra: extraRomFolders,
+          ),
           emulatorPath: () {
             final forced = RomFolderScanner.defaultEmulatorPath();
             if (forced != null && forced.isNotEmpty) {
