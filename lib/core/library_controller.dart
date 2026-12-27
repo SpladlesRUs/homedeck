@@ -1263,6 +1263,16 @@ class LibraryController extends ChangeNotifier {
     await _commit((state) => state.copyWith(artSettle: value));
   }
 
+  /// M96 Settings → Display "Button hints".
+  Future<void> setShowButtonHints(bool value) async {
+    await _commit((state) => state.copyWith(showButtonHints: value));
+  }
+
+  /// M96 Settings → Display "System status".
+  Future<void> setShowSystemStatus(bool value) async {
+    await _commit((state) => state.copyWith(showSystemStatus: value));
+  }
+
   /// Appearance → Dynamic borders (focused ring follows the art colour).
   Future<void> setDynamicBorders(bool value) async {
     await _commit((state) => state.copyWith(dynamicBorders: value));

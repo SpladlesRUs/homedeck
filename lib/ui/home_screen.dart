@@ -35,6 +35,7 @@ import 'package:homedeck/core/models/home_layout.dart';
 import 'package:homedeck/core/models/launch_outcome.dart';
 import 'package:homedeck/core/power_resume.dart';
 import 'package:homedeck/core/face_buttons.dart';
+import 'package:homedeck/core/display_toggles.dart';
 import 'package:homedeck/core/right_stick.dart';
 import 'package:homedeck/core/scan_trace.dart';
 import 'package:homedeck/core/home_music.dart';
@@ -179,6 +180,18 @@ class HomeScreen extends StatefulWidget {
   /// `settings-page-transition`, `settings-animate-heroes`,
   /// `settings-art-settle`; read by tests.
   static List<String> motionRowPeerNames = const ['', '', ''];
+
+  /// Last M96 `display-state` Name computed (e.g. `hints=on status=off`);
+  /// read by tests.
+  static String displayPeerStatus = '';
+
+  /// Last M96 Settings "Display" row peer Names computed (empty = hidden):
+  /// `settings-button-hints`, `settings-system-status`; read by tests.
+  static List<String> displayRowPeerNames = const ['', ''];
+
+  /// Last M96 `display-geometry` Name measured (e.g. `bell=816,29,18,18
+  /// title=602,14,76,26 … back=15,700,140,30 select=…`); read by tests.
+  static String displayGeometryStatus = '';
 
   /// Last `custom-music-state` Name computed (e.g. `file=none
   /// picker=closed`); read by tests.
@@ -615,6 +628,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onCustomMusicPeer = _customMusicPeerFromNative;
     WindowsNativeBridge.onSwapButtonsPeer = _swapButtonsPeerFromNative;
     WindowsNativeBridge.onRightStickPeer = _rightStickPeerFromNative;
+    WindowsNativeBridge.onDisplayPeer = _displayPeerFromNative;
     WindowsNativeBridge.onRomFolderPeer = _romFolderPeerFromNative;
     WindowsNativeBridge.onMotionPeer = _motionPeerFromNative;
     PageMotion.onPlayed = _pageMotionPlayed;
@@ -821,6 +835,24 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (WindowsNativeBridge.onRightStickPeer == _rightStickPeerFromNative) {
       WindowsNativeBridge.onRightStickPeer = null;
+    }
+    if (WindowsNativeBridge.onDisplayPeer == _displayPeerFromNative) {
+      WindowsNativeBridge.onDisplayPeer = null;
+    }
+    _displayGeometryTimer?.cancel();
+    HomeScreen.displayPeerStatus = '';
+    HomeScreen.displayRowPeerNames = const ['', ''];
+    HomeScreen.displayGeometryStatus = '';
+    if (Platform.isWindows && _sentDisplayPeers.isNotEmpty) {
+      unawaited(
+        WindowsNativeBridge.setDisplayPeers(
+          rowVisible: false,
+          hintsName: '',
+          statusName: '',
+          status: '',
+          geometry: '',
+        ),
+      );
     }
     if (WindowsNativeBridge.onRomFolderPeer == _romFolderPeerFromNative) {
       WindowsNativeBridge.onRomFolderPeer = null;
@@ -3899,6 +3931,126 @@ class _HomeScreenState extends State<HomeScreen> {
         _setAnimateHeroes(!state.animateHeroes);
       case 'settle':
         _setArtSettle(nextArtSettle(state.artSettle));
+    }
+  }
+
+  String _sentDisplayPeers = '';
+
+  /// M96 Settings "Display" peers: `display-state` (both values) always,
+  /// and the two row buttons while the Settings panel is open.
+  void _syncDisplayPeers() {
+    final state = _library.state;
+    final status = displayStatus(
+      buttonHints: state.showButtonHints,
+      systemStatus: state.showSystemStatus,
+    );
+    final rowVisible = _settingsOpen && _failure == null;
+    final names = rowVisible
+        ? [
+            buttonHintsRowName(state.showButtonHints),
+            systemStatusRowName(state.showSystemStatus),
+          ]
+        : const ['', ''];
+    HomeScreen.displayPeerStatus = status;
+    HomeScreen.displayRowPeerNames = names;
+    _scheduleDisplayGeometry();
+    final geometry = HomeScreen.displayGeometryStatus;
+    final signature = '$status|${names.join('|')}|$geometry';
+    if (!Platform.isWindows || signature == _sentDisplayPeers) {
+      return;
+    }
+    _sentDisplayPeers = signature;
+    unawaited(
+      WindowsNativeBridge.setDisplayPeers(
+        rowVisible: rowVisible,
+        hintsName: names[0],
+        statusName: names[1],
+        status: status,
+        geometry: geometry,
+      ),
+    );
+  }
+
+  Timer? _displayGeometryTimer;
+
+  /// M96 `display-geometry`: measure the chrome rectangles once the frame
+  /// after a build has been laid out (at most every 250 ms), so harnesses
+  /// can gate "hiding moves nothing" by numbers (Flutter's own semantics
+  /// rectangles are not always exposed through UIA).
+  void _scheduleDisplayGeometry() {
+    if (_displayGeometryTimer?.isActive ?? false) {
+      return;
+    }
+    _displayGeometryTimer = Timer(
+      const Duration(milliseconds: 250),
+      _measureDisplayGeometry,
+    );
+  }
+
+  void _measureDisplayGeometry() {
+    if (!mounted) {
+      return;
+    }
+    final wanted = {
+      for (final e in kDisplayGeometryKeys.entries) e.value: e.key,
+    };
+    final rects = <String, Rect>{};
+    void visit(Element element) {
+      final key = element.widget.key;
+      if (key is ValueKey<String>) {
+        final name = wanted[key.value];
+        if (name != null && !rects.containsKey(name)) {
+          final box = element.renderObject;
+          if (box is RenderBox && box.attached && box.hasSize) {
+            rects[name] = box.localToGlobal(Offset.zero) & box.size;
+          }
+        }
+      }
+      element.visitChildElements(visit);
+    }
+
+    context.visitChildElements(visit);
+    final geometry = displayGeometry(rects);
+    if (geometry == HomeScreen.displayGeometryStatus) {
+      return;
+    }
+    HomeScreen.displayGeometryStatus = geometry;
+    _syncDisplayPeers();
+  }
+
+  /// M96 Settings "Button hints" row (A / Enter / tap) and its peer. Focus,
+  /// tab and Settings stay; nothing launches.
+  void _setShowButtonHints(bool value) {
+    if (value == _library.state.showButtonHints) {
+      return;
+    }
+    _click(UiClick.select);
+    ScanTrace.write('display_set hints=${value ? 'on' : 'off'}');
+    unawaited(_library.setShowButtonHints(value));
+  }
+
+  /// M96 Settings "System status" row and its peer.
+  void _setShowSystemStatus(bool value) {
+    if (value == _library.state.showSystemStatus) {
+      return;
+    }
+    _click(UiClick.select);
+    ScanTrace.write('display_set status=${value ? 'on' : 'off'}');
+    unawaited(_library.setShowSystemStatus(value));
+  }
+
+  /// Native Invoke on a Display row peer: `hints` or `status`. Only while
+  /// Settings is open.
+  void _displayPeerFromNative(String row) {
+    if (!mounted || !_settingsOpen || _failure != null) {
+      return;
+    }
+    final state = _library.state;
+    switch (row) {
+      case 'hints':
+        _setShowButtonHints(!state.showButtonHints);
+      case 'status':
+        _setShowSystemStatus(!state.showSystemStatus);
     }
   }
 
@@ -11383,6 +11535,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncCustomMusicPeers();
         _syncFaceButtonsPeers();
         _syncRightStickPeers();
+        _syncDisplayPeers();
         _syncRomFolderPeers();
         _syncMotionPeers();
         _syncTileMenuPeer();
@@ -11496,6 +11649,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               _homeChromeAvailable && _chromeIndex == 0,
                           bellFocused:
                               _homeChromeAvailable && _chromeIndex == 1,
+                          // M96 Settings "System status".
+                          showStatus: _library.state.showSystemStatus,
                         ),
                         Expanded(
                           child: Padding(
@@ -11572,13 +11727,18 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ],
                     ),
-                    CornerHints(
-                      metrics: metrics,
-                      onBack: _dismiss,
-                      onDetails: _openDetails,
-                      onSelect: _handleConfirm,
-                      onMenu: () => unawaited(_openMenu()),
-                    ),
+                    // M96 Settings "Button hints": off removes the hint
+                    // pills only. They float over the bottom band, whose
+                    // height (CornerHints.reservedHeight) stays, so the
+                    // dock and grid never move.
+                    if (_library.state.showButtonHints)
+                      CornerHints(
+                        metrics: metrics,
+                        onBack: _dismiss,
+                        onDetails: _openDetails,
+                        onSelect: _handleConfirm,
+                        onMenu: () => unawaited(_openMenu()),
+                      ),
                         // One shared glass layer under every overlay (the
                         // full-screen detail page is opaque and needs none).
                         if (_overlayOpen && _detailGameId == null)
@@ -11782,6 +11942,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         onSwapFaceButtons: _setSwapFaceButtons,
                         rightStickPaging: _library.state.rightStickPaging,
                         onRightStickPaging: _setRightStickPaging,
+                        showButtonHints: _library.state.showButtonHints,
+                        onShowButtonHints: _setShowButtonHints,
+                        showSystemStatus: _library.state.showSystemStatus,
+                        onShowSystemStatus: _setShowSystemStatus,
                         pageTransition: _library.state.pageTransition,
                         onPageTransition: _setPageTransition,
                         animateHeroes: _library.state.animateHeroes,

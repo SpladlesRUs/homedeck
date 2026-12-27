@@ -1685,6 +1685,49 @@ void HomedeckWin32::Register(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (method == "setDisplayPeers") {
+          bool row_visible = false;
+          std::string hints_name;
+          std::string status_name;
+          std::string status;
+          std::string geometry;
+          int64_t seq = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const auto text = [args](const char* key) {
+              auto found = args->find(flutter::EncodableValue(key));
+              if (found == args->end()) {
+                return std::string();
+              }
+              const auto* value = std::get_if<std::string>(&found->second);
+              return value == nullptr ? std::string() : *value;
+            };
+            hints_name = text("hintsName");
+            status_name = text("statusName");
+            status = text("status");
+            geometry = text("geometry");
+            auto it = args->find(flutter::EncodableValue("rowVisible"));
+            if (it != args->end()) {
+              if (const auto* flag = std::get_if<bool>(&it->second)) {
+                row_visible = *flag;
+              }
+            }
+            auto seq_it = args->find(flutter::EncodableValue("seq"));
+            if (seq_it != args->end()) {
+              if (const auto* v32 = std::get_if<int32_t>(&seq_it->second)) {
+                seq = *v32;
+              } else if (const auto* v64 =
+                             std::get_if<int64_t>(&seq_it->second)) {
+                seq = *v64;
+              }
+            }
+          }
+          SetDisplayPeers(seq, row_visible, Utf8ToWide(hints_name),
+                          Utf8ToWide(status_name), Utf8ToWide(status),
+                          Utf8ToWide(geometry));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (method == "setCustomMusicPeers") {
           bool row_visible = false;
           bool picker_open = false;
@@ -4078,6 +4121,47 @@ void HomedeckWin32::SetRightStickPeers(int64_t seq, bool row_visible,
 void HomedeckWin32::NotifyRightStickPeer() {
   if (channel_ != nullptr) {
     channel_->InvokeMethod("rightStickPeer", nullptr);
+  }
+}
+
+void HomedeckWin32::SetDisplayPeers(int64_t seq, bool row_visible,
+                                    const std::wstring& hints_name,
+                                    const std::wstring& status_name,
+                                    const std::wstring& status,
+                                    const std::wstring& geometry) {
+  if (seq <= display_seq_) {
+    return;
+  }
+  display_seq_ = seq;
+  HWND parent = window_ != nullptr ? window_->GetHandle() : nullptr;
+  const auto row = [&](SettingsUiaPeer& peer, const std::wstring& name,
+                       const char* action) {
+    const bool show = row_visible && !name.empty();
+    if (show) {
+      peer.SetName(name);
+    }
+    peer.SetVisible(parent, show,
+                    [this, action]() { NotifyDisplayPeer(action); });
+  };
+  row(display_hints_peer_, hints_name, "hints");
+  row(display_status_peer_, status_name, "status");
+  const bool show_state = !status.empty();
+  if (show_state) {
+    display_state_peer_.SetName(status);
+  }
+  display_state_peer_.SetVisible(parent, show_state, nullptr);
+  const bool show_geometry = !geometry.empty();
+  if (show_geometry) {
+    display_geometry_peer_.SetName(geometry);
+  }
+  display_geometry_peer_.SetVisible(parent, show_geometry, nullptr);
+}
+
+void HomedeckWin32::NotifyDisplayPeer(const char* row) {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod(
+        "displayPeer",
+        std::make_unique<flutter::EncodableValue>(std::string(row)));
   }
 }
 

@@ -729,6 +729,23 @@ class HomedeckWin32 {
                           const std::wstring& status);
   void NotifyRightStickPeer();
 
+  // M96 Settings "Display" (x slots 241-244; 240 is native-trace-state,
+  // 245-249 spare; 230-233 are M95's). |row_visible| shows the
+  // `settings-button-hints` and `settings-system-status` Buttons (Names
+  // |hints_name|, |status_name|, e.g. `Button hints: On`) while Settings is
+  // open; Invoke posts `displayPeer` with `hints` / `status` to Dart, which
+  // toggles that setting (focus and tab never change, nothing launches).
+  // Non-empty |status| shows `display-state` (Text, e.g.
+  // `hints=on status=off`); non-empty |geometry| shows `display-geometry`
+  // (Text, 244: the chrome rectangles, e.g. `bell=816,29,18,18 … back=none
+  // select=none`). Stale |seq| is ignored.
+  void SetDisplayPeers(int64_t seq, bool row_visible,
+                       const std::wstring& hints_name,
+                       const std::wstring& status_name,
+                       const std::wstring& status,
+                       const std::wstring& geometry);
+  void NotifyDisplayPeer(const char* row);
+
   // M92 Settings "Custom music" (x slots 215-218; 219 spare; 212-214 are
   // M91's). |row_visible| shows the `settings-custom-music` Button (Name
   // |row_name|, e.g. `Custom music: None`) while Settings is open and the
@@ -1246,6 +1263,23 @@ class HomedeckWin32 {
                                           L"HomeDeckRightStickStateUiaPeer",
                                           L"right-stick-state", L"", 221};
   int64_t right_stick_seq_ = 0;
+  // M96 Settings "Display" (x slots 241-244; 240 is native-trace-state,
+  // 245-249 spare).
+  SettingsUiaPeer display_hints_peer_{SettingsUiaPeer::Kind::kButton,
+                                      L"HomeDeckButtonHintsUiaPeer",
+                                      L"settings-button-hints",
+                                      L"Button hints: On", 241};
+  SettingsUiaPeer display_status_peer_{SettingsUiaPeer::Kind::kButton,
+                                       L"HomeDeckSystemStatusUiaPeer",
+                                       L"settings-system-status",
+                                       L"System status: On", 242};
+  SettingsUiaPeer display_state_peer_{SettingsUiaPeer::Kind::kText,
+                                      L"HomeDeckDisplayStateUiaPeer",
+                                      L"display-state", L"", 243};
+  SettingsUiaPeer display_geometry_peer_{SettingsUiaPeer::Kind::kText,
+                                         L"HomeDeckDisplayGeometryUiaPeer",
+                                         L"display-geometry", L"", 244};
+  int64_t display_seq_ = 0;
   // M94 Settings "ROM folders" (x slots 223-229; 230-233 are M95's, 234-239 spare).
   SettingsUiaPeer rom_folders_state_peer_{SettingsUiaPeer::Kind::kText,
                                           L"HomeDeckRomFoldersStateUiaPeer",

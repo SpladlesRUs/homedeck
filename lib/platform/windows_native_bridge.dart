@@ -525,6 +525,13 @@ class WindowsNativeBridge {
         onRightStickPeer?.call();
         return;
       }
+      if (call.method == 'displayPeer') {
+        final row = call.arguments;
+        if (row is String) {
+          onDisplayPeer?.call(row);
+        }
+        return;
+      }
       if (call.method == 'romFolderPeer') {
         final action = call.arguments;
         if (action is String) {
@@ -1150,6 +1157,48 @@ class WindowsNativeBridge {
         'heroesName': heroesName,
         'settleName': settleName,
         'status': status,
+        'seq': seq,
+      });
+    } on MissingPluginException {
+      // Tests / non-runner hosts.
+    } on PlatformException {
+      // Ignore — peers are harness Assist.
+    }
+  }
+
+  /// M96 Settings "Display" row peer Invoked: `hints`
+  /// (`settings-button-hints`) or `status` (`settings-system-status`).
+  static void Function(String row)? onDisplayPeer;
+
+  static int _displayPeerSeq = 0;
+
+  /// M96 Settings "Display" peers (x slots 241-244; 240 is
+  /// `native-trace-state`, 245-249 spare): the `settings-button-hints` and
+  /// `settings-system-status` Buttons (Names [hintsName], [statusName],
+  /// e.g. `Button hints: Off`) while [rowVisible], and the `display-state`
+  /// Text (Name [status], e.g. `hints=on status=off`) while [status] is not
+  /// empty, and the `display-geometry` Text (Name [geometry], e.g.
+  /// `bell=816,29,18,18 title=… back=none select=none`) while [geometry] is
+  /// not empty. Carries a rising `seq` like [setRightStickPeers].
+  static Future<void> setDisplayPeers({
+    required bool rowVisible,
+    required String hintsName,
+    required String statusName,
+    required String status,
+    required String geometry,
+  }) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    final seq = ++_displayPeerSeq;
+    _ensureListening();
+    try {
+      await _channel.invokeMethod<void>('setDisplayPeers', <String, Object?>{
+        'rowVisible': rowVisible,
+        'hintsName': hintsName,
+        'statusName': statusName,
+        'status': status,
+        'geometry': geometry,
         'seq': seq,
       });
     } on MissingPluginException {
