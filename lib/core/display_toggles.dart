@@ -50,11 +50,14 @@ const Map<String, String> kDisplayGeometryKeys = {
 
 /// Name of the `display-geometry` peer: every [kDisplayGeometryKeys] entry
 /// as `name=L,T,W,H` (logical pixels, rounded) or `name=none` when it is not
-/// on screen, in that order.
+/// on screen, in that order. The title pill is `title=T,H` (top, height):
+/// its width and centred left follow the focused title by design, and
+/// leaving them out keeps the peer from changing on every focus move.
 String displayGeometry(Map<String, Rect> rects) => [
   for (final name in kDisplayGeometryKeys.keys)
     '$name=${switch (rects[name]) {
       null => 'none',
+      final r when name == 'title' => '${r.top.round()},${r.height.round()}',
       final r => '${r.left.round()},${r.top.round()},'
           '${r.width.round()},${r.height.round()}',
     }}',

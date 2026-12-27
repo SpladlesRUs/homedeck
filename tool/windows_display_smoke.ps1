@@ -14,7 +14,7 @@
 #      false, Settings still open, trace `display_set hints=off` / `status=off`.
 #   3. {ESC} closes Settings. Geometry: the hint boxes are `none`; every
 #      other box equals the baseline (+-1 logical px); the title pill holds
-#      the focused title, so only its top and height are compared.
+#      the focused title, so the peer reports only its top and height.
 #   4. Restart -> `hints=off status=off` (saved), same geometry gates.
 #   5. Settings -> Invoke both back on, keys absent, trace; {ESC}; restart
 #      -> `hints=on status=on`, the hint boxes back at their baseline, the
@@ -239,9 +239,10 @@ function SameBox([string]$a, [string]$b) {
 }
 function SameTopHeight([string]$a, [string]$b) {
   if ([string]::IsNullOrEmpty($a) -or [string]::IsNullOrEmpty($b) -or $a -eq 'none' -or $b -eq 'none') { return $a -eq $b }
+  # `title=T,H` (top, height).
   $x = $a -split ','; $y = $b -split ','
-  if ($x.Count -ne 4 -or $y.Count -ne 4) { return $false }
-  return ([math]::Abs([int]$x[1] - [int]$y[1]) -le 1) -and ([math]::Abs([int]$x[3] - [int]$y[3]) -le 1)
+  if ($x.Count -ne 2 -or $y.Count -ne 2) { return $false }
+  return ([math]::Abs([int]$x[0] - [int]$y[0]) -le 1) -and ([math]::Abs([int]$x[1] - [int]$y[1]) -le 1)
 }
 $script:base = @{}
 function Baseline() {

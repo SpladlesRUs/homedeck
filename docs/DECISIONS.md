@@ -5895,8 +5895,10 @@ and rebased onto it: the new rows sit after Motion.
   `settings-system-status` Buttons while Settings is open (Invoke = A on
   the row; Names `Button hints: On|Off`, `System status: On|Off`) and
   `display-state` Text always (`hints=<on|off> status=<on|off>`), and
-  `display-geometry` Text (`bell=L,T,W,H title=… profile=… pencil=…
-  search=… back=… select=…`, logical px or `none`): HomeDeck measures
+  `display-geometry` Text (`bell=L,T,W,H title=T,H profile=… pencil=…
+  search=… back=… select=…`, logical px or `none`; the title pill as top
+  and height only, since its width follows the focused title and would
+  change the peer on every focus move): HomeDeck measures
   those chrome boxes 250 ms after a build. The first CI smoke tried to read
   Flutter's own semantics rectangles through UIA, but the hosted runner
   exposes none of them (the only `Open notifications` element was the

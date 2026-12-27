@@ -34,7 +34,7 @@ to M94. None of them is used here.
 | `display-state` | Text | always | `hints=<on\|off> status=<on\|off>` |
 | `settings-button-hints` | Button (Invoke) | while Settings is open | `Button hints: On` / `Button hints: Off` |
 | `settings-system-status` | Button (Invoke) | while Settings is open | `System status: On` / `System status: Off` |
-| `display-geometry` | Text | always | `bell=L,T,W,H title=… profile=… pencil=… search=… back=… select=…` (logical px, or `none` when not on screen) |
+| `display-geometry` | Text | always | `bell=L,T,W,H title=T,H profile=… pencil=… search=… back=… select=…` (logical px, or `none` when not on screen) |
 
 Each Invoke is one A press on that row: it toggles the value. Focus, tab and
 Settings stay; nothing launches.
