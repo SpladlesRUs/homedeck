@@ -6192,3 +6192,52 @@ and raised UIA events, which can pump messages. The newer call ran nested
 inside it, and the interrupted older call then wrote its stale Name last.
 It now writes `retro-state` first and stops as soon as a newer call has
 run.
+
+### M98 Automatic artwork: provider research (Step 1, 2026-12-27)
+
+**Question.** Which sources could fill *empty* art slots automatically,
+with no new registration, cost or account decision by the owner? Checked
+on 2026-12-27 against each provider's own pages (quoted). The checks were
+read-only HTTP requests from the Orca Mac during research; HomeDeck code,
+tests and CI make no such requests.
+
+| Provider | API / endpoints | Key / registration / cost | Rate limits | Licence / permission for automatic download and caching | Match method |
+|-|-|-|-|-|-|
+| **Steam public CDN** (`shared.steamstatic.com/store_item_assets/steam/apps/<appid>/library_600x900.jpg`, `library_hero.jpg`, `logo.png`) | Plain HTTPS GET, no API. Legacy unhashed paths; newer apps only publish hashed paths (`…/<appid>/<hash>/library_600x900.jpg`, seen on SteamDB) and the legacy path returns 404 (checked: appid 1145350 → 200 for all three; appid 3505060 → 404). | None. | None published; responses carry `cache-control: max-age=315360000, public`. | No explicit grant for third-party apps. [Steam Web API Terms](https://steamcommunity.com/dev/apiterms) license "Steam Data" to "end users for their personal use", do not mention images, and say "All rights not explicitly granted are reserved". [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) §2.A "personal, non-commercial use". These are the same publisher-supplied library assets the Steam client itself downloads into `appcache/librarycache` for the user's owned games, which HomeDeck already reads locally. | Exact Steam appid from the game's own `steam://rungameid/<appid>` target. No title search. |
+| **libretro-thumbnails** (GitHub `libretro-thumbnails/<System>` repos, served raw from `raw.githubusercontent.com/libretro-thumbnails/<System_repo>/master/Named_Boxarts/<name>.png`; RetroArch's default host `thumbnails.libretro.com` returned 404 even for files present in the repos on 2026-12-27) | Plain HTTPS GET of a static PNG. `Named_Boxarts` / `Named_Snaps` / `Named_Titles`; "The online thumbnail repositories do not contain logo collections." ([docs](https://docs.libretro.com/guides/roms-playlists-thumbnails/)) | None (GitHub account only for contributing). | None published by libretro; GitHub's raw host applies its own unauthenticated limits (undocumented). | No licence file (`LICENSE` 404; GitHub API `license: null` for the system repos). The README credits the art to "each respective game's developers and publishers". RetroArch, a GPL front-end, downloads and caches these automatically by design. | Exact No-Intro name (the ROM filename stem; `&*/:`<>?\|"` → `_`) plus a system known from an unambiguous ROM extension. RetroArch 1.17+ also tries "name with everything from the first bracket removed": that is fuzzy and HomeDeck does not do it. |
+| **SteamGridDB API v2** (`/games/steam/{appid}`, `/grids/steam/{appid}`, `/heroes/…`, `/logos/…`; [OpenAPI 2.10.0](https://www.steamgriddb.com/static/openapi.yml)) | JSON API, then CDN download. Steam appid lookup is exact. | Per-user API key from a free account ("Generate an API key here", Bearer token). #97 already stores a user-entered key in Windows Credential Manager. | None published in the spec. | [Terms of Use](https://www.steamgriddb.com/terms) (effective 2019-07-31): users may not "make any automated use of the Site, the Service or the related systems" and may use it only for "personal, non-commercial use solely as permitted by the normal functionality of the Service". A background downloader conflicts with the first clause. Community art, user-uploaded. | Exact (platform id), or title search (fuzzy). |
+| **IGDB** (Twitch) | v4 POST API with `external_games` (steam uid). | Twitch account with 2FA plus a registered app (client id and **secret**, which a shipped desktop app cannot keep secret). "Free for non-commercial usage under the terms of the Twitch Developer Service Agreement"; "commercial partnership" otherwise ([docs](https://api-docs.igdb.com/)). | 4 requests/s, 8 open. | By agreement only. | Title search or external id. |
+| **ScreenScraper** | `jeuInfos.php` with crc/md5/sha1 + size. | Developer id/password requested from the site, user account optional. | Per-user quotas by contribution level. | Site content "Creative Commons Attribution-NonCommercial-ShareAlike 4.0"; integration limited to free apps (summary of the dev page, not verified verbatim). | ROM hash (exact). |
+| **TheGamesDB** | REST v1 (Swagger shell only was readable). | API key requested via their forum. | Monthly allowance per key. | Not readable. | Title search / platform id. |
+| **RAWG** | REST with key. | API key; [terms](https://rawg.io/tos_api) require attribution and a backlink, "No data redistribution". | 20,000 requests / month free. | Attribution required. | Title search. |
+| **GOG public product API / Xbox display catalog / Epic** | Undocumented public JSON (GOG `api.gog.com/products/<id>`, Microsoft `displaycatalog`) or authenticated only (Epic). | None (GOG, Microsoft) / Epic account. | Unpublished. | Unpublished, unofficial endpoints. | Store product id. Not used: no documented contract. |
+
+**Recommendation (taken).** The two sources that need no registration,
+key, cost or account decision and match exactly:
+
+1. **Steam public CDN** for games whose target is a Steam appid, filling
+   only the cover, hero and logo slots that Steam's own local cache, the
+   user's grid folder and HomeDeck's custom art leave empty (a Steam game
+   the user has not opened in the Steam client often has none cached).
+2. **libretro-thumbnails** (raw GitHub) for ROM tiles whose file name is
+   an exact No-Intro name (it has a `(Region…)` group) and whose system is
+   known from a single-system extension (`.nes .sfc .smc .n64 .z64 .v64 .gb
+   .gbc .gba .nds .md .gen .smd .sms .gg .pce .a26 .lnx .ws .ngp`). Disc
+   images and archives (`.iso .bin .cue .chd .cso .pbp .zip .7z …`) name no
+   single system and are skipped as uncertain. Cover slot only.
+
+Every other source needs an owner-side registration or key (IGDB,
+ScreenScraper, TheGamesDB, RAWG) or relies on unofficial endpoints. **SteamGridDB is not used
+automatically**: its terms forbid "any automated use", so it stays the
+explicit, per-cover Manage Media flow from #97 and M98 reads no
+credential at all (no second key store). Revisiting that needs written
+permission from SteamGridDB, which is an owner decision and not part of
+M98.
+
+**Licence posture (for the owner's awareness, not a blocker under the
+milestone's rule).** Neither chosen source grants an explicit licence for
+third-party automatic download. Both serve publisher-made art that the
+user's own client software already downloads (the Steam client for owned
+games; RetroArch for ROM playlists). HomeDeck keeps the art in a local
+cache for the user's own display only, never redistributes it, and the
+feature is off unless the user turns it on.
