@@ -6352,3 +6352,312 @@ open, D-pad + A and peer toggling, zero clients while off through a full
 app session, containment at both sizes). CI adds
 `tool/windows_autoart_smoke.ps1` with `tool/autoart_fake_server.ps1`
 (127.0.0.1 only). Checklist: `docs/proof/m98-ally-checklist.md`.
+
+### M98 source terms review: Steam public CDN and libretro-thumbnails (owner request, 2026-12-27)
+
+**Scope and method.** The owner asked for an in-depth check of both online
+sources in PR #130 before anything else on the PR. All pages below were
+fetched read-only on 2026-12-27, from the public web or (for GitHub
+issues and repository metadata) the public GitHub API. No account was
+registered, nobody was contacted, and no artwork was downloaded. Quotes
+are verbatim. This is a reading of public documents for a product
+decision, not legal advice. No product code changed for this review.
+
+#### 1. Steam public CDN
+
+**What #130 requests.**
+`https://shared.steamstatic.com/store_item_assets/steam/apps/<appid>/library_600x900.jpg`,
+`…/library_hero.jpg` and `…/logo.png`, only for an appid taken from a
+game's own `steam://` launch target, only for slots that are still empty,
+and only after the user turns the feature on. #130 does not call the
+Steam Web API (`api.steampowered.com`) or the store `appdetails`
+endpoint, and it sends no key.
+
+**Documents read**
+
+| # | Document (URL) | Version | What it says that matters here |
+|-|-|-|-|
+| S1 | Steam Subscriber Agreement (https://store.steampowered.com/subscriber_agreement/) | "This Agreement was last updated on September 10, 2026 ("Revision Date")" | See S1a–S1e |
+| S2 | Steam Web API Terms of Use (https://steamcommunity.com/dev/apiterms) | "Last updated July 2010" | See S2a–S2b |
+| S3 | Valve Site Terms of Use (https://www.valvesoftware.com/en/legal) | undated | See S3a |
+| S4 | Steam Legal Info (https://store.steampowered.com/legal/) | © 2026 | "All other trademarks are property of their respective owners." Copyright claims go through Valve's notice page. |
+| S5 | Steamworks, Library Assets (https://partner.steamgames.com/doc/store/assets/libraryassets) | current | Library Capsule: "Please use the key art and logo that is being used for any retail boxes or marketing." "Library Assets are only visible for applications that have a published store page on Steam." |
+| S6 | Steamworks, Steam Branding Guidelines (https://partner.steamgames.com/doc/marketing/branding) | current | Covers the Steam logo and marks only: "The Steam logo may not be used in any manner that might imply that any non-Valve materials are sponsored, endorsed, licensed by, or affiliated with Valve." Nothing about game art. |
+| S7 | Steamworks, Onboarding (https://partner.steamgames.com/doc/gettingstarted/onboarding) | current | "You will also need to electronically sign the Non Disclosure Agreement and the Steam Distribution Agreement." The Distribution Agreement, where publishers license their art to Valve, is not public. |
+| S8 | `robots.txt` on the CDN hosts | fetched 2026-12-27 | `shared.steamstatic.com`, `shared.cloudflare.steamstatic.com`, `cdn.cloudflare.steamstatic.com`, `shared.akamai.steamstatic.com`, `steamcdn-a.akamaihd.net`: all 404 (no robots file). `store.steampowered.com/robots.txt` disallows only specific paths (`/share/`, `/widget/`, `/email/` …). |
+
+- **S1a, definition (§1.B).** "The Steam client software and any other
+  software, content, and updates you download or access via Steam,
+  including but not limited to Valve or third-party video games and
+  in-game content, … are referred to in this Agreement as "Content and
+  Services"".
+- **S1b, licence (§2.A).** "Valve hereby grants, and you accept, a
+  non-exclusive license and right, to use the Content and Services for
+  your personal, non-commercial use … To make use of the Content and
+  Services, you must have a Steam Account and you may be required to be
+  running the Steam client".
+- **S1c, ownership (§2.F).** "All title, ownership rights and
+  intellectual property rights in and to the Content and Services and any
+  and all copies thereof, are owned by Valve and/or its or its
+  affiliates' licensors. All rights are reserved, except as expressly
+  stated herein."
+- **S1d, restrictions (§2.G).** "you may not, in whole or in part, copy,
+  photocopy, reproduce, publish, distribute … the Content and Services …
+  without the prior consent, in writing, of Valve. You are entitled to use
+  the Content and Services for your own personal use, but you are not
+  entitled to: (i) sell … or transfer reproductions of the Content and
+  Services to other parties … (iii) exploit the Content and Services or
+  any of its parts for any commercial purpose".
+- **S1e, automation (§4.C, new in the September 2026 revision).** "You
+  may not use any form of scripts, bots, macros, or other
+  non-human-controlled systems ("Automation") to interact with Content
+  and Services on Steam in any manner, including but not limited to:
+  Automating the Steam account creation process, Faking gameplay
+  statistics …, Earning rewards or progress without genuine user input,
+  Participating in adjudication systems …". §4.D: "Valve may restrict or
+  terminate your Account(s) or a particular Subscription for any conduct
+  or activity that is … Automation".
+- **S1f, fan art (§2.D)** covers only "content from Valve games", and
+  "If you incorporate any third-party content … you must be sure to
+  obtain all necessary rights from the owner of that content." It grants
+  nothing for third-party games' art.
+- **S2a, Web API scope.** "The Steam Web APIs are Valve's service allowing
+  licensees to retrieve certain data regarding Steam and games available
+  via Steam ("Steam Data")"; licensees may "distribute Steam Data to end
+  users for their personal use via your Application". Images and CDN
+  hosts are not mentioned. The licence requires an API key ("You agree to
+  keep your Steam Web API key confidential") and caps use at "one hundred
+  thousand (100,000) calls to the Steam Web API per day".
+- **S2b.** "You may not use the Steam Web API or Steam Data in any way
+  that violates the Steam Subscriber Agreement." "All rights not
+  explicitly granted are reserved" (§9 Intellectual Property).
+- **S3a, Valve Site Terms** (valvesoftware.com only): "Materials"
+  include "any images, logos, designs"; the licence is to "download to
+  one (1) computer, solely for your personal use, one (1) copy of any
+  Materials … for the duration of your next session of using the Site";
+  you may not "use or transmit any Materials on or to any other Web site
+  or network". Whether these terms reach the Steam CDN hosts is not
+  stated.
+- **No Valve statement found** on third-party launchers using CDN art,
+  on automated requests to the CDN hosts, or on a CDN rate limit. A web
+  search (2026-12-27) found only community projects that fetch the same
+  URLs, for example a pull request whose author confirmed the endpoint by
+  testing, not by any Valve policy
+  (https://github.com/gascarcella/psxstack/pull/98), and community rate
+  figures for the separate store API that are not from Valve.
+
+**Who holds the rights.** Each game's library art is the developer's or
+publisher's key art, uploaded by them (S5: "the key art and logo that is
+being used for any retail boxes or marketing"). Valve's own documents
+describe ownership as "Valve and/or its or its affiliates' licensors"
+(S1c), and the licence Valve receives from publishers is in the
+non-public Steam Distribution Agreement (S7). Valve holds the Steam marks
+(S4, S6) and the art of Valve's own games (S1f).
+
+**Permitted (explicitly).** A Steam subscriber's own personal,
+non-commercial use of Content and Services through Steam (S1b, S1d).
+In practice, the Steam client downloading and caching these images for
+the user's library. HomeDeck already reads that local cache (M65), which
+needs no network request.
+
+**Restricted (explicitly).** Copying, reproducing, publishing or
+distributing Content and Services without Valve's written consent (S1d).
+Any automated interaction with Content and Services on Steam "in any
+manner" (S1e). Commercial exploitation (S1d). Implying endorsement through
+Steam marks (S6).
+
+**Unclear.**
+1. Whether publicly served CDN library images are "Content and Services"
+   ("any … content … you download or access via Steam"; S1a). If they
+   are, an app fetching them by script is within the literal words of
+   §4.C, even though every listed example concerns accounts, gameplay or
+   moderation.
+2. Whether the SSA binds HomeDeck at all. HomeDeck is not a subscriber;
+   its user may be one. It fetches only for appids already in that
+   user's Steam library, on the user's opt-in.
+3. Whether a local display cache is a "reproduction" under §2.G, or
+   personal use under §2.A.
+4. The unhashed legacy paths are undocumented (newer apps return 404),
+   and there is no published rate limit for the CDN.
+
+**Unresolved questions.** Does Valve consider opt-in, per-user fetching
+of these public images by a free third-party launcher acceptable, and is
+SSA §4.C meant to cover it? Is there a documented, supported way to get
+library art for owned appids? Is there a request limit?
+
+**Permission request, if the owner wants certainty.** Ask Valve (no
+public contact for CDN use is given; the documents name only
+`webapi@valvesoftware.com` for Web API breach reports and the copyright
+notice page; the general route is Steam Support / Valve legal): "May a
+free, open-source third-party launcher, only when its user turns the
+option on, fetch `library_600x900.jpg`, `library_hero.jpg` and
+`logo.png` from `shared.steamstatic.com` for appids installed in that
+user's Steam library, cache them on the user's device for display only,
+never redistribute them, and keep to at most three requests per game per
+session? Does SSA §4.C apply, and is there a limit or endpoint you
+prefer?" Individual publishers hold the art rights. Asking each of them
+is impractical, which is why the Valve answer matters.
+
+#### 2. libretro-thumbnails
+
+**What #130 requests.**
+`https://raw.githubusercontent.com/libretro-thumbnails/<System_repo>/master/Named_Boxarts/<exact No-Intro name>.png`,
+only for ROM tiles with an exact No-Intro name and a single-system
+extension, only for an empty cover slot, and only after the user turns
+the feature on. #130 does not use `thumbnails.libretro.com`.
+
+**Documents read**
+
+| # | Document (URL) | Version | What it says that matters here |
+|-|-|-|-|
+| L1 | Repository licence metadata, GitHub API `orgs/libretro-thumbnails/repos` and `repos/libretro/libretro-thumbnails` | fetched 2026-12-27 | All 133 repositories in the `libretro-thumbnails` organization report `license: null`; there is no LICENSE file. The original `libretro/libretro-thumbnails` is archived, also with no licence. |
+| L2 | README (https://github.com/libretro-thumbnails/libretro-thumbnails) | current `master` | See L2a–L2c |
+| L3 | Issue #6 "License?" (https://github.com/libretro-thumbnails/libretro-thumbnails/issues/6) | 2017-12-04, closed 2023-06-03 | Maintainer statements on rights; see L3a |
+| L4 | Issue #173 "Request for permission to use Libretro Thumbnails in an open-source N64 project" (https://github.com/libretro-thumbnails/libretro-thumbnails/issues/173) | opened 2026-10-29, open, 0 comments | See L4a |
+| L5 | Issue #21 "Would like to post the full set as a torrent" (https://github.com/libretro-thumbnails/libretro-thumbnails/issues/21) | 2018, closed | Maintainer: "Seems like a great idea!" Informal; no licence or terms given. |
+| L6 | Libretro docs, "ROMs, Playlists, and Thumbnails" (https://docs.libretro.com/guides/roms-playlists-thumbnails/) | current | See L6a |
+| L7 | `thumbnails.libretro.com` and the RetroArch site | fetched 2026-12-27 | The server root is an empty "Index of /" listing; `/robots.txt` is 404; `retroarch.com/index.php?page=terms` has no terms (it renders the home page); the RetroArch privacy page covers advertising cookies only. No libretro terms of service for the thumbnails exist that I could find. |
+| L8 | GitHub Terms of Service (https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) | "Effective date: April 27, 2026" | See L8a–L8c |
+| L9 | GitHub Acceptable Use Policies (https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies) | current | See L9a–L9b |
+| L10 | GitHub changelog, "Updated rate limits for unauthenticated requests" (https://github.blog/changelog/2025-05-08-updated-rate-limits-for-unauthenticated-requests/) | 2025-05-08 | "These changes will apply to operations like … downloading files from raw.githubusercontent.com." No number is published for raw downloads (the REST API's unauthenticated limit is "60 requests per hour", https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). |
+
+- **L2a.** "`Named_Boxarts` are scans of the boxes or covers of games".
+- **L2b, Credits.** "The files in the repository have many different
+  sources. Thank you to the many contributors, in-game photographers,
+  scanners, collectors, sites, and site managers" (MobyGames, Fandom,
+  volunteer pull requests), and "*The game art itself and promotional
+  art originates from the work of each respective game's developers and
+  publishers.*"
+- **L2c.** "Promotional material are acceptable when no official boxart
+  is available." "Thumbnails for RetroArch, organized into separate
+  repositories by system/console".
+- **L3a, maintainers on rights.** kwyxz (repository contributor),
+  2018-01-05: "Sounds complicated, since we don't own the rights to the
+  original arts." 2019-09-24: "Screenshots are fair game, but there's no
+  way we'd be able to clear every copyright on box arts and flyers. We're
+  in a dark grey area. I agree with @RobLoach it's best not to package."
+  RobLoach (contributor), 2019-09-24: "May be best to avoid packaging the
+  thumbnails until a clear license is figured out." The issue was closed
+  in 2023 without a licence.
+- **L4a, the same question as HomeDeck's, unanswered.** A third-party
+  developer asked: "Is it permitted for an independent open-source
+  application to use the Libretro Thumbnails server to download cover
+  artwork in this way?", "Are there any restrictions regarding automated
+  downloads, caching, or the number of requests?", "Are there any
+  additional considerations regarding the copyright of the cover
+  artwork?" No maintainer has replied in two months.
+- **L6a, RetroArch's own use.** "RetroArch will connect to
+  http://thumbnails.libretro.com and retrieve the available thumbnail."
+  "RetroArch retrieves thumbnails from a server
+  (https://thumbnails.libretro.com/) that is updated periodically with
+  imports from the Libretro thumbnail repository on github." "WARNING :
+  the Playlist Thumbnails Updater process will over-write custom
+  thumbnails set by the user". Nothing addresses other clients.
+- **L8a, GitHub D.5.** "By making a repository public, you grant other
+  Users a nonexclusive, worldwide license to use, display, perform and
+  reproduce (by forking) Your Content through the Service as permitted by
+  GitHub's functionality. … If you post Content you did not create or
+  own, you are responsible for ensuring it is licensed under terms that
+  permit these uses."
+- **L8b, GitHub definition.** "Your Content" "does not include the
+  underlying Content created by others." The D.5 grant comes from the
+  uploader and covers only the uploader's rights, so it cannot license a
+  publisher's box art.
+- **L8c, GitHub H (API).** "Abuse or excessively frequent requests to
+  GitHub via the API may result in the temporary or permanent suspension
+  of your Account's access to the API."
+- **L9a, GitHub AUP §4.** No "using our servers for any form of
+  excessive automated bulk activity, to place undue burden on our servers
+  through automated means". **§6:** "You will not reproduce, duplicate,
+  copy, sell, resell or exploit any portion of the Service, use of the
+  Service, or access to the Service without our express written
+  permission."
+- **L9b, GitHub AUP §7.** "Scraping refers to extracting information
+  from our Service via an automated process, such as a bot or
+  webcrawler"; it is allowed for researchers and archivists, and never
+  for spam. Fetching a named file is not clearly "scraping information",
+  and HomeDeck is neither a researcher nor an archivist.
+
+**Who holds the rights.** Each game's developer and publisher hold the
+copyright in the box art (L2b). The repository maintainers say they do
+not own it and cannot clear it (L3a). Scanners and contributors may hold
+thin rights in their scans or edits. Nobody has granted a licence (L1).
+
+**RetroArch (first party) vs HomeDeck (third party).** RetroArch is
+libretro's own client fetching from libretro's own server, a use the
+project designed, documents and operates (L6a). That is the project's own
+decision about its own infrastructure. It does not settle the artwork
+copyright for libretro either: its own contributors call it "a dark grey
+area" (L3a). No libretro document extends any permission to other
+clients; the one public request for that (L4) is unanswered. #130 does
+not use libretro's server: it downloads from GitHub's raw host, so
+GitHub's Terms and AUP govern the access (L8–L10). GitHub's terms
+allow display "through the Service as permitted by GitHub's
+functionality", but that licence comes only from uploaders and does not
+cover the publishers' rights (L8a–L8b).
+
+**Permitted (explicitly).** Viewing and forking the public repositories
+through GitHub's functionality (L8a). Nothing else is granted.
+
+**Restricted (explicitly).** Excessive automated bulk activity on
+GitHub's servers, and reproducing or exploiting "any portion of the
+Service" without GitHub's written permission (L9a); unauthenticated
+raw downloads are rate-limited, at an unpublished level (L10).
+
+**Unclear.**
+1. Whether libretro accepts third-party clients using
+   `thumbnails.libretro.com` or the raw files; L4 asks exactly this and
+   is unanswered.
+2. Whether occasional per-file raw downloads by a desktop app count as
+   "excessive automated bulk activity" or "reproduce … any portion of the
+   Service" for GitHub. Nothing suggests a small opt-in cache does, but
+   GitHub has not said.
+3. The artwork copyright itself, which libretro cannot resolve (L3a).
+
+**Unresolved questions.** Will libretro allow other clients, and on what
+conditions (attribution, server vs raw GitHub, request limits)? Is there
+any licence for contributors' own scans and edits?
+
+**Permission request, if the owner wants certainty.** Ask the
+libretro-thumbnails maintainers (GitHub issue on
+`libretro-thumbnails/libretro-thumbnails`, or the libretro forum /
+Discord): "May HomeDeck, a free open-source launcher, on its user's
+opt-in, download `Named_Boxarts` PNGs for exact No-Intro names (from
+`thumbnails.libretro.com` or raw GitHub, whichever you prefer), cache
+them on the user's device for display only, never redistribute them,
+credit libretro-thumbnails, and keep to one request per game? Are there
+limits or attribution you require?" Their answer can cover only the
+project's own contribution and server; it cannot license publishers' box
+art (their own words in L3a). Asking publishers is impractical.
+
+#### 3. Overall
+
+| | Steam CDN | libretro-thumbnails (raw GitHub) |
+|-|-|-|
+| Explicit permission for a third-party app | None | None (no licence on any repository) |
+| Explicit restriction | SSA §2.G (copy/reproduce without written consent), §4.C (Automation "in any manner") if CDN images are "Content and Services" | GitHub AUP §4 / §6 (bulk automation, reproducing the Service), raw rate limits |
+| Rights holder of the art | Each game's developer / publisher (licensed to Valve under a non-public agreement) | Each game's developer / publisher; maintainers disclaim ownership |
+| First-party precedent | The Steam client caches the same images for the user's own library | RetroArch fetches from libretro's own server |
+| Maintainer statement on third-party use | None found | Unanswered request (#173); "dark grey area" (#6) |
+| Who to ask | Valve (Steam Support / Valve legal) | libretro-thumbnails maintainers (they cannot license the art itself) |
+
+**What this changes for #130 (owner decision).** Step 1 said neither
+source grants an explicit licence. This review makes that firmer:
+neither does, the Steam Subscriber Agreement's September 2026 revision
+added a broad automation clause, and libretro's own contributors call the
+box art a grey area. Options, lowest risk first:
+
+1. **Ship M98 without online sources.** Keep the plumbing (off by default,
+   cache, peers, tests) but no provider. The existing M65 local Steam
+   cache keeps working.
+2. **Ask first.** Keep #130 unmerged, or merged with the providers
+   disabled, until Valve and libretro answer the requests above.
+3. **Accept the grey area.** Merge as is: opt-in, the user's own games
+   only, a local display cache only, no redistribution, minimal requests.
+   The risk is Valve objecting under §2.G / §4.C, or GitHub
+   rate-limiting or objecting to raw use; the user-facing failure mode is
+   simply "no art".
+
+My recommendation is option 2. Merging with the providers disabled costs
+little, and an answer from either party removes the main uncertainty.
+I took no action on any option.
