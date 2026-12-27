@@ -67,6 +67,20 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (message != WM_ENTERIDLE && !win32_.PickingFile()) {
     DrainFlutterTaskRunner(/*force_wake=*/true);
   }
+  // M97 (Ally #129 RA3): keyboard focus never rests on the top-level window.
+  // Activation can leave it here (a WM_ACTIVATE handled before the template's
+  // SetFocus(child)); the Flutter view then had no keyboard focus, which a
+  // focus guard or a screen reader sees although HomeDeck is foreground.
+  // Hand it to the view at once, before plugins see the message.
+  if (message == WM_SETFOCUS) {
+    HWND view = flutter_controller_ && flutter_controller_->view()
+                    ? flutter_controller_->view()->GetNativeWindow()
+                    : nullptr;
+    if (view != nullptr && view != hwnd && IsWindowVisible(view)) {
+      SetFocus(view);
+      return 0;
+    }
+  }
   if (message != WM_HOMEDECK_SHOW_RESCANNING &&
       message != WM_HOMEDECK_KICK_EMPTY_RESCAN &&
       message != WM_HOMEDECK_CONFIRM_BUSY_INVOKE &&
@@ -370,7 +384,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     HWND child = flutter_controller_ && flutter_controller_->view()
                      ? flutter_controller_->view()->GetNativeWindow()
                      : nullptr;
-    if (child != nullptr && GetFocus() != child) {
+    // Real keyboard input goes to the focused view's own window proc, so a
+    // key that reaches the top-level was posted here: forward it.
+    if (child != nullptr) {
       return SendMessage(child, message, wparam, lparam);
     }
   }

@@ -4200,35 +4200,34 @@ void HomedeckWin32::SetRetroPeers(int64_t seq, bool row_visible,
 }
 
 void HomedeckWin32::RestoreRetroViewFocus(const char* action) {
-  // M97 (Ally #129 RA3): the sign-in sheet types through the keyboard, so
-  // after a peer Invoke (Sign in / Next / Submit / Sign out) keyboard focus
-  // must be on the Flutter view whenever HomeDeck is the foreground window,
-  // whatever held it (a UIA client, a screen reader, an earlier activation).
+  // M97 (Ally #129 RA3) diagnostics only: the sign-in sheet types through
+  // the keyboard, so at a RetroAchievements peer action the Flutter view
+  // should hold keyboard focus whenever HomeDeck is foreground (the top-
+  // level window forwards WM_SETFOCUS to it; peers refuse focus). If it
+  // does not, trace who holds it. Focus is not moved here: doing it inside
+  // the Invoke reordered the view-focus event with the action (sign-out
+  // state reached UIA ~15 s late in CI at fcf53b3).
   HWND top = window_ != nullptr ? window_->GetHandle() : nullptr;
   if (top == nullptr || GetForegroundWindow() != top) {
     return;
   }
   HWND view = FindWindowExW(top, nullptr, L"FLUTTERVIEW", nullptr);
-  if (view == nullptr) {
-    return;
-  }
   HWND focus = GetFocus();
-  if (focus == view) {
+  if (view == nullptr || focus == view) {
     return;
   }
   wchar_t holder[64] = L"none";
   if (focus != nullptr) {
-    GetClassNameW(focus, holder, static_cast<int>(sizeof(holder) / sizeof(holder[0])));
+    GetClassNameW(focus, holder,
+                  static_cast<int>(sizeof(holder) / sizeof(holder[0])));
   }
-  SetFocus(view);
   // Window class names are ASCII; keep the trace line plain.
   std::string from;
   for (const wchar_t* c = holder; *c != L'\0'; ++c) {
     from.push_back(*c < 0x80 ? static_cast<char>(*c) : '?');
   }
   AppendScanTrace(std::string("retro_peer_focus action=") + action +
-                  " restored=" + (GetFocus() == view ? "1" : "0") +
-                  " from=" + from);
+                  " view=0 holder=" + from);
 }
 
 void HomedeckWin32::NotifyRetroPeer(const char* action) {

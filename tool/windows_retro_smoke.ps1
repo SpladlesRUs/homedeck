@@ -468,6 +468,10 @@ try {
   NoDispatch 'run3'
   Stop-HomeDeck
   NoSecretsOnDisk 'final'
+  # Ally #129 RA3: at every RetroAchievements peer action the Flutter view
+  # held keyboard focus (HomeDeck traces the holder when it does not).
+  $holders = @(Get-Content $trace -ErrorAction SilentlyContinue | Select-String -SimpleMatch 'retro_peer_focus')
+  Check 'peer_actions_view_focused' ($holders.Count -eq 0) ("retro_peer_focus lines: {0}" -f (($holders | ForEach-Object { $_.Line }) -join ' | '))
   # Diagnostics: HomeDeck's own RetroAchievements / focus trace lines (kinds
   # and booleans only; no user name or key ever reaches the trace).
   try {

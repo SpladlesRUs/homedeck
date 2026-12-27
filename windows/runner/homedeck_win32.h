@@ -744,8 +744,8 @@ class HomedeckWin32 {
                      const std::wstring& status, bool typing);
   void NotifyRetroPeer(const char* action);
   // Before a RetroAchievements peer acts: if HomeDeck is foreground and the
-  // Flutter view does not hold keyboard focus, give it back (trace
-  // `retro_peer_focus action=<a> restored=<0|1> from=<class>`).
+  // Flutter view does not hold keyboard focus, trace who does
+  // (`retro_peer_focus action=<a> view=0 holder=<class>`; diagnostics only).
   void RestoreRetroViewFocus(const char* action);
 
   // M96 Settings "Display" (x slots 241-244; 240 is native-trace-state,
