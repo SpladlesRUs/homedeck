@@ -1,0 +1,24 @@
+name: audioplayers_windows
+description: >-
+  HomeDeck's patched copy of audioplayers_windows 4.4.1 (Windows implementation
+  of audioplayers). See HOMEDECK_PATCH.md for the shutdown fix.
+version: 4.4.1+homedeck.1
+homepage: https://github.com/bluefireteam/audioplayers
+repository: https://github.com/bluefireteam/audioplayers/tree/master/packages/audioplayers_windows
+publish_to: none
+
+flutter:
+  plugin:
+    implements: audioplayers
+    platforms:
+      windows:
+        pluginClass: AudioplayersWindowsPlugin
+
+dependencies:
+  audioplayers_platform_interface: ^7.2.0
+  flutter:
+    sdk: flutter
+
+environment:
+  sdk: ^3.6.0
+  flutter: ">=3.44.0"
