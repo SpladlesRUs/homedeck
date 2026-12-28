@@ -268,7 +268,7 @@ try {
   }
 }
 if ($failures.Count -gt 0) {
-  Write-Host ("FAILED: {0}" -f ($failures -join ', '))
+  Write-Host ("SHUTDOWN_SMOKE FAIL: {0}" -f ($failures -join ', '))
   exit 1
 }
-Write-Host 'Shutdown smoke passed'
+Write-Host 'SHUTDOWN_SMOKE PASS'
