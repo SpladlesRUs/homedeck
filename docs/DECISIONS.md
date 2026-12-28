@@ -6916,7 +6916,7 @@ the SteamGridDB-shaped `tool/autoart_fake_server.ps1` on 127.0.0.1 and a
 synthetic key written to (and removed from) the Credential Manager target;
 the script refuses to run if that target already holds a credential.
 
-## Shutdown crash at exit with music playing (patched audioplayers_windows)
+### Shutdown crash at exit with music playing (patched audioplayers_windows)
 
 The Ally run of #130 at 52007ec recorded a crash at 24 of 29 HomeDeck process
 ends, on main ec33824 and #130 alike. Each was a UI process (never the trace
