@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:homedeck/core/achievement_notify.dart';
 import 'package:homedeck/core/appearance.dart';
+import 'package:homedeck/core/auto_art.dart';
 import 'package:homedeck/core/autostart.dart';
 import 'package:homedeck/core/border_colors.dart';
 import 'package:homedeck/core/collection_name_entry.dart';
@@ -200,6 +201,13 @@ class HomeScreen extends StatefulWidget {
   /// Last M96 Settings "Display" row peer Names computed (empty = hidden):
   /// `settings-button-hints`, `settings-system-status`; read by tests.
   static List<String> displayRowPeerNames = const ['', ''];
+
+  /// Last M98 `autoart-state` Name computed; read by tests.
+  static String autoArtPeerStatus = '';
+
+  /// Last M98 Settings "Artwork" row peer Names computed (empty = hidden):
+  /// `settings-autoart-toggle`, `settings-autoart-run`; read by tests.
+  static List<String> autoArtRowPeerNames = const ['', ''];
 
   /// Last M96 `display-geometry` Name measured (e.g. `bell=816,29,18,18
   /// title=602,14,76,26 … back=15,700,140,30 select=…`); read by tests.
@@ -606,6 +614,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     _library.addListener(_onLibrary);
     _library.art.addListener(_onArt);
+    _library.autoArt.addListener(_onAutoArt);
     _library.recents.addListener(_onRecents);
     _library.collections.addListener(_onCollections);
     _library.searchHistory.addListener(_onSearchHistory);
@@ -644,6 +653,8 @@ class _HomeScreenState extends State<HomeScreen> {
     WindowsNativeBridge.onRightStickPeer = _rightStickPeerFromNative;
     WindowsNativeBridge.onDisplayPeer = _displayPeerFromNative;
     WindowsNativeBridge.onRetroPeer = _retroPeerFromNative;
+
+    WindowsNativeBridge.onAutoArtPeer = _autoArtPeerFromNative;
     WindowsNativeBridge.onRomFolderPeer = _romFolderPeerFromNative;
     WindowsNativeBridge.onMotionPeer = _motionPeerFromNative;
     PageMotion.onPlayed = _pageMotionPlayed;
@@ -853,6 +864,21 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (WindowsNativeBridge.onDisplayPeer == _displayPeerFromNative) {
       WindowsNativeBridge.onDisplayPeer = null;
+    }
+    if (WindowsNativeBridge.onAutoArtPeer == _autoArtPeerFromNative) {
+      WindowsNativeBridge.onAutoArtPeer = null;
+    }
+    HomeScreen.autoArtPeerStatus = '';
+    HomeScreen.autoArtRowPeerNames = const ['', ''];
+    if (Platform.isWindows && _sentAutoArtPeers.isNotEmpty) {
+      unawaited(
+        WindowsNativeBridge.setAutoArtPeers(
+          rowVisible: false,
+          toggleName: '',
+          runName: '',
+          status: '',
+        ),
+      );
     }
     _displayGeometryTimer?.cancel();
     HomeScreen.displayPeerStatus = '';
@@ -1192,6 +1218,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _status.stop();
     _library.removeListener(_onLibrary);
     _library.art.removeListener(_onArt);
+    _library.autoArt.removeListener(_onAutoArt);
     _library.recents.removeListener(_onRecents);
     _library.collections.removeListener(_onCollections);
     _library.searchHistory.removeListener(_onSearchHistory);
@@ -3577,6 +3604,84 @@ class _HomeScreenState extends State<HomeScreen> {
       _healJumpBack();
       _syncRecentsPeers();
       _syncJumpBackPeers();
+    }
+  }
+
+  /// M98: the downloader's counters changed (Settings summary, peers).
+  void _onAutoArt() {
+    if (mounted) {
+      setState(() {});
+      _syncAutoArtPeers();
+    }
+  }
+
+  String _sentAutoArtPeers = '';
+
+  /// M98 peers: `autoart-state` always, and the two Settings rows while
+  /// Settings is open. Counts and fixed words only (never a URL or key).
+  void _syncAutoArtPeers() {
+    final auto = _library.autoArt;
+    final enabled = _library.state.autoArtwork;
+    final status = autoArtStatus(
+      enabled: enabled,
+      counts: auto.counts,
+      last: auto.last,
+    );
+    final rowVisible = _settingsOpen && _failure == null;
+    final names = rowVisible
+        ? [
+            autoArtToggleName(enabled),
+            autoArtRunName(enabled: enabled, running: auto.running),
+          ]
+        : const ['', ''];
+    HomeScreen.autoArtPeerStatus = status;
+    HomeScreen.autoArtRowPeerNames = names;
+    final signature = '$status|${names.join('|')}';
+    if (!Platform.isWindows || signature == _sentAutoArtPeers) {
+      return;
+    }
+    _sentAutoArtPeers = signature;
+    unawaited(
+      WindowsNativeBridge.setAutoArtPeers(
+        rowVisible: rowVisible,
+        toggleName: names[0],
+        runName: names[1],
+        status: status,
+      ),
+    );
+  }
+
+  /// M98 Settings "Automatic artwork" switch (A / Enter / tap) and its
+  /// peer. Focus, tab and Settings stay; nothing launches.
+  void _setAutoArtwork(bool value) {
+    if (value == _library.state.autoArtwork) {
+      return;
+    }
+    _click(UiClick.select);
+    ScanTrace.write('autoart_set ${value ? 'on' : 'off'}');
+    unawaited(_library.setAutoArtwork(value));
+  }
+
+  /// M98 "Download missing artwork now" (ignored while off).
+  void _runAutoArt() {
+    if (!_library.state.autoArtwork) {
+      return;
+    }
+    _click(UiClick.select);
+    _library.autoArt.runNow();
+  }
+
+  /// Native Invoke on an Artwork row peer: `toggle` or `run`. Only while
+  /// Settings is open.
+  void _autoArtPeerFromNative(String row) {
+    if (!mounted || !_settingsOpen || _failure != null) {
+      return;
+    }
+    switch (row) {
+      case 'toggle':
+        _setAutoArtwork(!_library.state.autoArtwork);
+      case 'run':
+        _runAutoArt();
     }
   }
 
@@ -11867,6 +11972,9 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
     _library.art.active = artActive;
+    // M98 downloads use the same gate: never during a scan (M60 rescan
+    // included) or on an empty library.
+    _library.autoArt.gate = artActive;
     // Recents IO uses the same gate: never during a scan or on empty.
     _library.recents.active = artActive;
     _library.collections.active = artActive;
@@ -11918,6 +12026,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _syncRightStickPeers();
         _syncDisplayPeers();
         _syncRetroPeers();
+
+        _syncAutoArtPeers();
         _syncRomFolderPeers();
         _syncMotionPeers();
         _syncTileMenuPeer();
@@ -12336,6 +12446,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         retroMessage: _retroMessage,
                         onRetroFocusLost: _retroFocusLost,
                         retroFocusNode: _retroFocus,
+
+                        autoArtwork: _library.state.autoArtwork,
+                        onAutoArtwork: _setAutoArtwork,
+                        onRunAutoArt: _runAutoArt,
+                        autoArtSummary: autoArtSummary(
+                          enabled: _library.state.autoArtwork,
+                          counts: _library.autoArt.counts,
+                          last: _library.autoArt.last,
+                        ),
                         pageTransition: _library.state.pageTransition,
                         onPageTransition: _setPageTransition,
                         animateHeroes: _library.state.animateHeroes,

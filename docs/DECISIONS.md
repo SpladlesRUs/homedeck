@@ -6192,3 +6192,726 @@ and raised UIA events, which can pump messages. The newer call ran nested
 inside it, and the interrupted older call then wrote its stale Name last.
 It now writes `retro-state` first and stops as soon as a newer call has
 run.
+
+### M98 Automatic artwork: provider research (Step 1, 2026-12-27)
+
+**Question.** Which sources could fill *empty* art slots automatically,
+with no new registration, cost or account decision by the owner? Checked
+on 2026-12-27 against each provider's own pages (quoted). The checks were
+read-only HTTP requests from the Orca Mac during research; HomeDeck code,
+tests and CI make no such requests.
+
+| Provider | API / endpoints | Key / registration / cost | Rate limits | Licence / permission for automatic download and caching | Match method |
+|-|-|-|-|-|-|
+| **Steam public CDN** (`shared.steamstatic.com/store_item_assets/steam/apps/<appid>/library_600x900.jpg`, `library_hero.jpg`, `logo.png`) | Plain HTTPS GET, no API. Legacy unhashed paths; newer apps only publish hashed paths (`…/<appid>/<hash>/library_600x900.jpg`, seen on SteamDB) and the legacy path returns 404 (checked: appid 1145350 → 200 for all three; appid 3505060 → 404). | None. | None published; responses carry `cache-control: max-age=315360000, public`. | No explicit grant for third-party apps. [Steam Web API Terms](https://steamcommunity.com/dev/apiterms) license "Steam Data" to "end users for their personal use", do not mention images, and say "All rights not explicitly granted are reserved". [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) §2.A "personal, non-commercial use". These are the same publisher-supplied library assets the Steam client itself downloads into `appcache/librarycache` for the user's owned games, which HomeDeck already reads locally. | Exact Steam appid from the game's own `steam://rungameid/<appid>` target. No title search. |
+| **libretro-thumbnails** (GitHub `libretro-thumbnails/<System>` repos, served raw from `raw.githubusercontent.com/libretro-thumbnails/<System_repo>/master/Named_Boxarts/<name>.png`; RetroArch's default host `thumbnails.libretro.com` returned 404 even for files present in the repos on 2026-12-27) | Plain HTTPS GET of a static PNG. `Named_Boxarts` / `Named_Snaps` / `Named_Titles`; "The online thumbnail repositories do not contain logo collections." ([docs](https://docs.libretro.com/guides/roms-playlists-thumbnails/)) | None (GitHub account only for contributing). | None published by libretro; GitHub's raw host applies its own unauthenticated limits (undocumented). | No licence file (`LICENSE` 404; GitHub API `license: null` for the system repos). The README credits the art to "each respective game's developers and publishers". RetroArch, a GPL front-end, downloads and caches these automatically by design. | Exact No-Intro name (the ROM filename stem; `&*/:`<>?\|"` → `_`) plus a system known from an unambiguous ROM extension. RetroArch 1.17+ also tries "name with everything from the first bracket removed": that is fuzzy and HomeDeck does not do it. |
+| **SteamGridDB API v2** (`/games/steam/{appid}`, `/grids/steam/{appid}`, `/heroes/…`, `/logos/…`; [OpenAPI 2.10.0](https://www.steamgriddb.com/static/openapi.yml)) | JSON API, then CDN download. Steam appid lookup is exact. | Per-user API key from a free account ("Generate an API key here", Bearer token). #97 already stores a user-entered key in Windows Credential Manager. | None published in the spec. | [Terms of Use](https://www.steamgriddb.com/terms) (effective 2019-07-31): users may not "make any automated use of the Site, the Service or the related systems" and may use it only for "personal, non-commercial use solely as permitted by the normal functionality of the Service". A background downloader conflicts with the first clause. Community art, user-uploaded. | Exact (platform id), or title search (fuzzy). |
+| **IGDB** (Twitch) | v4 POST API with `external_games` (steam uid). | Twitch account with 2FA plus a registered app (client id and **secret**, which a shipped desktop app cannot keep secret). "Free for non-commercial usage under the terms of the Twitch Developer Service Agreement"; "commercial partnership" otherwise ([docs](https://api-docs.igdb.com/)). | 4 requests/s, 8 open. | By agreement only. | Title search or external id. |
+| **ScreenScraper** | `jeuInfos.php` with crc/md5/sha1 + size. | Developer id/password requested from the site, user account optional. | Per-user quotas by contribution level. | Site content "Creative Commons Attribution-NonCommercial-ShareAlike 4.0"; integration limited to free apps (summary of the dev page, not verified verbatim). | ROM hash (exact). |
+| **TheGamesDB** | REST v1 (Swagger shell only was readable). | API key requested via their forum. | Monthly allowance per key. | Not readable. | Title search / platform id. |
+| **RAWG** | REST with key. | API key; [terms](https://rawg.io/tos_api) require attribution and a backlink, "No data redistribution". | 20,000 requests / month free. | Attribution required. | Title search. |
+| **GOG public product API / Xbox display catalog / Epic** | Undocumented public JSON (GOG `api.gog.com/products/<id>`, Microsoft `displaycatalog`) or authenticated only (Epic). | None (GOG, Microsoft) / Epic account. | Unpublished. | Unpublished, unofficial endpoints. | Store product id. Not used: no documented contract. |
+
+**Recommendation (taken).** The two sources that need no registration,
+key, cost or account decision and match exactly:
+
+1. **Steam public CDN** for games whose target is a Steam appid, filling
+   only the cover, hero and logo slots that Steam's own local cache, the
+   user's grid folder and HomeDeck's custom art leave empty (a Steam game
+   the user has not opened in the Steam client often has none cached).
+2. **libretro-thumbnails** (raw GitHub) for ROM tiles whose file name is
+   an exact No-Intro name (it has a `(Region…)` group) and whose system is
+   known from a single-system extension (`.nes .sfc .smc .n64 .z64 .v64 .gb
+   .gbc .gba .nds .md .gen .smd .sms .gg .pce .a26 .lnx .ws .ngp`). Disc
+   images and archives (`.iso .bin .cue .chd .cso .pbp .zip .7z …`) name no
+   single system and are skipped as uncertain. Cover slot only.
+
+Every other source needs an owner-side registration or key (IGDB,
+ScreenScraper, TheGamesDB, RAWG) or relies on unofficial endpoints. **SteamGridDB is not used
+automatically**: its terms forbid "any automated use", so it stays the
+explicit, per-cover Manage Media flow from #97 and M98 reads no
+credential at all (no second key store). Revisiting that needs written
+permission from SteamGridDB, which is an owner decision and not part of
+M98.
+
+**Licence posture (for the owner's awareness, not a blocker under the
+milestone's rule).** Neither chosen source grants an explicit licence for
+third-party automatic download. Both serve publisher-made art that the
+user's own client software already downloads (the Steam client for owned
+games; RetroArch for ROM playlists). HomeDeck keeps the art in a local
+cache for the user's own display only, never redistributes it, and the
+feature is off unless the user turns it on.
+
+### M98 Settings "Automatic artwork" (opt-in)
+
+**What.** Settings → **Artwork** (after Display and RetroAchievements): an "Automatic artwork"
+switch, off by default ("Optional. Uses the internet to fill missing
+covers for Steam games and ROMs. Your own artwork is never replaced"),
+and a "Download missing artwork now" row with a one-line summary. Only
+"on" is saved (`autoArtwork: true`); a missing or non-bool value is off.
+Sources and matching are the Step 1 recommendation above.
+
+- **Off is today, exactly.** While off: no HTTP client is constructed, no
+  request is planned, `art-auto` is never read, and every art fingerprint
+  is the pre-M98 string (`ArtQuery.fingerprint` is unchanged;
+  `autoFingerprint` adds `|auto-v1|<romPath>` only while on), so index
+  entries and resolution are byte-for-byte the old ones. Under `flutter
+  test`, and on every non-Windows host, the production client refuses
+  each request before a socket opens. Turning it off again stops reading
+  the cache at once (tiles go back to what they showed before); the files
+  stay for a later "on".
+- **Only empty slots, manual always wins.** Downloads go to their own
+  cache, `<support>/art-auto/steam/<appid>/<slot>.png` and
+  `art-auto/libretro/<sha256(system/name)>/cover.png`, apart from the
+  user's art (`art/games/<sha256(id)>/`, legacy title folders). Resolution
+  order is unchanged and auto art is consulted last, per slot: a slot is
+  filled only when it has no user override, no Manage Media reset marker
+  (`<slot>.default`, treated as a manual choice) and no store art (Steam
+  grid / librarycache, GOG webcache); the extracted exe icon standing in
+  for a cover counts as empty. `GameArt.autoSlots` records which slots
+  came from the cache (`ArtSource.online`, "automatic download" in Manage
+  Media), and each cached file has a `<slot>.source` provenance line. The
+  planner skips (and counts as `skipped_manual`) every slot the user
+  filled or reset, so it is never even requested; a later Manage Media
+  choice simply wins on the next resolve. Nothing in M98 writes, moves or
+  deletes anything outside `art-auto`.
+- **Exact matches only.** Steam appid from the game's own `steam://`
+  target; ROMs by exact No-Intro file name (a title plus a `(…)` group;
+  `&*/:`<>?\|"` → `_` as libretro does) and a single-system extension.
+  Disc images and archives (`ambiguous_system`), bare names
+  (`not_exact_name`) and names without an extension download nothing and
+  are counted as `skipped_uncertain` with that reason code in the trace
+  (`autoart_plan … reasons=ambiguous_system=1`), never a title or path.
+  There is no title search and no "strip the brackets" fallback.
+- **Transport.** Allowlisted origins only: `https://shared.steamstatic.com`
+  under `/store_item_assets/steam/apps/` and
+  `https://raw.githubusercontent.com` under `/libretro-thumbnails/`, port
+  443, no query, no user info; or, from `HOMEDECK_AUTOART_BASE_URL`, an
+  `http://127.0.0.1:<port>` / `[::1]` fake (anything else is ignored, so
+  the override can never aim HomeDeck at another remote host). No
+  redirects, no credentials or cookies, `Accept-Encoding: identity`,
+  10 s connect / 25 s whole request, 12 MiB declared and streamed limit,
+  `image/png` / `image/jpeg` only (other types are not read). Bodies are
+  decoded on a worker (static PNG/JPEG, dimensions checked before pixels,
+  ≤ 4096 px, ≤ 8 M pixels, one frame) and re-encoded as PNG (hero ≤ 1920
+  px, others ≤ 1200 px), so only plain pixels are stored; then written
+  atomically (`.part`, flush, rename). The cache is capped at 256 MiB,
+  oldest images trimmed first, only inside `art-auto`.
+- **Minimal requests, never in the way.** One background pass per session
+  once the existing art gate opens (scans committed, library not empty:
+  the M60 rescan and every scan hold it), plus "Download missing artwork
+  now". A slot already cached, filled or recorded as missing
+  (`<slot>.miss` after a 404/410) is not requested; only the explicit
+  action asks again for misses. Duplicate appids share one request. Two
+  requests at most in flight; HTTP runs asynchronously on the UI isolate
+  (sockets never block it), planning, decoding and writes run off-thread;
+  launches and scans are not touched. 429/503: Retry-After (≤ 60 s) else
+  2 s / 4 s, three tries, then that provider stops for the pass (over
+  60 s stops at once). A connection failure stops the pass at once; two
+  timeouts in a row do too. Failures only change counters and the summary
+  line ("Stopped: no connection. N downloaded.", "Paused by the server…",
+  "N downloaded, N not found, N uncertain skipped.").
+- **No keys at all.** Both sources are keyless; M98 reads no credential and
+  adds no credential store. The SteamGridDB key from #97 is not used
+  (see Step 1). Traces carry counts and reason codes only (`autoart_set`,
+  `autoart_enabled`, `autoart_run_now`, `autoart_plan`, `autoart_done`);
+  no URL, host, appid, title or path is logged or put in UIA.
+- **Peers (native, x 260-262; 250-252 are M97's, 263-269 spare).**
+  `settings-autoart-toggle` and `settings-autoart-run` Buttons while
+  Settings is open (Invoke = A on the row; Names `Automatic artwork:
+  On|Off`, `Download missing artwork now: Off|Ready|Running`) and
+  `autoart-state` Text always (`enabled=<yes|no> queued=N fetched=N
+  skipped_uncertain=N skipped_manual=N requests=N last=<idle|running|done|offline|rate_limited>`;
+  `requests` counts the session, the rest the last pass). MethodChannel
+  `setAutoArtPeers {rowVisible, toggleName, runName, status, seq}` and
+  `autoArtPeer <toggle|run>` back to Dart.
+- **Rows keep their height.** The switch's description is the same for
+  both values and the summary is one ellipsized line, so no value, label
+  or summary change resizes a row; tests check the whole focused row
+  inside the Settings viewport after every frame of each change (keys
+  and peers) at 1280×800 @ 1 and 960×600 @ 1.5.
+
+A review of the first draft (widget test) found a real race: with two
+workers, one could take the last job while the other waited at the closed
+scan gate, and the second then failed on an empty queue and ended the pass
+as "offline". The worker now re-checks the queue after the gate; a core
+regression test fails without the check.
+
+Tests: `test/core/auto_art_test.dart` (matching and reason codes, URL
+allowlist and loopback override, fake-client success / not found / miss
+memory / ambiguous / rate limited / offline / timeout / bad content type /
+oversize / concurrency / scan gate / gate race, user overrides, reset
+markers and store art kept, including after a re-resolve in a new cache,
+offline second session with zero requests showing the cached art, atomic
+writes and the cap, zero network and unchanged fingerprints while off, log
+scrub of traces and the peer, and `IoAutoArtClient` against a local
+`HttpServer` on 127.0.0.1: redirects not followed, types, streamed
+oversize, Retry-After, closed port = offline);
+`test/ui/autoart_settings_test.dart` (rows, peers only while Settings is
+open, D-pad + A and peer toggling, zero clients while off through a full
+app session, containment at both sizes). CI adds
+`tool/windows_autoart_smoke.ps1` with `tool/autoart_fake_server.ps1`
+(127.0.0.1 only). Checklist: `docs/proof/m98-ally-checklist.md`.
+
+### M98 source terms review: Steam public CDN and libretro-thumbnails (owner request, 2026-12-27)
+
+**Scope and method.** The owner asked for an in-depth check of both online
+sources in PR #130 before anything else on the PR. All pages below were
+fetched read-only on 2026-12-27, from the public web or (for GitHub
+issues and repository metadata) the public GitHub API. No account was
+registered, nobody was contacted, and no artwork was downloaded. Quotes
+are verbatim. This is a reading of public documents for a product
+decision, not legal advice. No product code changed for this review.
+
+#### 1. Steam public CDN
+
+**What #130 requests.**
+`https://shared.steamstatic.com/store_item_assets/steam/apps/<appid>/library_600x900.jpg`,
+`…/library_hero.jpg` and `…/logo.png`, only for an appid taken from a
+game's own `steam://` launch target, only for slots that are still empty,
+and only after the user turns the feature on. #130 does not call the
+Steam Web API (`api.steampowered.com`) or the store `appdetails`
+endpoint, and it sends no key.
+
+**Documents read**
+
+| # | Document (URL) | Version | What it says that matters here |
+|-|-|-|-|
+| S1 | Steam Subscriber Agreement (https://store.steampowered.com/subscriber_agreement/) | "This Agreement was last updated on September 10, 2026 ("Revision Date")" | See S1a–S1e |
+| S2 | Steam Web API Terms of Use (https://steamcommunity.com/dev/apiterms) | "Last updated July 2010" | See S2a–S2b |
+| S3 | Valve Site Terms of Use (https://www.valvesoftware.com/en/legal) | undated | See S3a |
+| S4 | Steam Legal Info (https://store.steampowered.com/legal/) | © 2026 | "All other trademarks are property of their respective owners." Copyright claims go through Valve's notice page. |
+| S5 | Steamworks, Library Assets (https://partner.steamgames.com/doc/store/assets/libraryassets) | current | Library Capsule: "Please use the key art and logo that is being used for any retail boxes or marketing." "Library Assets are only visible for applications that have a published store page on Steam." |
+| S6 | Steamworks, Steam Branding Guidelines (https://partner.steamgames.com/doc/marketing/branding) | current | Covers the Steam logo and marks only: "The Steam logo may not be used in any manner that might imply that any non-Valve materials are sponsored, endorsed, licensed by, or affiliated with Valve." Nothing about game art. |
+| S7 | Steamworks, Onboarding (https://partner.steamgames.com/doc/gettingstarted/onboarding) | current | "You will also need to electronically sign the Non Disclosure Agreement and the Steam Distribution Agreement." The Distribution Agreement, where publishers license their art to Valve, is not public. |
+| S8 | `robots.txt` on the CDN hosts | fetched 2026-12-27 | `shared.steamstatic.com`, `shared.cloudflare.steamstatic.com`, `cdn.cloudflare.steamstatic.com`, `shared.akamai.steamstatic.com`, `steamcdn-a.akamaihd.net`: all 404 (no robots file). `store.steampowered.com/robots.txt` disallows only specific paths (`/share/`, `/widget/`, `/email/` …). |
+
+- **S1a, definition (§1.B).** "The Steam client software and any other
+  software, content, and updates you download or access via Steam,
+  including but not limited to Valve or third-party video games and
+  in-game content, … are referred to in this Agreement as "Content and
+  Services"".
+- **S1b, licence (§2.A).** "Valve hereby grants, and you accept, a
+  non-exclusive license and right, to use the Content and Services for
+  your personal, non-commercial use … To make use of the Content and
+  Services, you must have a Steam Account and you may be required to be
+  running the Steam client".
+- **S1c, ownership (§2.F).** "All title, ownership rights and
+  intellectual property rights in and to the Content and Services and any
+  and all copies thereof, are owned by Valve and/or its or its
+  affiliates' licensors. All rights are reserved, except as expressly
+  stated herein."
+- **S1d, restrictions (§2.G).** "you may not, in whole or in part, copy,
+  photocopy, reproduce, publish, distribute … the Content and Services …
+  without the prior consent, in writing, of Valve. You are entitled to use
+  the Content and Services for your own personal use, but you are not
+  entitled to: (i) sell … or transfer reproductions of the Content and
+  Services to other parties … (iii) exploit the Content and Services or
+  any of its parts for any commercial purpose".
+- **S1e, automation (§4.C, new in the September 2026 revision).** "You
+  may not use any form of scripts, bots, macros, or other
+  non-human-controlled systems ("Automation") to interact with Content
+  and Services on Steam in any manner, including but not limited to:
+  Automating the Steam account creation process, Faking gameplay
+  statistics …, Earning rewards or progress without genuine user input,
+  Participating in adjudication systems …". §4.D: "Valve may restrict or
+  terminate your Account(s) or a particular Subscription for any conduct
+  or activity that is … Automation".
+- **S1f, fan art (§2.D)** covers only "content from Valve games", and
+  "If you incorporate any third-party content … you must be sure to
+  obtain all necessary rights from the owner of that content." It grants
+  nothing for third-party games' art.
+- **S2a, Web API scope.** "The Steam Web APIs are Valve's service allowing
+  licensees to retrieve certain data regarding Steam and games available
+  via Steam ("Steam Data")"; licensees may "distribute Steam Data to end
+  users for their personal use via your Application". Images and CDN
+  hosts are not mentioned. The licence requires an API key ("You agree to
+  keep your Steam Web API key confidential") and caps use at "one hundred
+  thousand (100,000) calls to the Steam Web API per day".
+- **S2b.** "You may not use the Steam Web API or Steam Data in any way
+  that violates the Steam Subscriber Agreement." "All rights not
+  explicitly granted are reserved" (§9 Intellectual Property).
+- **S3a, Valve Site Terms** (valvesoftware.com only): "Materials"
+  include "any images, logos, designs"; the licence is to "download to
+  one (1) computer, solely for your personal use, one (1) copy of any
+  Materials … for the duration of your next session of using the Site";
+  you may not "use or transmit any Materials on or to any other Web site
+  or network". Whether these terms reach the Steam CDN hosts is not
+  stated.
+- **No Valve statement found** on third-party launchers using CDN art,
+  on automated requests to the CDN hosts, or on a CDN rate limit. A web
+  search (2026-12-27) found only community projects that fetch the same
+  URLs, for example a pull request whose author confirmed the endpoint by
+  testing, not by any Valve policy
+  (https://github.com/gascarcella/psxstack/pull/98), and community rate
+  figures for the separate store API that are not from Valve.
+
+**Who holds the rights.** Each game's library art is the developer's or
+publisher's key art, uploaded by them (S5: "the key art and logo that is
+being used for any retail boxes or marketing"). Valve's own documents
+describe ownership as "Valve and/or its or its affiliates' licensors"
+(S1c), and the licence Valve receives from publishers is in the
+non-public Steam Distribution Agreement (S7). Valve holds the Steam marks
+(S4, S6) and the art of Valve's own games (S1f).
+
+**Permitted (explicitly).** A Steam subscriber's own personal,
+non-commercial use of Content and Services through Steam (S1b, S1d).
+In practice, the Steam client downloading and caching these images for
+the user's library. HomeDeck already reads that local cache (M65), which
+needs no network request.
+
+**Restricted (explicitly).** Copying, reproducing, publishing or
+distributing Content and Services without Valve's written consent (S1d).
+Any automated interaction with Content and Services on Steam "in any
+manner" (S1e). Commercial exploitation (S1d). Implying endorsement through
+Steam marks (S6).
+
+**Unclear.**
+1. Whether publicly served CDN library images are "Content and Services"
+   ("any … content … you download or access via Steam"; S1a). If they
+   are, an app fetching them by script is within the literal words of
+   §4.C, even though every listed example concerns accounts, gameplay or
+   moderation.
+2. Whether the SSA binds HomeDeck at all. HomeDeck is not a subscriber;
+   its user may be one. It fetches only for appids already in that
+   user's Steam library, on the user's opt-in.
+3. Whether a local display cache is a "reproduction" under §2.G, or
+   personal use under §2.A.
+4. The unhashed legacy paths are undocumented (newer apps return 404),
+   and there is no published rate limit for the CDN.
+
+**Unresolved questions.** Does Valve consider opt-in, per-user fetching
+of these public images by a free third-party launcher acceptable, and is
+SSA §4.C meant to cover it? Is there a documented, supported way to get
+library art for owned appids? Is there a request limit?
+
+**Permission request, if the owner wants certainty.** Ask Valve (no
+public contact for CDN use is given; the documents name only
+`webapi@valvesoftware.com` for Web API breach reports and the copyright
+notice page; the general route is Steam Support / Valve legal): "May a
+free, open-source third-party launcher, only when its user turns the
+option on, fetch `library_600x900.jpg`, `library_hero.jpg` and
+`logo.png` from `shared.steamstatic.com` for appids installed in that
+user's Steam library, cache them on the user's device for display only,
+never redistribute them, and keep to at most three requests per game per
+session? Does SSA §4.C apply, and is there a limit or endpoint you
+prefer?" Individual publishers hold the art rights. Asking each of them
+is impractical, which is why the Valve answer matters.
+
+#### 2. libretro-thumbnails
+
+**What #130 requests.**
+`https://raw.githubusercontent.com/libretro-thumbnails/<System_repo>/master/Named_Boxarts/<exact No-Intro name>.png`,
+only for ROM tiles with an exact No-Intro name and a single-system
+extension, only for an empty cover slot, and only after the user turns
+the feature on. #130 does not use `thumbnails.libretro.com`.
+
+**Documents read**
+
+| # | Document (URL) | Version | What it says that matters here |
+|-|-|-|-|
+| L1 | Repository licence metadata, GitHub API `orgs/libretro-thumbnails/repos` and `repos/libretro/libretro-thumbnails` | fetched 2026-12-27 | All 133 repositories in the `libretro-thumbnails` organization report `license: null`; there is no LICENSE file. The original `libretro/libretro-thumbnails` is archived, also with no licence. |
+| L2 | README (https://github.com/libretro-thumbnails/libretro-thumbnails) | current `master` | See L2a–L2c |
+| L3 | Issue #6 "License?" (https://github.com/libretro-thumbnails/libretro-thumbnails/issues/6) | 2017-12-04, closed 2023-06-03 | Maintainer statements on rights; see L3a |
+| L4 | Issue #173 "Request for permission to use Libretro Thumbnails in an open-source N64 project" (https://github.com/libretro-thumbnails/libretro-thumbnails/issues/173) | opened 2026-10-29, open, 0 comments | See L4a |
+| L5 | Issue #21 "Would like to post the full set as a torrent" (https://github.com/libretro-thumbnails/libretro-thumbnails/issues/21) | 2018, closed | Maintainer: "Seems like a great idea!" Informal; no licence or terms given. |
+| L6 | Libretro docs, "ROMs, Playlists, and Thumbnails" (https://docs.libretro.com/guides/roms-playlists-thumbnails/) | current | See L6a |
+| L7 | `thumbnails.libretro.com` and the RetroArch site | fetched 2026-12-27 | The server root is an empty "Index of /" listing; `/robots.txt` is 404; `retroarch.com/index.php?page=terms` has no terms (it renders the home page); the RetroArch privacy page covers advertising cookies only. No libretro terms of service for the thumbnails exist that I could find. |
+| L8 | GitHub Terms of Service (https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) | "Effective date: April 27, 2026" | See L8a–L8c |
+| L9 | GitHub Acceptable Use Policies (https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies) | current | See L9a–L9b |
+| L10 | GitHub changelog, "Updated rate limits for unauthenticated requests" (https://github.blog/changelog/2025-05-08-updated-rate-limits-for-unauthenticated-requests/) | 2025-05-08 | "These changes will apply to operations like … downloading files from raw.githubusercontent.com." No number is published for raw downloads (the REST API's unauthenticated limit is "60 requests per hour", https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). |
+
+- **L2a.** "`Named_Boxarts` are scans of the boxes or covers of games".
+- **L2b, Credits.** "The files in the repository have many different
+  sources. Thank you to the many contributors, in-game photographers,
+  scanners, collectors, sites, and site managers" (MobyGames, Fandom,
+  volunteer pull requests), and "*The game art itself and promotional
+  art originates from the work of each respective game's developers and
+  publishers.*"
+- **L2c.** "Promotional material are acceptable when no official boxart
+  is available." "Thumbnails for RetroArch, organized into separate
+  repositories by system/console".
+- **L3a, maintainers on rights.** kwyxz (repository contributor),
+  2018-01-05: "Sounds complicated, since we don't own the rights to the
+  original arts." 2019-09-24: "Screenshots are fair game, but there's no
+  way we'd be able to clear every copyright on box arts and flyers. We're
+  in a dark grey area. I agree with @RobLoach it's best not to package."
+  RobLoach (contributor), 2019-09-24: "May be best to avoid packaging the
+  thumbnails until a clear license is figured out." The issue was closed
+  in 2023 without a licence.
+- **L4a, the same question as HomeDeck's, unanswered.** A third-party
+  developer asked: "Is it permitted for an independent open-source
+  application to use the Libretro Thumbnails server to download cover
+  artwork in this way?", "Are there any restrictions regarding automated
+  downloads, caching, or the number of requests?", "Are there any
+  additional considerations regarding the copyright of the cover
+  artwork?" No maintainer has replied in two months.
+- **L6a, RetroArch's own use.** "RetroArch will connect to
+  http://thumbnails.libretro.com and retrieve the available thumbnail."
+  "RetroArch retrieves thumbnails from a server
+  (https://thumbnails.libretro.com/) that is updated periodically with
+  imports from the Libretro thumbnail repository on github." "WARNING :
+  the Playlist Thumbnails Updater process will over-write custom
+  thumbnails set by the user". Nothing addresses other clients.
+- **L8a, GitHub D.5.** "By making a repository public, you grant other
+  Users a nonexclusive, worldwide license to use, display, perform and
+  reproduce (by forking) Your Content through the Service as permitted by
+  GitHub's functionality. … If you post Content you did not create or
+  own, you are responsible for ensuring it is licensed under terms that
+  permit these uses."
+- **L8b, GitHub definition.** "Your Content" "does not include the
+  underlying Content created by others." The D.5 grant comes from the
+  uploader and covers only the uploader's rights, so it cannot license a
+  publisher's box art.
+- **L8c, GitHub H (API).** "Abuse or excessively frequent requests to
+  GitHub via the API may result in the temporary or permanent suspension
+  of your Account's access to the API."
+- **L9a, GitHub AUP §4.** No "using our servers for any form of
+  excessive automated bulk activity, to place undue burden on our servers
+  through automated means". **§6:** "You will not reproduce, duplicate,
+  copy, sell, resell or exploit any portion of the Service, use of the
+  Service, or access to the Service without our express written
+  permission."
+- **L9b, GitHub AUP §7.** "Scraping refers to extracting information
+  from our Service via an automated process, such as a bot or
+  webcrawler"; it is allowed for researchers and archivists, and never
+  for spam. Fetching a named file is not clearly "scraping information",
+  and HomeDeck is neither a researcher nor an archivist.
+
+**Who holds the rights.** Each game's developer and publisher hold the
+copyright in the box art (L2b). The repository maintainers say they do
+not own it and cannot clear it (L3a). Scanners and contributors may hold
+thin rights in their scans or edits. Nobody has granted a licence (L1).
+
+**RetroArch (first party) vs HomeDeck (third party).** RetroArch is
+libretro's own client fetching from libretro's own server, a use the
+project designed, documents and operates (L6a). That is the project's own
+decision about its own infrastructure. It does not settle the artwork
+copyright for libretro either: its own contributors call it "a dark grey
+area" (L3a). No libretro document extends any permission to other
+clients; the one public request for that (L4) is unanswered. #130 does
+not use libretro's server: it downloads from GitHub's raw host, so
+GitHub's Terms and AUP govern the access (L8–L10). GitHub's terms
+allow display "through the Service as permitted by GitHub's
+functionality", but that licence comes only from uploaders and does not
+cover the publishers' rights (L8a–L8b).
+
+**Permitted (explicitly).** Viewing and forking the public repositories
+through GitHub's functionality (L8a). Nothing else is granted.
+
+**Restricted (explicitly).** Excessive automated bulk activity on
+GitHub's servers, and reproducing or exploiting "any portion of the
+Service" without GitHub's written permission (L9a); unauthenticated
+raw downloads are rate-limited, at an unpublished level (L10).
+
+**Unclear.**
+1. Whether libretro accepts third-party clients using
+   `thumbnails.libretro.com` or the raw files; L4 asks exactly this and
+   is unanswered.
+2. Whether occasional per-file raw downloads by a desktop app count as
+   "excessive automated bulk activity" or "reproduce … any portion of the
+   Service" for GitHub. Nothing suggests a small opt-in cache does, but
+   GitHub has not said.
+3. The artwork copyright itself, which libretro cannot resolve (L3a).
+
+**Unresolved questions.** Will libretro allow other clients, and on what
+conditions (attribution, server vs raw GitHub, request limits)? Is there
+any licence for contributors' own scans and edits?
+
+**Permission request, if the owner wants certainty.** Ask the
+libretro-thumbnails maintainers (GitHub issue on
+`libretro-thumbnails/libretro-thumbnails`, or the libretro forum /
+Discord): "May HomeDeck, a free open-source launcher, on its user's
+opt-in, download `Named_Boxarts` PNGs for exact No-Intro names (from
+`thumbnails.libretro.com` or raw GitHub, whichever you prefer), cache
+them on the user's device for display only, never redistribute them,
+credit libretro-thumbnails, and keep to one request per game? Are there
+limits or attribution you require?" Their answer can cover only the
+project's own contribution and server; it cannot license publishers' box
+art (their own words in L3a). Asking publishers is impractical.
+
+#### 3. Overall
+
+| | Steam CDN | libretro-thumbnails (raw GitHub) |
+|-|-|-|
+| Explicit permission for a third-party app | None | None (no licence on any repository) |
+| Explicit restriction | SSA §2.G (copy/reproduce without written consent), §4.C (Automation "in any manner") if CDN images are "Content and Services" | GitHub AUP §4 / §6 (bulk automation, reproducing the Service), raw rate limits |
+| Rights holder of the art | Each game's developer / publisher (licensed to Valve under a non-public agreement) | Each game's developer / publisher; maintainers disclaim ownership |
+| First-party precedent | The Steam client caches the same images for the user's own library | RetroArch fetches from libretro's own server |
+| Maintainer statement on third-party use | None found | Unanswered request (#173); "dark grey area" (#6) |
+| Who to ask | Valve (Steam Support / Valve legal) | libretro-thumbnails maintainers (they cannot license the art itself) |
+
+**What this changes for #130 (owner decision).** Step 1 said neither
+source grants an explicit licence. This review makes that firmer:
+neither does, the Steam Subscriber Agreement's September 2026 revision
+added a broad automation clause, and libretro's own contributors call the
+box art a grey area. Options, lowest risk first:
+
+1. **Ship M98 without online sources.** Keep the plumbing (off by default,
+   cache, peers, tests) but no provider. The existing M65 local Steam
+   cache keeps working.
+2. **Ask first.** Keep #130 unmerged, or merged with the providers
+   disabled, until Valve and libretro answer the requests above.
+3. **Accept the grey area.** Merge as is: opt-in, the user's own games
+   only, a local display cache only, no redistribution, minimal requests.
+   The risk is Valve objecting under §2.G / §4.C, or GitHub
+   rate-limiting or objecting to raw use; the user-facing failure mode is
+   simply "no art".
+
+My recommendation is option 2. Merging with the providers disabled costs
+little, and an answer from either party removes the main uncertainty.
+I took no action on any option.
+
+Rebased onto main ec33824 (#129, M97 RetroAchievements): the Artwork
+section follows the RetroAchievements row, M97's peers keep x 250-252 and
+M98's keep 260-262; no M97 code, peer or focus handling changed.
+
+### M98 Step A (owner request): SteamGridDB official API v2 with the user's own key
+
+**Question.** Step 1 excluded SteamGridDB from automatic use on the
+strength of its Terms of Use clause against "any automated use". The owner
+asked for that exclusion to be re-checked against the official API v2
+docs and the official `SteamGridDB/node-steamgriddb` client, separating
+website scraping from use of the official API with a user's own key. All
+sources were read on 2026-12-27 from public pages and the public GitHub
+API. No account, key, contact or live API call was involved. Quotes are
+verbatim. This is a reading of public documents for a product decision,
+not legal advice.
+
+#### Sources
+
+| # | Source (URL) | Version | Relevant content |
+|-|-|-|-|
+| G1 | SteamGridDB API v2 reference, rendered from https://www.steamgriddb.com/static/openapi.yml (linked as `spec-url` from https://www.steamgriddb.com/api/v2) | `version: 2.10.0` | See G1a–G1f |
+| G2 | SteamGridDB Terms of Use (https://www.steamgriddb.com/terms; text from the page's own script bundle) | "(Effective as of 2019-07-31)" | See G2a–G2e |
+| G3 | SteamGridDB FAQ (https://www.steamgriddb.com/faq; same method) | current | "as with all of the assets on the site, they may be used anywhere you can imagine from custom front-ends to the Windows start menu tiles." |
+| G4 | Official client `SteamGridDB/node-steamgriddb` (https://github.com/SteamGridDB/node-steamgriddb) | MIT, pushed 2025-08-26 | See G4a |
+| G5 | SteamGridDB's own GitHub organization (https://github.com/SteamGridDB) | fetched 2026-12-27 | See G5a |
+| G6 | SteamGridDB profile preferences page, API section (site script bundle) | current | "API Key" / "API key for use with the API." with a generate button. Shown only to a signed-in user. |
+
+- **G1a, authentication.** "Generate an API key here." (linking
+  `/profile/preferences`); "SGDB uses an Authorization bearer token as
+  authentication. Set an "Authorization" header with each request:
+  `Authorization: Bearer <token>`". Every read endpoint declares
+  `security: - API Key: []`.
+- **G1b, exact ids.** `GET /games/{platform}/{platformId}` ("Retrieve game
+  via external platform ID") and `GET /grids/{platform}/{id}`,
+  `/heroes/{platform}/{id}`, `/logos/{platform}/{id}`, `/icons/{platform}/{id}`
+  ("Retrieve grids by platform ID"), with `Platforms` enum `steam, origin,
+  egs, bnet, uplay, flashpoint, eshop`; "The game ID used by the
+  platform." Title search exists separately
+  (`/search/autocomplete/{term}`) and is not needed for an exact match.
+- **G1c, filters.** `dimensions` (grids include `600x900`; heroes
+  `1920x620`, `3840x1240`, `1600x650`), `mimes`, `types` (default
+  `"static"`), `nsfw`, `humor`, `epilepsy` (each "Set to `false` to filter
+  out …", default `false`), `limit` ("Values > `50` will be ignored."),
+  `page`.
+- **G1d, response.** Each image has `id`, `score`, `style`, `url` ("Path
+  to full size grid image"), `thumb`, `tags`, and `author` (`name`,
+  `steam64`, `avatar`). Errors: `401` "Authorization token is missing or
+  invalid", `404` "Game Not found".
+- **G1e, guidance on load.** On `platformdata`: "Use this sparingly.
+  **NOTE:** Do not rely on this data to be always up to date or accurate.
+  If you can, get this data from the platform directly." No rate limit,
+  quota, caching rule, attribution rule or API-specific terms appear
+  anywhere in the spec.
+- **G1f, apps the API page lists as using the API.** "Some cool
+  applications using the SteamGridDB API. Let us know if you made
+  something that belongs here!", among them **steamgrid**, Steam ROM
+  Manager, the Playnite SGDB Metadata Extension, UWPHook, GameHub,
+  GamerOS (steam-buddy) and Steam Tinker Launch. Several fetch art for a
+  whole library automatically. The page also invites client libraries:
+  "If you've made one or are planning to, please let us know so we can
+  add it here!"
+- **G2a, scope.** "“Site” refers to the Company’s website, which can be
+  accessed at https://www.steamgriddb.com/, or through our desktop
+  application. “Service” refers to the Company’s services accessed via the
+  Site or desktop application, in which users can search for, download,
+  and upload images related to video games." The Terms never mention the
+  API or API keys.
+- **G2b, use restrictions.** "You agree that you will not under any
+  circumstances: access the Service for any reason other than your
+  personal, non-commercial use solely as permitted by the normal
+  functionality of the Service, … make any automated use of the Site, the
+  Service or the related systems, or take any action that we deem to
+  impose or to potentially impose an unreasonable or disproportionately
+  large load on our servers or network infrastructure; bypass any robot
+  exclusion headers or other measures we take to restrict access to the
+  Service, or use any software, technology, or device to scrape, spider,
+  or crawl the Service or harvest or manipulate data".
+- **G2c, licence to downloaders.** Uploaders "grant to each user of the
+  Service, a worldwide, non-exclusive, royalty-free license to access your
+  User Content through the Service, and to use, reproduce, distribute,
+  prepare derivative works of, display and perform such Content to the
+  extent permitted by the Service and under these Terms of Use".
+- **G2d, uploads.** "You will not submit content that is copyrighted or
+  subject to third party proprietary rights … unless you are the owner of
+  such rights or have the appropriate permission".
+- **G2e, contact.** Misuse reports go to `jozen@steamgriddb.com`.
+- **G4a, official client.** "Get your API key: You can generate an API
+  key on the preferences page." "Pass your API key into the constructor:
+  `const client = new SGDB('your_api_key');`" Its source
+  (`src/index.ts`) sends `Authorization: Bearer ${this.key}` to
+  `https://www.steamgriddb.com/api/v2` and has no rate-limit, retry or
+  cache logic and no attribution helper.
+- **G5a, SteamGridDB's own automatic tools.** Repositories maintained under
+  the SteamGridDB organization include `steam-rom-manager` ("The bulk game
+  importer and artwork manager for Steam!", GPL-3.0), `steamgriddb-manager`
+  (archived: "Automatically find games from launchers on your system and
+  import them into your Steam library with a click of a button."),
+  `SGDBoop`, `decky-steamgriddb`, and the `node-steamgriddb` and
+  `java-steamgriddb` wrappers. Steam ROM Manager's README: "SteamGridDB
+  hosts all of the artwork Steam ROM Manager uses".
+
+#### Website scraping vs the official API
+
+The Terms (G2b) forbid scraping, spidering and crawling the website and
+"any automated use of the Site, the Service or the related systems". Read
+alone, the second clause would cover any program. But SteamGridDB itself
+publishes a key-authenticated JSON API with an OpenAPI spec (G1), tells
+developers how to get a key and call it (G1a, G4a), maintains official
+client libraries (G4, G5), lists third-party apps that call it,
+including ones that fetch art for whole libraries automatically (G1f), and
+builds bulk automatic artwork tools on it under its own organization
+(G5a). The FAQ invites use of the assets "anywhere you can imagine from
+custom front-ends" (G3). The consistent reading is that the clause
+targets automated use of the website (HTML pages, unauthenticated
+endpoints, crawling) and unreasonable load, and that programmatic use of
+the official API with a user's own key is the intended channel. My Step 1
+blanket exclusion read the clause without that context; it was too broad.
+
+What still applies to API use: a user's "personal, non-commercial use"
+(G2b), no "unreasonable or disproportionately large load" (G2b), and the
+spec's "use this sparingly" spirit (G1e).
+
+#### Topics the owner asked about
+
+- **API terms.** No API-specific terms exist. The Terms of Use (2019)
+  apply to the Service as a whole and do not mention the API (G2a).
+- **User key.** Each user generates their own key on their profile
+  preferences page (G1a, G4a, G6). This requires that user to have a free
+  SteamGridDB account and accept its Terms. HomeDeck itself needs no
+  registration, key or agreement, and the owner accepts nothing. Nothing
+  published says whether a key may be shared or embedded; the official
+  examples always pass "your_api_key" from the person running the code,
+  which is what #97 already does (user-entered, Windows Credential
+  Manager only).
+- **Caching.** Nothing in the spec, Terms or FAQ addresses caching. Users
+  receive a licence to "use, reproduce … display" downloaded content "to
+  the extent permitted by the Service" (G2c), and the FAQ welcomes use in
+  front-ends (G3). A local display cache on the user's own device fits
+  that; redistribution is not needed and HomeDeck does not do it.
+- **Attribution.** No attribution requirement is published for API use or
+  downloads (G1, G2, G3). The API returns each asset's `author` (G1d), so
+  HomeDeck can keep it with the cached file and show "SteamGridDB" as the
+  source in Manage Media as a courtesy.
+- **Rate limits.** None published (G1e). Behave conservatively: only on
+  user opt-in with a key; only missing slots; one exact-id request per
+  slot with `limit=1` plus one image download; at most two requests in
+  flight; stop at a 401/403; back off on 429 / 503 (Retry-After, then
+  exponential); stop at the first connection failure; never retry known
+  misses in the background.
+- **Exact matches.** `steam` appids are a documented exact platform id
+  (G1b). HomeDeck has Steam appids for Steam games. It has no documented
+  SteamGridDB id for ROMs, and no verified id format for its Epic / EA /
+  Ubisoft / Battle.net / Xbox records, so those get no automatic art
+  (title search would be fuzzy).
+- **Artwork rights.** Assets are user-uploaded community art; uploaders
+  promise they hold the rights or permission (G2d) and license other users
+  (G2c). SteamGridDB does not warrant this. Some uploads incorporate
+  publishers' key art; that risk is the same as for the existing #97
+  manual flow.
+
+#### Unknowns
+
+1. No published rate limit or quota (G1e).
+2. The Terms predate the API's prominence and do not carve it out
+   explicitly (G2a–G2b); the reading above rests on SteamGridDB's own
+   conduct and documentation, not on an explicit sentence.
+3. "Personal, non-commercial use" (G2b) applies to each user. If HomeDeck
+   were ever sold, whether a paid client calling the API on its users'
+   behalf is "commercial use" is untested. I did not verify how HomeDeck
+   is or will be distributed; this matters only if it is sold.
+4. A secondhand 2019-era LaunchBox tracker comment (seen only in a search
+   snippet; https://bitbucket.org/jasondavidcarr/launchbox/issues/7454
+   now returns 404) said SteamGridDB asked LaunchBox not to integrate
+   "their current API version". I could not verify it. It predates API v2
+   2.10.0, and SteamGridDB's own list of API users (G1f) contradicts a
+   general prohibition.
+5. Whether SteamGridDB wants a distinguishing `User-Agent` or a listing
+   request ("let us know", G1f) is a courtesy, not a published rule.
+
+#### Decision
+
+Official API v2 use with the user's own key is permitted for an app like
+HomeDeck: opt-in, the user's own key, exact Steam appids only, missing
+slots only, a local cache for the user's own display, and minimal,
+backed-off requests. It needs no registration, terms acceptance, spending
+or decision from the owner. Each user accepts SteamGridDB's Terms when
+creating the key, as #97 already requires. Step B proceeds on that basis,
+with the Steam CDN and libretro-thumbnails providers removed.
+
+### M98 Step B: SteamGridDB API v2 as the only source (owner decision)
+
+**Owner decision (via Chief of Staff, 2026-12-27):** SteamGridDB first;
+Steam CDN and libretro-thumbnails disabled. Step A above found official API
+v2 use with the user's own key permitted, so #130 was revised. This entry
+supersedes the provider, transport and smoke details of "M98 Settings
+"Automatic artwork"" above. Everything else there still holds: off by
+default, off is unchanged behaviour, only empty slots, manual and reset art
+never requested or replaced, cache layout rules, the scan gate, peers and
+row containment.
+
+- **One source, the user's key.** `GET /api/v2/{grids|heroes|logos}/steam/<appid>`
+  on `https://www.steamgriddb.com` with `limit=1`, `types=static`,
+  `nsfw=false`, `humor=false`, `epilepsy=false`, `mimes` per slot and
+  `dimensions=600x900` (cover) / `1920x620,3840x1240` (hero), then one
+  download of the returned image from `https://cdn2.steamgriddb.com`
+  (`/grid/`, `/hero/`, `/logo/` only, no query). Steam appids are a
+  platform id the API documents (Step A, G1b); there is no title search.
+  ROMs and other stores have no documented exact id and get no automatic
+  art.
+- **Key handling.** The key is the one #97 already stores, only in Windows
+  Credential Manager (`HortonPress/HomeDeck/SteamGridDB`, per-user, local
+  machine persistence, no plaintext fallback), so no migration is needed
+  and no second store exists. It is read once per pass, only when there is
+  something to fetch, and only while the feature is on (`flutter test` and
+  non-Windows hosts have no store). No valid key (32 hex): no client, no
+  request, `last=no_key`, summary "Add your SteamGridDB API key in Manage
+  Media first." The key goes only in `Authorization: Bearer` to the API
+  origin; the client refuses to attach it to any other URL, CDN requests
+  never carry it, and it never appears in a URL, trace, UIA Name, summary
+  or cache file. 401/403 stops the pass (`key_rejected`).
+- **Steam CDN and libretro removed.** Their code is gone, and
+  `autoArtUrlAllowed` refuses `shared.steamstatic.com`, the other Steam CDN
+  hosts, `raw.githubusercontent.com` and `thumbnails.libretro.com`. An image
+  URL from the API that is not on SteamGridDB's CDN is never requested.
+  Tests prove a mixed library (Steam game and ROMs) only ever reaches the
+  two SteamGridDB hosts.
+- **Requests.** At most two per empty slot (lookup and download), duplicate
+  appids share them, two in flight, misses (404 or an empty list) recorded
+  and only retried by "Download missing artwork now", 429 / 503 with
+  Retry-After or 2 s / 4 s backoff and three tries, stop at the first
+  connection failure or two timeouts. API responses are capped at 1 MiB and
+  must be `application/json`; images keep the 12 MiB / PNG-JPEG / decode
+  and re-encode rules.
+- **Attribution.** None is required (Step A). Each cached slot's
+  `.source` line records `provider=steamgriddb slot=… id=… author=…`, and
+  Manage Media names the source "SteamGridDB (automatic)".
+- **Settings text.** "Optional. Uses your SteamGridDB API key over the
+  internet to fill missing Steam game art. Your own artwork is never
+  replaced" (one value for both states).
+
+Tests: `test/core/auto_art_test.dart` (31: exact-id URLs and filters, the
+allowlist refusing the old hosts, success with the key on API requests
+only, no key / malformed key = no client, 401/403, misses, ROMs never
+requested, zero Steam CDN / libretro requests in a mixed pass, foreign image
+URLs never requested, rate limits, offline, timeouts, bad types, malformed
+JSON, oversize, concurrency, the scan gate and its race, manual and store
+art kept, the offline cache session, off = no client and no key read, log
+scrub including the key, and `IoAutoArtClient` against a local server
+checking the Authorization header per path); `test/ui/autoart_settings_test.dart`
+(7, adds "on without a key"). CI: `tool/windows_autoart_smoke.ps1` with
+the SteamGridDB-shaped `tool/autoart_fake_server.ps1` on 127.0.0.1 and a
+synthetic key written to (and removed from) the Credential Manager target;
+the script refuses to run if that target already holds a credential.

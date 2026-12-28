@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:homedeck/core/auto_art.dart';
 import 'package:homedeck/core/collections.dart';
 import 'package:homedeck/core/game_art.dart';
 import 'package:homedeck/core/game_art_cache.dart';
@@ -52,7 +53,9 @@ class LibraryController extends ChangeNotifier {
     CollectionsStore? collections,
     SearchHistoryStore? searchHistory,
     NotificationsStore? notifications,
+    AutoArtService? autoArt,
   }) : art = art ?? GameArtCache.disabled(),
+       autoArt = autoArt ?? AutoArtService.disabled(),
        notifications = notifications ?? NotificationsStore(),
        searchHistory = searchHistory ?? SearchHistoryStore(),
        recents = recents ?? RecentsStore(),
@@ -65,6 +68,10 @@ class LibraryController extends ChangeNotifier {
     this.recents.libraryIds = () => {for (final app in _state.apps) app.id};
     this.collections.libraryIds = () => {for (final app in _state.apps) app.id};
     this.collections.addListener(_dropDeletedCollectionSlots);
+    this.autoArt
+      ..queries = _autoArtQueries
+      ..roots = (() => this.art.roots ?? ArtRoots(customRoot: this.art.customRoot))
+      ..onArtChanged = this.art.revalidate;
   }
 
   /// Tiles per scan-import commit (M63). Small enough that each UI-isolate
@@ -80,6 +87,31 @@ class LibraryController extends ChangeNotifier {
 
   /// Cover / hero art per game (M65). Disabled unless the app passes one.
   final GameArtCache art;
+
+  /// M98 automatic artwork downloader (opt-in). Disabled (no root, never
+  /// fetches) unless the app passes one.
+  final AutoArtService autoArt;
+
+  List<ArtQuery> _autoArtQueries() => [
+    for (final app in _state.apps) artQueryFor(app),
+  ];
+
+  /// Push the saved "Automatic artwork" choice into the downloader and the
+  /// art cache (which reads `art-auto` only while it is on).
+  void _syncAutoArt() {
+    autoArt.enabled = _state.autoArtwork;
+    art.autoRoot = autoArt.readRoot;
+  }
+
+  /// M98 Settings "Automatic artwork".
+  Future<void> setAutoArtwork(bool value) async {
+    if (value == _state.autoArtwork) {
+      return;
+    }
+    final done = _commit((state) => state.copyWith(autoArtwork: value));
+    _syncAutoArt();
+    await done;
+  }
 
   /// Recently launched games (M67). Memory only unless the app passes one.
   final RecentsStore recents;
@@ -395,6 +427,7 @@ class LibraryController extends ChangeNotifier {
       await _preferences.save(_state);
     }
     _loaded = true;
+    _syncAutoArt();
     notifyListeners();
   }
 
@@ -1745,12 +1778,16 @@ class LibraryController extends ChangeNotifier {
   /// (never does IO here; see [GameArtCache.lookup]). Keyed by what the
   /// scan found, so a rename or launch options never change the art.
   GameArt? artFor(AppRecord app) {
+    return art.lookup(artQueryFor(app));
+  }
+
+  /// What the art resolver is asked for [app]: keyed by what the scan
+  /// found, so a rename or launch options never change the art.
+  ArtQuery artQueryFor(AppRecord app) {
     final raw = _state.gameOverrides.containsKey(app.id)
         ? (rawById(app.id) ?? app)
         : app;
-    return art.lookup(
-      ArtQuery.forApp(raw, iconPath: _icons.pathFor(raw.iconRef)),
-    );
+    return ArtQuery.forApp(raw, iconPath: _icons.pathFor(raw.iconRef));
   }
 
   // ---------------------------------------------------------------------

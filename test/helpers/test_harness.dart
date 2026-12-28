@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:homedeck/core/auto_art.dart';
 import 'package:homedeck/app.dart';
 import 'package:homedeck/core/app_paths.dart';
 import 'package:homedeck/core/collections.dart';
@@ -156,6 +157,7 @@ Future<Harness> createHarness({
   RecentsStore Function(AppPaths paths)? recents,
   CollectionsStore Function(AppPaths paths)? collections,
   NotificationsStore Function(AppPaths paths)? notifications,
+  AutoArtService Function(AppPaths paths)? autoArt,
   Directory? reuseDirectory,
 }) async {
   final directory =
@@ -175,6 +177,7 @@ Future<Harness> createHarness({
     recents: recents?.call(paths),
     collections: collections?.call(paths),
     notifications: notifications?.call(paths),
+    autoArt: autoArt?.call(paths),
   );
   await controller.load();
   await controller.setAudioPrefs(
@@ -212,6 +215,7 @@ Future<Harness> createHarnessForWidgets(
   RecentsStore Function(AppPaths paths)? recents,
   CollectionsStore Function(AppPaths paths)? collections,
   NotificationsStore Function(AppPaths paths)? notifications,
+  AutoArtService Function(AppPaths paths)? autoArt,
   Directory? reuseDirectory,
 }) async {
   final harness = await tester.runAsync(
@@ -223,6 +227,7 @@ Future<Harness> createHarnessForWidgets(
       recents: recents,
       collections: collections,
       notifications: notifications,
+      autoArt: autoArt,
       reuseDirectory: reuseDirectory,
     ),
   );
