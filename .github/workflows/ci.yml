@@ -55,6 +55,8 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\tests\windows_trace_sink_test.ps1
       - name: Native trace consumer completeness (synthetic records, no launches)
         run: python tool/tests/native_trace_acceptance_test.py
+      - name: Patched audioplayers_windows teardown contract (shutdown crash fix)
+        run: python tool/tests/audioplayers_teardown_contract_test.py
       - name: Collect Windows debug symbols (M88)
         id: symbols
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -489,6 +491,29 @@ jobs:
         with:
           name: smoke-first-run
           path: smoke-first-run
+          if-no-files-found: ignore
+      - name: Shutdown smoke without an audio device (WM_CLOSE, CloseMainWindow, Alt+F4, taskkill, Stop-Process; fresh, Settings open, seeded pager30 with Home music on and off; UI exit 0, trace writer not crashed, no Application Error / WER / hang event, no WER dump)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_shutdown_smoke.ps1 -Rounds 1 -DumpDir "$PWD\smoke-shutdown\no-device\dumps" -SymbolPath "$PWD\homedeck-windows-symbols"
+      - name: Virtual audio device for the shutdown smoke (VB-CABLE, so Media Foundation really plays)
+        id: audio_device
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1
+      - name: Shutdown smoke with a virtual audio device (Ally 0xC0000409 abort at exit with music playing; same gates, 2 rounds)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: |
+          Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table -AutoSize Status, FriendlyName
+          if ('${{ steps.audio_device.outcome }}' -ne 'success') { Write-Host 'warn: virtual audio device setup failed; running without one' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\windows_shutdown_smoke.ps1 -Rounds 2 -DumpDir "$PWD\smoke-shutdown\audio\dumps" -SymbolPath "$PWD\homedeck-windows-symbols"
+      - name: Upload shutdown smoke evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-shutdown
+          path: smoke-shutdown
           if-no-files-found: ignore
       - name: UI-thread stalls seen by the watchdog
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

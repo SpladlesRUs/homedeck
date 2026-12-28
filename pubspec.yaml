@@ -57,6 +57,13 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
 
+# Shutdown crash fix (Ally 0xC0000409 at app exit with audio playing): a
+# patched audioplayers_windows 4.4.1 that tears its players down before the
+# engine's channels go away. See third_party/audioplayers_windows/HOMEDECK_PATCH.md.
+dependency_overrides:
+  audioplayers_windows:
+    path: third_party/audioplayers_windows
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 

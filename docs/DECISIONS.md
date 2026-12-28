@@ -6915,3 +6915,58 @@ checking the Authorization header per path); `test/ui/autoart_settings_test.dart
 the SteamGridDB-shaped `tool/autoart_fake_server.ps1` on 127.0.0.1 and a
 synthetic key written to (and removed from) the Credential Manager target;
 the script refuses to run if that target already holds a credential.
+
+### Shutdown crash at exit with music playing (patched audioplayers_windows)
+
+The Ally run of #130 at 52007ec recorded a crash at 24 of 29 HomeDeck process
+ends, on main ec33824 and #130 alike. Each was a UI process (never the trace
+writer), and music-state was `playing=true` in all 29. The crash was
+0xC0000409 with parameter 7 (FAST_FAIL_FATAL_APP_EXIT, abort) at
+ucrtbase+0xa527e, called from VCRUNTIME140+0x55f2, on thread 0 during
+teardown. The stack ran from the HomeDeck window proc through Flutter engine
+shutdown into the audioplayers plugin, then mfplat and RTWorkQ, then the
+plugin and Flutter again, then abort. A crashed process's trace writer exited
+0: it was killed when the job closed, before the static Sink could cancel it
+with 6.
+
+**Root cause (audioplayers_windows 4.4.1).** `~AudioplayersWindowsPlugin` was
+empty. Members are destroyed in reverse order, so the players were destroyed
+last, after the event channels and stream handlers they point to.
+`~AudioPlayer` never shut its media engine down or detached the engine's
+`IMFMediaEngineNotify` helper. `~MediaEngineWrapper` released its members, and
+then its `MFPlatformRef` called `MFShutdown`. While RTWorkQ shut its queues
+down on the UI thread, it delivered a pending engine event to the helper. The
+helper was still attached, so it called lambdas that capture the wrapper,
+whose `std::function` members were already destroyed (a pure virtual call),
+or went on to a destroyed EventSink or messenger. `~MFPlatformRef` also threw
+from a destructor (`THROW_IF_FAILED(MFShutdown())`). Every one of these paths
+ends in abort. Whether an event is still pending at that moment depends on
+timing, which is why the crash was intermittent, and an event can only be
+pending when the engine is really playing.
+
+**Fix.** A vendored copy of 4.4.1 under `third_party/audioplayers_windows`,
+used through `dependency_overrides`. 4.4.1 is the latest stable release. Each
+change is marked `HomeDeck:` and listed in its HOMEDECK_PATCH.md:
+
+- The plugin destructor tears every player down and clears them while the
+  channels still exist.
+- `AudioPlayer::Teardown` detaches the engine callbacks and then clears the
+  Flutter pointers.
+- `MediaEngineWrapper::Teardown` detaches the helper (it waits for an
+  in-flight event), then shuts the engine down without throwing. The wrapper
+  destructor calls it, so it also runs if the owner never did.
+- `~MFPlatformRef` logs a failed MFShutdown instead of throwing.
+
+Nothing in the fix depends on an audio device being present.
+
+Tests: `tool/tests/audioplayers_teardown_contract_test.py` checks the source
+contract: the override and lock, teardown order, and no throw in any plugin
+destructor. On the unpatched 4.4.1 sources it fails 12 checks. CI runs
+`tool/windows_shutdown_smoke.ps1`, which ends HomeDeck by WM_CLOSE,
+CloseMainWindow, Alt+F4, taskkill and Stop-Process. It covers a fresh
+profile, Settings open, and the seeded `tool/fixtures/shutdown-pager30` with
+Home music on and off. It gates on UI exit code 0, a trace writer that did not
+crash, no Application Error / WER / hang event and no WER dump. CI runs it
+once without an audio device and once with a VB-CABLE virtual device. The
+unpatched build passed 30 of 30 ends even with VB-CABLE, so CI does not
+reproduce the timing. The Ally device gate is the end-to-end proof.
